@@ -9,7 +9,7 @@ extension LocalAgentDescriptor {
         displayName: "Hermes Agent",
         settingsSubtitle: "Preview lifecycle and approval attention",
         releaseStage: .preview,
-        hookActivationRequirement: .reviewInAgent(command: "hermes hooks list"),
+        hookActivationRequirement: .reviewInAgent(command: "hermes --profile default --cli"),
         configPath: "~/.hermes/config.yaml",
         hookEvents: [
             "on_session_start", "pre_llm_call", "pre_approval_request",

@@ -110,8 +110,8 @@ and OpenClaw remain explicitly labeled Preview until real signed-in sessions pas
 acceptance checklists. No Preview connector is counted as stable support based
 on simulation alone. OpenCode's mutable permission decision hook is
 deliberately unused; Preview approval remains in OpenCode.
-Hermes configures only the default `~/.hermes/config.yaml` profile. Start an
-interactive Hermes session and review its first-use Hook consent; `hermes hooks list` only inspects configuration. Dev Island never grants Hermes consent.
+Hermes configures only the default `~/.hermes/config.yaml` profile. Run
+`hermes --profile default --cli` in an interactive terminal and review its first-use Hook consent. Hermes Desktop cannot display that terminal prompt; after approval, create a new Desktop session or restart Desktop. `hermes hooks list` only inspects configuration. Dev Island never grants Hermes consent.
 OpenClaw loads the Hook pack after you run `openclaw gateway restart --safe`;
 Dev Island never restarts the Gateway. Hermes stays **Configured** because its
 consent is not independently verified. OpenClaw stays **Configured** until an
@@ -327,8 +327,9 @@ Gemini CLI、Qwen Code、GitHub Copilot CLI、Kimi Code CLI、OpenCode、Hermes 
 保留“预览”标记，直到真实登录会话通过各自固定版本的完整验收清单；不会因为模拟测试
 通过就提前计入稳定支持。OpenCode 的可变权限决策 Hook 在预览阶段明确不使用，审批仍
 回 OpenCode 完成。
-Hermes 只配置默认的 `~/.hermes/config.yaml` profile；需要启动交互会话并在 Hermes 中
-审阅首次 Hook 同意提示，`hermes hooks list` 只查看配置，Dev Island 不会代为同意。
+Hermes 只配置默认的 `~/.hermes/config.yaml` profile；首次需要在终端运行
+`hermes --profile default --cli`，逐项审阅 Hook 同意提示。桌面版无法显示这个终端提示，
+授权后需要在桌面版新建会话或重启桌面版。`hermes hooks list` 只查看配置，Dev Island 不会代为同意。
 OpenClaw 需要用户运行 `openclaw gateway restart --safe` 后才加载 Hook 包，Dev Island
 不会自动重启 Gateway。Hermes 的同意状态无法独立验证，始终保持**已配置**。OpenClaw
 在收到事件前保持**已配置**；事件只证明通道有活动，不能证明 Gateway 加载的 handler

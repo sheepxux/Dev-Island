@@ -239,8 +239,11 @@
   profile is edited, using exactly pinned Yams `6.2.2` for complete validation
   around byte-preserving managed-block edits. Unsupported structures,
   duplicate keys, modified blocks and unsafe files fail closed. A configured
-  Hook requires Hermes' own interactive first-use consent; `hermes hooks list`
-  only inspects it. Dev Island never writes the allowlist or
+  Hook requires Hermes' own interactive first-use consent via
+  `hermes --profile default --cli` in a terminal; `hermes hooks list`
+  only inspects it. Desktop cannot show the first-use terminal prompt;
+  after consent, create a new Desktop session or restart Desktop.
+  Dev Island never writes the allowlist or
   `hooks_auto_accept`. Settings/diagnostics remain **Configured** because
   consent is not independently verified. Restart Hermes after disconnecting
   to unload callbacks.

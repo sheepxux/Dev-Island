@@ -58,8 +58,16 @@ second passive deadline, discards stdout and fails open. Each YAML hook has
 Hermes separately asks for first-use consent for each `(event, command)` pair.
 Dev Island never changes `hooks_auto_accept`, `HERMES_ACCEPT_HOOKS`, or
 `shell-hooks-allowlist.json`, and never starts Hermes to obtain consent.
-Settings/diagnostics stay **Configured**; `hermes hooks list` is read-only
-review guidance, and the user's next interactive Hermes launch owns consent.
+Settings/diagnostics stay **Configured**. The setup command is
+`hermes --profile default --cli`: it opens the default profile in the classic
+interactive terminal so Hermes can request consent for each managed command.
+`hermes hooks list` is read-only and cannot complete that consent.
+Hermes Desktop's non-TTY backend cannot show the first-use prompt and skips
+unapproved hooks. After terminal consent, create a new Desktop session or
+restart Desktop so a newly constructed agent registers the hooks. Installed
+0.21.5 source at `ee5ee84a345204a3b1d6ef6ba1ab747e602867b9` additionally confirms
+Desktop registration in `tui_gateway/server.py` and
+non-TTY rejection in `agent/shell_hooks.py`; real event acceptance remains pending.
 Safe mode, declined consent and an already-running process can prevent events
 from firing even when the config is present.
 

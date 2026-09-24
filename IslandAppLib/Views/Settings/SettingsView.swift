@@ -2362,8 +2362,7 @@ private struct AgentConnectionRow: View {
                     .font(Typo.callout)
                     .foregroundStyle(Palette.Window.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if descriptor.source == "openclaw",
-                   let command = descriptor.hookActivationRequirement.reviewCommand {
+                if let command = descriptor.hookActivationRequirement.reviewCommand {
                     Text(command)
                         .font(Typo.mono)
                         .foregroundStyle(Palette.Window.ink)

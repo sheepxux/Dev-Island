@@ -17,7 +17,9 @@
   内容并瞬时经过认证 loopback，只有 session/cwd 与类别化 outcome/surface 字段进入标准化状态。
 - YAML 使用精确 Yams `6.2.2`（`a27b21e0c81c5bf42049b897a62aaf387e80f279`）完整校验，
   只编辑显式 managed block、保留其余字节；不支持结构、重复键、受管块漂移与不安全文件失败关闭。
-  Hermes 自己处理首次同意，`hermes hooks list` 只查看；禁止写 allowlist 或 `hooks_auto_accept`。
+  首次同意需在终端运行 `hermes --profile default --cli`，由 Hermes 自己询问；桌面后台无
+  交互终端时会跳过未同意的 Hook，授权后须新建桌面会话或重启桌面版。
+  `hermes hooks list` 只查看；禁止写 allowlist 或 `hooks_auto_accept`。
   移除配置后须重启 Hermes 才能卸载内存中的 callbacks。
 - OpenClaw `.managedHookPack` 只拥有 `~/.openclaw/hooks/dev-island/{HOOK.md,handler.js}`
   与 `openclaw.json` 的 `hooks.internal.entries.dev-island.enabled` 键；保留无关配置及同一

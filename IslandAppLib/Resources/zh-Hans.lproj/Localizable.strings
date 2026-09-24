@@ -608,7 +608,7 @@
 "Preview configured · finish setup in the Agent" = "预览版已配置 · 请在 Agent 中完成接入";
 "Preview setup needs an update" = "预览版连接需要更新";
 "Preview configured · real CLI verification pending" = "预览版已配置 · 尚待真实 CLI 验证";
-"Start a new Hermes session and review its request to run Dev Island hooks. Approvals stay in Hermes." = "启动新的 Hermes 会话，并审阅它运行 Dev Island Hook 的请求。审批仍在 Hermes 中完成。";
+"Run this command in a terminal and review each Dev Island hook request. Hermes Desktop cannot show first-use hook consent. After approval, start a new Desktop session or restart Hermes Desktop." = "在终端运行下方命令，逐项审阅 Dev Island Hook 的运行请求。Hermes 桌面版无法显示首次 Hook 授权提示。授权后，请在桌面版新建会话，或重启 Hermes 桌面版。";
 "Restart the OpenClaw Gateway to load this connection, then start a session. This preview only reports activity." = "重启 OpenClaw Gateway 以加载此连接，然后启动会话。此预览版仅汇报活动。";
 "These connectors are awaiting real CLI verification. Review their capabilities before connecting. They are not included in your setup count." = "这些连接器尚待真实 CLI 验证，请先了解其能力再连接。它们不计入已配置数量。";
 "Preview · approval behavior awaits real CLI verification" = "预览版 · 审批行为尚待真实 CLI 验证";

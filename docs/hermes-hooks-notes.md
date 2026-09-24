@@ -26,6 +26,18 @@ All links are pinned to the reviewed commit:
 | `on_session_end` | Completed, failed, or interrupted according to explicit outcome booleans; missing outcome stays ignored |
 | `on_session_finalize` | Remove the session |
 
+`pre_llm_call` is once per user turn, not a tool/streaming heartbeat. A restart
+of Dev Island during a turn therefore needs a fresh native runtime snapshot
+to recover a running card. For an exactly installed and individually consented
+default-profile connection, a bounded one-shot probe at startup, wake or manual
+retry queries `session.active_list` from the live Desktop backend. Process
+identity and default-profile Desktop leases constrain discovery and session
+matching; no historical row is promoted to live state. Only missing working
+or starting rows are restored, with fixed labels and no recovery notification.
+Waiting/idle rows, titles and previews are excluded. Hooks supersede recovery,
+and shutdown, sleep, connection changes or a concurrent Hook invalidate an
+unfinished read. This does not create or resume a Hermes conversation.
+
 `on_session_end` means a **turn** ended, not that a session was deleted.
 An approval carrying only `session_key`, an empty ID, or a malformed ID is
 ignored: it cannot be joined safely to the lifecycle session. Raw commands,

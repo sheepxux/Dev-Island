@@ -55,6 +55,17 @@ approval commands on loopback. Only event name, session ID, cwd and categorical
 completion/failure/interruption/approval-surface fields are decoded into
 normalized state; content is not retained or logged. Approval stays in Hermes,
 and automatic smart-approval events do not create human attention.
+For an installed and individually authorized Hermes connection, Dev Island
+can recover missing running cards at startup, wake, or an explicit connection
+retry. It reads bounded default-profile process and Desktop-session registries,
+checks process identity, and asks the running local Hermes backend for
+`session.active_list`. The short-lived loopback HTTP/WebSocket exchange uses
+Hermes' native session token only in memory. Its response may include titles
+and short message previews; these are discarded. Only matching Desktop
+session IDs and categorical activity are used. Idle sessions, historical
+records, and pending approvals are never restored as running tasks. The probe
+does not send prompts, resume conversations, grant permissions, or poll in the
+background; raw responses and native credentials are not persisted or logged.
 Before accepting any state-changing local Hook request, Dev Island requires a
 fixed browser-preflight marker and a separate 256-bit random authorization
 value that rotates whenever the listener starts or retries. The value is kept
@@ -686,6 +697,13 @@ Hermes Preview 使用共用命令启动器，原始 stdin 可能在本机回环�
 会话历史、工具输入与审批命令。解码器只提取事件名、会话 ID、cwd，以及完成、失败、
 中断与审批界面类别字段；正文不被保留或记录。审批始终留在 Hermes，自动 smart 审批
 事件不会制造人工注意力。
+对于已安装且逐项完成 Hermes 原生授权的连接，Dev Island 可在启动、唤醒或手动重试
+连接时恢复缺失的运行卡片。它有界读取默认 profile 的进程与桌面会话登记，校验进程
+身份后，通过短暂的本机 HTTP/WebSocket 请求查询 Hermes 的 `session.active_list`。
+Hermes 原生会话令牌仅在内存中使用；响应中可能含标题与短消息预览，这些内容会被
+丢弃，只使用匹配桌面会话的 ID 和活动类别。空闲会话、历史记录与待审批状态不会
+被恢复为运行任务。探测不发送消息、不恢复对话、不授予权限、不进行后台轮询，
+原始响应与原生凭据不持久化或记录日志。
 
 OpenClaw 预览 Hook 包先在 Gateway 内过滤再发送，只传输 schema 版本、六类事件之一、
 session key，以及可选的会话 ID、Agent ID、channel ID、cwd 与投递成功布尔值。

@@ -212,6 +212,11 @@ public final class TaskStore {
     private var bootstrapTask: Task<Void, Never>?
     private var localHookStartTask: Task<Void, Never>?
     private var localConnectors: [String: LocalAgentConnector] = [:]
+    private var hermesRecoveryTask: Task<Void, Never>?
+    private var hermesRecoveryGeneration: UInt64 = 0
+    private var hermesHookRevision: UInt64 = 0
+    private var hermesHookSnapshot: [AgentTask] = []
+    private var hermesRecoveredTasks: [AgentTask] = []
     private let permitsSessionMonitoring: Bool
     private var codexSessionMonitorTask: Task<Void, Never>?
     private var codexMonitorGeneration: UInt64 = 0
@@ -243,6 +248,7 @@ public final class TaskStore {
     /// Supersedes wake recovery when a newer sleep/shutdown arrives while an
     /// async tunnel or polling operation is still in flight.
     private var systemPowerGeneration: UInt64 = 0
+    private var isSystemSleeping = false
 
     // MARK: - Init
 
@@ -361,6 +367,7 @@ public final class TaskStore {
             wakeObserver != nil ||
             !localConnectors.isEmpty
             || codexSessionMonitorTask != nil
+            || hermesRecoveryTask != nil
     }
     #endif
 
@@ -685,6 +692,12 @@ public final class TaskStore {
         let serverStart = localHookStartTask
         let bootstrap = bootstrapTask
         let sessionMonitor = codexSessionMonitorTask
+        let hermesRecovery = hermesRecoveryTask
+        hermesRecoveryGeneration &+= 1
+        hermesRecoveryTask = nil
+        hermesRecovery?.cancel()
+        hermesHookSnapshot = []
+        hermesRecoveredTasks = []
         codexMonitorGeneration &+= 1
         codexSessionMonitorTask = nil
         codexSessionMonitorNudge = nil
@@ -745,6 +758,7 @@ public final class TaskStore {
             await serverStart?.value
             await server?.stop()
             await sessionMonitor?.value
+            await hermesRecovery?.value
             // Bootstrap may be suspended in storage or provider I/O. Terminal
             // guards after each await prevent it from publishing state or
             // creating resources, while this join proves it has actually left.
@@ -767,6 +781,7 @@ public final class TaskStore {
                   !self.shutdownRequested,
                   self.localHookServer === server else { return }
             await self.restartLocalHookServer(server)
+            self.scheduleHermesDesktopRecovery()
         }
     }
 
@@ -889,6 +904,13 @@ public final class TaskStore {
             lastLocalHookEventAt.removeValue(forKey: source)
         } else {
             lastLocalHookEventAt.removeAll()
+        }
+        if source == nil || source == "hermes" {
+            hermesRecoveryGeneration &+= 1
+            hermesRecoveryTask?.cancel()
+            hermesRecoveredTasks = []
+            publishHermesTasks()
+            scheduleHermesDesktopRecovery()
         }
     }
 
@@ -1054,7 +1076,15 @@ public final class TaskStore {
             return
         }
         let normalized = StateReconciler.normalizedSnapshot(snapshot, source: source)
-        setTasks(tasks.filter { $0.source != source } + normalized)
+        if source == "hermes" {
+            hermesHookRevision &+= 1
+            hermesHookSnapshot = normalized
+            let received = Set(normalized.map(\.id))
+            hermesRecoveredTasks.removeAll { received.contains($0.id) }
+            publishHermesTasks()
+        } else {
+            setTasks(tasks.filter { $0.source != source } + normalized)
+        }
         guard let store = sqliteStore else { return }
         do {
             try await store.insertOrReplace(tasks: normalized)
@@ -1542,6 +1572,66 @@ public final class TaskStore {
 
     // MARK: - Local agent pipeline (registry-driven)
 
+    /// Hermes emits turn starts, not streaming heartbeats. Recover a missing
+    /// running row from its live Desktop runtime after island restart; never
+    /// infer liveness or pending approvals from persisted history.
+    internal func recoverHermesDesktopSessions(
+        using probe: @Sendable () async -> [HermesDesktopRuntimeSession]?
+    ) async {
+        guard !shutdownRequested, !Task.isCancelled, !isSystemSleeping else { return }
+        let revision = hermesHookRevision
+        let generation = hermesRecoveryGeneration
+        let observations = await probe()
+        guard !shutdownRequested, !Task.isCancelled, !isSystemSleeping,
+              generation == hermesRecoveryGeneration,
+              revision == hermesHookRevision else { return }
+
+        let known = Set(hermesHookSnapshot.map(\.id))
+        let now = Date.now
+        var seen: Set<String> = []
+        hermesRecoveredTasks = (observations ?? []).prefix(LocalAgentConnector.maximumSessions).compactMap { observation in
+            guard observation.status == .working || observation.status == .starting,
+                  let id = LocalAgentEvent.validSessionId(observation.sessionId),
+                  !known.contains(id), seen.insert(id).inserted else { return nil }
+            return AgentTask(
+                id: id, source: "hermes", title: LocalAgentDescriptor.hermes.displayName,
+                status: .running, createdAt: now, updatedAt: now, taskURL: ""
+            )
+        }
+        publishHermesTasks()
+    }
+
+    private func publishHermesTasks() {
+        let known = Set(hermesHookSnapshot.map(\.id))
+        let recovered = Array(hermesRecoveredTasks.filter { !known.contains($0.id) }
+            .prefix(max(0, LocalAgentConnector.maximumSessions - hermesHookSnapshot.count)))
+        setTasks(
+            tasks.filter { $0.source != "hermes" } + hermesHookSnapshot + recovered,
+            suppressingTransitionsFor: Set(recovered.map(\.identity))
+        )
+    }
+
+    /// One bounded read at launch, wake, connection changes, or explicit
+    /// listener retry. Previews and test stores never start native probes.
+    private func scheduleHermesDesktopRecovery() {
+        guard permitsSessionMonitoring, !shutdownRequested, !isSystemSleeping else { return }
+        let preceding = hermesRecoveryTask
+        preceding?.cancel()
+        hermesRecoveryGeneration &+= 1
+        let generation = hermesRecoveryGeneration
+        hermesRecoveryTask = Task { @MainActor [weak self] in
+            await preceding?.value
+            guard let self, !self.shutdownRequested, !Task.isCancelled,
+                  generation == self.hermesRecoveryGeneration else { return }
+            await self.recoverHermesDesktopSessions {
+                await HermesDesktopRuntimeProbe().snapshot()
+            }
+            if generation == self.hermesRecoveryGeneration {
+                self.hermesRecoveryTask = nil
+            }
+        }
+    }
+
     private func startLocalHookPipeline() {
         guard !shutdownRequested else { return }
         // One generic connector per registered agent — the registry is the
@@ -1574,6 +1664,7 @@ public final class TaskStore {
             ) { [weak self] source, event in
                 await self?.ingestLocalAgentEvent(source: source, event: event)
             }
+            self.scheduleHermesDesktopRecovery()
         }
         let sources = LocalAgentRegistry.all.map(\.source).joined(separator: ", ")
         IslandLogger.store.info("Local hook pipeline started (\(sources))")
@@ -1583,12 +1674,21 @@ public final class TaskStore {
     /// its decision queue. `LocalHookServer` awaits this method before it
     /// calls `onActionRequest`, preventing a late Waiting snapshot from
     /// overwriting the Running state restored after Allow/Deny.
-    private func ingestLocalAgentEvent(
+    internal func ingestLocalAgentEvent(
         source: String,
         event: LocalAgentEvent
     ) async {
         guard !shutdownRequested else { return }
         lastLocalHookEventAt[source] = .now
+        if source == "hermes", case .ignored = event.action { return }
+        if source == "hermes" {
+            hermesHookRevision &+= 1
+            // Other actionable events replace recovery when their connector
+            // row arrives. Ignored smart approvals must not erase recovery.
+            if case .sessionEnd = event.action {
+                hermesRecoveredTasks.removeAll { $0.id == event.sessionId }
+            }
+        }
         if source == "codex", case .sessionEnd = event.action {
             let now = Date.now
             codexEndedSessions = codexEndedSessions.filter { now.timeIntervalSince($0.value) < 7_200 }
@@ -1840,7 +1940,10 @@ public final class TaskStore {
     /// the next wake; it is intentionally not detached or fire-and-forget.
     internal func handleSystemWillSleep() {
         guard !shutdownRequested else { return }
+        isSystemSleeping = true
         systemPowerGeneration &+= 1
+        hermesRecoveryGeneration &+= 1
+        hermesRecoveryTask?.cancel()
         cancelAllActionRequests()
         connectionStatus = .disconnected
 
@@ -1862,12 +1965,16 @@ public final class TaskStore {
     /// public tunnel so it cannot consume the restart budget.
     internal func handleSystemDidWake() async {
         guard !shutdownRequested else { return }
+        isSystemSleeping = false
+        let localRecoveryPowerGeneration = systemPowerGeneration
         IslandLogger.store.info("System woke — health-checking services")
 
         // Local pipeline recovery is independently idempotent and remains
         // useful for a stray wake notification even without Manus configured.
         await localHookServer?.ensureRunning()
-        guard !shutdownRequested else { return }
+        guard !shutdownRequested, !isSystemSleeping,
+              localRecoveryPowerGeneration == systemPowerGeneration else { return }
+        scheduleHermesDesktopRecovery()
 
         guard let pendingSuspension = manusSleepSuspension else { return }
         systemPowerGeneration &+= 1

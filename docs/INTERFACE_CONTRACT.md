@@ -1,11 +1,26 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-09-24 | 版本: v7.2.0
+> 最后更新: 2026-09-24 | 版本: v7.2.1
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
 
 ## Hermes 与 OpenClaw 观察型预览连接器（v7.2.0）
+
+### Hermes 桌面运行状态恢复（v7.2.1）
+
+- Hermes 的 `pre_llm_call` 在用户每轮开始时触发，不是工具执行期间的心跳。
+  岛在执行中重启时，可在启动、唤醒或手动连接重试时做一次有界实时读取。
+- `HermesDesktopRuntimeProbe` 先验证精确安装与六项原生 Hook 同意，再校验默认 profile
+  的进程登记、桌面会话租约、当前用户和进程启动身份。只访问数字 `127.0.0.1`，通过
+  Hermes 原生临时令牌调用只读 `session.active_list`，无定时轮询、对话创建或恢复。
+- TaskStore 只为缺失的 `working`/`starting` 会话恢复 Running；Idle、Waiting 与历史
+  SQLite 均不用于恢复。窄解码器丢弃标题和 preview，显示固定 Hermes 名称；不新增通知。
+  新 Hook 始终优先，读取期间到达 Hook 或发生断开、睡眠、关闭会使旧读取失效。
+  已恢复任务不会被其他会话的 Hook 快照删除；真实完成 Hook 接管其最终状态。
+  关闭时取消并等待探测退出，测试与快照实例不启动探测；每个来源仍受 128 会话上限约束。
+
+### Hook 协议与安装
 
 - 注册表增加 `hermes`（Hermes Agent `0.21.5`，commit
   `749220ef0007f8d87bd1531f1c24b0fe93816385`）与 `openclaw`（OpenClaw `2026.6.6`，

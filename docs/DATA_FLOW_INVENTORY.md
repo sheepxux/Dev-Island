@@ -68,7 +68,29 @@ actually built. It is not a claim that every optional flow is enabled.
 | Website/download | IP, time, user agent, requested page or asset | Website host/CDN; GitHub for downloads | Provider-controlled | Visit/download choice | External to the app |
 | Support email | Sender address, headers, and user-selected content | Sender/recipient mail providers | Provider/mailbox-controlled | Explicit user action | External to the app |
 
+### Hermes Desktop recovery read
+
+An exactly installed default-profile Hermes connection with all six native
+Hook consents can perform a one-shot recovery read at launch, wake, or explicit
+connection maintenance. Bounded process/lease registries locate only a verified
+same-user Hermes Desktop backend. A short-lived numeric-loopback HTTP/WebSocket
+exchange obtains its native in-memory session token and calls
+`session.active_list`; no prompt, session creation, resume or approval action is
+sent. Titles and short previews can arrive but are discarded by a narrow
+decoder. Only matching default-profile Desktop session IDs and categorical
+activity survive. Missing working/starting tasks get a fixed live label;
+idle, waiting and historical records do not become recovered running tasks.
+The read has no periodic background loop, raw-body/token logging or persistence,
+and recovery itself does not write SQLite or emit notifications. Hook updates
+remain authoritative; cancellation, shutdown and connection changes invalidate
+late results. The native WebSocket handshake can refresh Hermes' existing
+dashboard heartbeat, as its own client does.
+
 ## Source map
+
+- Hermes Desktop recovery:
+  `IslandCore/Sources/IslandCore/Connectors/Hermes/HermesDesktopRuntimeProbe.swift`
+  and the source-scoped recovery merge in `TaskStore.swift`.
 
 - Local hooks and payload bound:
   `IslandCore/Sources/IslandCore/LocalHooks/LocalHookServer.swift` and

@@ -36,7 +36,7 @@ final class LocalHookLauncherTests: XCTestCase {
         XCTAssertTrue(script.hasSuffix("exit 0\n"))
 
         // Every verified action route/event pair waits for the island; nothing else does.
-        for descriptor in LocalAgentRegistry.all where descriptor.standalonePluginRenderer == nil {
+        for descriptor in LocalAgentRegistry.all where descriptor.installsCommandHooks {
             for event in descriptor.actionHookEvents {
                 XCTAssertTrue(script.contains("\(descriptor.endpointPath)/\(event)"), "\(descriptor.source)/\(event)")
             }

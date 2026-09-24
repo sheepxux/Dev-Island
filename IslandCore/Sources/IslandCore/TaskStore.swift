@@ -874,6 +874,24 @@ public final class TaskStore {
         return snapshot
     }
 
+    /// Sources that delivered at least one Hook event to this process. It is
+    /// the only activation evidence for a vendor that loads Dev Island's
+    /// handler at its own startup and reports nothing about it afterwards
+    /// (OpenClaw); Settings hands it to `LocalAgentHookDiagnostics`.
+    public var localHookEventSources: Set<String> {
+        Set(lastLocalHookEventAt.keys)
+    }
+
+    /// Explicit install/update/disconnect operations invalidate evidence from
+    /// a previously loaded handler. Settings calls this after a successful edit.
+    public func resetLocalHookActivationEvidence(for source: String? = nil) {
+        if let source {
+            lastLocalHookEventAt.removeValue(forKey: source)
+        } else {
+            lastLocalHookEventAt.removeAll()
+        }
+    }
+
     /// Passive Codex visibility is not proof that the Hook channel reports.
     internal var liveHookReportingSources: Set<String> {
         var sources = Set(tasks.filter { $0.source != "codex" }.map(\.source))

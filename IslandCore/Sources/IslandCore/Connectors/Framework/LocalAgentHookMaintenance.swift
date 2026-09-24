@@ -158,6 +158,44 @@ public enum LocalAgentHookMaintenance {
             ))
         }
 
+        // A hook pack's owned files sit beside its config edit in the same
+        // transaction: prepared here, written and rolled back below like any
+        // standalone plugin file. An unowned or unsafe file at a pack path
+        // stops Disconnect All before the first write.
+        for descriptor in descriptors where descriptor.managedHookPackRenderer != nil {
+            let installer = LocalHooksInstaller(descriptor)
+            let configURL = configURLsBySource[descriptor.source] ?? descriptor.configURL
+            do {
+                guard try installer.hasRemovableManagedHookPack(configURL: configURL) else { continue }
+            } catch {
+                throw LocalAgentHookMaintenanceError.couldNotPrepare(source: descriptor.source)
+            }
+            for fileURL in installer.managedHookPackFileURLs(configURL: configURL) {
+                guard StandalonePluginFileEditor.pathEntryExists(at: fileURL) else { continue }
+                do {
+                    let snapshot = try StandalonePluginFileEditor.snapshot(at: fileURL)
+                    guard try StandalonePluginFileEditor.shouldRemoveManagedFile(
+                        from: snapshot.data,
+                        at: fileURL,
+                        marker: installer.managedFileMarker
+                    ) else { continue }
+                    changes.append(PreparedChange(
+                        url: fileURL,
+                        original: snapshot.data,
+                        updated: nil,
+                        permissions: snapshot.permissions,
+                        originalSnapshot: snapshot.fileSnapshot,
+                        maximumBytes: StandalonePluginFileEditor.maximumPluginBytes,
+                        sources: [descriptor.source],
+                        isStandalonePlugin: true
+                    ))
+                } catch {
+                    IslandLogger.store.error("Couldn't prepare hook pack removal for \(descriptor.source)")
+                    throw LocalAgentHookMaintenanceError.couldNotPrepare(source: descriptor.source)
+                }
+            }
+        }
+
         var written: [WrittenChange] = []
         for (index, change) in changes.enumerated() {
             let source = change.sources.first ?? "local Agent"
@@ -202,9 +240,20 @@ public enum LocalAgentHookMaintenance {
             }
         }
 
-        return LocalAgentHookRemovalResult(
-            removedSources: changes.flatMap(\.sources)
-        )
+        // Every write committed. An emptied pack directory is removed last;
+        // it holds no bytes to roll back and a non-empty one is left alone.
+        for descriptor in descriptors where descriptor.managedHookPackRenderer != nil
+            && changes.contains(where: { $0.sources.contains(descriptor.source) }) {
+            LocalHooksInstaller(descriptor).removeManagedHookPackDirectoryIfEmpty(
+                configURL: configURLsBySource[descriptor.source] ?? descriptor.configURL
+            )
+        }
+
+        var removedSources: [String] = []
+        for source in changes.flatMap(\.sources) where !removedSources.contains(source) {
+            removedSources.append(source)
+        }
+        return LocalAgentHookRemovalResult(removedSources: removedSources)
     }
 
     private struct Target {

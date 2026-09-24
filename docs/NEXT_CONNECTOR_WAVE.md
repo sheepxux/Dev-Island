@@ -1,6 +1,6 @@
 # Dev Island — Next Connector Wave
 
-Last evidence review: 2026-08-27
+Hermes/OpenClaw evidence added: 2026-09-24; earlier connector review: 2026-08-27
 
 This is an implementation order, not a stable-support claim. A connector stays
 explicitly labeled **Preview** in the README until its exact installed CLI
@@ -15,6 +15,8 @@ version passes the real acceptance gates below.
 | 3 | **GitHub Copilot CLI Preview → Stable** | Broad developer reach; the Preview now has low-frequency lifecycle/attention, an isolated personal Hook file and official logo | Pinned `@github/copilot@1.0.80`; versioned personal command Hooks; compatible lifecycle, notification, stop and error payloads | No installed/signed-in CLI; official reference publishes permission output but not the complete `permissionRequest` input schema | Real CLI acceptance; keep actions observe-only until the complete request schema is pinned |
 | 4 | **Kimi Code CLI Preview → Stable** | Strong fit for the Chinese developer market; the Preview now surfaces the real approval boundary without intercepting decisions | Pinned `@moonshot-ai/kimi-code@0.38.0` default v2 engine; eight low-frequency TOML command Hooks; syntax-validated byte-preserving install/update/uninstall; cross-format rollback; official logo | No installed/signed-in `0.38.0` CLI; native reload, timing and fallback are unproven; opt-in legacy engine is outside the Preview contract | Real default-engine install/login, permission request/result, failure, interrupt, reload, jump-back and human UI acceptance |
 | 5 | **OpenCode Preview → Stable** | Broad developer reach; fixture work now proves a privacy-minimal observation path and lifecycle-safe complete-file plugin ownership | Pinned OpenCode / `@opencode-ai/plugin` `1.18.23` at commit `13c2759…`; seven low-frequency events; global plugin directory | No installed/signed-in CLI; plugin discovery/reload, event timing and native fallback remain unproven; mutable `permission.ask` is deliberately unused | Real CLI install/login and lifecycle/permission acceptance; keep actions observe-only |
+| 6 | **Hermes Agent Preview → Stable** | Default-profile lifecycle and human approval attention now have a passive integration and byte-preserving YAML maintenance | Pinned `0.21.5` at `749220ef…`; six command events; exact Yams `6.2.2` validation | First-use consent, configuration reload, event timing and native approval fallback have no real-session evidence; full stdin can exceed the listener body limit | Real interactive consent, lifecycle/approval/outcome, disconnect/restart, jump-back and human UI acceptance; keep approvals in Hermes |
+| 7 | **OpenClaw Preview → Stable** | Managed Gateway Hook pack now observes conversation activity and explicit message-delivery outcomes | Pinned `2026.6.6` at `8c802aa…`; six internal events; strict JSON entry plus owned `HOOK.md`/`handler.js` | Gateway discovery/restart and real conversation delivery remain unverified; delivery success cannot establish complete-turn success; ordinary-key heartbeat cannot be fully distinguished | Real Gateway restart, multi-session activity/delivery/stop/reset and disconnect acceptance; no island approvals or exact-session jump claim |
 
 The order intentionally favors depth and safe maintenance over a large badge
 count. Qwen has a documented Preview action path; Copilot may reach island
@@ -22,6 +24,10 @@ actions only after its complete request payload is published and verified.
 Kimi and OpenCode have earned fixture-verified lifecycle/attention Previews
 and now need real CLI acceptance. OpenCode's standalone plugin architecture is
 implemented, but the real global plugin directory remains untouched.
+Hermes and OpenClaw extend the Preview list without changing these gates.
+Neither receives a stable-support claim from fixture results or configuration
+presence. Hermes owns its first-use consent; OpenClaw requires a user-run
+`openclaw gateway restart --safe` before the Gateway loads the pack.
 
 ## Evidence pinned for this review
 
@@ -43,6 +49,16 @@ implemented, but the real global plugin directory remains untouched.
   Dev Island boundary is recorded in
   [`opencode-plugin-notes.md`](opencode-plugin-notes.md).
 
+- Hermes Agent `0.21.5` source at
+  [`749220ef0007f8d87bd1531f1c24b0fe93816385`](https://github.com/NousResearch/hermes-agent/tree/749220ef0007f8d87bd1531f1c24b0fe93816385),
+  including lifecycle/approval hooks and first-use consent. Scope and remaining
+  acceptance are recorded in [`hermes-hooks-notes.md`](hermes-hooks-notes.md).
+- OpenClaw `2026.6.6` source at
+  [`8c802aa683510c7f7503597b54c3021733245e59`](https://github.com/openclaw/openclaw/tree/8c802aa683510c7f7503597b54c3021733245e59),
+  including internal Hook types, loader and Gateway restart documentation.
+  Scope and remaining acceptance are recorded in
+  [`openclaw-hooks-notes.md`](openclaw-hooks-notes.md).
+
 These references prove an integration surface exists. They do not prove Dev
 Island compatibility, installed-version behavior, or successful real use.
 
@@ -63,10 +79,13 @@ Island compatibility, installed-version behavior, or successful real use.
 
 ## Current machine constraint
 
-At review time only Claude Code (`2.1.197`) was available as a local CLI.
+At the August 27 review only Claude Code (`2.1.197`) was available as a local CLI.
 Gemini, Qwen, Kimi, OpenCode, Copilot, Amp, Kiro and Trae commands were not
 installed. Dev Island did not install, authenticate, launch or edit any of
 them during this review—including the real
 `~/.config/opencode/plugins/` directory. Therefore all new-connector work
 remains fixture-level until the owner chooses a real CLI acceptance
 environment.
+The September 24 Hermes/OpenClaw work uses isolated configuration and loopback
+fixtures. It does not include a real authenticated Hermes session or a live
+OpenClaw Gateway acceptance run.

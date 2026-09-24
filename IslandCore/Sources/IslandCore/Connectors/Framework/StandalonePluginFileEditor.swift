@@ -88,6 +88,25 @@ enum StandalonePluginFileEditor {
         return containsMarker(data, marker: marker)
     }
 
+    /// Throws unless the path is absent or holds a marked file Dev Island may
+    /// replace. Multi-file surfaces call it for every path before writing
+    /// the first one.
+    static func requireAvailable(at url: URL, marker: String) throws {
+        guard let current = try ManagedConfigFile.snapshotIfExists(
+            at: url,
+            maximumBytes: maximumPluginBytes
+        ) else { return }
+        guard containsMarker(current.data, marker: marker) else {
+            throw EditError.occupied(url)
+        }
+    }
+
+    static func requireValidGeneratedFile(_ expected: Data, marker: String) throws {
+        guard expectedContainsMarker(expected, marker: marker), expected.count <= maximumPluginBytes else {
+            throw EditError.invalidGeneratedPlugin
+        }
+    }
+
     static func install(
         at url: URL,
         expected: Data,

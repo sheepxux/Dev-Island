@@ -3,7 +3,7 @@
 > Engineering-verified draft for owner and legal review. This file is not a
 > substitute for legal advice and has not been published as a new policy.
 
-Last updated: September 6, 2026
+Last updated: September 24, 2026
 
 Dev Island is a local-first macOS application. The Dev Island maintainers do
 not operate an account system, advertising network, product-analytics service,
@@ -36,7 +36,8 @@ Dev Island may process:
   you explicitly copy or save a diagnostic summary.
 
 Local Claude Code, Codex, Cursor, preview Gemini CLI, preview Qwen Code,
-preview GitHub Copilot CLI, and preview Kimi Code CLI hooks send data only to Dev Island's loopback
+preview GitHub Copilot CLI, preview Kimi Code CLI, and preview Hermes Agent
+hooks send data only to Dev Island's loopback
 server at `127.0.0.1`. These CLIs may supply the Hook command with a complete
 forward-extensible event payload, which may momentarily include a prompt,
 response, transcript path, notification title/message, tool input, permission
@@ -48,6 +49,12 @@ Kimi Preview likewise discards prompt, tool input, permission display/result
 text, and error messages; only an allowlisted error category and fixed approval
 copy can enter normalized state. Kimi's native UI remains the only approval
 surface.
+Hermes Preview uses the shared command launcher, so its original stdin body
+can transiently include prompts, conversation history, tool inputs and
+approval commands on loopback. Only event name, session ID, cwd and categorical
+completion/failure/interruption/approval-surface fields are decoded into
+normalized state; content is not retained or logged. Approval stays in Hermes,
+and automatic smart-approval events do not create human attention.
 Before accepting any state-changing local Hook request, Dev Island requires a
 fixed browser-preflight marker and a separate 256-bit random authorization
 value that rotates whenever the listener starts or retries. The value is kept
@@ -66,6 +73,19 @@ and bounded terminal/tmux headers. It does not send titles, prompts, messages,
 tool arguments, permission metadata, or raw errors. Its one-second request is
 not awaited and failure is ignored. Dev Island does not modify OpenCode's
 `permission.ask` output; OpenCode remains the only approval surface.
+The preview OpenClaw Hook pack filters inside the Gateway before loopback
+transit. It sends only schema version, one of six event categories, session
+key and optional session ID, agent ID, channel ID, cwd and delivery-success
+Boolean. A session key may itself contain provider or conversation identifiers;
+it becomes the normalized task identity and may enter local task history.
+Message text, sender/recipient fields, sender metadata, configuration,
+bootstrap files and raw errors are excluded. Known cron, hook, subagent and
+explicit heartbeat session keys are filtered, but a heartbeat using an ordinary
+conversation key cannot be distinguished. Delivery is unawaited, ordered per
+session, capped at 64 pending events and aborted after one second per HTTP
+request. OpenClaw approval decisions and reply arrays are never modified.
+The Hook pack reads the same bounded private authorization Header file; no
+credential is embedded in its source or OpenClaw configuration.
 When an exact Codex configuration is present, Dev Island may start a
 short-lived OpenAI-signed Codex App Server process solely to call `hooks/list`.
 The bounded response can momentarily include metadata for unrelated Hooks, but
@@ -127,7 +147,7 @@ real Agent session is ready.
 
 Enabling, updating, or removing a local Agent integration is always an
 explicit action. Dev Island reads at most 4 MiB from a structured Agent
-configuration file (and at most 256 KiB from its owned OpenCode plugin), edits
+configuration file (and at most 256 KiB per owned plugin or Hook-pack file), edits
 only its managed Hook entries, and does not upload the file. Mutating paths
 reject target symbolic links, hard links, non-regular files, wrong ownership,
 unsafe writable or dangling parent directories, and content drift detected
@@ -138,7 +158,7 @@ existing file permissions. A bounded read-only marker check may recognize an
 unsafe legacy linked file so Settings can request review, but Dev Island does
 not trust or modify that file.
 Settings and Welcome perform the bounded configuration scans and explicit
-enable/update/disable writes in an on-device background worker so JSON/TOML
+enable/update/disable writes in an on-device background worker so JSON/TOML/YAML
 parsing and file/directory synchronization do not block the interface. Only a
 low-cardinality installed/configured/update-required/absent result, target
 success/failure classification, or fixed error message returns to the main
@@ -206,7 +226,7 @@ snapshot.
 
 Dev Island does not upload local hook payloads to the Dev Island maintainers.
 You can remove one integration or use **Settings → Agent Connections →
-Disconnect All…**. Both paths remove only Dev Island command handlers. User
+Disconnect All…**. Both paths remove only Dev Island-managed Hook entries and owned plugin/pack files. User
 settings and unrelated Hooks remain in their original configuration files;
 the all-Agent action prepares every edit before writing and rolls back an
 incomplete operation without overwriting a concurrent external edit.
@@ -218,6 +238,21 @@ For OpenCode Preview, Dev Island owns only the complete marked
 links, directories/devices and files over 256 KiB are not overwritten or
 removed. A managed file uses mode `0600` and participates in the same rollback
 boundary without replacing an externally recreated path.
+For Hermes Preview, Dev Island validates the default `~/.hermes/config.yaml`
+with exactly pinned Yams 6.2.2 and changes only explicit managed blocks,
+preserving unrelated bytes. Unsupported YAML structures, malformed input,
+duplicate keys and edited managed blocks fail closed. Dev Island never writes
+Hermes' Hook allowlist or `hooks_auto_accept`; Hermes owns first-use consent.
+Restart Hermes after disconnecting to unload callbacks already held in memory.
+For OpenClaw Preview, Dev Island owns only marked `HOOK.md` and `handler.js`
+files in `~/.openclaw/hooks/dev-island/` and the
+`hooks.internal.entries.dev-island.enabled` key in `~/.openclaw/openclaw.json`.
+Strict JSON editing preserves unrelated settings, including added options on
+the same Hook entry, and refuses JSON5 or duplicate keys. Installation also
+refuses an explicitly disabled global Hook setting. Pack files use mode `0600`; newly created pack
+directories use `0700`. File changes share the existing prepare/compare/rollback
+boundary. Dev Island does not automatically restart the Gateway; the user must
+reload it to apply installation, updates or removal of already loaded code.
 
 ## 2. Manus connector
 
@@ -601,7 +636,7 @@ data flow before the corresponding feature ships. Questions can be sent to
 > 这是经过工程实现核对的草案，仍需产品负责人及法律专业人士审阅；目前尚未作为
 > 新版线上政策发布，也不构成法律意见。
 
-最后更新：2026 年 9 月 6 日
+最后更新：2026 年 9 月 24 日
 
 Dev Island 是一款本地优先的 macOS 应用。维护者没有为 App 运行账号系统、广告
 网络、产品分析服务或由开发者控制的崩溃上报服务。但当用户主动启用某些功能时，
@@ -618,7 +653,8 @@ Dev Island 可能处理 Agent/会话标识、任务标题、状态、阶段、�
 数据库汇总得出。这些数字都不包含会话、项目或工具名称，**清除历史记录**会一并重置。
 
 Claude Code、Codex、Cursor、预览版 Gemini CLI、预览版 Qwen Code、预览版 GitHub
-Copilot CLI 与预览版 Kimi Code CLI 的本地 Hook 只访问 `127.0.0.1`。这些 CLI 可能把完整且可扩展的事件载荷
+Copilot CLI、预览版 Kimi Code CLI 与预览版 Hermes Agent 的本地 Hook 只访问
+`127.0.0.1`。这些 CLI 可能把完整且可扩展的事件载荷
 交给 Hook 命令，其中可能短暂包含 Prompt、回复、transcript 路径、通知标题/正文、
 工具输入、权限建议、错误 message/stack 或未来字段；Dev Island 只提取所需的标准化
 任务字段，不记录或持久化原始正文。Copilot Preview 还会丢弃厂商生成的通知正文，
@@ -645,6 +681,20 @@ schema 版本、七类事件之一、会话 ID、cwd、`busy` / `idle` / `retry`
 有限的终端/tmux Header；标题、Prompt、消息、工具参数、权限 metadata 与原始错误不会
 进入传输。请求不会被 await，并在一秒后 abort，失败会被忽略。Dev Island 不修改
 OpenCode 的 `permission.ask` output，审批始终回 OpenCode 完成。
+
+Hermes Preview 使用共用命令启动器，原始 stdin 可能在本机回环传输时短暂包含 Prompt、
+会话历史、工具输入与审批命令。解码器只提取事件名、会话 ID、cwd，以及完成、失败、
+中断与审批界面类别字段；正文不被保留或记录。审批始终留在 Hermes，自动 smart 审批
+事件不会制造人工注意力。
+
+OpenClaw 预览 Hook 包先在 Gateway 内过滤再发送，只传输 schema 版本、六类事件之一、
+session key，以及可选的会话 ID、Agent ID、channel ID、cwd 与投递成功布尔值。
+session key 本身可能含提供方或对话标识，并会作为标准化任务身份进入本地任务历史。
+消息正文、收发方字段、发送者 metadata、配置、bootstrap 文件与原始错误均不发送。
+已知 cron、hook、subagent 与显式 heartbeat key 会被过滤，但无法识别复用普通对话
+key 的 heartbeat。发送不被等待，按会话保持顺序，最多排队 64 个事件，每个 HTTP
+请求在一秒后中止；不会修改 OpenClaw 的审批结果或 reply array。Hook 包读取同一个
+有界的私有授权 Header 文件，凭据不会写进源码或 OpenClaw 配置。
 
 当 Codex 的精确配置存在时，Dev Island 可能短暂启动由 OpenAI 签名的 Codex App
 Server，仅调用 `hooks/list` 检查自身 Hook 是否已启用并受信任。有界响应可能瞬时包含
@@ -689,8 +739,8 @@ SQLite 或任务。底层 framework 日志被关闭，终端只输出五行固�
 夹具通过不代表生产 App 已监听，也不代表真实 Agent 会话已经可用。
 
 Settings 与 Welcome 会在本机后台 worker 中执行这些有界配置扫描，以及用户明确触发的启用、更新和停用，
-因此 JSON/TOML 解析与文件/目录同步不会阻塞界面。主线程只接收低基数的已安装/需更新/未安装
-状态、等待 vendor trust 的已配置状态、目标成功/失败分类或固定错误文案；配置字节、路径、parser
+因此 JSON/TOML/YAML 解析与文件/目录同步不会阻塞界面。主线程只接收低基数的已安装/需更新/未安装
+状态、等待厂商同意或重载激活的已配置状态、目标成功/失败分类或固定错误文案；配置字节、路径、parser
 错误和无关 Hook 内容都不会返回。
 操作 ID 与进度状态只存在于内存中，不会新增网络或持久化目的地。
 Settings 会在页面切换层之上保留一个仅内存的 mutation owner，因此即使离开并重新打开
@@ -729,7 +779,7 @@ Dev Island 只会通过属于当前用户的 no-follow descriptor，从该会话
 
 本地 Hook 原始载荷不会上传给 Dev Island 维护者。
 用户可以逐个移除连接器，也可以使用 **设置 → Agent Connections → Disconnect
-All…**。两种方式都只删除 Dev Island 的 command handler，用户设置和其他 Hook
+All…**。两种方式都只删除 Dev Island 受管 Hook 条目及归属明确的插件/包文件，用户设置和其他 Hook
 继续保留；全局操作会在写入前准备全部编辑，中途失败时回滚，且不会覆盖同时发生的
 外部配置修改。对于 Kimi Code 共用的 TOML 文件，Dev Island 会校验完整语法但不会
 重新序列化用户设置，只编辑显式受管区块，其余字节保持不变。
@@ -737,6 +787,18 @@ All…**。两种方式都只删除 Dev Island 的 command handler，用户设�
 `~/.config/opencode/plugins/dev-island.js` 文件；不会覆盖或删除未归属冲突、符号链接、
 目录/device 或超过 256 KiB 的文件。受管文件权限为 `0600`，并参与同一回滚边界，
 但不会覆盖操作期间由外部重建的路径。
+Hermes Preview 仅维护默认的 `~/.hermes/config.yaml`，使用精确固定的 Yams 6.2.2
+校验后只修改显式受管区块，其余字节保留；不支持的 YAML 结构、损坏语法、重复键或
+被修改的受管区块均失败关闭。Dev Island 不写 Hermes 的 Hook allowlist 或
+`hooks_auto_accept`，首次同意由 Hermes 自己处理；断开后需重启 Hermes，卸载已经留在
+内存中的 callback。
+OpenClaw Preview 仅拥有 `~/.openclaw/hooks/dev-island/` 下带 marker 的 `HOOK.md`
+和 `handler.js`，以及 `~/.openclaw/openclaw.json` 中
+`hooks.internal.entries.dev-island.enabled` 键。编辑器严格接受 JSON，保留无关设置及
+同一条目上用户添加的选项，拒绝 JSON5 与重复键；安装还会拒绝已明确关闭的全局 Hook
+开关。每个受管文件最多 256 KiB、权限为 `0600`，新建包目录使用 `0700`；文件修改参与
+同一准备、比较和回滚边界。Dev Island 不自动重启 Gateway，用户须自行重载才能让安装、
+更新或移除的代码在已运行的 Gateway 中生效。
 
 ## 2. Manus 连接器
 

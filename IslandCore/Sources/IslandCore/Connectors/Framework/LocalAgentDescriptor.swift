@@ -69,6 +69,19 @@ public struct LocalAgentDescriptor: Sendable {
     /// integration surface is a plugin module rather than JSON/TOML command
     /// hooks. Only valid with `.standaloneJavaScriptPlugin`.
     public let standalonePluginRenderer: (@Sendable (Int) -> Data)?
+    /// Render the complete owned files of a vendor-discovered hook pack
+    /// directory (OpenClaw's `HOOK.md` + `handler.js`). Only valid with
+    /// `.managedHookPack`.
+    public let managedHookPackRenderer: (@Sendable (Int) -> ManagedHookPack)?
+    /// Render the vendor config line for one event when the generic launcher
+    /// line (`LocalHooksInstaller.hookCommand(for:port:)`) cannot be used
+    /// verbatim. Hermes Agent, for example, runs the line through
+    /// `os.path.expanduser` + POSIX `shlex` with `shell=False`, so it needs an
+    /// explicit fixed shell argv for the quoted HOME expansion. The rendered line
+    /// is a contract constant the vendor's consent allowlist keys on; a
+    /// renderer must never let it vary between Dev Island versions. `nil`
+    /// keeps the generic line, so the other connectors are untouched.
+    public let hookCommandRenderer: (@Sendable (_ event: String, _ port: Int) -> String)?
 
     public init(
         source: String,
@@ -88,6 +101,8 @@ public struct LocalAgentDescriptor: Sendable {
         decodeActionRequest: (@Sendable (Data) -> AgentActionRequest?)? = nil,
         encodeActionResponse: (@Sendable (AgentActionResponse?) -> String)? = nil,
         standalonePluginRenderer: (@Sendable (Int) -> Data)? = nil,
+        managedHookPackRenderer: (@Sendable (Int) -> ManagedHookPack)? = nil,
+        hookCommandRenderer: (@Sendable (_ event: String, _ port: Int) -> String)? = nil,
         decodeEvent: @escaping @Sendable (Data) -> LocalAgentEvent?
     ) {
         // The source key travels into shell command strings (hook curl
@@ -122,17 +137,41 @@ public struct LocalAgentDescriptor: Sendable {
         switch hookEntryStyle {
         case .standaloneJavaScriptPlugin:
             precondition(
-                standalonePluginRenderer != nil,
-                "Standalone plugin descriptors require a renderer"
+                standalonePluginRenderer != nil && managedHookPackRenderer == nil,
+                "Standalone plugin descriptors require exactly a plugin renderer"
+            )
+        case .managedHookPack:
+            precondition(
+                managedHookPackRenderer != nil && standalonePluginRenderer == nil,
+                "Hook pack descriptors require exactly a pack renderer"
             )
         default:
             precondition(
-                standalonePluginRenderer == nil,
-                "Command-hook descriptors cannot carry a plugin renderer"
+                standalonePluginRenderer == nil && managedHookPackRenderer == nil,
+                "Command-hook descriptors cannot carry a file renderer"
             )
         }
         self.standalonePluginRenderer = standalonePluginRenderer
+        self.managedHookPackRenderer = managedHookPackRenderer
+        precondition(
+            (standalonePluginRenderer == nil && managedHookPackRenderer == nil) || hookCommandRenderer == nil,
+            "A plugin descriptor has no command line to render"
+        )
+        self.hookCommandRenderer = hookCommandRenderer
         self.decodeEvent = decodeEvent
+    }
+
+    /// Whether this agent is configured through command lines that point at
+    /// the managed launcher. File-owned surfaces (a standalone plugin, a hook
+    /// pack) have no command line, so the launcher template and the tests
+    /// that enumerate vendor commands skip them.
+    public var installsCommandHooks: Bool {
+        switch hookEntryStyle {
+        case .nestedWithEmptyMatcher, .nested, .flatVersioned, .tomlArrayOfTables, .yamlEventLists:
+            return true
+        case .standaloneJavaScriptPlugin, .managedHookPack:
+            return false
+        }
     }
 
     /// Local HTTP endpoint the hook command posts to.
@@ -204,8 +243,60 @@ public enum HookEntryStyle: Sendable {
     /// The installer validates the complete TOML document and edits only
     /// explicitly delimited Dev Island blocks, preserving every other byte.
     case tomlArrayOfTables
+    /// Hermes Agent `~/.hermes/config.yaml`: a top-level `hooks:` mapping of
+    /// event name → block sequence of `{command, timeout}` items. The
+    /// installer validates the complete YAML document, merges Dev Island's items into the user's mapping (a second
+    /// `hooks:` key would silently shadow theirs under `safe_load`) and leaves
+    /// every byte outside its own items untouched.
+    case yamlEventLists
     /// A dedicated dependency-free JavaScript module loaded directly from a
     /// vendor's global plugin directory. Dev Island owns the complete file;
     /// an unrelated file at the same path is never overwritten or removed.
     case standaloneJavaScriptPlugin
+    /// OpenClaw's managed internal hook pack: a directory
+    /// `<config dir>/hooks/<name>/` holding an owned `HOOK.md` manifest and
+    /// an owned `handler.js`, switched on by exactly one strict-JSON key
+    /// (`hooks.internal.entries.<name>.enabled`) in the config file beside
+    /// it. Each file follows the standalone-plugin ownership rules; the JSON
+    /// edit preserves every other key and never writes
+    /// `hooks.internal.enabled`, which would load every discovered hook.
+    case managedHookPack
+}
+
+/// The complete owned contents of a `.managedHookPack` directory, rendered
+/// for one listener port. Files are written in order and removed together.
+public struct ManagedHookPack: Sendable {
+    /// One owned file inside the pack directory.
+    public struct File: Sendable {
+        public let name: String
+        public let data: Data
+
+        public init(name: String, data: Data) {
+            precondition(ManagedHookPack.isSafeComponent(name), "Hook pack filenames must be single safe path components")
+            self.name = name
+            self.data = data
+        }
+    }
+
+    /// Directory name under the vendor's hooks root; also the hook's name in
+    /// the vendor config.
+    public let directoryName: String
+    public let files: [File]
+
+    public init(directoryName: String, files: [File]) {
+        precondition(Self.isSafeComponent(directoryName), "Hook pack directory must be a single safe path component")
+        precondition(!files.isEmpty && Set(files.map(\.name)).count == files.count, "Hook pack files must be nonempty and unique")
+        self.directoryName = directoryName
+        self.files = files
+    }
+
+    private static func isSafeComponent(_ value: String) -> Bool {
+        guard !value.isEmpty && value != "." && value != ".." else { return false }
+        return value.utf8.allSatisfy {
+            switch $0 {
+            case 45, 46, 48...57, 65...90, 95, 97...122: return true
+            default: return false
+            }
+        }
+    }
 }

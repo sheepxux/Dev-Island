@@ -602,3 +602,23 @@
 "Answer on the island: Allow once, or Deny." = "在岛上作答：仅允许一次，或拒绝。";
 "Choose an option on the island and submit." = "在岛上选一个选项并提交。";
 "Example · showing on your island" = "示例 · 正显示在你的岛上";
+
+// Preview connector setup and capability boundaries
+"Preview · connect to receive task activity" = "预览版 · 连接后接收任务活动";
+"Preview configured · finish setup in the Agent" = "预览版已配置 · 请在 Agent 中完成接入";
+"Preview setup needs an update" = "预览版连接需要更新";
+"Preview configured · real CLI verification pending" = "预览版已配置 · 尚待真实 CLI 验证";
+"Start a new Hermes session and review its request to run Dev Island hooks. Approvals stay in Hermes." = "启动新的 Hermes 会话，并审阅它运行 Dev Island Hook 的请求。审批仍在 Hermes 中完成。";
+"Restart the OpenClaw Gateway to load this connection, then start a session. This preview only reports activity." = "重启 OpenClaw Gateway 以加载此连接，然后启动会话。此预览版仅汇报活动。";
+"These connectors are awaiting real CLI verification. Review their capabilities before connecting. They are not included in your setup count." = "这些连接器尚待真实 CLI 验证，请先了解其能力再连接。它们不计入已配置数量。";
+"Preview · approval behavior awaits real CLI verification" = "预览版 · 审批行为尚待真实 CLI 验证";
+"Preview session lifecycle from the OpenClaw Gateway" = "预览 OpenClaw Gateway 的会话活动";
+"Needs approval" = "需要审批";
+"Interrupted" = "已中断";
+"Turn failed" = "本轮执行失败";
+"Approval needed in Hermes Agent" = "请在 Hermes Agent 中完成审批";
+"Message sent" = "消息已发送";
+"Delivery failed" = "消息发送失败";
+"Stopped" = "已停止";
+"Restart the OpenClaw Gateway to unload its previously loaded Dev Island connection." = "请重启 OpenClaw Gateway，以卸载此前已加载的 Dev Island 连接。";
+"Preview configured · review hooks in Hermes" = "预览版已配置 · 请在 Hermes 中审阅 Hook";

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Installs / removes the Dev Island hook entries for any registered local
@@ -60,7 +61,10 @@ public struct LocalHooksInstaller: Sendable {
     /// vary, and all three are stable contract constants; everything the
     /// listener needs at runtime lives in the launcher.
     public func hookCommand(for event: String, port: Int = Self.defaultPort) -> String {
-        "\(LocalHookLauncher.shellPath) --route \(descriptor.endpointPath) --event \(event) --port \(port) || true"
+        if let renderer = descriptor.hookCommandRenderer {
+            return renderer(event, port)
+        }
+        return "\(LocalHookLauncher.shellPath) --route \(descriptor.endpointPath) --event \(event) --port \(port) || true"
     }
 
     /// Curl reads the random credential from a private header file. The value
@@ -76,13 +80,30 @@ public struct LocalHooksInstaller: Sendable {
             return StandalonePluginFileEditor.isInstalled(
                 at: url,
                 expected: standalonePluginData(),
-                marker: standalonePluginMarker
+                marker: managedFileMarker
             )
+        }
+        if case .managedHookPack = descriptor.hookEntryStyle {
+            let pack = managedHookPack()
+            return managedHookPackFiles(pack, configURL: url).allSatisfy { file in
+                StandalonePluginFileEditor.isInstalled(
+                    at: file.url,
+                    expected: file.data,
+                    marker: managedFileMarker
+                )
+            } && HookPackConfigEditor.isInstalled(at: url, hookName: pack.directoryName)
         }
         if case .tomlArrayOfTables = descriptor.hookEntryStyle {
             return TomlHookConfigEditor.isInstalled(
                 at: url,
                 definitions: tomlDefinitions(),
+                marker: descriptor.endpointPath
+            )
+        }
+        if case .yamlEventLists = descriptor.hookEntryStyle {
+            return YamlHookConfigEditor.isInstalled(
+                at: url,
+                definitions: yamlDefinitions(),
                 marker: descriptor.endpointPath
             )
         }
@@ -130,11 +151,26 @@ public struct LocalHooksInstaller: Sendable {
         if case .standaloneJavaScriptPlugin = descriptor.hookEntryStyle {
             return StandalonePluginFileEditor.containsManagedEntries(
                 at: url,
-                marker: standalonePluginMarker
+                marker: managedFileMarker
             )
+        }
+        if case .managedHookPack = descriptor.hookEntryStyle {
+            let pack = managedHookPack()
+            return managedHookPackFiles(pack, configURL: url).contains { file in
+                StandalonePluginFileEditor.containsManagedEntries(
+                    at: file.url,
+                    marker: managedFileMarker
+                )
+            }
         }
         if case .tomlArrayOfTables = descriptor.hookEntryStyle {
             return TomlHookConfigEditor.containsManagedEntries(
+                at: url,
+                marker: descriptor.endpointPath
+            )
+        }
+        if case .yamlEventLists = descriptor.hookEntryStyle {
+            return YamlHookConfigEditor.containsManagedEntries(
                 at: url,
                 marker: descriptor.endpointPath
             )
@@ -154,14 +190,26 @@ public struct LocalHooksInstaller: Sendable {
             try StandalonePluginFileEditor.install(
                 at: url,
                 expected: standalonePluginData(port: port),
-                marker: standalonePluginMarker
+                marker: managedFileMarker
             )
+            return
+        }
+        if case .managedHookPack = descriptor.hookEntryStyle {
+            try installManagedHookPack(configURL: url, port: port)
             return
         }
         if case .tomlArrayOfTables = descriptor.hookEntryStyle {
             try TomlHookConfigEditor.install(
                 at: url,
                 definitions: tomlDefinitions(port: port),
+                marker: descriptor.endpointPath
+            )
+            return
+        }
+        if case .yamlEventLists = descriptor.hookEntryStyle {
+            try YamlHookConfigEditor.install(
+                at: url,
+                definitions: yamlDefinitions(port: port),
                 marker: descriptor.endpointPath
             )
             return
@@ -188,10 +236,19 @@ public struct LocalHooksInstaller: Sendable {
         if case .standaloneJavaScriptPlugin = descriptor.hookEntryStyle {
             try StandalonePluginFileEditor.uninstall(
                 at: url,
-                marker: standalonePluginMarker
+                marker: managedFileMarker
+            )
+        } else if case .managedHookPack = descriptor.hookEntryStyle {
+            // Reuse the preflight/rollback transaction even for one connector.
+            // A same-named foreign hook never establishes ownership.
+            try LocalAgentHookMaintenance.removeAllManagedHooks(
+                descriptors: [descriptor],
+                configURLsBySource: [descriptor.source: url]
             )
         } else if case .tomlArrayOfTables = descriptor.hookEntryStyle {
             try TomlHookConfigEditor.uninstall(at: url, marker: descriptor.endpointPath)
+        } else if case .yamlEventLists = descriptor.hookEntryStyle {
+            try YamlHookConfigEditor.uninstall(at: url, marker: descriptor.endpointPath)
         } else {
             try HookConfigEditor.uninstall(at: url, marker: descriptor.endpointPath)
         }
@@ -208,11 +265,28 @@ public struct LocalHooksInstaller: Sendable {
             return try StandalonePluginFileEditor.shouldRemoveManagedFile(
                 from: data,
                 at: url,
-                marker: standalonePluginMarker
+                marker: managedFileMarker
             ) ? .removeFile : .unchanged
+        }
+        if case .managedHookPack = descriptor.hookEntryStyle {
+            // Only the config edit is prepared here; the owned pack files
+            // join the same transaction through `managedHookPackFileURLs`.
+            guard try hasRemovableManagedHookPack(configURL: url) else { return .unchanged }
+            return try HookPackConfigEditor.preparedUninstall(
+                from: data,
+                at: url,
+                hookName: managedHookPack().directoryName
+            ).map(PreparedHookUninstall.replace) ?? .unchanged
         }
         if case .tomlArrayOfTables = descriptor.hookEntryStyle {
             return try TomlHookConfigEditor.preparedUninstall(
+                from: data,
+                at: url,
+                marker: descriptor.endpointPath
+            ).map(PreparedHookUninstall.replace) ?? .unchanged
+        }
+        if case .yamlEventLists = descriptor.hookEntryStyle {
+            return try YamlHookConfigEditor.preparedUninstall(
                 from: data,
                 at: url,
                 marker: descriptor.endpointPath
@@ -253,8 +327,12 @@ public struct LocalHooksInstaller: Sendable {
             return ["command": command]
         case .tomlArrayOfTables:
             preconditionFailure("TOML Hooks are rendered by TomlHookConfigEditor")
+        case .yamlEventLists:
+            preconditionFailure("YAML Hooks are rendered by YamlHookConfigEditor")
         case .standaloneJavaScriptPlugin:
             preconditionFailure("Standalone plugins are rendered by their descriptor")
+        case .managedHookPack:
+            preconditionFailure("Hook packs are rendered by their descriptor")
         }
     }
 
@@ -269,7 +347,21 @@ public struct LocalHooksInstaller: Sendable {
         }
     }
 
-    private var standalonePluginMarker: String {
+    /// Hermes clamps `timeout` to 1…300 s and defaults to 60; five seconds
+    /// comfortably covers the launcher's two-second passive curl.
+    private func yamlDefinitions(port: Int = Self.defaultPort) -> [YamlHookDefinition] {
+        descriptor.hookEvents.map { event in
+            YamlHookDefinition(
+                event: event,
+                command: hookCommand(for: event, port: port),
+                timeout: 5
+            )
+        }
+    }
+
+    /// Ownership marker every file-owned surface (standalone plugin, hook
+    /// pack file) must carry before Dev Island will replace or remove it.
+    var managedFileMarker: String {
         "Dev Island managed local plugin: \(descriptor.source)"
     }
 
@@ -278,6 +370,156 @@ public struct LocalHooksInstaller: Sendable {
             preconditionFailure("Standalone plugin renderer is missing")
         }
         return renderer(port)
+    }
+
+    // MARK: - Managed hook pack
+
+    /// The pack directory lives beside the config file that enables it:
+    /// `<config dir>/hooks/<name>/`. Deriving it from the config URL keeps
+    /// one injection point for production and temporary-directory tests.
+    func managedHookPackDirectoryURL(configURL: URL? = nil) -> URL {
+        managedHookPackDirectory(
+            for: managedHookPack(),
+            configURL: configURL ?? descriptor.configURL
+        )
+    }
+
+    /// Owned pack files in write order, for Disconnect All's cross-file
+    /// transaction.
+    func managedHookPackFileURLs(configURL: URL? = nil) -> [URL] {
+        managedHookPackFiles(
+            managedHookPack(),
+            configURL: configURL ?? descriptor.configURL
+        ).map(\.url)
+    }
+
+    /// `rmdir` removes only an empty directory and never follows a link, so
+    /// anything the user put inside the pack directory survives.
+    func removeManagedHookPackDirectoryIfEmpty(configURL: URL? = nil) {
+        let directory = managedHookPackDirectoryURL(configURL: configURL)
+        _ = directory.path.withCString { path in rmdir(path) }
+    }
+
+    /// A matching config name alone is not ownership. At least one marked
+    /// file must remain, and every other existing pack file must be ours.
+    /// Reject mixed ownership before changing either config or pack bytes.
+    func hasRemovableManagedHookPack(configURL: URL) throws -> Bool {
+        let files = managedHookPackFileURLs(configURL: configURL)
+        guard files.contains(where: {
+            StandalonePluginFileEditor.containsManagedEntries(at: $0, marker: managedFileMarker)
+        }) else { return false }
+        for url in files {
+            try StandalonePluginFileEditor.requireAvailable(at: url, marker: managedFileMarker)
+        }
+        return true
+    }
+
+    func installManagedHookPack(
+        configURL: URL,
+        port: Int,
+        beforeWrite: ((_ url: URL, _ index: Int) throws -> Void)? = nil
+    ) throws {
+        let pack = managedHookPack(port: port)
+        // The config is validated before any pack file exists, so a
+        // non-strict config stops the install with nothing to clean up.
+        let original = try ManagedConfigFile.snapshotIfExists(at: configURL)
+        let ownsPack = try hasRemovableManagedHookPack(configURL: configURL)
+        let directory = managedHookPackDirectory(for: pack, configURL: configURL)
+        if !ownsPack {
+            if HookPackConfigEditor.containsNamedEntry(at: configURL, hookName: pack.directoryName) {
+                throw StandalonePluginFileEditor.EditError.occupied(configURL)
+            }
+            if FileManager.default.fileExists(atPath: directory.path),
+               !(try FileManager.default.contentsOfDirectory(atPath: directory.path)).isEmpty {
+                throw StandalonePluginFileEditor.EditError.occupied(directory)
+            }
+        }
+        let plannedConfig = try HookPackConfigEditor.preparedInstall(
+            from: original?.data,
+            at: configURL,
+            hookName: pack.directoryName
+        )
+        let files = managedHookPackFiles(pack, configURL: configURL)
+        // Every pack path must be free or already ours before the first
+        // write, so an unowned handler beside an owned manifest cannot leave
+        // a half-written pack behind.
+        for file in files {
+            try StandalonePluginFileEditor.requireValidGeneratedFile(file.data, marker: managedFileMarker)
+            try StandalonePluginFileEditor.requireAvailable(at: file.url, marker: managedFileMarker)
+        }
+        let originals = try files.map {
+            try ManagedConfigFile.snapshotIfExists(at: $0.url, maximumBytes: StandalonePluginFileEditor.maximumPluginBytes)
+        }
+        var written: [(url: URL, original: ManagedConfigFile.Snapshot?, committed: ManagedConfigFile.Snapshot)] = []
+        do {
+            for (index, file) in files.enumerated() {
+                try beforeWrite?(file.url, index)
+                let committed = try HookConfigEditor.writeData(
+                    file.data,
+                    to: file.url,
+                    expecting: originals[index].map(ManagedConfigFile.ExpectedState.snapshot) ?? .absent,
+                    permissions: StandalonePluginFileEditor.installedPermissions,
+                    maximumBytes: StandalonePluginFileEditor.maximumPluginBytes
+                )
+                written.append((file.url, originals[index], committed))
+            }
+            guard let plannedConfig else { return }
+            try beforeWrite?(configURL, files.count)
+            try HookConfigEditor.writeData(
+                plannedConfig,
+                to: configURL,
+                expecting: original.map(ManagedConfigFile.ExpectedState.snapshot) ?? .absent
+            )
+        } catch {
+            var conflicts: [String] = []
+            for file in written.reversed() {
+                do {
+                    if let previous = file.original {
+                        try HookConfigEditor.writeData(
+                            previous.data,
+                            to: file.url,
+                            expecting: .snapshot(file.committed),
+                            permissions: previous.permissions,
+                            maximumBytes: StandalonePluginFileEditor.maximumPluginBytes
+                        )
+                    } else {
+                        try ManagedConfigFile.remove(
+                            at: file.url,
+                            expecting: file.committed,
+                            maximumBytes: StandalonePluginFileEditor.maximumPluginBytes
+                        )
+                    }
+                } catch {
+                    conflicts.append(file.url.lastPathComponent)
+                }
+            }
+            if !conflicts.isEmpty {
+                throw HookPackConfigEditor.EditError.installRollbackRequired(conflicts)
+            }
+            removeManagedHookPackDirectoryIfEmpty(configURL: configURL)
+            throw error
+        }
+    }
+
+    private func managedHookPack(port: Int = Self.defaultPort) -> ManagedHookPack {
+        guard let renderer = descriptor.managedHookPackRenderer else {
+            preconditionFailure("Hook pack renderer is missing")
+        }
+        return renderer(port)
+    }
+
+    private func managedHookPackDirectory(for pack: ManagedHookPack, configURL: URL) -> URL {
+        configURL.deletingLastPathComponent()
+            .appendingPathComponent("hooks", isDirectory: true)
+            .appendingPathComponent(pack.directoryName, isDirectory: true)
+    }
+
+    private func managedHookPackFiles(
+        _ pack: ManagedHookPack,
+        configURL: URL
+    ) -> [(url: URL, data: Data)] {
+        let directory = managedHookPackDirectory(for: pack, configURL: configURL)
+        return pack.files.map { (directory.appendingPathComponent($0.name), $0.data) }
     }
 }
 
@@ -294,7 +536,7 @@ extension LocalHooksInstaller {
     /// Dev Island versions. Only the registry decides which route/event pairs
     /// wait for a decision and which routes carry terminal hints.
     static func launcherScript(registry: [LocalAgentDescriptor] = LocalAgentRegistry.all) -> String {
-        let commandDescriptors = registry.filter { $0.standalonePluginRenderer == nil }
+        let commandDescriptors = registry.filter(\.installsCommandHooks)
         let actionPatterns = commandDescriptors.flatMap { descriptor in
             descriptor.actionHookEvents.sorted().map { "\(descriptor.endpointPath)/\($0)" }
         }.sorted()

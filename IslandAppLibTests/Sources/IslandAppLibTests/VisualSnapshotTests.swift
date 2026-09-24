@@ -12,6 +12,35 @@ import IslandCore
 /// QA machine where interactive window capture is unavailable.
 @MainActor
 final class VisualSnapshotTests: XCTestCase {
+    func testCapturePreviewConnectorSetup() throws {
+        guard let outputDirectory = try snapshotDirectory() else { return }
+        configureApplicationIconForPackageTests()
+        let descriptors = try ["hermes", "openclaw"].map {
+            try XCTUnwrap(LocalAgentRegistry.descriptor(for: $0))
+        }
+        for (language, filename) in [
+            (DevIslandLanguage.english, "80-preview-connector-setup-en.png"),
+            (.simplifiedChinese, "81-preview-connector-setup-zh-hans.png"),
+        ] {
+            let rows = VStack(spacing: 18) {
+                ForEach(descriptors, id: \.source) { descriptor in
+                    SettingsView.previewConnectionRow(descriptor: descriptor, state: .configured)
+                        .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(WindowCanvas())
+            .preferredColorScheme(.light)
+            try render(
+                rows,
+                language: language,
+                size: NSSize(width: 620, height: 580),
+                to: outputDirectory.appendingPathComponent(filename)
+            )
+        }
+    }
+
     func testCaptureAgentBrandBadges() throws {
         guard let outputDirectory = try snapshotDirectory() else { return }
         configureApplicationIconForPackageTests()

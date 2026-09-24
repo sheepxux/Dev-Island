@@ -55,6 +55,23 @@ public struct SettingsView: View {
         self.initialConnectionStates = previewConnectionStates
         self.previewAppVersion = previewAppVersion
     }
+
+    static func previewConnectionRow(
+        descriptor: LocalAgentDescriptor,
+        state: LocalAgentHookConnectionState
+    ) -> some View {
+        AgentConnectionRow(
+            descriptor: descriptor,
+            store: TaskStore.presentationFixture(),
+            refreshToken: UUID(),
+            connectionState: state,
+            isExpanded: true,
+            onToggleExpanded: {},
+            onConnectionChanged: {},
+            connectionsOperation: .constant(LocalAgentConnectionsOperationState()),
+            inspectsConfiguration: false
+        )
+    }
     #endif
 
     public var body: some View {
@@ -1320,6 +1337,7 @@ private struct ConnectedServicesSection: View {
     @State private var isRefreshingManagedHookState = true
     @State private var managedHookRefreshID = UUID()
     @State private var showDisconnectAllConfirmation = false
+    @State private var showsGatewayRestartAfterBulkDisconnect = false
     @State private var liveReadinessCheckState: LocalLiveReadinessCheckState
     @State private var connectionStates: [String: LocalAgentHookConnectionState]
     @State private var connectionSnapshotToken = UUID()
@@ -1385,7 +1403,7 @@ private struct ConnectedServicesSection: View {
                 if entry.group == .preview {
                     DisclosureGroup(isExpanded: $showsPreviewConnectors) {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(L10n.string("These connectors handle simulated requests only. They are not included in your setup count.", language: language))
+                            Text(L10n.string("These connectors are awaiting real CLI verification. Review their capabilities before connecting. They are not included in your setup count.", language: language))
                                 .font(Typo.callout)
                                 .foregroundStyle(Palette.Window.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1426,6 +1444,10 @@ private struct ConnectedServicesSection: View {
             }
 
             footer
+            if showsGatewayRestartAfterBulkDisconnect {
+                GatewayRestartReminder()
+                    .padding(.horizontal, 14)
+            }
         }
         .onAppear {
             refreshManagedHookState()
@@ -1442,6 +1464,9 @@ private struct ConnectedServicesSection: View {
         }
         .onChange(of: store.localHookServiceStatus) { _, _ in
             liveReadinessCheckState.invalidate()
+        }
+        .onChange(of: store.localHookEventSources) { _, _ in
+            refreshConnectionStates()
         }
         .onChange(of: connectionsOperation.activeOperationID) { _, operationID in
             if operationID != nil {
@@ -1595,10 +1620,11 @@ private struct ConnectedServicesSection: View {
     private func refreshConnectionStates() {
         let token = UUID()
         connectionSnapshotToken = token
+        let hookEventSources = store.localHookEventSources
 
         Task { @MainActor in
             let snapshot = await Task.detached(priority: .utility) {
-                LocalAgentHookDiagnostics.snapshotResolvingVendorActivation()
+                LocalAgentHookDiagnostics.snapshotResolvingVendorActivation(hookEventSources: hookEventSources)
             }.value
             guard connectionSnapshotToken == token else { return }
             let states = Dictionary(
@@ -1647,6 +1673,7 @@ private struct ConnectedServicesSection: View {
 
     private func disconnectAllLocalAgents() {
         guard let operationID = connectionsOperation.beginDisconnectAll() else { return }
+        let hadOpenClawConnection = connectionStates["openclaw"] != .disconnected
         managedHookRefreshID = UUID()
         isRefreshingManagedHookState = false
         liveReadinessCheckState.invalidate()
@@ -1656,6 +1683,10 @@ private struct ConnectedServicesSection: View {
                 priority: .userInitiated
             ) {
                 LocalAgentMaintenanceWorker.disconnectAll()
+            }
+            if outcome != .failed {
+                store.resetLocalHookActivationEvidence()
+                showsGatewayRestartAfterBulkDisconnect = hadOpenClawConnection
             }
             connectionsOperation.completeDisconnectAll(outcome, for: operationID)
         }
@@ -2141,16 +2172,20 @@ private struct AgentConnectionRow: View {
     let onToggleExpanded: () -> Void
     let onConnectionChanged: () -> Void
     @Binding var connectionsOperation: LocalAgentConnectionsOperationState
+    var inspectsConfiguration = true
 
     @State private var configurationState = LocalAgentInstallationOperationState()
     @State private var lastError: String?
     @State private var showsAuthorization = false
+    @State private var showsGatewayRestartReminder = false
     @State private var isHovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
 
     private var installer: LocalHooksInstaller { .init(descriptor) }
-    private var action: LocalAgentRowAction { LocalAgentRowPresentation.action(for: connectionState) }
+    private var action: LocalAgentRowAction {
+        LocalAgentRowPresentation.action(for: connectionState, descriptor: descriptor)
+    }
     /// Only a user-initiated change replaces the row's control with progress;
     /// the quiet background re-inspection keeps the section's known state.
     private var isBusy: Bool { configurationState.activeMutation != nil }
@@ -2174,6 +2209,13 @@ private struct AgentConnectionRow: View {
                 Text(lastError)
                     .font(Typo.caption)
                     .foregroundStyle(Palette.Window.destructive)
+                    .padding(.horizontal, 14)
+                    .padding(.leading, 40)
+                    .padding(.bottom, 10)
+            }
+
+            if showsGatewayRestartReminder {
+                GatewayRestartReminder()
                     .padding(.horizontal, 14)
                     .padding(.leading, 40)
                     .padding(.bottom, 10)
@@ -2315,6 +2357,19 @@ private struct AgentConnectionRow: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let guidance = LocalAgentRowPresentation.activationGuidance(for: descriptor, language: language) {
+                Text(guidance)
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if descriptor.source == "openclaw",
+                   let command = descriptor.hookActivationRequirement.reviewCommand {
+                    Text(command)
+                        .font(Typo.mono)
+                        .foregroundStyle(Palette.Window.ink)
+                        .textSelection(.enabled)
+                }
+            }
             VStack(spacing: 0) {
                 if descriptor.source == "codex" {
                     detailLine(
@@ -2409,9 +2464,6 @@ private struct AgentConnectionRow: View {
     }
 
     private var approvalsSubtitle: String {
-        if descriptor.releaseStage == .preview {
-            return L10n.string("Simulated requests only", language: language)
-        }
         if descriptor.source == "codex" {
             return L10n.format(
                 "Authorized · %lld commands",
@@ -2423,6 +2475,9 @@ private struct AgentConnectionRow: View {
         if capabilities.permissionRequests == .bidirectional
             || capabilities.questionRequests == .bidirectional
             || capabilities.planReviews == .bidirectional {
+            if descriptor.releaseStage == .preview {
+                return L10n.string("Preview · approval behavior awaits real CLI verification", language: language)
+            }
             return L10n.string("Hooks installed · verify delivery with a real request", language: language)
         }
         if capabilities.permissionRequests == .observeOnly
@@ -2457,6 +2512,7 @@ private struct AgentConnectionRow: View {
             return
         }
         lastError = nil
+        showsGatewayRestartReminder = false
         let installer = installer
 
         Task { @MainActor in
@@ -2467,6 +2523,10 @@ private struct AgentConnectionRow: View {
                     operation,
                     installer: installer
                 )
+            }
+            if outcome.succeeded {
+                store.resetLocalHookActivationEvidence(for: descriptor.source)
+                showsGatewayRestartReminder = descriptor.source == "openclaw" && operation == .disable
             }
             let surfaceAccepted = connectionsOperation.completeAgentMutation(
                 surfaceOperationID
@@ -2487,6 +2547,7 @@ private struct AgentConnectionRow: View {
     }
 
     private func refreshInstallationState() {
+        guard inspectsConfiguration else { return }
         guard let refreshID = configurationState.beginRefresh() else { return }
         let installer = installer
 
@@ -2502,6 +2563,25 @@ private struct AgentConnectionRow: View {
 }
 
 // MARK: - General section (Launch at Login)
+
+private struct GatewayRestartReminder: View {
+    @Environment(\.devIslandLanguage) private var language
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.string("Restart the OpenClaw Gateway to unload its previously loaded Dev Island connection.", language: language))
+                .font(Typo.callout)
+                .foregroundStyle(Palette.Window.textSecondary)
+            if let command = LocalAgentRegistry.descriptor(for: "openclaw")?.hookActivationRequirement.reviewCommand {
+                Text(command)
+                    .font(Typo.mono)
+                    .foregroundStyle(Palette.Window.ink)
+                    .textSelection(.enabled)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
 
 private struct GeneralSection: View {
     var showsTitle = true

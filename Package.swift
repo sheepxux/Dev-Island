@@ -40,6 +40,8 @@ let package = Package(
         // complete document before and after byte-preserving managed-block
         // edits; parser changes are part of the config-safety boundary.
         .package(url: "https://github.com/mattt/swift-toml.git", exact: "2.0.0"),
+        // Exact pin: validates Hermes YAML before byte-preserving Hook edits.
+        .package(url: "https://github.com/jpsim/Yams.git", exact: "6.2.2"),
         // Exact pin: Sparkle is part of the app's update trust boundary.
         // Version changes must be reviewed together with the framework-copy,
         // signing, appcast-generation, and security-invariant checks.
@@ -94,6 +96,7 @@ let package = Package(
                 .product(name: "Hummingbird", package: "hummingbird"),
                 .product(name: "SQLite",      package: "SQLite.swift"),
                 .product(name: "TOML",        package: "swift-toml"),
+                .product(name: "Yams",        package: "Yams"),
             ],
             path: "IslandCore/Sources/IslandCore",
             swiftSettings: coreSettings

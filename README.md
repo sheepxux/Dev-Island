@@ -76,12 +76,14 @@ menu-bar item keeps the same controls within reach.
 | **GitHub Copilot CLI — Preview** | Lifecycle + permission/input attention; actions stay in Copilot CLI | Privacy-minimal personal Hook (`127.0.0.1`); implementation and loopback verified, real CLI acceptance pending |
 | **Kimi Code CLI — Preview** | Lifecycle + approval attention; approval stays in Kimi Code | Privacy-minimal passive loopback Hook with lossless TOML maintenance; pinned `0.38.0` default engine, real CLI acceptance pending |
 | **OpenCode — Preview** | Lifecycle + permission attention; approval stays in OpenCode | Dependency-free global plugin posts a privacy-minimal allowlist to `127.0.0.1`; pinned `1.18.23`, real CLI acceptance pending |
+| **Hermes Agent — Preview** | Lifecycle + approval attention; approval stays in Hermes | Passive loopback Hooks with byte-preserving YAML maintenance; pinned `0.21.5`, Hermes first-use consent and real CLI acceptance pending |
+| **OpenClaw — Preview** | Conversation activity and message-delivery outcomes; no island approvals | Managed Gateway Hook pack sends allowlisted fields to `127.0.0.1`; pinned `2026.6.6`, Gateway restart and real-session acceptance pending |
 | **Cursor** | Lifecycle observation | Loopback only (`127.0.0.1`) |
 
 Local integrations need no Dev Island account and no API key. Enable one from
 the Welcome Tour or **Settings → Connected Services**. Dev Island adds only
 its own hook entries and preserves the rest of each tool's configuration. Each
-entry is one fixed line that points at a launcher Dev Island keeps in
+command Hook entry is one fixed line that points at a launcher Dev Island keeps in
 `~/Library/Application Support/island-app/bin`, so a Hook you have reviewed never
 changes when Dev Island updates.
 Codex separately trusts each non-managed Hook definition by its current hash.
@@ -103,11 +105,21 @@ boundary and does not inherit HOME. Ordinary non-tmux tab selection remains an
 explicit future opt-in.
 The evidence-backed implementation depth for every connector is documented in
 the [Agent capability matrix](docs/AGENT_CAPABILITY_MATRIX.md).
-Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi Code CLI and OpenCode remain
-explicitly labeled Preview until real signed-in sessions pass their pinned
+Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi Code CLI, OpenCode, Hermes Agent
+and OpenClaw remain explicitly labeled Preview until real signed-in sessions pass their pinned
 acceptance checklists. No Preview connector is counted as stable support based
 on simulation alone. OpenCode's mutable permission decision hook is
 deliberately unused; Preview approval remains in OpenCode.
+Hermes configures only the default `~/.hermes/config.yaml` profile. Start an
+interactive Hermes session and review its first-use Hook consent; `hermes hooks list` only inspects configuration. Dev Island never grants Hermes consent.
+OpenClaw loads the Hook pack after you run `openclaw gateway restart --safe`;
+Dev Island never restarts the Gateway. Hermes stays **Configured** because its
+consent is not independently verified. OpenClaw stays **Configured** until an
+event reaches the island; that proves channel activity, not which handler
+version the Gateway loaded. Restart after updates or removal to unload the old
+handler. An OpenClaw “Message sent” result confirms
+delivery only; it does not prove the entire agent turn has finished. OpenClaw
+does not provide terminal jump-back or an exact-session deep link here.
 
 **Local Usage Insights** in Settings is opt-in and currently supports Codex.
 It scans a bounded number of entries, retains only the newest candidates, and
@@ -174,6 +186,10 @@ appears only while a conventional window such as Welcome or Settings is open.
 - The OpenCode Preview plugin forwards only schema version, event category,
   session ID, cwd and an allowlisted status. It excludes prompts, titles,
   messages, tool arguments, permission metadata and raw errors.
+- Hermes Hook bodies can transiently include prompts, history and commands on
+  loopback; only categorical lifecycle fields enter normalized task state.
+  OpenClaw filters before transit, but its session key can itself contain a
+  provider or conversation identifier. Neither integration returns approvals.
 - Claude Code plans are rendered and decided locally. Plan Markdown and its
   injected tool input stay in memory only while the review is pending.
 - Dev Island does not include an advertising or product-analytics SDK.
@@ -197,8 +213,8 @@ appears only while a conventional window such as Welcome or Settings is open.
   cannot open a tunnel or register a callback until a private, bounded
   loopback challenge proves that this Dev Island process owns the listener.
 - A local Agent can be disconnected individually, or all at once through
-  **Settings → Agent Connections → Disconnect All…**. Only Dev Island command
-  handlers are removed; user-owned settings and Hooks are preserved, and a
+  **Settings → Agent Connections → Disconnect All…**. Only Dev Island-managed Hook entries and owned
+  plugin/pack files are removed; user-owned settings and Hooks are preserved, and a
   cross-file failure rolls back without overwriting concurrent edits.
 
 Read the canonical [Privacy Notice](PRIVACY.md), [Terms of Use](TERMS.md), and
@@ -286,11 +302,13 @@ Dev Island 把这些会话集中到 MacBook 顶部的一块小界面中。任务
 | **GitHub Copilot CLI — 预览** | 生命周期 + 权限/输入提醒；操作仍回 Copilot CLI 完成 | 隐私最小化的个人 Hook（`127.0.0.1`）；实现与回环链路已验证，真实 CLI 验收待完成 |
 | **Kimi Code CLI — 预览** | 生命周期 + 权限等待提醒；审批仍回 Kimi Code 完成 | 隐私最小化的被动本机 Hook + 无损 TOML 维护；固定 `0.38.0` 默认引擎，真实 CLI 验收待完成 |
 | **OpenCode — 预览** | 生命周期 + 权限注意力；审批仍回 OpenCode 完成 | 无依赖全局插件只向 `127.0.0.1` 发送隐私最小化白名单；固定 `1.18.23`，真实 CLI 验收待完成 |
+| **Hermes Agent — 预览** | 生命周期 + 审批提醒；审批仍回 Hermes 完成 | 被动本机 Hook 与字节保全 YAML 维护；固定 `0.21.5`，Hermes 首次同意及真实 CLI 验收待完成 |
+| **OpenClaw — 预览** | 对话活动与消息投递结果；不提供岛内审批 | 托管 Gateway Hook 包仅向 `127.0.0.1` 发送白名单字段；固定 `2026.6.6`，Gateway 重启及真实会话验收待完成 |
 | **Cursor** | 生命周期观察 | 仅本机回环地址（`127.0.0.1`） |
 
 本地连接器不需要注册 Dev Island 账号，也不需要 API Key。可以在首次欢迎引导，
 或 **设置 → Connected Services** 中启用。Dev Island 只写入自己的 Hook 条目，
-不会覆盖工具原有的其他配置。每条 Hook 都是一行固定不变的命令，指向 Dev Island 自己维护在
+不会覆盖工具原有的其他配置。命令式 Hook 使用固定不变的命令，指向 Dev Island 自己维护在
 `~/Library/Application Support/island-app/bin` 里的启动器，因此你审阅过的 Hook 不会因为 Dev Island 升级而改变。本机监听器会验证端口确由当前进程持有；发生端口冲突
 时自动重试，并在设置中明确提示和提供恢复按钮，不会静默失效。
 Codex 会按当前 Hook 定义的哈希单独记录非托管 Hook 的信任状态。配置后，Dev Island
@@ -305,10 +323,17 @@ window 与 pane。本机 tmux 命令具有严格的输出、截止时间和进�
 普通非 tmux 标签页的精确选择仍保留为未来的显式授权能力。
 每个连接器已经验证到什么深度、依据是什么，详见
 [Agent 能力矩阵](docs/AGENT_CAPABILITY_MATRIX.md)。
-Gemini CLI、Qwen Code、GitHub Copilot CLI、Kimi Code CLI 与 OpenCode 会一直
+Gemini CLI、Qwen Code、GitHub Copilot CLI、Kimi Code CLI、OpenCode、Hermes Agent 与 OpenClaw 会一直
 保留“预览”标记，直到真实登录会话通过各自固定版本的完整验收清单；不会因为模拟测试
 通过就提前计入稳定支持。OpenCode 的可变权限决策 Hook 在预览阶段明确不使用，审批仍
 回 OpenCode 完成。
+Hermes 只配置默认的 `~/.hermes/config.yaml` profile；需要启动交互会话并在 Hermes 中
+审阅首次 Hook 同意提示，`hermes hooks list` 只查看配置，Dev Island 不会代为同意。
+OpenClaw 需要用户运行 `openclaw gateway restart --safe` 后才加载 Hook 包，Dev Island
+不会自动重启 Gateway。Hermes 的同意状态无法独立验证，始终保持**已配置**。OpenClaw
+在收到事件前保持**已配置**；事件只证明通道有活动，不能证明 Gateway 加载的 handler
+版本，更新或移除后仍需重启以卸载旧代码。OpenClaw 的“消息已发送”只证明
+投递成功，不表示整个 Agent 轮次已经结束；当前也不提供终端跳回或精确会话深链接。
 
 设置中的 **Local Usage Insights** 默认关闭，当前仅支持 Codex。开启后只会按需读取
 有限数量的最近本地 rollout 候选，并通过 no-follow descriptor 精确读取首次测量的有限
@@ -366,6 +391,9 @@ Dock 中才会显示应用图标。
   审批界面展示的命令不会离开这台 Mac。
 - OpenCode 预览插件只转发 schema 版本、事件类别、会话 ID、cwd 与白名单状态；
   prompt、标题、消息、工具参数、权限 metadata 和原始错误都不会进入该数据包。
+- Hermes Hook 原始正文可能在本机回环传输时短暂包含 Prompt、历史与命令，只有类别化
+  生命周期字段进入标准化任务状态。OpenClaw 在发送前过滤字段，但 session key 本身
+  可能含提供方或对话标识。两者都不会返回审批决定。
 - Dev Island 不包含广告或产品分析 SDK。
 - 正式签名版本的自动更新使用经过认证的 Sparkle Feed，不发送系统画像，可在设置中关闭；Feed
   与安装包都必须通过 Ed25519 验签后才会安装。
@@ -380,7 +408,7 @@ Dock 中才会显示应用图标。
   loopback challenge 证明本 Dev Island 进程确实拥有监听器后，才允许启动 tunnel
   或注册回调。
 - 本地 Agent 可以逐个断开，也可以通过 **设置 → Agent Connections → Disconnect
-  All…** 一次清理。操作只移除 Dev Island 的 command handler，保留用户自己的设置
+  All…** 一次清理。操作只移除 Dev Island 受管 Hook 条目与归属明确的插件/包文件，保留用户自己的设置
   与 Hook；跨文件失败会安全回滚，也不会覆盖操作期间出现的外部修改。
 
 完整内容见 [隐私说明](PRIVACY.md)、[使用条款](TERMS.md) 与

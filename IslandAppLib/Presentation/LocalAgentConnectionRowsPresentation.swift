@@ -42,10 +42,13 @@ enum LocalAgentRowPresentation {
         }
     }
 
-    static func action(for state: LocalAgentHookConnectionState?) -> LocalAgentRowAction {
+    static func action(
+        for state: LocalAgentHookConnectionState?,
+        descriptor: LocalAgentDescriptor
+    ) -> LocalAgentRowAction {
         switch state {
         case .connected?:      return .expand
-        case .configured?:     return .authorize
+        case .configured?:     return descriptor.source == "codex" ? .authorize : .expand
         case .updateRequired?: return .update
         case .disconnected?, nil: return .connect
         }
@@ -82,12 +85,18 @@ enum LocalAgentRowPresentation {
         language: DevIslandLanguage
     ) -> String {
         if descriptor.releaseStage == .preview, state != nil {
-            return L10n.string(
-                state == .updateRequired
-                    ? "Preview setup needs an update · simulation only"
-                    : "Preview connector · simulated requests only",
-                language: language
-            )
+            let key: String
+            switch state {
+            case .disconnected?: key = "Preview · connect to receive task activity"
+            case .configured?:
+                key = descriptor.source == "hermes"
+                    ? "Preview configured · review hooks in Hermes"
+                    : "Preview configured · finish setup in the Agent"
+            case .updateRequired?: key = "Preview setup needs an update"
+            case .connected?: key = "Preview configured · real CLI verification pending"
+            case nil: key = "Checking…"
+            }
+            return L10n.string(key, language: language)
         }
         switch state {
         case nil:
@@ -132,6 +141,26 @@ enum LocalAgentRowPresentation {
                 "Task monitoring configured",
                 language: language
             )
+        }
+    }
+
+    static func activationGuidance(
+        for descriptor: LocalAgentDescriptor,
+        language: DevIslandLanguage
+    ) -> String? {
+        switch descriptor.source {
+        case "hermes":
+            return L10n.string(
+                "Start a new Hermes session and review its request to run Dev Island hooks. Approvals stay in Hermes.",
+                language: language
+            )
+        case "openclaw":
+            return L10n.string(
+                "Restart the OpenClaw Gateway to load this connection, then start a session. This preview only reports activity.",
+                language: language
+            )
+        default:
+            return nil
         }
     }
 

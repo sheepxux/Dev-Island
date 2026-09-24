@@ -1,9 +1,46 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-09-12 | 版本: v6.95.0
+> 最后更新: 2026-09-24 | 版本: v7.2.0
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## Hermes 与 OpenClaw 观察型预览连接器（v7.2.0）
+
+- 注册表增加 `hermes`（Hermes Agent `0.21.5`，commit
+  `749220ef0007f8d87bd1531f1c24b0fe93816385`）与 `openclaw`（OpenClaw `2026.6.6`，
+  commit `8c802aa683510c7f7503597b54c3021733245e59`）；两者保持 `.preview`，没有岛内审批响应。
+- Hermes 默认 profile 只维护 `~/.hermes/config.yaml`。六事件为 `on_session_start`、
+  `pre_llm_call`、`pre_approval_request`、`post_approval_response`、`on_session_end`
+  与 `on_session_finalize`；`on_session_end` 是本轮结果，finalize 才移除会话。smart 自动
+  审批与缺少生命周期 session ID 的旧审批载荷不得制造人工注意力。原始 stdin 可含敏感
+  内容并瞬时经过认证 loopback，只有 session/cwd 与类别化 outcome/surface 字段进入标准化状态。
+- YAML 使用精确 Yams `6.2.2`（`a27b21e0c81c5bf42049b897a62aaf387e80f279`）完整校验，
+  只编辑显式 managed block、保留其余字节；不支持结构、重复键、受管块漂移与不安全文件失败关闭。
+  Hermes 自己处理首次同意，`hermes hooks list` 只查看；禁止写 allowlist 或 `hooks_auto_accept`。
+  移除配置后须重启 Hermes 才能卸载内存中的 callbacks。
+- OpenClaw `.managedHookPack` 只拥有 `~/.openclaw/hooks/dev-island/{HOOK.md,handler.js}`
+  与 `openclaw.json` 的 `hooks.internal.entries.dev-island.enabled` 键；保留无关配置及同一
+  条目上的其他选项，拒绝 JSON5、重复键，安装还拒绝显式关闭的全局 Hook 开关。文件上限
+  256 KiB、`0600`，新建目录 `0700`，
+  并与配置文件共同参与现有 prepare/compare/rollback。用户运行
+  `openclaw gateway restart --safe` 激活变更，Dev Island 不自动重启 Gateway。
+- OpenClaw 仅观察 `agent:bootstrap`、`message:received/sent`、`command:new/reset/stop`。
+  `message:sent` 必须有明确 success 才映射投递结果，不得宣称整个 turn 完成。发送前仅保留
+  schema/event/session key 与可选 session/agent/channel ID、cwd、success；key 本身可能含
+  提供方或对话标识。已知后台 key 被过滤，共用普通 key 的 heartbeat 不能保证排除。发送不
+  await、按会话排序、队列上限 64、HTTP 一秒 abort，私有授权 Header 以 no-follow descriptor
+  有界读取；不修改审批/reply array，不提供终端 fallback 或精确会话深链接。
+- Settings/Welcome 为两者展示各自激活指引，不得弹 Codex 授权流程。Hermes 的同意状态
+  不独立验证，始终保持 **Configured**；OpenClaw 配置存在但尚无到达事件时为 **Configured**，
+  到达仅证明通道有活动，不能证明 Gateway 加载的 handler 版本。新增
+  `TaskStore.resetLocalHookActivationEvidence(for: String? = nil)`；成功 install/update/uninstall
+  后清除变更前缓存的到达证据，Disconnect All 清除全部。仍在内存中的旧 handler 可以再次
+  发出事件，更新或移除后必须重启 Gateway 才实际生效；到达证据不代替真实会话验收。
+- 实现验证仅包括隔离 fixtures：Hermes 配置、载荷与命令 argv，OpenClaw 配置、渲染 handler
+  的 Node 执行与 loopback；
+  Hermes 首次同意、OpenClaw Gateway 重启与真实使用验收未完成。使用产品 monogram，未新增官方
+  品牌资产；既有九套品牌素材及其发布门禁继续保留。
 
 ## Codex 监控合并前评审修正（v6.95.0）
 
@@ -1584,7 +1621,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
   regular file，最终权限固定 `0600`；未归属冲突、symlink、目录与 device 失败关闭。
   Disconnect All 删除完整受管文件并参与 prepare/compare/rollback；后续失败恢复原字节
   与权限，但外部重建的文件或 dangling symlink 必须保留并报告冲突
-- 所有 JSON、TOML 与 standalone plugin 配置写入共用 `ManagedConfigFile` 文件事务边界。
+- 所有 JSON、TOML、YAML、standalone plugin 与 managed Hook pack 配置写入共用 `ManagedConfigFile` 文件事务边界。
   结构化配置最大 4 MiB；目标必须是当前用户拥有、单链接的 regular file，最终父目录
   必须由当前用户拥有且不可被 group/other 写入。配置目录 symlink 会先解析到具体目录再
   绑定 descriptor，以兼容安全的 dotfiles 布局；dangling/不安全父目录、目标 symlink、
@@ -3241,3 +3278,4 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-09-24 | v6.99.0 | **Welcome 舞台改版：透视浅底 + 深色底板 + 说明卡**：教程窗口止于菜单栏下缘（`stageFrame`）、带内不绘制；`stage`→`stageDeep` 改为 s50 · 0.70 → s100 · 0.78 透视浅底（Reduce Transparency 为 1.0）；`stagePlate`（s800 · 0.97 / Increase Contrast s850）作为指向区域的深色底板，随岛变形、无目标时收回；2pt 同色连接线与 `stageSignal` 脉冲共用 `runningOrbitPeriod` 相位；`stageBloom`、`guide`、聚光环、`guideBreathPeriod`、`guideTravelPeriod` 退役；卡片去页眉页脚名、等大进度点、第 4 步「开始接入」 | `[C][contract] feat(app): stage the Welcome tour on a see-through wash with a dark plate` |
 | 2026-09-24 | v7.0.0 | **岛上跳转与手形光标可靠性**：`TaskStore.jumpToTask(_:)` 返回是否已请求宿主 App 激活（`@discardableResult`），`SourceAppResolver` 改用协作式激活（`yieldActivation` + `activate(from:)`，失败回退 `activate()`）；行点击命中宿主后岛发出 `islandActivationHandedOff`，`IslandWindow.handOffActivation()` 让随后的收起不再把激活交还给点击前的 App；`PointingHandCursor` 经 `IslandCursorAffordance` 登记悬停中的控件，`IslandWindow` 轮询在悬停控件期间以 25Hz 重设手形并新增 `hoveringControl` 节律参数（`testExpandedPointerOverAControlKeepsTheHandAlive`），未悬停时仍为 1s 看门狗 | `[S][contract] fix(app): keep the pointing hand and the jump's activation on the island` |
 | 2026-09-24 | v7.1.0 | **跳转到具体会话（深链接）**：`SessionDeepLinkPolicy` 在解析出的宿主为 Codex Desktop / Claude Desktop / Cursor 时拼装 `codex://threads/<id>`、`claude://claude.ai/epitaxy/<app 会话 id>`（`ClaudeDesktopSessionIndex` 只读 App 自己的会话索引中 `sessionId`/`cliSessionId` 两个键，≤ 512 个文件、每个 ≤ 256 KiB）、`cursor://file/<目录>`（目录须先通过 `TaskDestinationPolicy`）；`jumpToTask` 先经注入的 `openDestination` 打开链接再回退 App 级激活；id 必须是 UUID 形，`taskURL` 与厂商文本永不进入链接（`SessionDeepLinkPolicyTests`） | `[S][contract] feat(core): open the exact session through vendor deep links` |
+| 2026-09-24 | v7.2.0 | **Hermes / OpenClaw Preview**：Hermes 六类被动 Hook、精确 Yams 校验与字节保全 YAML，状态保持 Configured；OpenClaw 六类 Gateway 事件、发送端字段白名单及多文件 Hook-pack 事务，到达仅证明通道活动而非代码版本，变更清除此前缓存证据。各自保留原生同意/重启流程；仅 fixture 验证、无岛内审批及真实会话验收声明 | `[S][contract] feat(core): complete Hermes and OpenClaw preview connectors` |

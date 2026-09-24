@@ -74,13 +74,25 @@ public enum LocalAgentHookDiagnostics {
     /// protocol surfaces. Any unavailable executable, timeout, schema drift,
     /// parse error, disabled Hook, or non-trusted definition stays
     /// conservatively `configured`.
-    public static func snapshotResolvingVendorActivation() -> LocalAgentHookHealthSnapshot {
+    ///
+    /// `hookEventSources` are the sources that already delivered a Hook
+    /// event to this process. OpenClaw registers its handler only when the
+    /// Gateway starts and offers no read-only surface that says which
+    /// handlers the running Gateway loaded, so the first loopback event is
+    /// evidence that the lifecycle channel reported. This does not attest
+    /// to the handler version loaded in an existing Gateway; an operator
+    /// restart is still required after updates. The CLI passes no observed
+    /// sources and stays at `configured`.
+    public static func snapshotResolvingVendorActivation(
+        hookEventSources: Set<String> = []
+    ) -> LocalAgentHookHealthSnapshot {
+        var verified: Set<String> = []
         let codexInstaller = LocalHooksInstaller(.codex)
-        let verified: Set<String>
         if codexInstaller.isInstalled(), CodexHookTrustProbe().verifiesCurrentInstall() {
-            verified = [LocalAgentDescriptor.codex.source]
-        } else {
-            verified = []
+            verified.insert(LocalAgentDescriptor.codex.source)
+        }
+        if hookEventSources.contains(LocalAgentDescriptor.openClaw.source) {
+            verified.insert(LocalAgentDescriptor.openClaw.source)
         }
         return snapshot(
             descriptors: LocalAgentRegistry.all,

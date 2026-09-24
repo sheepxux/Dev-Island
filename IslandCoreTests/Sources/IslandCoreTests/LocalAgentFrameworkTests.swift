@@ -21,7 +21,7 @@ final class LocalAgentFrameworkTests: XCTestCase {
         // *removal* of a shipped agent should.
         let sources = Set(LocalAgentRegistry.all.map(\.source))
         XCTAssertTrue(sources.isSuperset(of: [
-            "claude-code", "codex", "gemini-cli", "qwen-code", "copilot-cli", "kimi-code", "opencode", "cursor",
+            "claude-code", "codex", "gemini-cli", "qwen-code", "copilot-cli", "kimi-code", "opencode", "openclaw", "cursor",
         ]))
     }
 
@@ -286,12 +286,14 @@ final class LocalAgentFrameworkTests: XCTestCase {
     }
 
     func testHookCommandNeverFailsTheTurn() {
-        // The trailing `|| true` is a hard requirement for every agent: a
-        // dead Dev Island must never surface as a hook error in a session.
-        for descriptor in LocalAgentRegistry.all where descriptor.standalonePluginRenderer == nil {
+        // Default shell lines must fail open. Vendors that split argv with
+        // shell=False exercise their wrapper through their execution fixture.
+        for descriptor in LocalAgentRegistry.all where descriptor.installsCommandHooks {
             let command = LocalHooksInstaller(descriptor).hookCommand()
-            XCTAssertTrue(command.hasSuffix("|| true"), descriptor.source)
-            XCTAssertTrue(command.hasPrefix(LocalHookLauncher.shellPath), descriptor.source)
+            if descriptor.hookCommandRenderer == nil {
+                XCTAssertTrue(command.hasSuffix("|| true"), descriptor.source)
+                XCTAssertTrue(command.hasPrefix(LocalHookLauncher.shellPath), descriptor.source)
+            }
             XCTAssertTrue(command.contains("--route \(descriptor.endpointPath) "), descriptor.source)
             XCTAssertFalse(command.contains(localHookTestAuthorization.headerValue))
         }
@@ -313,7 +315,7 @@ final class LocalAgentFrameworkTests: XCTestCase {
         }
         XCTAssertFalse(script.contains("env |"))
         XCTAssertFalse(script.contains("eval "))
-        for descriptor in LocalAgentRegistry.all where descriptor.standalonePluginRenderer == nil {
+        for descriptor in LocalAgentRegistry.all where descriptor.installsCommandHooks {
             let command = LocalHooksInstaller(descriptor).hookCommand()
             XCTAssertFalse(command.contains("X-Dev-Island-Terminal-Bundle"), "hints never sit in vendor config")
             // The TERMINAL selector is the second `case "$ROUTE"`; the first

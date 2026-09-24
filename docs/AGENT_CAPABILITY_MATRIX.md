@@ -1,6 +1,6 @@
 # Agent capability matrix / Agent 能力矩阵
 
-> Verified against the implementation and vendor evidence on 2026-08-27.
+> Hermes/OpenClaw evidence added on 2026-09-24; earlier connector evidence retains its recorded baseline.
 > “Observe” means Dev Island can surface a state; “Act” means it can return a
 > documented decision to the agent from inside the island.
 
@@ -14,15 +14,17 @@
 | **GitHub Copilot CLI — Preview** | Start, prompt, attention notification, stop, non-recoverable error, end | Observe permission prompts and elicitation dialogs with fixed private copy | **No — return to Copilot CLI** | No verified source | Dedicated personal Hook file → `127.0.0.1`; real CLI acceptance pending |
 | **Kimi Code CLI — Preview** | Start, turn start, permission request/result, stop, failure, interrupt, end | Observe the real approval boundary with fixed private copy | **No — return to Kimi Code** | No verified source | Passive command Hooks in losslessly maintained TOML → `127.0.0.1`; real CLI acceptance pending |
 | **OpenCode — Preview** | Created, busy/retry/idle, failure, delete | Observe permission requested/replied with fixed private copy | **No — return to OpenCode** | No verified source | Dependency-free global plugin → `127.0.0.1`; isolated fixture verified, real CLI acceptance pending |
+| **Hermes Agent — Preview** | Session start, turn start/outcome, finalize | Observe human approval request/result with fixed private copy | **No — return to Hermes** | No verified source | Passive command Hooks in byte-preserved YAML → `127.0.0.1`; real CLI acceptance pending |
+| **OpenClaw — Preview** | Bootstrap, received/sent message, new/reset/stop | No verified permission event | **No** | No verified source | Managed Gateway Hook pack → `127.0.0.1`; message delivery is not a complete-turn guarantee; real Gateway acceptance pending |
 | **Cursor** | Start, prompt, completed, aborted, failed, end | Not subscribed | No | No verified source | Local hook → `127.0.0.1` |
 
 ## Evidence and implementation depth
 
 ### Shared managed-configuration safety
 
-- Every JSON, TOML, and complete-file plugin update uses the same
+- Every JSON, TOML, YAML, and complete-file plugin/Hook-pack update uses the same
   descriptor-backed transaction boundary. Structured files are capped at
-  4 MiB and the OpenCode plugin at 256 KiB. A safe symlinked config directory
+  4 MiB and each managed plugin/Hook-pack file at 256 KiB. A safe symlinked config directory
   is resolved once and anchored for dotfiles compatibility; target symlinks,
   hard links, non-regular files, wrong ownership, dangling/unsafe parents,
   oversized input, and content drift detected before commit all fail closed.
@@ -221,6 +223,63 @@
 
 ---
 
+## Hermes Agent — Preview
+
+- Vendor evidence: Hermes Agent `0.21.5` at commit
+  [`749220ef0007f8d87bd1531f1c24b0fe93816385`](https://github.com/NousResearch/hermes-agent/tree/749220ef0007f8d87bd1531f1c24b0fe93816385).
+- Implementation: six events observe session start, `pre_llm_call`, human
+  approval request/result, `on_session_end` turn outcome and
+  `on_session_finalize` removal. Smart automatic approvals and legacy approval
+  payloads without a lifecycle session ID cannot create human attention.
+- Privacy: original stdin may contain prompt/history/tool/approval content on
+  authenticated loopback. Only event, session ID, cwd and categorical
+  `extra.completed/failed/interrupted/surface` fields are decoded; raw content
+  is not retained or logged. Oversized bodies can be dropped by the listener.
+- Configuration and activation: only the default `~/.hermes/config.yaml`
+  profile is edited, using exactly pinned Yams `6.2.2` for complete validation
+  around byte-preserving managed-block edits. Unsupported structures,
+  duplicate keys, modified blocks and unsafe files fail closed. A configured
+  Hook requires Hermes' own interactive first-use consent; `hermes hooks list`
+  only inspects it. Dev Island never writes the allowlist or
+  `hooks_auto_accept`. Settings/diagnostics remain **Configured** because
+  consent is not independently verified. Restart Hermes after disconnecting
+  to unload callbacks.
+- Verification limit: isolated decoder, configuration and command-argv fixtures
+  do not prove real first-use consent, reload, timing or native approval
+  fallback. Approval stays in Hermes. See
+  [`hermes-hooks-notes.md`](hermes-hooks-notes.md).
+
+## OpenClaw — Preview
+
+- Vendor evidence: OpenClaw `2026.6.6` at commit
+  [`8c802aa683510c7f7503597b54c3021733245e59`](https://github.com/openclaw/openclaw/tree/8c802aa683510c7f7503597b54c3021733245e59).
+- Implementation: `agent:bootstrap` and `message:received` show coarse Running;
+  `message:sent` reports explicit delivery success/failure; `command:stop`
+  reports Stopped and `command:new/reset` remove the session. A sent message
+  does not guarantee completion of the entire agent turn. Missing delivery
+  outcome is ignored. No approval response or exact-session jump is implemented.
+- Privacy: the handler sends only schema/event/session key and optional session
+  ID, agent ID, channel ID, cwd and success. Session keys can include provider
+  or conversation identifiers. It filters content, sender/recipient metadata,
+  configuration, bootstrap files and errors before transit. Known background
+  key patterns are excluded; a heartbeat sharing a normal conversation key
+  cannot reliably be excluded. Delivery is unawaited, ordered per session,
+  capped at 64 pending events and aborts each HTTP request after one second.
+- Configuration and activation: marked `HOOK.md` and `handler.js` under
+  `~/.openclaw/hooks/dev-island/` plus its own
+  `hooks.internal.entries.dev-island.enabled` key in strict `openclaw.json`
+  participate in the shared file transaction. Other options on that entry
+  survive removal. JSON5, duplicate keys and unsafe/unowned collisions fail
+  closed; installation also refuses an explicitly disabled global Hook setting.
+  Users run `openclaw gateway restart --safe`
+  to load changes; Dev Island does not restart the Gateway. Configuration stays
+  **Configured** until a Hook arrives; changing it clears prior activation
+  evidence. Arrival proves channel activity, not the loaded handler version;
+  an old in-memory handler can still report until the Gateway restarts.
+- Verification limit: temporary configuration, rendered-handler Node and
+  loopback fixtures do not prove real Gateway discovery, restart, delivery
+  timing or user workflows. See [`openclaw-hooks-notes.md`](openclaw-hooks-notes.md).
+
 ## 中文说明
 
 - **观察（Observe）**：Dev Island 能知道 Agent 进入了什么状态，并在灵动岛里呈现。
@@ -235,5 +294,9 @@
   预览版观察真实权限请求/结果，但审批仍回 Kimi 完成；OpenCode 预览版通过隔离插件
   观察生命周期和权限注意力，但审批仍回 OpenCode 完成；Cursor 只观察生命周期，
   Manus 使用安全轮询同步远程任务。
+- Hermes Agent 预览版观察生命周期与人工审批等待，不代替首次 Hook 同意，也不返回审批
+  结果。OpenClaw 预览版观察对话活动与投递结果；消息发送成功不表示整个 Agent 轮次结束。
+  两者仍需真实会话验收，安装配置成功也不等于已激活；OpenClaw 需用户自行安全重启 Gateway。
+  Hermes 始终显示已配置；OpenClaw 的到达事件仅证明通道有活动，不能证明加载的代码版本。
 - 能力矩阵只描述已经有官方或实测证据、并有测试覆盖的功能；不会因为某个 Agent
   “看起来可能支持”就提前标记为可用。

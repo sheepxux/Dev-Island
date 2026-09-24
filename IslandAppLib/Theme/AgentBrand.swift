@@ -45,6 +45,8 @@ enum AgentBrand {
         case "copilot-cli": return "Co"
         case "kimi-code":   return "K"
         case "opencode":    return "O"
+        case "hermes":      return "H"
+        case "openclaw":    return "Oc"
         default:            return String(source.prefix(1)).uppercased()
         }
     }

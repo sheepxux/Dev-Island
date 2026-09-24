@@ -209,11 +209,7 @@ struct TaskCard: View {
     }
 
     private var displayedPhase: String? {
-        if task.source == "codex",
-           let response = CodexSessionMonitoringPresentation.responseStatus(task.status, phase: task.currentPhase, language: language) {
-            return response
-        }
-        return task.currentPhase
+        CodexSessionMonitoringPresentation.displayPhase(for: task, language: language)
     }
 }
 

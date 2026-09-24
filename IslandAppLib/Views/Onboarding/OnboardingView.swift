@@ -600,6 +600,9 @@ struct OnboardingView: View {
             ) {
                 OnboardingConnectionWorker.install(candidates)
             }
+            for source in sources.subtracting(outcome.failedSources) {
+                store.resetLocalHookActivationEvidence(for: source)
+            }
             guard connectionOperation.completeMutation(id: mutationID) else {
                 return
             }

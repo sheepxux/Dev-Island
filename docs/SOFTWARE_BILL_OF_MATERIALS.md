@@ -24,6 +24,15 @@ The SBOM contains:
 The current v0.3.0 inventory contains 38 components: Dev Island, 27 SwiftPM
 pins, toml++ 3.4.0, and nine Agent brand asset sets.
 
+The Hermes Preview candidate adds the exact SwiftPM package Yams `6.2.2` at
+`a27b21e0c81c5bf42049b897a62aaf387e80f279`, including its bundled CYaml parser,
+for local YAML validation. The package's MIT `LICENSE` must be bundled and its
+pin included by the same generator; the historical v0.3.0 count above is not
+the candidate inventory count. Hermes and OpenClaw use product-rendered
+monograms, not newly bundled upstream logo files, so the nine reviewed Agent
+brand asset sets remain unchanged. These source changes do not establish a
+published or verified Release SBOM.
+
 Generation reads the license notices from the already packaged App. Every
 locked repository must have a non-empty bundled `LICENSE`/`COPYING` notice;
 toml++, Lobe Icons, Primer Octicons, OpenCode, Kimi Code, Qwen Code and Dev

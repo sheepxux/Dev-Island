@@ -19,7 +19,7 @@ enum CodexSessionMonitoringPresentation {
     }
 
     /// Phase text that is safe on any surface: passive Codex markers become
-    /// localized copy, other Agents' phases pass through unchanged.
+    /// localized copy, as do the fixed phases from passive Preview decoders.
     static func displayPhase(
         for task: AgentTask,
         language: DevIslandLanguage = .current
@@ -28,7 +28,7 @@ enum CodexSessionMonitoringPresentation {
            let response = responseStatus(task.status, phase: task.currentPhase, language: language) {
             return response
         }
-        return task.currentPhase
+        return PreviewAgentActivityPresentation.text(task.currentPhase, source: task.source, language: language)
     }
 
     static func status(

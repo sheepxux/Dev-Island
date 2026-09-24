@@ -10,15 +10,15 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
         XCTAssertEqual(LocalAgentRowPresentation.group(for: .disconnected), .notConnected)
         XCTAssertNil(LocalAgentRowPresentation.group(for: nil), "unknown rows do not jump between groups")
 
-        XCTAssertEqual(LocalAgentRowPresentation.action(for: .connected), .expand)
-        XCTAssertEqual(LocalAgentRowPresentation.action(for: .configured), .authorize)
-        XCTAssertEqual(LocalAgentRowPresentation.action(for: .updateRequired), .update)
-        XCTAssertEqual(LocalAgentRowPresentation.action(for: .disconnected), .connect)
+        XCTAssertEqual(LocalAgentRowPresentation.action(for: .connected, descriptor: .codex), .expand)
+        XCTAssertEqual(LocalAgentRowPresentation.action(for: .configured, descriptor: .codex), .authorize)
+        XCTAssertEqual(LocalAgentRowPresentation.action(for: .updateRequired, descriptor: .codex), .update)
+        XCTAssertEqual(LocalAgentRowPresentation.action(for: .disconnected, descriptor: .codex), .connect)
     }
 
     func testGroupsKeepRegistryOrderInsideAndReadingOrderBetween() {
         let all = LocalAgentRegistry.all
-        let states: [String: LocalAgentHookConnectionState] = Dictionary(
+        var states: [String: LocalAgentHookConnectionState] = Dictionary(
             uniqueKeysWithValues: all.enumerated().map { index, descriptor in
                 let state: LocalAgentHookConnectionState
                 switch index % 4 {
@@ -30,6 +30,9 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
                 return (descriptor.source, state)
             }
         )
+        states["claude-code"] = .connected
+        states["codex"] = .configured
+        states["cursor"] = .disconnected
         let grouped = LocalAgentRowPresentation.grouped(all, states: states)
 
         XCTAssertEqual(grouped.map(\.group), [.needsAttention, .connected, .notConnected, .preview])
@@ -85,8 +88,39 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
         let preview = LocalAgentRegistry.all.first { $0.releaseStage == .preview }!
         for state in [LocalAgentHookConnectionState.disconnected, .configured, .updateRequired, .connected] {
             let copy = LocalAgentRowPresentation.statusLine(state: state, descriptor: preview, language: .english)
-            XCTAssertTrue(copy.lowercased().contains("simulat"), copy)
+            XCTAssertTrue(copy.lowercased().contains("preview"), copy)
+            XCTAssertFalse(copy.lowercased().contains("simulat"), copy)
         }
+    }
+
+    func testVendorSetupNeverOpensCodexAuthorizationForOtherAgents() throws {
+        for source in ["hermes", "openclaw"] {
+            let descriptor = try XCTUnwrap(LocalAgentRegistry.descriptor(for: source))
+            XCTAssertEqual(LocalAgentRowPresentation.action(for: .configured, descriptor: descriptor), .expand)
+            XCTAssertEqual(LocalAgentRowPresentation.action(for: .connected, descriptor: descriptor), .expand)
+            for language in [DevIslandLanguage.english, .simplifiedChinese] {
+                let guidance = try XCTUnwrap(LocalAgentRowPresentation.activationGuidance(for: descriptor, language: language))
+                XCTAssertFalse(guidance.contains("Codex"))
+                XCTAssertFalse(guidance.isEmpty)
+            }
+        }
+        XCTAssertNil(LocalAgentRowPresentation.activationGuidance(for: .codex, language: .english))
+    }
+
+    func testPreviewSetupExplainsTheRemainingVendorStep() throws {
+        let descriptor = try XCTUnwrap(LocalAgentRegistry.descriptor(for: "openclaw"))
+        XCTAssertEqual(
+            LocalAgentRowPresentation.statusLine(state: .configured, descriptor: descriptor, language: .english),
+            "Preview configured · finish setup in the Agent"
+        )
+        XCTAssertEqual(
+            LocalAgentRowPresentation.statusLine(state: .configured, descriptor: descriptor, language: .simplifiedChinese),
+            "预览版已配置 · 请在 Agent 中完成接入"
+        )
+        XCTAssertNotEqual(
+            LocalAgentRowPresentation.statusLine(state: .configured, descriptor: descriptor, language: .english),
+            LocalAgentRowPresentation.statusLine(state: .connected, descriptor: descriptor, language: .english)
+        )
     }
 
     func testSummaryListsOnlyNonZeroCountsInReadingOrder() {
@@ -116,7 +150,7 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
         let groups = LocalAgentRowPresentation.grouped(LocalAgentRegistry.all, states: states)
         XCTAssertEqual(groups.first?.descriptors.count, 3)
         XCTAssertEqual(groups.last?.group, .preview)
-        XCTAssertEqual(groups.last?.descriptors.count, 5)
+        XCTAssertEqual(groups.last?.descriptors.count, 7)
     }
 
     func testSnapshotSummaryFoldsConfiguredAndUpdateRequiredIntoAttention() {

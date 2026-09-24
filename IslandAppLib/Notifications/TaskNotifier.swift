@@ -327,7 +327,7 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         let phase = CodexSessionMonitoringPresentation.displayPhase(for: task)
         switch kind {
         case .waiting:
-            return task.waitingMessage ?? phase ?? task.title
+            return PreviewAgentActivityPresentation.text(task.waitingMessage, source: task.source) ?? phase ?? task.title
         case .failed:
             return phase ?? task.title
         case .completed:

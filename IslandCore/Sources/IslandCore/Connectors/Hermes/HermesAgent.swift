@@ -16,7 +16,7 @@ extension LocalAgentDescriptor {
             "post_approval_response", "on_session_end", "on_session_finalize",
         ],
         hookEntryStyle: .yamlEventLists,
-        appCandidates: [],
+        appCandidates: ["com.nousresearch.hermes"],
         usesTerminalFallback: true,
         capabilities: AgentCapabilities(permissionRequests: .observeOnly),
         hookCommandRenderer: { event, port in

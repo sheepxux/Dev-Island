@@ -33,6 +33,12 @@ error text, prompts, titles and conversation history never become task labels.
 No tool gating, automatic approval, question answering, plan review, stop
 control, or verified vendor session deep link is provided.
 
+Jump back activates a running Hermes Desktop app using bundle identifier
+`com.nousresearch.hermes`, verified in the installed Desktop 0.17.6 app.
+This brings Desktop forward; it does not select the exact conversation.
+A captured terminal host takes precedence for CLI sessions, and a running
+terminal remains the fallback when Hermes Desktop is absent.
+
 ## Installation and activation
 
 Only an explicit connection action adds the managed entries to the default

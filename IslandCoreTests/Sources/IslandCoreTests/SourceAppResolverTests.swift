@@ -6,6 +6,7 @@ final class SourceAppResolverTests: XCTestCase {
 
     private let cursorBundle = "com.todesktop.230313mzl4w4u92"
     private let codexBundle = "com.openai.codex"
+    private let hermesBundle = "com.nousresearch.hermes"
 
     func testCursorResolvesOnlyWhenCursorRuns() {
         XCTAssertEqual(
@@ -37,6 +38,37 @@ final class SourceAppResolverTests: XCTestCase {
                 preferredTerminalBundleIdentifier: "com.mitchellh.ghostty"
             ),
             "com.mitchellh.ghostty"
+        )
+    }
+
+    func testHermesPrefersDesktopOverTerminalWithoutCapturedHost() {
+        XCTAssertEqual(
+            SourceAppResolver.resolveBundleId(
+                source: "hermes",
+                running: [hermesBundle, "com.apple.Terminal"]
+            ),
+            hermesBundle
+        )
+    }
+
+    func testHermesCapturedTerminalBeatsDesktopFallback() {
+        XCTAssertEqual(
+            SourceAppResolver.resolveBundleId(
+                source: "hermes",
+                running: [hermesBundle, "com.mitchellh.ghostty", "com.apple.Terminal"],
+                preferredTerminalBundleIdentifier: "com.apple.Terminal"
+            ),
+            "com.apple.Terminal"
+        )
+    }
+
+    func testHermesFallsBackToTerminalWhenDesktopIsAbsent() {
+        XCTAssertEqual(
+            SourceAppResolver.resolveBundleId(
+                source: "hermes",
+                running: ["com.apple.Terminal"]
+            ),
+            "com.apple.Terminal"
         )
     }
 

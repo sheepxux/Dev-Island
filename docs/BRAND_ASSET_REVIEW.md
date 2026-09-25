@@ -1,7 +1,7 @@
 # Dev Island Brand Asset Review
 
 Status: immutable-source provenance and repository-backed asset-license
-assertions are complete for all nine shipped marks. Owner/legal trademark
+assertions are complete for all eleven shipped marks. Owner/legal trademark
 approval is still required before a commercial Release.
 
 Dev Island displays third-party names and marks only to identify the Agent a
@@ -11,7 +11,7 @@ right to redistribute every source asset or approve every trademark use.
 ## Fail-closed release boundary
 
 `scripts/assets/agent-logos/manifest.json` schema v3 is the machine-readable
-source of truth for all nine Agent marks. It binds each source SVG to an
+source of truth for all eleven Agent marks. It binds each source SVG to an
 immutable repository revision/path, the SHA-256 of the upstream bytes, one of
 four audited transforms, the two raster PNGs actually shipped in the App, and
 the SHA-256 of the exact license/notice file copied into the App.
@@ -51,12 +51,14 @@ cannot silently bypass review.
 | GitHub Copilot CLI | Primer Octicons commit/path/hash pinned | MIT notice bundled | Required | Blocked |
 | Cursor | Lobe Icons static SVG 1.94.0, commit/path/hash pinned | MIT notice bundled | Required | Blocked |
 | Gemini CLI | Lobe Icons static SVG 1.94.0, commit/path/hash pinned | MIT notice bundled | Required | Blocked |
+| Hermes Agent | Lobe Icons static SVG 1.95.1, commit/path/hash pinned | MIT notice bundled | Required | Blocked |
 | Kimi Code CLI | Kimi Code 0.38.0 commit/path/hash pinned | Apache-2.0 subproject license notice bundled and hash-pinned | Required | Blocked |
 | Manus | Lobe Icons static SVG 1.94.0, commit/path/hash pinned | MIT notice bundled | Required | Blocked |
+| OpenClaw | Lobe Icons static SVG 1.95.1, commit/path/hash pinned | MIT notice bundled | Required | Blocked |
 | OpenCode | OpenCode 1.18.23 commit/path/hash pinned | MIT notice bundled | Required | Blocked |
 | Qwen Code | Qwen Code 0.22.0 commit/path/hash pinned | Apache-2.0 license + Desktop Shell NOTICE + modification notice bundled and hash-pinned | Required | Blocked |
 
-All nine entries now have `provenanceReview: reviewed`; every mark deliberately
+All eleven entries now have `provenanceReview: reviewed`; every mark deliberately
 retains `trademarkReview: required`. Provenance review establishes where the
 checked-in bytes came from. It does not grant trademark permission or imply
 vendor affiliation.
@@ -72,6 +74,16 @@ tarball SHA-256 is
 and its registry integrity is
 `sha512-Inx1TYkjLH6YeHOIHeVW9+OM/xxRnk8TmcQVKquFUDBmE3X9sUuRGt7kALrrDBNNAbrWz7Qq6fAiFj9E9Mmw9Q==`.
 The package declares MIT and its LobeHub notice is bundled in the App.
+
+The Hermes Agent and OpenClaw monochrome SVGs are pinned to `lobehub/lobe-icons`
+commit `329f378cbd1a88f45b60cd096b9111ce16f3ea39`, under
+`packages/static-svg/icons/hermesagent.svg` and
+`packages/static-svg/icons/openclaw.svg`. The pinned static SVG package declares
+version `1.95.1` and MIT. Both source files are unmodified (`identity`). These
+are LobeHub's vector implementations of the Hermes portrait and OpenClaw
+mascot, not original vendor SVGs. The pinned repository's MIT notice is
+byte-identical to the existing bundled LobeHub notice, so no duplicate notice
+is needed. The generated PNGs retain the existing monochrome template treatment.
 
 Transforms are closed rather than free-form:
 
@@ -106,7 +118,7 @@ The packaged combined notice also records Dev Island's reviewed
 `fa668918263f754d5339c3fd84fb65123525e48db72cfbbb3fff250d3775afeb`.
 
 `NOASSERTION` remains the fail-closed SPDX boundary for any future asset whose
-terms cannot be established. None of the current nine asset packages now use
+terms cannot be established. None of the current eleven asset packages now use
 that license value. A repository copyright license still does not settle
 trademark policy.
 
@@ -133,13 +145,14 @@ For each blocked mark:
 
 ## Owner/legal review packet
 
-The current deterministic review packet is stored outside the repository at:
+The existing deterministic review packet is stored outside the repository at:
 
 `/Volumes/T7 Shield/MacMini/CodexFiles/DevIsland-Optimization/evidence/release/trademark-review-pack-v2/`
 
-It contains all nine source SVGs, all 18 rendered PNGs, the five applicable
+This historical packet predates the Hermes Agent and OpenClaw assets. It
+contains its nine source SVGs, 18 rendered PNGs, the five applicable
 license/notice files, copies of both machine records, a reviewer form, four
-current product screenshots, a machine-readable packet manifest and
+product screenshots from that review snapshot, a machine-readable packet manifest and
 `SHA256SUMS`. The screenshot evidence is:
 
 | Surface | SHA-256 |
@@ -149,7 +162,8 @@ current product screenshots, a machine-readable packet manifest and
 | Session History | `664b8acd7e79bab53e0b68b40c616f83aee836e27aa6d0357ab72514cebeb309` |
 | All Agent badges | `138b415690cb9ae8fc48f99ac2fdae460634ce0d1deeffda284d445d692303bd` |
 
-The packet is review input, not an approval. All nine checked-in decisions
+The packet is review input, not an approval, and must be regenerated to include
+the two added marks before reviewing the current inventory. All eleven checked-in decisions
 remain `required` until the product owner or qualified counsel returns an
 explicit decision with authority for the stated scope.
 

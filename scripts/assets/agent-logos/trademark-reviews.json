@@ -83,6 +83,20 @@
       "expiresAt": null
     },
     {
+      "id": "hermes",
+      "assetFingerprintSHA256": "ce57b2610012869ad9397f650b4f2114c6a5816ec62c26afeded1d6c0c06bb2d",
+      "decision": "required",
+      "reviewedAt": null,
+      "reviewedBy": null,
+      "reviewerRole": null,
+      "authorityReference": null,
+      "evidenceReference": null,
+      "salesRegions": [],
+      "distributionChannels": [],
+      "conditions": null,
+      "expiresAt": null
+    },
+    {
       "id": "kimi-code",
       "assetFingerprintSHA256": "7a85979085be3f2a8a338d4bbcd7c6d50c9a89e4fe632c9726d3846d2fc68e6a",
       "decision": "required",
@@ -99,6 +113,20 @@
     {
       "id": "manus",
       "assetFingerprintSHA256": "8fcccb4c92fa52f32b4a1faacaf83419ee104fc0b923eeb67442633f88b781cd",
+      "decision": "required",
+      "reviewedAt": null,
+      "reviewedBy": null,
+      "reviewerRole": null,
+      "authorityReference": null,
+      "evidenceReference": null,
+      "salesRegions": [],
+      "distributionChannels": [],
+      "conditions": null,
+      "expiresAt": null
+    },
+    {
+      "id": "openclaw",
+      "assetFingerprintSHA256": "e602e76d0fa6ae638626d95b2f191588b339976f45076713b093c6c03b089b91",
       "decision": "required",
       "reviewedAt": null,
       "reviewedBy": null,

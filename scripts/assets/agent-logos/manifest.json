@@ -147,6 +147,35 @@
       "trademarkReview": "required"
     },
     {
+      "id": "hermes",
+      "displayName": "Hermes Agent",
+      "sourceFile": "hermes.svg",
+      "sourceSHA256": "02d43c0a91fc2ee41f2684fc39613ff6687de29a4b079665bace5303671dd63b",
+      "bundleFiles": [
+        {
+          "name": "AgentLogo-hermes.png",
+          "sha256": "60071a72f00609ddf1820387f8acf1c841bdc29c539699839ece6d571c0e3166"
+        },
+        {
+          "name": "AgentLogo-hermes@2x.png",
+          "sha256": "ba8d5cd15a13cf2db8e4c5d823709d618aba2ea363e03015270275581c5a98e5"
+        }
+      ],
+      "upstream": {
+        "repository": "https://github.com/lobehub/lobe-icons",
+        "revision": "329f378cbd1a88f45b60cd096b9111ce16f3ea39",
+        "path": "packages/static-svg/icons/hermesagent.svg",
+        "version": "1.95.1",
+        "sha256": "02d43c0a91fc2ee41f2684fc39613ff6687de29a4b079665bace5303671dd63b",
+        "transform": "identity"
+      },
+      "assetLicense": "MIT",
+      "bundledNotice": "lobe-icons-MIT-LICENSE",
+      "bundledNoticeSHA256": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a",
+      "provenanceReview": "reviewed",
+      "trademarkReview": "required"
+    },
+    {
       "id": "kimi-code",
       "displayName": "Kimi Code CLI",
       "sourceFile": "kimi-code.svg",
@@ -196,6 +225,35 @@
         "path": "packages/static-svg/icons/manus.svg",
         "version": "1.94.0",
         "sha256": "8f70464df09b5b9e1643dcb7c0f2c6a2cfe3322b965b35d8e78b041f858b81b0",
+        "transform": "identity"
+      },
+      "assetLicense": "MIT",
+      "bundledNotice": "lobe-icons-MIT-LICENSE",
+      "bundledNoticeSHA256": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a",
+      "provenanceReview": "reviewed",
+      "trademarkReview": "required"
+    },
+    {
+      "id": "openclaw",
+      "displayName": "OpenClaw",
+      "sourceFile": "openclaw.svg",
+      "sourceSHA256": "8ef4de8032b06492af52a2070fc044ce7cc0c1dcef70471b386571eb1c3b2b63",
+      "bundleFiles": [
+        {
+          "name": "AgentLogo-openclaw.png",
+          "sha256": "f504d1f5da5d3ed7da8a130e196117e9481635552b86db518ab623ef59d84d55"
+        },
+        {
+          "name": "AgentLogo-openclaw@2x.png",
+          "sha256": "0542b1c1682aef0287dac72676a67eff780d8bef8ef5ae99059cc64566177d4c"
+        }
+      ],
+      "upstream": {
+        "repository": "https://github.com/lobehub/lobe-icons",
+        "revision": "329f378cbd1a88f45b60cd096b9111ce16f3ea39",
+        "path": "packages/static-svg/icons/openclaw.svg",
+        "version": "1.95.1",
+        "sha256": "8ef4de8032b06492af52a2070fc044ce7cc0c1dcef70471b386571eb1c3b2b63",
         "transform": "identity"
       },
       "assetLicense": "MIT",

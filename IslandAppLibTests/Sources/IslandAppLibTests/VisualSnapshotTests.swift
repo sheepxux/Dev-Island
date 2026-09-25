@@ -71,7 +71,7 @@ final class VisualSnapshotTests: XCTestCase {
 
         try render(
             gallery,
-            size: NSSize(width: 800, height: 122),
+            size: NSSize(width: CGFloat(LocalAgentRegistry.all.count) * 92 + 34, height: 122),
             to: outputDirectory.appendingPathComponent("61-agent-brand-badges.png")
         )
     }
@@ -109,7 +109,7 @@ final class VisualSnapshotTests: XCTestCase {
 
         try render(
             rows,
-            size: NSSize(width: 430, height: 526),
+            size: NSSize(width: 430, height: CGFloat(LocalAgentRegistry.all.count) * (TaskCardMetrics.minHeight + 4) + 20),
             to: outputDirectory.appendingPathComponent(
                 "62-task-card-leading-identity.png"
             )

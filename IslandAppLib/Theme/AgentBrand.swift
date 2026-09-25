@@ -120,7 +120,7 @@ struct AgentLogoBadge: View {
 #if PREVIEWS && DEBUG
 #Preview("Agent logo badges") {
     HStack(spacing: 10) {
-        ForEach(["claude-code", "codex", "cursor", "gemini-cli", "qwen-code", "copilot-cli", "kimi-code", "manus", "opencode"], id: \.self) {
+        ForEach(["claude-code", "codex", "cursor", "gemini-cli", "qwen-code", "copilot-cli", "kimi-code", "manus", "opencode", "hermes", "openclaw"], id: \.self) {
             AgentLogoBadge(source: $0)
         }
     }

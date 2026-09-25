@@ -1,11 +1,53 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-09-25 | 版本: v7.2.2
+> 最后更新: 2026-09-25 | 版本: v7.2.3
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
 
 ## Hermes 与 OpenClaw 观察型预览连接器（v7.2.0）
+
+### OpenClaw 原生运行观察与显式访问确认（v7.2.3）
+
+- Schema 2 使用公开 `before_agent_run` 上下文分类，只接受 `trigger === "user"` 的
+  对话 run。读取 `runId/sessionKey/sessionId/workspaceDir/trigger`，不检查该 Hook
+  的 prompt/history payload；通过公开 `api.agent.events.registerAgentEventSubscription`
+  订阅 lifecycle。普通 main key 上的 heartbeat 同样被排除，不再用 bootstrap 猜运行状态。
+- OpenClaw 要求 `plugins.entries.dev-island.hooks.allowConversationAccess=true`
+  才投递该 Hook。此权限让插件能接收提示词与历史，即使观察器不读正文也必须单独明确告知。
+  `LocalHooksInstaller.install(..., allowOpenClawConversationAccess: Bool = false)`
+  默认不扩权；缺少已有受管 grant 时抛出
+  `LocalHooksInstaller.OpenClawAccessError.conversationAccessApprovalRequired`。
+  Settings 仅在用户主动 Connect/Update 后显示中英访问说明，明确同意才用 `true` 重试。
+  取消、关闭或离开不写连接配置；检查/刷新不弹窗。复核期间保留 row 和整页 mutation 锁。
+  全局 plugins 禁用、deny 或不含此插件的限制性 allowlist 抛出 `nativePluginPolicyBlocked`，
+  不扩大插件策略，不修改 Gateway 认证。
+- `run:start` 只创建已分类 run；可信 lifecycle end 对应 `run:end`，显式取消对应
+  `run:cancelled`。error 可能只是 fallback 的中间尝试，缺失/模糊终态对应
+  `run:unobserved`，仅移除该 run，不宣称成功或失败；不得用投递结果或超时猜完成。
+  运行 ID 与 transcript session ID 分开，终态必须匹配已观察 run，结束旧 run 不得结束
+  同会话内的新 run；observer ID、来源序号与 reset 保护拒绝迟到状态。原生 new/reset
+  清除会话并保留旧 run 的重置保护。Schema 1 六类事件只计传输到达，不改任务。
+- 包仍位于 `~/.openclaw/hooks/dev-island/`，五个受管文件为 `HOOK.md`、`handler.js`、
+  `openclaw.plugin.json`、`index.js`、`observer.mjs`。仅写原 named internal Hook enabled、
+  精确 `plugins.load.paths` 项、named plugin enabled 及明确批准的 conversation grant。
+  旧 Hook marker 不足以声明已有同名 native plugin 配置的所有权。安装、更新、移除和
+  Disconnect All 共同预检/比较/回滚，保留额外文件及其他设置；拒绝同名冲突、遮蔽插件、
+  JSON5、重复键及明确禁用的全局 Hook。文件上限 256 KiB、`0600`，新建目录 `0700`。
+- 发送白名单为 schema/event/session key、observer ID、来源序号及可选 run ID、transcript
+  session ID、cwd。trigger 只在 Gateway 内判断；正文、历史、工具参数、错误与配置不发送。
+  唯一网络目的地为认证数字 loopback，不 await，按会话排序，队列 ≤64；HTTP 一秒 abort
+  不代表执行终态。每个已接受 start 预留终态队列位；运行表 ≤512，
+  待发送 reset 按会话合并 ≤256，保留来源时序，reset 入队前不接受同会话新 start；不丢弃
+  活动/reset 保护来腾空间。soft reset 可保留 transcript ID，新 run 不要求其变化。
+  有效 user start 因队列/run 表容量或待发送 reset 无法接受时，同会话已活动 run 全部
+  发 `run:unobserved`，此会话在原生 reset 前不再接受 start；缺口会话集合最多 1,024 条。
+  再新增缺口将超限时，撤回所有已活动 run 并全局停止接受 start，须 Gateway 重启加载
+  新 observer 才恢复；不得由剩余已知 run 的结束推断未观察并发 run 的完成。无定时状态
+  猜测、消息发送、审批应答或全局发现扩权。
+- 既有 schema-1 真机证据只证明先前 Hook 的加载、到达及 QA reset，不证明新原生观察器。
+  Schema 2 尚须在明确批准访问后独立验收加载、无外部投递的用户 run 完成、heartbeat
+  排除及 reset；完成代码与隔离测试不等于已经修改用户配置或完成真机验收。
 
 ### Hermes 发送端载荷过滤（v7.2.2）
 
@@ -52,18 +94,9 @@
   交互终端时会跳过未同意的 Hook，授权后须新建桌面会话或重启桌面版。
   `hermes hooks list` 只查看；禁止写 allowlist 或 `hooks_auto_accept`。
   移除配置后须重启 Hermes 才能卸载内存中的 callbacks。
-- OpenClaw `.managedHookPack` 只拥有 `~/.openclaw/hooks/dev-island/{HOOK.md,handler.js}`
-  与 `openclaw.json` 的 `hooks.internal.entries.dev-island.enabled` 键；保留无关配置及同一
-  条目上的其他选项，拒绝 JSON5、重复键，安装还拒绝显式关闭的全局 Hook 开关。文件上限
-  256 KiB、`0600`，新建目录 `0700`，
-  并与配置文件共同参与现有 prepare/compare/rollback。用户运行
-  `openclaw gateway restart --safe` 激活变更，Dev Island 不自动重启 Gateway。
-- OpenClaw 仅观察 `agent:bootstrap`、`message:received/sent`、`command:new/reset/stop`。
-  `message:sent` 必须有明确 success 才映射投递结果，不得宣称整个 turn 完成。发送前仅保留
-  schema/event/session key 与可选 session/agent/channel ID、cwd、success；key 本身可能含
-  提供方或对话标识。已知后台 key 被过滤，共用普通 key 的 heartbeat 不能保证排除。发送不
-  await、按会话排序、队列上限 64、HTTP 一秒 abort，私有授权 Header 以 no-follow descriptor
-  有界读取；不修改审批/reply array，不提供终端 fallback 或精确会话深链接。
+- OpenClaw 的文件、权限与原生 run 语义以本节 v7.2.3 契约为准。
+  用户运行 `openclaw gateway restart --safe` 激活变更，Dev Island 不自动重启 Gateway；
+  不提供终端 fallback、精确会话深链接或岛内审批操作。
 - Settings/Welcome 为两者展示各自激活指引，不得弹 Codex 授权流程。Hermes 的同意状态
   不独立验证；精确配置存在且本进程收到经过认证与解码的 Hermes Hook 后才显示
   **Connected**（已收到活动），否则为 **Configured**（等待首次活动）。桌面恢复、历史与
@@ -78,20 +111,14 @@
   重置同时失效报告缓存和旧异步诊断结果，即使重置前后事件集合都为空也不得重新发布。
   仍在内存中的旧 handler 可以再次
   发出事件，更新或移除后必须重启 Gateway 才实际生效；到达证据不代替真实会话验收。
-- 隔离 fixtures 覆盖 Hermes 配置、载荷与命令 argv，以及 OpenClaw 配置、渲染 handler
+- 隔离 fixtures 覆盖 Hermes 配置、载荷与命令 argv，以及 OpenClaw 配置、原生插件
   的 Node 执行与 loopback。2026-09-25 已在本机完成 Hermes 六项原生同意，并实际观察到
   岛重启后恢复桌面运行卡片；这不代替完整生命周期、过滤后的长历史或原生 Allow/Deny
-  验收。同日已通过 OpenClaw 官方 `gateway restart --safe` 完成真机安全重启，确认
-  PID 变更、RPC 健康及唯一有效 `dev-island` handler 加载；隔离 Gateway agent 的
-  `deliver: false` 真实执行已出现 Running 卡片，Settings 已显示收到活动。Gateway
-  `chat.send` 的 `/stop` 实测返回 `aborted: false` 且卡片不变；该路径直接 abort，
-  不触发 `command:stop`，不能算 stop-Hook 验收。QA 的 `sessions.reset` 已成功触发
-  原生 `command:reset`；新 transcript 为零消息空头、无新 bootstrap，UI 与来源快照
-  替换共同确认 QA 卡片移除。另一个重置前就有活动的普通 main-key 卡片仍在，最终
-  Gateway 五项活动预检均为零；虽有 heartbeat 迹象，不能断言最新触发来源。普通 key
-  的后台活动仍无法可靠排除，缺少投递终态（含 `deliver: false`）时 Running 可能残留，
-  不能单凭卡片推定仍在执行。不宣称真实投递成功/失败、Webchat 完整生命周期或无投递
-  时的 turn 完成验收；不记录非 QA 会话身份与内容。品牌素材另受既有发布门禁约束。
+  验收。同日 OpenClaw schema-1 的官方安全重启确认 PID 变更、RPC 健康及有效 handler；
+  `deliver: false` QA 运行到达后，原生 `sessions.reset` 移除了 QA 卡片。`chat.send` 的
+  `/stop` 未发 stop Hook；另一个普通 main-key 卡片在 Gateway 全部活动计数为零时仍在，
+  暴露了旧协议的背景分类与无投递终态缺陷。上述历史证据不作为 schema-2 验收，不记录
+  非 QA 身份或正文。品牌素材仍受独立发布门禁约束。
 
 ## Codex 监控合并前评审修正（v6.95.0）
 
@@ -1548,7 +1575,15 @@ public struct LocalHooksInstaller: Sendable {
     public init(_ descriptor: LocalAgentDescriptor)
     public func isInstalled(configURL: URL? = nil) -> Bool
     public func hasManagedEntries(configURL: URL? = nil) -> Bool
-    public func install(configURL: URL? = nil, port: Int = Self.defaultPort) throws
+    public enum OpenClawAccessError: LocalizedError, Equatable, Sendable {
+        case conversationAccessApprovalRequired
+        case nativePluginPolicyBlocked
+    }
+    public func install(
+        configURL: URL? = nil,
+        port: Int = Self.defaultPort,
+        allowOpenClawConversationAccess: Bool = false
+    ) throws
     public func uninstall(configURL: URL? = nil) throws
 }
 
@@ -3331,3 +3366,4 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-09-24 | v7.1.0 | **跳转到具体会话（深链接）**：`SessionDeepLinkPolicy` 在解析出的宿主为 Codex Desktop / Claude Desktop / Cursor 时拼装 `codex://threads/<id>`、`claude://claude.ai/epitaxy/<app 会话 id>`（`ClaudeDesktopSessionIndex` 只读 App 自己的会话索引中 `sessionId`/`cliSessionId` 两个键，≤ 512 个文件、每个 ≤ 256 KiB）、`cursor://file/<目录>`（目录须先通过 `TaskDestinationPolicy`）；`jumpToTask` 先经注入的 `openDestination` 打开链接再回退 App 级激活；id 必须是 UUID 形，`taskURL` 与厂商文本永不进入链接（`SessionDeepLinkPolicyTests`） | `[S][contract] feat(core): open the exact session through vendor deep links` |
 | 2026-09-24 | v7.2.0 | **Hermes / OpenClaw Preview**：Hermes 六类被动 Hook、精确 Yams 校验与字节保全 YAML，状态保持 Configured；OpenClaw 六类 Gateway 事件、发送端字段白名单及多文件 Hook-pack 事务，到达仅证明通道活动而非代码版本，变更清除此前缓存证据。各自保留原生同意/重启流程；仅 fixture 验证、无岛内审批及真实会话验收声明 | `[S][contract] feat(core): complete Hermes and OpenClaw preview connectors` |
 | 2026-09-25 | v7.2.2 | **Hermes 发送前过滤**：保留六条同意命令身份，共享启动器调用随 App 打包的原生辅助程序；32 MiB 内存输入与两秒辅助程序时限，只输出至多 16 KiB 的事件/会话/目录/严格布尔与 smart 标记；失败不请求、不回退原始正文，现有两秒 HTTP 与服务器 1 MiB 限界保持不变 | `[S][contract] reliability: filter Hermes payloads before loopback transit` |
+| 2026-09-25 | v7.2.3 | **OpenClaw 原生观察与显式访问确认**：仅原生 user trigger 创建 run，匹配 run 的终态结束任务，模糊状态仅移除观察；普通 key heartbeat 排除，schema 1 只计到达。五文件受管包与 named plugin 配置共同事务；主机 prompt/history 访问需独立确认，默认不扩权，取消不写配置。每个 start 预留终态队列位，run/reset 与乱序保护有界。隔离测试不代替待批准的 schema-2 真机验收 | `[S][contract] fix: observe native OpenClaw runs with explicit access review` |

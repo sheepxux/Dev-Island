@@ -42,66 +42,66 @@ final class OpenClawHooksInstallerTests: XCTestCase {
     func testRendererIsExactAndPinsReviewedUpstreamContract() throws {
         let pack = OpenClawHookPack.render(port: 17_824)
         XCTAssertEqual(pack.directoryName, "dev-island")
-        XCTAssertEqual(pack.files.map(\.name), ["HOOK.md", "handler.js"])
-
-        let manifest = try XCTUnwrap(String(data: pack.files[0].data, encoding: .utf8))
-        let handler = try XCTUnwrap(String(data: pack.files[1].data, encoding: .utf8))
-
+        XCTAssertEqual(pack.files.map(\.name), ["HOOK.md", "handler.js", "openclaw.plugin.json", "index.js", "observer.mjs"])
+        for file in pack.files {
+            XCTAssertTrue(String(decoding: file.data, as: UTF8.self).contains(OpenClawHookPack.managedMarker), file.name)
+        }
+        let manifest = String(decoding: pack.files[0].data, as: UTF8.self)
+        let handler = String(decoding: pack.files[1].data, as: UTF8.self)
+        let plugin = try XCTUnwrap(JSONSerialization.jsonObject(with: pack.files[2].data) as? [String: Any])
+        let entry = String(decoding: pack.files[3].data, as: UTF8.self)
+        let runtime = String(decoding: pack.files[4].data, as: UTF8.self)
         XCTAssertTrue(manifest.hasPrefix("---\nname: dev-island\n"))
-        XCTAssertTrue(manifest.contains("# \(OpenClawHookPack.managedMarker)\n"))
-        XCTAssertTrue(manifest.contains(#""events": ["agent:bootstrap", "message:received", "message:sent", "command:new", "command:reset", "command:stop"]"#))
+        XCTAssertTrue(manifest.contains(#""events": ["command:new", "command:reset"]"#))
         XCTAssertTrue(manifest.contains(#""os": ["darwin"]"#))
         XCTAssertTrue(manifest.contains("http://127.0.0.1:17824/hooks/openclaw"))
         XCTAssertFalse(manifest.contains("hooks.internal.enabled"))
-
-        XCTAssertTrue(handler.hasPrefix("// \(OpenClawHookPack.managedMarker) v1\n"))
-        XCTAssertTrue(handler.contains("OpenClaw \(OpenClawHookPack.pinnedVersion) (\(OpenClawHookPack.pinnedCommit))"))
-        XCTAssertTrue(handler.contains(#"const endpoint = "http://127.0.0.1:17824/hooks/openclaw""#))
-        XCTAssertTrue(handler.contains(#"import { open } from "node:fs/promises""#))
-        XCTAssertTrue(handler.contains(LocalHookAuthorizationStore.relativeHeaderFilePath))
-        XCTAssertTrue(handler.contains(#""\#(LocalHooksInstaller.requestHeaderName)": "\#(LocalHooksInstaller.requestHeaderValue)""#))
-        XCTAssertTrue(handler.contains(#""X-Dev-Island-Authorization": credential"#))
-        XCTAssertTrue(handler.contains("export default async function handler(event)"))
-        XCTAssertFalse(handler.contains(localHookTestAuthorization.headerValue))
-        XCTAssertEqual(handler.components(separatedBy: "schema_version: 1").count - 1, 1)
-        for event in OpenClawHookPack.events {
-            XCTAssertEqual(handler.components(separatedBy: #"case "\#(event)":"#).count - 1, 1, event)
+        XCTAssertEqual(plugin["id"] as? String, "dev-island")
+        XCTAssertEqual(plugin["activation"] as? NSDictionary, ["onStartup": true])
+        XCTAssertNotNil(plugin["configSchema"])
+        XCTAssertTrue(handler.hasPrefix("// \(OpenClawHookPack.managedMarker) v2\n"))
+        for source in [handler, entry, runtime] {
+            XCTAssertTrue(source.contains("OpenClaw \(OpenClawHookPack.pinnedVersion) (\(OpenClawHookPack.pinnedCommit))"))
+            XCTAssertFalse(source.contains(localHookTestAuthorization.headerValue))
         }
-        XCTAssertEqual(handler.components(separatedBy: "case \"").count - 1, OpenClawHookPack.events.count)
+        XCTAssertTrue(handler.contains(#"import { observer } from "./observer.mjs""#))
+        XCTAssertTrue(entry.contains(#"import { observer } from "./observer.mjs""#))
+        XCTAssertTrue(entry.contains(#"api.on("before_agent_run", (_payload, context)"#))
+        XCTAssertTrue(entry.contains("registerAgentEventSubscription"))
+        XCTAssertTrue(runtime.contains(#"const endpoint = "http://127.0.0.1:17824/hooks/openclaw""#))
+        XCTAssertTrue(runtime.contains(#"import { open } from "node:fs/promises""#))
+        XCTAssertTrue(runtime.contains(LocalHookAuthorizationStore.relativeHeaderFilePath))
+        XCTAssertTrue(runtime.contains(#""\#(LocalHooksInstaller.requestHeaderName)": "\#(LocalHooksInstaller.requestHeaderValue)""#))
+        XCTAssertTrue(runtime.contains(#""X-Dev-Island-Authorization": credential"#))
+        XCTAssertEqual(runtime.components(separatedBy: "schema_version: 2").count - 1, 1)
+        XCTAssertEqual(OpenClawHookPack.events, ["command:new", "command:reset"])
     }
 
     func testRendererIsPrivacyMinimalFireAndForgetAndNeverTouchesTheTurn() throws {
-        let handler = try XCTUnwrap(String(
-            data: OpenClawHookPack.render(port: 7_824).files[1].data,
-            encoding: .utf8
-        ))
-
-        XCTAssertTrue(handler.contains("return fetch(endpoint"))
-        XCTAssertFalse(handler.contains("await fetch("))
-        XCTAssertTrue(handler.contains("new AbortController()"))
-        XCTAssertTrue(handler.contains("setTimeout(() => controller.abort(), 1000)"))
-        XCTAssertTrue(handler.contains(".finally(() => clearTimeout(timeout))"))
-        XCTAssertTrue(handler.contains(#"redirect: "error""#))
-        XCTAssertFalse(handler.contains("event.messages"))
-        XCTAssertFalse(handler.contains("X-Dev-Island-Terminal"))
-        XCTAssertFalse(handler.contains("X-Dev-Island-TTY"))
-        XCTAssertFalse(handler.contains("X-Dev-Island-Tmux"))
+        let runtime = String(decoding: OpenClawHookPack.render(port: 7_824).files[4].data, as: UTF8.self)
+        XCTAssertTrue(runtime.contains("return fetch(endpoint"))
+        XCTAssertFalse(runtime.contains("await fetch("))
+        XCTAssertTrue(runtime.contains("new AbortController()"))
+        XCTAssertTrue(runtime.contains("setTimeout(() => controller.abort(), 1000)"))
+        XCTAssertTrue(runtime.contains(".finally(() => clearTimeout(timeout))"))
+        XCTAssertTrue(runtime.contains(#"redirect: "error""#))
         for forbidden in [
+            "event.messages", "X-Dev-Island-Terminal", "X-Dev-Island-TTY", "X-Dev-Island-Tmux",
             "context.content", "context.from", "context.to", "context.senderId",
             "context.senderName", "context.metadata", "context.cfg", "context.bootstrapFiles",
-            "context.previousSessionEntry", "context.error", "context.transcript",
+            "context.previousSessionEntry.summary", "context.error", "context.transcript",
         ] {
-            XCTAssertFalse(handler.contains(forbidden), forbidden)
+            XCTAssertFalse(runtime.contains(forbidden), forbidden)
         }
-        XCTAssertTrue(handler.contains(#"rest.startsWith("cron:") || rest.startsWith("hook:") || rest.startsWith("subagent:")"#))
-        XCTAssertTrue(handler.contains(#"!lower.includes(":subagent:") && !lower.includes(":heartbeat")"#))
-        XCTAssertFalse(handler.contains("require("))
-        XCTAssertFalse(handler.contains("hooks enable"))
+        XCTAssertTrue(runtime.contains(#"rest.startsWith("cron:") || rest.startsWith("hook:") || rest.startsWith("subagent:")"#))
+        XCTAssertTrue(runtime.contains(#"!lower.includes(":subagent:") && !lower.includes(":heartbeat")"#))
+        XCTAssertFalse(runtime.contains("require("))
+        XCTAssertFalse(runtime.contains("hooks enable"))
     }
 
     // MARK: - Install / uninstall
 
-    func testInstallWritesOwnedPackAndOneConfigKeyIdempotently() throws {
+    func testInstallWritesOwnedPackAndNamedConfigEntriesIdempotently() throws {
         let original = Data(#"""
         {
           "gateway": {"port": 18789, "bind": "loopback"},
@@ -115,7 +115,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         XCTAssertFalse(installer.isInstalled(configURL: configURL))
         XCTAssertFalse(installer.hasManagedEntries(configURL: configURL))
 
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
 
         let pack = OpenClawHookPack.render(port: LocalHooksInstaller.defaultPort)
         XCTAssertEqual(try Data(contentsOf: manifestURL), pack.files[0].data)
@@ -129,7 +129,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         XCTAssertFalse(installer.requiresUpdate(configURL: configURL))
 
         var root = try readRoot(configURL)
-        XCTAssertEqual(root.keys.sorted(), ["agents", "channels", "gateway", "hooks", "paths"])
+        XCTAssertEqual(root.keys.sorted(), ["agents", "channels", "gateway", "hooks", "paths", "plugins"])
         XCTAssertEqual((root["channels"] as? [String: Any])?["telegram"] as? NSDictionary, ["enabled": true, "botToken": "REDACT-ME"])
         XCTAssertEqual((root["paths"] as? [String: Any])?["workspace"] as? String, "/Users/dev/openclaw/workspace")
         XCTAssertEqual(root["hooks"] as? NSDictionary, ["internal": ["entries": ["dev-island": ["enabled": true]]]])
@@ -161,20 +161,24 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         try installer.uninstall(configURL: configURL)
     }
 
-    func testInstallIntoMissingConfigCreatesOnlyTheHookKey() throws {
-        try installer.install(configURL: configURL)
+    func testInstallIntoMissingConfigCreatesOnlyNamedHookAndPluginEntries() throws {
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
 
         XCTAssertTrue(installer.isInstalled(configURL: configURL))
         XCTAssertEqual(try permissions(at: configURL), 0o600)
         let root = try readRoot(configURL)
-        XCTAssertEqual(root as NSDictionary, ["hooks": ["internal": ["entries": ["dev-island": ["enabled": true]]]]])
+        XCTAssertEqual(root["hooks"] as? NSDictionary, ["internal": ["entries": ["dev-island": ["enabled": true]]]])
+        XCTAssertEqual(root["plugins"] as? NSDictionary, [
+            "entries": ["dev-island": ["enabled": true, "hooks": ["allowConversationAccess": true]]],
+            "load": ["paths": [packDirectory.path]],
+        ])
 
         try installer.uninstall(configURL: configURL)
         XCTAssertEqual(try readRoot(configURL) as NSDictionary, [:])
     }
 
     func testInstallPreservesOtherHookEntriesAndNeverEnablesEveryHook() throws {
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         let original = Data(#"""
         {
           "hooks": {
@@ -194,7 +198,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         XCTAssertFalse(installer.isInstalled(configURL: configURL))
         XCTAssertTrue(installer.requiresUpdate(configURL: configURL))
 
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
 
         var root = try readRoot(configURL)
         var hooks = try XCTUnwrap(root["hooks"] as? [String: Any])
@@ -230,7 +234,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         """#.utf8)
         try json5.write(to: configURL)
 
-        XCTAssertThrowsError(try installer.install(configURL: configURL)) { error in
+        XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)) { error in
             guard case HookPackConfigEditor.EditError.notStrictJSON = error else {
                 return XCTFail("unexpected error \(error)")
             }
@@ -253,21 +257,21 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         ] {
             let data = Data(incompatible.utf8)
             try data.write(to: configURL)
-            XCTAssertThrowsError(try installer.install(configURL: configURL), incompatible)
+            XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true), incompatible)
             XCTAssertEqual(try Data(contentsOf: configURL), data, incompatible)
             XCTAssertFalse(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent("hooks").path), incompatible)
         }
     }
 
     func testMalformedConfigNamingTheHookStaysManagedAndFailsClosed() throws {
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         let malformed = Data(#"{"hooks": {"internal": {"entries": {"dev-island": {"enabled": true,}}}}"#.utf8)
         try malformed.write(to: configURL)
 
         XCTAssertTrue(installer.hasManagedEntries(configURL: configURL))
         XCTAssertFalse(installer.isInstalled(configURL: configURL))
         XCTAssertThrowsError(try installer.uninstall(configURL: configURL))
-        XCTAssertThrowsError(try installer.install(configURL: configURL))
+        XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true))
         XCTAssertEqual(try Data(contentsOf: configURL), malformed)
     }
 
@@ -275,7 +279,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         let original = Data(#"{"hooks":{"internal":{"entries":{"dev-island":{"enabled":true,"env":{"KEY":"user"}}}}}}"#.utf8)
         try original.write(to: configURL)
         XCTAssertFalse(installer.hasManagedEntries(configURL: configURL))
-        XCTAssertThrowsError(try installer.install(configURL: configURL))
+        XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true))
         try installer.uninstall(configURL: configURL)
         XCTAssertTrue(try LocalAgentHookMaintenance.removeAllManagedHooks(
             descriptors: [.openClaw], configURLsBySource: ["openclaw": configURL]
@@ -288,7 +292,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         let foreign = packDirectory.appendingPathComponent("handler.ts")
         let userCode = Data("export default async function handler() {}".utf8)
         try userCode.write(to: foreign)
-        XCTAssertThrowsError(try installer.install(configURL: configURL))
+        XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true))
         try installer.uninstall(configURL: configURL)
         XCTAssertEqual(try Data(contentsOf: foreign), userCode)
         XCTAssertEqual(try Data(contentsOf: configURL), Data("{}".utf8))
@@ -296,7 +300,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
     }
 
     func testMixedOwnershipStopsSingleAndBulkUninstallBeforeChangingAnyBytes() throws {
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         let original = try Data(contentsOf: configURL)
         let manifest = try Data(contentsOf: manifestURL)
         let foreign = Data("export default async function handler() {}".utf8)
@@ -313,11 +317,11 @@ final class OpenClawHooksInstallerTests: XCTestCase {
     func testDisabledInternalHooksAreNotSilentlyReenabled() throws {
         let original = Data(#"{"hooks":{"internal":{"enabled":false}}}"#.utf8)
         try original.write(to: configURL)
-        XCTAssertThrowsError(try installer.install(configURL: configURL))
+        XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true))
         XCTAssertEqual(try Data(contentsOf: configURL), original)
         XCTAssertFalse(FileManager.default.fileExists(atPath: packDirectory.path))
         try FileManager.default.removeItem(at: configURL)
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         try Data(#"{"hooks":{"internal":{"enabled":false,"entries":{"dev-island":{"enabled":true}}}}}"#.utf8).write(to: configURL)
         XCTAssertFalse(installer.isInstalled(configURL: configURL))
         XCTAssertTrue(installer.requiresUpdate(configURL: configURL))
@@ -332,7 +336,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         ] {
             let data = Data(text.utf8)
             try data.write(to: configURL)
-            XCTAssertThrowsError(try installer.install(configURL: configURL), text)
+            XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true), text)
             XCTAssertEqual(try Data(contentsOf: configURL), data)
             XCTAssertFalse(FileManager.default.fileExists(atPath: packDirectory.path))
         }
@@ -341,15 +345,15 @@ final class OpenClawHooksInstallerTests: XCTestCase {
     func testInstallRollsBackCreatedAndUpdatedFilesAfterConfigFailure() throws {
         for existing in [false, true] {
             if existing {
-                try installer.install(configURL: configURL)
+                try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
                 try Data(#"{"hooks":{"internal":{"entries":{"dev-island":{"enabled":false}}}}}"#.utf8).write(to: configURL)
             }
             let previousConfig = try? Data(contentsOf: configURL)
             let previousManifest = try? Data(contentsOf: manifestURL)
             let previousHandler = try? Data(contentsOf: handlerURL)
             XCTAssertThrowsError(try installer.installManagedHookPack(
-                configURL: configURL, port: 18_888,
-                beforeWrite: { _, index in if index == 2 { throw InjectedFailure.stop } }
+                configURL: configURL, port: 18_888, allowOpenClawConversationAccess: true,
+                beforeWrite: { _, index in if index == OpenClawHookPack.render(port: 18_888).files.count { throw InjectedFailure.stop } }
             ))
             XCTAssertEqual(try? Data(contentsOf: configURL), previousConfig)
             XCTAssertEqual(try? Data(contentsOf: manifestURL), previousManifest)
@@ -360,7 +364,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
     func testInstallRollbackPreservesConcurrentUserChanges() throws {
         let external = Data("// externally replaced file".utf8)
         XCTAssertThrowsError(try installer.installManagedHookPack(
-            configURL: configURL, port: 18_888,
+            configURL: configURL, port: 18_888, allowOpenClawConversationAccess: true,
             beforeWrite: { url, index in
                 if index == 1 {
                     try external.write(to: self.manifestURL)
@@ -384,7 +388,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         try Data(#"{"gateway": {"port": 18789}}"#.utf8).write(to: configURL)
         let configOriginal = try Data(contentsOf: configURL)
 
-        XCTAssertThrowsError(try installer.install(configURL: configURL)) { error in
+        XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)) { error in
             guard case StandalonePluginFileEditor.EditError.occupied = error else {
                 return XCTFail("unexpected error \(error)")
             }
@@ -401,7 +405,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         try FileManager.default.removeItem(at: handlerURL)
         let foreignManifest = Data("---\nname: dev-island\n---\n# A user's own hook\n".utf8)
         try foreignManifest.write(to: manifestURL)
-        XCTAssertThrowsError(try installer.install(configURL: configURL))
+        XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true))
         XCTAssertEqual(try Data(contentsOf: manifestURL), foreignManifest)
         XCTAssertFalse(FileManager.default.fileExists(atPath: handlerURL.path))
         XCTAssertEqual(try Data(contentsOf: configURL), configOriginal)
@@ -419,26 +423,26 @@ final class OpenClawHooksInstallerTests: XCTestCase {
             withDestinationPath: tempDir.appendingPathComponent("missing-target").path
         )
 
-        XCTAssertThrowsError(try installer.install(configURL: configURL))
+        XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true))
         XCTAssertFalse(FileManager.default.fileExists(atPath: configURL.path))
         XCTAssertFalse(installer.hasManagedEntries(configURL: configURL))
         try FileManager.default.removeItem(at: packDirectory)
 
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         let target = tempDir.appendingPathComponent("target.js")
         try Data(contentsOf: handlerURL).write(to: target)
         try FileManager.default.removeItem(at: handlerURL)
         try FileManager.default.createSymbolicLink(atPath: handlerURL.path, withDestinationPath: target.path)
 
         XCTAssertFalse(installer.isInstalled(configURL: configURL))
-        XCTAssertThrowsError(try installer.install(configURL: configURL))
+        XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true))
         XCTAssertThrowsError(try installer.uninstall(configURL: configURL))
         XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: handlerURL.path), target.path)
         XCTAssertTrue(FileManager.default.fileExists(atPath: target.path))
     }
 
     func testUninstallLeavesUserFilesInsideThePackDirectory() throws {
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         let note = packDirectory.appendingPathComponent("NOTES.txt")
         try Data("user notes\n".utf8).write(to: note)
 
@@ -451,25 +455,25 @@ final class OpenClawHooksInstallerTests: XCTestCase {
     }
 
     func testStaleOrPartialInstallsAreRecognisedAsManaged() throws {
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
 
         try FileManager.default.removeItem(at: handlerURL)
         XCTAssertTrue(installer.hasManagedEntries(configURL: configURL))
         XCTAssertTrue(installer.requiresUpdate(configURL: configURL))
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         XCTAssertTrue(installer.isInstalled(configURL: configURL))
 
         try Data(#"{"gateway": {"port": 18789}}"#.utf8).write(to: configURL)
         XCTAssertTrue(installer.hasManagedEntries(configURL: configURL), "owned pack files without the key")
         XCTAssertTrue(installer.requiresUpdate(configURL: configURL))
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         XCTAssertTrue(installer.isInstalled(configURL: configURL))
 
         var older = Data("// \(OpenClawHookPack.managedMarker) v0\nexport default async function handler() {}\n".utf8)
         try older.write(to: handlerURL)
         XCTAssertTrue(installer.hasManagedEntries(configURL: configURL))
         XCTAssertTrue(installer.requiresUpdate(configURL: configURL))
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         XCTAssertTrue(installer.isInstalled(configURL: configURL))
 
         older = Data(#"{"hooks": {"internal": {"entries": {"dev-island": {"enabled": 1}}}}}"#.utf8)
@@ -489,7 +493,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         let urls = ["claude-code": claudeURL, "openclaw": configURL!]
         try Data(#"{"gateway": {"port": 18789}}"#.utf8).write(to: configURL)
         try LocalHooksInstaller(.claudeCode).install(configURL: claudeURL)
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         XCTAssertTrue(installer.isInstalled(configURL: configURL))
 
         let result = try LocalAgentHookMaintenance.removeAllManagedHooks(
@@ -512,7 +516,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
     }
 
     func testDisconnectAllRemovesOrphanedPackFilesWhenTheKeyIsAlreadyGone() throws {
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         try Data(#"{"gateway": {"port": 18789}}"#.utf8).write(to: configURL)
 
         let result = try LocalAgentHookMaintenance.removeAllManagedHooks(
@@ -530,7 +534,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         let codexURL = tempDir.appendingPathComponent("codex.json")
         let urls = ["openclaw": configURL!, "codex": codexURL]
         try Data(#"{"gateway": {"port": 18789}}"#.utf8).write(to: configURL)
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         try LocalHooksInstaller(.codex).install(configURL: codexURL)
         try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: manifestURL.path)
         let configOriginal = try Data(contentsOf: configURL)
@@ -539,13 +543,13 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         let handlerOriginal = try Data(contentsOf: handlerURL)
 
         // Changes are ordered config edits first (openclaw.json, codex.json),
-        // then the two pack files; failing the last write proves every
+        // then all pack files; failing the last write proves every
         // earlier write, including the deleted manifest, is restored.
         XCTAssertThrowsError(try LocalAgentHookMaintenance.removeAllManagedHooks(
             descriptors: [.openClaw, .codex],
             configURLsBySource: urls,
             beforeWrite: { _, _, index in
-                if index == 3 { throw InjectedFailure.stop }
+                if index == OpenClawHookPack.render(port: 7_824).files.count + 1 { throw InjectedFailure.stop }
             }
         )) { error in
             XCTAssertEqual(
@@ -566,7 +570,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         let claudeURL = tempDir.appendingPathComponent("claude.json")
         let urls = ["claude-code": claudeURL, "openclaw": configURL!]
         try LocalHooksInstaller(.claudeCode).install(configURL: claudeURL)
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         let claudeOriginal = try Data(contentsOf: claudeURL)
         let configOriginal = try Data(contentsOf: configURL)
         let target = tempDir.appendingPathComponent("handler-target.js")
@@ -594,7 +598,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         let claudeURL = tempDir.appendingPathComponent("claude.json")
         let urls = ["claude-code": claudeURL, "openclaw": configURL!]
         try LocalHooksInstaller(.claudeCode).install(configURL: claudeURL)
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         let claudeOriginal = try Data(contentsOf: claudeURL)
         let json5 = Data(#"{"hooks": {"internal": {"entries": {"dev-island": {"enabled": true},}}}} // note"#.utf8)
         try json5.write(to: configURL)
@@ -622,42 +626,10 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         try receiver.start()
         defer { receiver.stop() }
         let home = try isolatedHome(withAuthorization: true)
-        try installer.install(configURL: configURL, port: Int(receiver.port))
+        try installer.install(configURL: configURL, port: Int(receiver.port), allowOpenClawConversationAccess: true)
         let key = "agent:main:telegram:group:-100123"
 
         let cases: [(event: [String: Any], expected: [String: Any])] = [
-            (
-                hookEvent("message", "received", key: key, context: [
-                    "from": "telegram:group:REDACT-ME", "to": "telegram:group:REDACT-ME",
-                    "content": "REDACT-ME message body", "channelId": "telegram",
-                    "senderId": "REDACT-ME", "metadata": ["senderId": "REDACT-ME", "senderName": "REDACT-ME"],
-                ]),
-                ["schema_version": 1, "event": "message:received", "session_key": key, "channel_id": "telegram"]
-            ),
-            (
-                hookEvent("agent", "bootstrap", key: key, context: [
-                    "workspaceDir": "/tmp/openclaw-workspace", "sessionKey": key,
-                    "sessionId": "transcript-1", "agentId": "main",
-                    "bootstrapFiles": [["name": "AGENTS.md", "content": "REDACT-ME"]],
-                    "cfg": ["gateway": ["auth": ["token": "REDACT-ME"]]],
-                ]),
-                ["schema_version": 1, "event": "agent:bootstrap", "session_key": key,
-                 "session_id": "transcript-1", "agent_id": "main", "cwd": "/tmp/openclaw-workspace"]
-            ),
-            (
-                hookEvent("message", "sent", key: key, context: [
-                    "to": "REDACT-ME", "content": "REDACT-ME reply", "success": true,
-                    "channelId": "telegram", "conversationId": "REDACT-ME",
-                ]),
-                ["schema_version": 1, "event": "message:sent", "session_key": key, "channel_id": "telegram", "success": true]
-            ),
-            (
-                hookEvent("command", "stop", key: key, context: [
-                    "sessionEntry": ["sessionId": "transcript-1", "title": "REDACT-ME", "lastMessage": "REDACT-ME"],
-                    "sessionId": "transcript-1", "commandSource": "telegram", "senderId": "REDACT-ME",
-                ]),
-                ["schema_version": 1, "event": "command:stop", "session_key": key, "session_id": "transcript-1"]
-            ),
             (
                 hookEvent("command", "new", key: key, context: [
                     "sessionEntry": ["sessionId": "transcript-2", "summary": "REDACT-ME"],
@@ -665,15 +637,23 @@ final class OpenClawHooksInstallerTests: XCTestCase {
                     "commandSource": "telegram", "senderId": "REDACT-ME",
                     "workspaceDir": "/tmp/openclaw-workspace", "cfg": ["token": "REDACT-ME"],
                 ]),
-                ["schema_version": 1, "event": "command:new", "session_key": key,
-                 "session_id": "transcript-2", "cwd": "/tmp/openclaw-workspace"]
+                ["schema_version": 2, "event": "command:new", "session_key": key,
+                 "session_id": "transcript-1", "event_sequence": 1]
+            ),
+            (
+                hookEvent("command", "reset", key: key, context: [
+                    "sessionId": "transcript-3", "content": "REDACT-ME", "from": "REDACT-ME",
+                ]),
+                ["schema_version": 2, "event": "command:reset", "session_key": key,
+                 "session_id": "transcript-3", "event_sequence": 1]
             ),
         ]
 
         for (index, testCase) in cases.enumerated() {
             XCTAssertEqual(try runHandler(node: node, home: home, event: testCase.event), 0)
             let request = try XCTUnwrap(waitForRequest(receiver, count: index + 1), "request \(index) never arrived")
-            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
+            var body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
+            XCTAssertNotNil(UUID(uuidString: try XCTUnwrap(body.removeValue(forKey: "observer_id") as? String)))
             XCTAssertEqual(body as NSDictionary, testCase.expected as NSDictionary)
             XCTAssertEqual(request.headers["content-type"], "application/json")
             XCTAssertEqual(request.headers["x-dev-island-hook"], "v1")
@@ -713,10 +693,10 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         let receiver = try RawLoopbackReceiver()
         try receiver.start()
         defer { receiver.stop() }
-        try installer.install(configURL: configURL, port: Int(receiver.port))
+        try installer.install(configURL: configURL, port: Int(receiver.port), allowOpenClawConversationAccess: true)
         let home = try isolatedHome(withAuthorization: true)
         let header = home.appendingPathComponent(LocalHookAuthorizationStore.relativeHeaderFilePath)
-        let event = hookEvent("message", "received", key: "agent:main:main", context: [:])
+        let event = hookEvent("command", "reset", key: "agent:main:main", context: [:])
         for content in [Data(), Data("bad credential".utf8),
                         localHookTestAuthorization.headerFileData + Data("Injected: secret".utf8),
                         Data(repeating: 65, count: LocalHookAuthorizationStore.maximumHeaderFileBytes + 1)] {
@@ -739,11 +719,11 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         let receiver = try RawLoopbackReceiver()
         try receiver.start()
         defer { receiver.stop() }
-        try installer.install(configURL: configURL, port: Int(receiver.port))
+        try installer.install(configURL: configURL, port: Int(receiver.port), allowOpenClawConversationAccess: true)
         let home = try isolatedHome(withAuthorization: true)
         let key = "agent:main:main"
-        let names = ["received", "sent", "received", "sent"]
-        let events = names.map { hookEvent("message", $0, key: key, context: ["success": true]) }
+        let names = ["new", "reset", "new", "reset"]
+        let events = names.map { hookEvent("command", $0, key: key, context: [:]) }
         let script = """
         const handler = (await import(process.env.DEV_ISLAND_TEST_HANDLER)).default
         const events = JSON.parse(process.env.DEV_ISLAND_TEST_EVENT).events
@@ -754,15 +734,15 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         _ = waitForRequest(receiver, count: events.count)
         XCTAssertEqual(try receiver.requests.map {
             (try JSONSerialization.jsonObject(with: $0.body) as? [String: Any])?["event"] as? String
-        }, names.map { "message:" + $0 })
+        }, names.map { "command:" + $0 })
     }
 
     func testManagedHandlerReturnsDuringOfflineAndAbortsAStalledListener() throws {
         let node = try requireNode()
         let port = try availableLoopbackPort()
-        try installer.install(configURL: configURL, port: port)
+        try installer.install(configURL: configURL, port: port, allowOpenClawConversationAccess: true)
         let home = try isolatedHome(withAuthorization: true)
-        let event = hookEvent("message", "received", key: "agent:main:main", context: [:])
+        let event = hookEvent("command", "reset", key: "agent:main:main", context: [:])
         let offline = """
         const handler = (await import(process.env.DEV_ISLAND_TEST_HANDLER)).default
         const started = performance.now()
@@ -797,7 +777,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
     func testManagedHandlerNeverFollowsListenerRedirects() throws {
         let node = try requireNode()
         let port = try availableLoopbackPort()
-        try installer.install(configURL: configURL, port: port)
+        try installer.install(configURL: configURL, port: port, allowOpenClawConversationAccess: true)
         let home = try isolatedHome(withAuthorization: true)
         let script = """
         const { createServer } = await import("node:http")
@@ -817,11 +797,11 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         if (redirected) throw new Error("credential left the configured listener")
         """
         XCTAssertEqual(try runHandler(node: node, home: home,
-            event: hookEvent("message", "received", key: "agent:main:main", context: [:]), script: script), 0)
+            event: hookEvent("command", "reset", key: "agent:main:main", context: [:]), script: script), 0)
     }
 
     func testDiagnosticsWaitForEventAndNeverPromoteAModifiedPack() throws {
-        try installer.install(configURL: configURL)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
         let urls = ["openclaw": configURL!]
         XCTAssertEqual(LocalAgentHookDiagnostics.snapshot(
             descriptors: [.openClaw], configURLsBySource: urls
@@ -860,10 +840,10 @@ final class OpenClawHooksInstallerTests: XCTestCase {
             XCTAssertEqual(status, .listening)
 
             let home = try isolatedHome(withAuthorization: true)
-            try installer.install(configURL: configURL, port: port)
+            try installer.install(configURL: configURL, port: port, allowOpenClawConversationAccess: true)
             let key = "agent:main:feishu:chat:oc_private"
             XCTAssertEqual(try runHandler(node: node, home: home, event: hookEvent(
-                "message", "received", key: key,
+                "command", "reset", key: key,
                 context: ["from": "REDACT-ME", "content": "REDACT-ME", "channelId": "feishu", "senderId": "REDACT-ME"]
             )), 0)
 
@@ -874,7 +854,8 @@ final class OpenClawHooksInstallerTests: XCTestCase {
             let delivered = try XCTUnwrap(first)
             XCTAssertEqual(delivered.source, "openclaw")
             XCTAssertEqual(delivered.event.sessionId, key)
-            XCTAssertEqual(delivered.event.action, .running)
+            XCTAssertEqual(delivered.event.action, .ignored)
+            XCTAssertEqual(delivered.event.runObservation?.kind, .reset)
             XCTAssertNil(delivered.event.jumpContext, "the Gateway is a launchd daemon, not a terminal")
             XCTAssertNil(delivered.event.cwd)
         } catch {

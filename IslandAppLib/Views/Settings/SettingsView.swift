@@ -2179,6 +2179,8 @@ private struct AgentConnectionRow: View {
     @State private var lastError: String?
     @State private var showsAuthorization = false
     @State private var showsGatewayRestartReminder = false
+    @State private var showsOpenClawAccessApproval = false
+    @State private var pendingOpenClawAccessApproval: PendingOpenClawAccessApproval?
     @State private var isHovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
@@ -2233,10 +2235,37 @@ private struct AgentConnectionRow: View {
         .onAppear { refreshInstallationState() }
         .onChange(of: refreshToken) { _, _ in refreshInstallationState() }
         .onDisappear {
+            cancelOpenClawAccessApproval()
             configurationState.invalidate()
         }
         .sheet(isPresented: $showsAuthorization) {
             CodexHookAuthorizationSheet(onAuthorized: onConnectionChanged)
+        }
+        .alert(
+            L10n.string("Allow OpenClaw conversation access?", language: language),
+            isPresented: $showsOpenClawAccessApproval
+        ) {
+            Button(L10n.string("Cancel", language: language), role: .cancel) {
+                cancelOpenClawAccessApproval()
+            }
+            Button(L10n.string("Allow and connect", language: language)) {
+                approveOpenClawAccess()
+            }
+        } message: {
+            Text(L10n.string(
+                "OpenClaw requires conversation access for this observer, so its hooks can receive prompts and conversation history. Dev Island reads only run IDs, session metadata and the run trigger; it does not read or send conversation content. It sends activity only to this Mac. Cancel leaves your configuration unchanged.",
+                language: language
+            ))
+        }
+        .onChange(of: showsOpenClawAccessApproval) { _, isPresented in
+            guard !isPresented else { return }
+            // Let an alert button consume the pending review first. Other
+            // dismissals cancel it and release both mutation owners.
+            Task { @MainActor in
+                await Task.yield()
+                guard !showsOpenClawAccessApproval else { return }
+                cancelOpenClawAccessApproval()
+            }
         }
     }
 
@@ -2491,6 +2520,9 @@ private struct AgentConnectionRow: View {
     }
 
     private var statusLine: String {
+        if configurationState.awaitsConversationAccessApproval {
+            return L10n.string("Waiting for access confirmation", language: language)
+        }
         if let operation = configurationState.activeMutation {
             return L10n.string(operation.progressLocalizationKey, language: language)
         }
@@ -2515,6 +2547,26 @@ private struct AgentConnectionRow: View {
         }
         lastError = nil
         showsGatewayRestartReminder = false
+        perform(
+            operation,
+            operationID: operationID,
+            surfaceOperationID: surfaceOperationID
+        )
+    }
+
+    private struct PendingOpenClawAccessApproval {
+        let operation: LocalAgentConfigurationOperation
+        let operationID: UUID
+        let surfaceOperationID: UUID
+        let installationState: LocalAgentInstallationState
+    }
+
+    private func perform(
+        _ operation: LocalAgentConfigurationOperation,
+        operationID: UUID,
+        surfaceOperationID: UUID,
+        allowOpenClawConversationAccess: Bool = false
+    ) {
         let installer = installer
 
         Task { @MainActor in
@@ -2523,8 +2575,23 @@ private struct AgentConnectionRow: View {
             ) {
                 LocalAgentConfigurationWorker.perform(
                     operation,
-                    installer: installer
+                    installer: installer,
+                    allowOpenClawConversationAccess: allowOpenClawConversationAccess
                 )
+            }
+            if outcome.needsAccessApproval,
+               descriptor.source == "openclaw",
+               !allowOpenClawConversationAccess,
+               connectionsOperation.activeOperationID == surfaceOperationID,
+               configurationState.requestConversationAccessApproval(for: operationID) {
+                pendingOpenClawAccessApproval = PendingOpenClawAccessApproval(
+                    operation: operation,
+                    operationID: operationID,
+                    surfaceOperationID: surfaceOperationID,
+                    installationState: outcome.installationState
+                )
+                showsOpenClawAccessApproval = true
+                return
             }
             if outcome.succeeded {
                 store.resetLocalHookActivationEvidence(for: descriptor.source)
@@ -2542,10 +2609,37 @@ private struct AgentConnectionRow: View {
             lastError = outcome.succeeded
                 ? nil
                 : L10n.string(
-                    "Could not update this agent’s configuration.",
+                    outcome.nativePluginPolicyBlocked
+                        ? "OpenClaw’s plugin policy blocks this connection. Review its plugin settings before trying again."
+                        : "Could not update this agent’s configuration.",
                     language: language
                 )
         }
+    }
+
+    private func approveOpenClawAccess() {
+        guard let pending = pendingOpenClawAccessApproval,
+              connectionsOperation.activeOperationID == pending.surfaceOperationID,
+              configurationState.approveConversationAccess(for: pending.operationID) else {
+            cancelOpenClawAccessApproval()
+            return
+        }
+        pendingOpenClawAccessApproval = nil
+        showsOpenClawAccessApproval = false
+        perform(
+            pending.operation,
+            operationID: pending.operationID,
+            surfaceOperationID: pending.surfaceOperationID,
+            allowOpenClawConversationAccess: true
+        )
+    }
+
+    private func cancelOpenClawAccessApproval() {
+        guard let pending = pendingOpenClawAccessApproval else { return }
+        pendingOpenClawAccessApproval = nil
+        showsOpenClawAccessApproval = false
+        _ = configurationState.accept(pending.installationState, for: pending.operationID)
+        _ = connectionsOperation.cancel(pending.surfaceOperationID)
     }
 
     private func refreshInstallationState() {

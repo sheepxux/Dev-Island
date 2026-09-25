@@ -43,6 +43,7 @@ public actor LocalAgentConnector: AgentConnector {
     private var supersededGenerations: [String: Set<String>] = [:]
     /// Generations that already received a stop; their prompts are stale.
     private var stoppedGenerations: [String: Set<String>] = [:]
+    private var runObservations = LocalRunObservationTable()
 
     public init(descriptor: LocalAgentDescriptor) {
         self.source = descriptor.source
@@ -81,7 +82,17 @@ public actor LocalAgentConnector: AgentConnector {
             return table.snapshot()
         }
 
-        switch event.action {
+        var action = event.action
+        if let observation = event.runObservation {
+            let resolution = runObservations.resolve(observation, sessionId: id)
+            if resolution.removeAllTasks {
+                for task in table.snapshot() { table.remove(id: task.id) }
+            }
+            guard let resolvedAction = resolution.action else { return table.snapshot() }
+            action = resolvedAction
+        }
+
+        switch action {
         case .ignored:
             break
 

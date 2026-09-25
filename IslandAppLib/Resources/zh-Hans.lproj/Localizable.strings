@@ -624,3 +624,8 @@
 "Preview configured · review hooks in Hermes" = "预览版已配置 · 请在 Hermes 中审阅 Hook";
 "Preview configured · waiting for first activity" = "预览版已配置 · 等待首次活动";
 "Preview · activity received" = "预览版 · 已收到活动";
+"Allow OpenClaw conversation access?" = "允许访问 OpenClaw 对话吗？";
+"Allow and connect" = "允许并连接";
+"Waiting for access confirmation" = "等待确认访问权限";
+"OpenClaw requires conversation access for this observer, so its hooks can receive prompts and conversation history. Dev Island reads only run IDs, session metadata and the run trigger; it does not read or send conversation content. It sends activity only to this Mac. Cancel leaves your configuration unchanged." = "OpenClaw 要求为此观察器授予对话访问权限，因此其 Hook 能接收提示词和对话历史。Dev Island 仅读取运行 ID、会话元数据和触发来源，不读取或发送对话正文。活动只发送到这台 Mac。取消不会修改配置。";
+"OpenClaw’s plugin policy blocks this connection. Review its plugin settings before trying again." = "OpenClaw 的插件策略阻止了此连接。请先检查其插件设置，再重试。";

@@ -44,6 +44,7 @@ struct LocalAgentInstallationOperationState: Equatable {
     private(set) var installationState: LocalAgentInstallationState
     private(set) var activeOperationID: UUID?
     private(set) var activeMutation: LocalAgentConfigurationOperation?
+    private(set) var awaitsConversationAccessApproval = false
 
     init(installationState: LocalAgentInstallationState = .checking) {
         self.installationState = installationState
@@ -79,18 +80,40 @@ struct LocalAgentInstallationOperationState: Equatable {
         installationState = state
         activeOperationID = nil
         activeMutation = nil
+        awaitsConversationAccessApproval = false
+        return true
+    }
+
+    /// An access review keeps the original mutation exclusive. A refresh or
+    /// another connector cannot write while the user reviews the host grant.
+    @discardableResult
+    mutating func requestConversationAccessApproval(for id: UUID) -> Bool {
+        guard activeOperationID == id,
+              activeMutation == .enable || activeMutation == .update,
+              !awaitsConversationAccessApproval else { return false }
+        awaitsConversationAccessApproval = true
+        return true
+    }
+
+    @discardableResult
+    mutating func approveConversationAccess(for id: UUID) -> Bool {
+        guard activeOperationID == id, awaitsConversationAccessApproval else { return false }
+        awaitsConversationAccessApproval = false
         return true
     }
 
     mutating func invalidate() {
         activeOperationID = nil
         activeMutation = nil
+        awaitsConversationAccessApproval = false
     }
 }
 
 struct LocalAgentConfigurationMutationOutcome: Equatable, Sendable {
     let installationState: LocalAgentInstallationState
     let succeeded: Bool
+    var needsAccessApproval = false
+    var nativePluginPolicyBlocked = false
 }
 
 /// One testable hop from the main actor to blocking configuration work.
@@ -119,17 +142,28 @@ enum LocalAgentConfigurationWorker {
 
     static func perform(
         _ operation: LocalAgentConfigurationOperation,
-        installer: LocalHooksInstaller
+        installer: LocalHooksInstaller,
+        allowOpenClawConversationAccess: Bool = false
     ) -> LocalAgentConfigurationMutationOutcome {
         let writeCompleted: Bool
+        var needsAccessApproval = false
+        var nativePluginPolicyBlocked = false
         do {
             switch operation {
             case .enable, .update:
-                try installer.install()
+                try installer.install(
+                    allowOpenClawConversationAccess: allowOpenClawConversationAccess
+                )
             case .disable:
                 try installer.uninstall()
             }
             writeCompleted = true
+        } catch LocalHooksInstaller.OpenClawAccessError.conversationAccessApprovalRequired {
+            writeCompleted = false
+            needsAccessApproval = true
+        } catch LocalHooksInstaller.OpenClawAccessError.nativePluginPolicyBlocked {
+            writeCompleted = false
+            nativePluginPolicyBlocked = true
         } catch {
             writeCompleted = false
         }
@@ -137,7 +171,9 @@ enum LocalAgentConfigurationWorker {
         let state = inspect(installer: installer)
         return LocalAgentConfigurationMutationOutcome(
             installationState: state,
-            succeeded: writeCompleted && state == operation.expectedState
+            succeeded: writeCompleted && state == operation.expectedState,
+            needsAccessApproval: needsAccessApproval,
+            nativePluginPolicyBlocked: nativePluginPolicyBlocked
         )
     }
 }

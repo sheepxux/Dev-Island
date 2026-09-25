@@ -4514,7 +4514,7 @@ done
 # (2026-09-23): identity comes from the same read-only row input as the
 # state, never from a lookup the row performs itself.
 for invariant in \
-  'LocalAgentHookDiagnostics\.snapshotResolvingVendorActivation\(\)' \
+  'LocalAgentHookDiagnostics\.snapshotResolvingVendorActivation\(hookEventSources: hookEventSources\)' \
   'LocalAgentRowPresentation\.grouped\(LocalAgentRegistry\.all, states: connectionStates\)' \
   'guard connectionSnapshotToken == token else \{ return \}' \
   'AgentStateTile\(state: connectionState, isBusy: isBusy, source: descriptor\.source\)'; do

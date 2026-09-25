@@ -1,21 +1,9 @@
 import Foundation
 
-/// OpenClaw Preview registry row and normalized lifecycle semantics.
-///
-/// Pinned vendor contract: OpenClaw 2026.6.6 (`8c802aa`). The Gateway runs
-/// agent turns for chat channels in-process and exposes coarse internal
-/// hooks; Dev Island installs a managed hook pack that forwards six of them
-/// as categorical envelopes. These hooks carry no actionable execution
-/// approval request, so this connector observes lifecycle only and never
-/// claims approval attention.
-///
-/// Status mapping (session id = Gateway session key):
-///   agent:bootstrap / message:received -> .running
-///   message:sent success == true      -> .completed("Message sent")
-///   message:sent success missing      -> ignored
-///   message:sent success == false     -> .failed("Delivery failed")
-///   command:stop                      -> .completed("Stopped")
-///   command:new / command:reset       -> session removed
+/// OpenClaw Preview observer, pinned to 2026.6.6 (`8c802aa`). Only native
+/// user-triggered runs create cards. Delivery and bootstrap hooks cannot
+/// prove execution state. Ambiguous retry/error observations remove their
+/// run without claiming failure or completion; no timer guesses the result.
 extension LocalAgentDescriptor {
     public static let openClaw = LocalAgentDescriptor(
         source: "openclaw",
@@ -63,27 +51,32 @@ public enum OpenClawSessionKeyPolicy {
 
 extension OpenClawEvent {
     public var normalized: LocalAgentEvent? {
-        guard schemaVersion == OpenClawHookPack.schemaVersion,
-              let id = LocalAgentEvent.validSessionId(sessionKey),
+        guard let id = LocalAgentEvent.validSessionId(sessionKey),
               OpenClawSessionKeyPolicy.isConversation(id)
         else { return nil }
-        return LocalAgentEvent(sessionId: id, cwd: cwd, action: action)
-    }
-
-    private var action: LocalAgentEvent.Action {
-        switch event {
-        case .agentBootstrap, .messageReceived:
-            return .running
-        case .messageSent:
-            guard let success else { return .ignored }
-            return success
-                ? .completed(phase: "Message sent")
-                : .failed(phase: "Delivery failed")
-        case .commandStop:
-            return .completed(phase: "Stopped")
-        case .commandNew, .commandReset:
-            return .sessionEnd
+        // A Gateway still running the old module can report receipt, but
+        // cannot fabricate task state while its installation is upgraded.
+        if schemaVersion == 1 {
+            switch event {
+            case .agentBootstrap, .messageReceived, .messageSent, .commandStop, .commandNew, .commandReset:
+                return LocalAgentEvent(sessionId: id, action: .ignored)
+            default: return nil
+            }
         }
+        guard schemaVersion == Self.currentSchemaVersion else { return nil }
+        let kind: LocalRunObservation.Kind
+        switch event {
+        case .runStart: kind = .start
+        case .runEnd: kind = .completed
+        case .runCancelled: kind = .cancelled
+        case .runUnobserved: kind = .unobserved
+        case .commandNew, .commandReset: kind = .reset
+        default: return nil
+        }
+        guard let observation = LocalRunObservation(
+            observerId: observerId, sequence: eventSequence, runId: runId, kind: kind
+        ) else { return nil }
+        return LocalAgentEvent(sessionId: id, cwd: cwd, runObservation: observation, action: .ignored)
     }
 }
 

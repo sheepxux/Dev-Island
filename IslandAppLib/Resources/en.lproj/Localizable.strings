@@ -624,3 +624,8 @@
 "Preview configured · review hooks in Hermes" = "Preview configured · review hooks in Hermes";
 "Preview configured · waiting for first activity" = "Preview configured · waiting for first activity";
 "Preview · activity received" = "Preview · activity received";
+"Allow OpenClaw conversation access?" = "Allow OpenClaw conversation access?";
+"Allow and connect" = "Allow and connect";
+"Waiting for access confirmation" = "Waiting for access confirmation";
+"OpenClaw requires conversation access for this observer, so its hooks can receive prompts and conversation history. Dev Island reads only run IDs, session metadata and the run trigger; it does not read or send conversation content. It sends activity only to this Mac. Cancel leaves your configuration unchanged." = "OpenClaw requires conversation access for this observer, so its hooks can receive prompts and conversation history. Dev Island reads only run IDs, session metadata and the run trigger; it does not read or send conversation content. It sends activity only to this Mac. Cancel leaves your configuration unchanged.";
+"OpenClaw’s plugin policy blocks this connection. Review its plugin settings before trying again." = "OpenClaw’s plugin policy blocks this connection. Review its plugin settings before trying again.";

@@ -28,9 +28,9 @@ final class PreviewConnectorMaintenanceTests: XCTestCase {
         try Data(#"{"gateway":{"port":18789}}"#.utf8).write(to: openClawURL)
         try LocalHooksInstaller(.hermes).install(configURL: hermesURL)
         let openClaw = LocalHooksInstaller(.openClaw)
-        try openClaw.install(configURL: openClawURL)
+        try openClaw.install(configURL: openClawURL, allowOpenClawConversationAccess: true)
         let packFiles = openClaw.managedHookPackFileURLs(configURL: openClawURL)
-        XCTAssertEqual(packFiles.count, 2)
+        XCTAssertEqual(packFiles.count, 5)
         let first = try XCTUnwrap(packFiles.first)
         let last = try XCTUnwrap(packFiles.last)
         let tracked = [hermesURL, openClawURL] + packFiles
@@ -70,7 +70,7 @@ final class PreviewConnectorMaintenanceTests: XCTestCase {
     func testMalformedYAMLPreflightPreservesOpenClawConfigurationAndPack() throws {
         try LocalHooksInstaller(.hermes).install(configURL: hermesURL)
         let openClaw = LocalHooksInstaller(.openClaw)
-        try openClaw.install(configURL: openClawURL)
+        try openClaw.install(configURL: openClawURL, allowOpenClawConversationAccess: true)
         let invalidYAML = Data("hooks: [invalid # /hooks/hermes\n".utf8)
         try invalidYAML.write(to: hermesURL)
         let tracked = [openClawURL] + openClaw.managedHookPackFileURLs(configURL: openClawURL)

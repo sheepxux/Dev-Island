@@ -49,6 +49,9 @@ public struct LocalAgentEvent: Sendable, Equatable {
     /// Validated terminal host / tmux metadata attached by LocalHookServer.
     /// Vendor payload decoders never read the process environment directly.
     public let jumpContext: SessionJumpContext?
+    /// Strict observer ordering, separate from best-effort generation IDs.
+    /// Terminal observations may only change runs whose start was received.
+    public let runObservation: LocalRunObservation?
     public let action: Action
 
     public init(
@@ -56,12 +59,14 @@ public struct LocalAgentEvent: Sendable, Equatable {
         cwd: String? = nil,
         generationId: String? = nil,
         jumpContext: SessionJumpContext? = nil,
+        runObservation: LocalRunObservation? = nil,
         action: Action
     ) {
         self.sessionId = sessionId
         self.cwd = Self.validCWD(cwd)
         self.generationId = Self.validGenerationID(generationId)
         self.jumpContext = jumpContext
+        self.runObservation = runObservation
         self.action = Self.bounded(action)
     }
 
@@ -71,6 +76,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
             cwd: cwd,
             generationId: generationId,
             jumpContext: jumpContext,
+            runObservation: runObservation,
             action: action
         )
     }

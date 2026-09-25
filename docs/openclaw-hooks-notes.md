@@ -1,140 +1,169 @@
-# OpenClaw Preview hook contract
+# OpenClaw Preview observer contract
 
 Reviewed against OpenClaw **2026.6.6**, commit
 [`8c802aa683510c7f7503597b54c3021733245e59`](https://github.com/openclaw/openclaw/commit/8c802aa683510c7f7503597b54c3021733245e59).
-The upstream source and documentation were read on 2026-09-24. On 2026-09-25,
-a bounded live Gateway check verified a safe restart, handler loading,
-running activity reaching Dev Island and removal after a native session reset.
-This remains a Preview contract;
-successful or failed real message delivery has not been verified.
+The upstream source and documentation were reviewed on 2026-09-24–25.
+Schema 2 observes native user-run lifecycle metadata. Installing this observer
+requires a separate explicit conversation-access grant. Its real Gateway
+acceptance is still pending; the earlier schema-1 receipt below does not
+establish schema-2 behavior.
 
-## Upstream evidence
+## Upstream evidence and host permission
 
-- [Hook event types](https://github.com/openclaw/openclaw/blob/8c802aa683510c7f7503597b54c3021733245e59/src/hooks/internal-hooks.ts): event `type`, `action`, `sessionKey`, and event-specific `context`; bootstrap has `workspaceDir`, optional `sessionId` and `agentId`; message delivery has a boolean `success`.
-- [Hook discovery and loading](https://github.com/openclaw/openclaw/blob/8c802aa683510c7f7503597b54c3021733245e59/src/hooks/loader.ts) and [configured-hook policy](https://github.com/openclaw/openclaw/blob/8c802aa683510c7f7503597b54c3021733245e59/src/hooks/configured.ts): the Gateway imports a discovered handler and registers declared event names; a named entry enables only the configured names unless a separate broad-discovery option was already enabled. `hooks.internal.enabled=false` disables discovery even when a named entry is enabled.
-- [Operator hook documentation](https://github.com/openclaw/openclaw/blob/8c802aa683510c7f7503597b54c3021733245e59/docs/automation/hooks.md): managed hooks live under `~/.openclaw/hooks`, with `HOOK.md` frontmatter and a handler; coarse internal hooks are distinct from richer plugin hooks and Gateway approval events.
-- [Gateway restart documentation](https://github.com/openclaw/openclaw/blob/8c802aa683510c7f7503597b54c3021733245e59/docs/cli/gateway.md): `openclaw gateway restart --safe` preflights active work and defers restart until it drains. Dev Island shows this operator command and never runs it automatically.
+- The public plugin API supplies `before_agent_run` context with `runId`,
+  `sessionKey`, `sessionId`, `workspaceDir` and `trigger`. The observer reads
+  these fields only. It does not inspect the hook's prompt/history payload.
+- The public `api.agent.events.registerAgentEventSubscription` API supplies
+  lifecycle events keyed by run ID, with source sequence numbers and terminal
+  categories. `agent_end` can describe an individual attempt before fallback,
+  so it is not used as proof of whole-run completion.
+- OpenClaw gates `before_agent_run` behind
+  `plugins.entries.dev-island.hooks.allowConversationAccess`. This host grant
+  allows the plugin's hooks to receive prompts and conversation history even
+  though Dev Island ignores that payload. Metadata filtering does not remove
+  the need for informed consent to the host permission.
+- [Internal hook event types](https://github.com/openclaw/openclaw/blob/8c802aa683510c7f7503597b54c3021733245e59/src/hooks/internal-hooks.ts)
+  provide native `command:new` / `command:reset` observation. Bootstrap and
+  delivery hooks do not distinguish ordinary-key heartbeats or prove run end.
+- [Gateway restart documentation](https://github.com/openclaw/openclaw/blob/8c802aa683510c7f7503597b54c3021733245e59/docs/cli/gateway.md)
+  defines `openclaw gateway restart --safe`. It preflights active work and waits
+  for it to drain. Dev Island displays this command and never runs it automatically.
 
 ## Observable behavior
 
-These mappings apply when the named internal Hook event is emitted; they do
-not imply that every Gateway surface emits every event.
-
-| Internal hook | Dev Island behavior |
+| Native observation | Dev Island behavior |
 | --- | --- |
-| `agent:bootstrap`, `message:received` | Running session activity |
-| `message:sent`, `success: true` | Completed with phase `Message sent` |
-| `message:sent`, `success: false` | Failed with phase `Delivery failed` |
-| `message:sent`, missing success | Ignored; an absent outcome cannot establish completion |
-| `command:stop` | Completed with phase `Stopped` |
-| `command:new`, `command:reset` | Remove the conversation task |
+| `before_agent_run`, `trigger === "user"`, valid conversation key and run ID | `run:start`; track that run as Running |
+| Heartbeat, cron, hook, subagent, unknown/missing trigger | No new task, including a heartbeat sharing the ordinary main key |
+| Accepted lifecycle end for the tracked run, without abort/replay/liveness ambiguity | `run:end`; complete that run |
+| Lifecycle end with explicit cancelled status and `aborted: true` | `run:cancelled`; end that run as stopped |
+| Lifecycle error or ambiguous end | `run:unobserved`; remove that run without claiming success or failure |
+| Native `command:new` / `command:reset` | Remove conversation state and retain reset protection against late old-run events |
+| Schema-1 bootstrap, received/sent message, stop, new or reset packet | Receipt only; never creates or changes a task |
 
-The identity is the Gateway **session key**, not its per-transcript session ID.
-Delivery success proves a message was sent; it does not prove an entire agent turn
-finished. Multiple output messages can produce multiple delivery events. No generic
-turn-end, tool progress, or permission-request contract is claimed. OpenClaw is
-Preview and lifecycle-only; there are no Allow/Deny controls or terminal fallback.
-Opening its candidate macOS application is not an exact-conversation jump guarantee.
+A run can retry after an error. The observer may observe a later classified
+start again, but never guesses finality from an error, elapsed time, or message
+delivery. Missing starts and unknown terminal run IDs do not invent a task or
+complete a different run. Concurrent runs remain independently tracked; ending
+one run cannot end another active run in the same conversation. Source ordering,
+observer identity, run identity and reset protection reject stale observations.
 
-Only `agent:<id>:<conversation>` keys are accepted. Explicit cron, hook, subagent,
-and heartbeat keys are dropped before transit and again in the Swift decoder.
-A heartbeat or other background activity can share the main session key; the coarse
-hook context does not reliably distinguish it from conversational work. The filter
-therefore does not guarantee removal of all background activity.
+The task identity is the Gateway **session key**. `session_id` identifies the
+transcript and is never used as a run ID. Only `agent:<id>:<conversation>` keys
+are accepted; explicit cron, hook, subagent and heartbeat keys are also rejected
+by the Swift decoder. OpenClaw remains Preview and lifecycle-only: there are no
+Allow/Deny controls, tool-progress claims, terminal fallback or exact-conversation
+jump guarantee. Queue loss or a process exit can lose observations; an observed
+Running card is not an independently polled Gateway liveness claim.
 
-## Installation and ownership
+## Explicit access review, installation and ownership
 
-Explicit connect writes two marked files, `hooks/dev-island/HOOK.md` and
-`hooks/dev-island/handler.js`, beside `~/.openclaw/openclaw.json`, plus the single
-`hooks.internal.entries.dev-island.enabled` boolean. New directories use mode 0700,
-managed files and a new config use 0600, and an existing config retains its mode.
-No broad discovery flag is changed. A globally disabled internal-hook setting
-causes a clear refusal instead of being silently enabled.
+Connect or Update first attempts installation without a new access grant. If
+OpenClaw conversation access has not already been granted to the owned native
+plugin, Settings explains that the host can deliver prompts/history and that the
+observer reads only metadata. **Allow and connect** retries the original operation
+with the explicit opt-in. Cancel, dismissal or leaving Settings releases the
+operation without writing connector configuration. Merely opening Settings,
+refreshing status, updating or reconnecting never silently expands access. While
+the review is open, both the row and the Agent Connections surface retain the
+same exclusive mutation owner; other connection edits cannot interleave.
 
-The config editor accepts unambiguous strict JSON only. It refuses comments,
-unquoted keys, trailing commas, duplicate keys (including escaped equivalent keys),
-and incompatible containers without rewriting them. Unrelated JSON values remain;
-formatting and key order can change when an edit is necessary. OpenClaw itself
-supports JSON5, so a JSON5 configuration needs user review before this installer
-can modify it.
+The installer API defaults `allowOpenClawConversationAccess` to `false` and
+reports `conversationAccessApprovalRequired` or `nativePluginPolicyBlocked` as
+specific errors. An already owned explicit grant can be retained on update.
+The installer does not enable globally disabled plugins or hooks, remove deny
+entries, or expand restrictive plugin allowlists. Such policies must be reviewed
+in OpenClaw by the operator.
 
-A name match alone does not prove ownership. A preexisting same-name config entry
-without marked files, or a nonempty foreign hook directory, blocks installation.
-Updates/removal require at least one owned file and no unowned collision at either
-managed file path. If both files were removed externally, a remaining same-name
-config entry is left for manual review rather than claimed as Dev Island's.
-Uninstall removes only the enabled key and owned files; user-added entry options,
-other hooks, and extra files inside the directory survive. Single-source uninstall
-and Disconnect All share preflight, snapshot-checked writes, and rollback. Install
-also rolls back earlier file writes on failure. Concurrent external changes are
-preserved and surfaced for manual review.
+The one managed directory remains `~/.openclaw/hooks/dev-island/`. It contains
+five marked files: `HOOK.md`, `handler.js`, `openclaw.plugin.json`, `index.js` and
+`observer.mjs`. The internal hook subscribes only to new/reset; the native plugin
+and internal handler share the observer runtime. Installation owns only:
 
-The running Gateway must load the pack after the operator chooses a safe restart.
-Exact on-disk bytes initially mean **Configured**. A received hook can establish
-activation for the current listener cycle; successful install/update/disconnect
-or a new listener cycle clears old activation evidence. A packet proves channel activity, not the version of code
-already loaded in the Gateway. An old in-memory handler can still report after
-an update or uninstall until the Gateway restarts, so safe restart is required
-for those operations to take effect there. The CLI has no process observation
-and remains Configured.
+- `hooks.internal.entries.dev-island.enabled`;
+- the exact managed directory entry in `plugins.load.paths`;
+- `plugins.entries.dev-island.enabled`;
+- `plugins.entries.dev-island.hooks.allowConversationAccess`, after approval.
+
+All files and these configuration edits share preflight, snapshot comparison,
+write and rollback. New directories use `0700`; pack files and a new config use
+`0600`, while an existing config keeps its mode. Unambiguous strict JSON is
+required; comments, trailing commas, duplicate/escaped-equivalent keys and
+incompatible containers are refused without rewriting them. Unrelated values
+and user-added entry options survive; edited JSON formatting/key order may change.
+
+A same-name entry is not ownership. Legacy hook markers cannot claim an existing
+native plugin configuration; a marked native entry is required for that claim.
+Foreign managed-file collisions and shadowing native plugin directories are
+refused. Update, single-source uninstall and Disconnect All preserve extra files
+and unrelated options. Removal deletes only owned files and exact managed keys
+and paths. Concurrent changes survive and are surfaced for manual review.
+
+The Gateway must load the observer after an operator-chosen safe restart. Exact
+on-disk configuration initially means **Configured**; authenticated decoded
+receipt establishes activity for the current listener cycle. Installation,
+update, disconnect or listener renewal clears prior receipt evidence. Receipt
+does not prove the loaded module version: an old in-memory schema-1 handler can
+still report until the Gateway restarts, but it cannot create new task state.
+The CLI has no process observation and remains Configured.
 
 ## Privacy and transport
 
-The allowlisted envelope contains `schema_version`, `event`, `session_key`, and
-optional `session_id`, `agent_id`, `channel_id`, `cwd`, `success`. A session key can
-itself contain provider/conversation identifiers. No message content, sender labels,
-provider metadata, configuration, bootstrap file content, or delivery error text is
-forwarded. The decoder only uses the session key, workspace path, event, and outcome.
+Schema 2 contains only `schema_version`, `event`, `session_key`, `observer_id`,
+`event_sequence`, and optional `run_id`, `session_id`, `cwd`. Trigger is checked
+inside the Gateway and is not transmitted. The session key can itself contain
+provider/conversation identifiers and may enter local normalized task history.
+Prompt/history payloads, messages, sender/recipient fields, config, bootstrap
+files, tool arguments and raw error text are neither inspected nor forwarded by
+the observer. It never changes vendor events, prompts, tools, replies or approvals.
 
-The handler sends to the fixed `http://127.0.0.1:<port>/hooks/openclaw` endpoint with
-the existing local hook marker and authorization header. The authorization file is
-opened without following its final symlink, checked as a regular file, and read
-into a fixed-size buffer; absent, malformed, oversized, FIFO, and linked credentials
-produce no request. HTTP redirects are refused so credentials cannot follow a
-listener response to another destination.
+The only destination is the authenticated fixed
+`http://127.0.0.1:<port>/hooks/openclaw` endpoint. The private authorization header
+is descriptor-read with no final-symlink following, regular-file checks and a
+fixed-size buffer. Missing, unsafe, malformed or oversized credentials produce
+no request. Redirects are refused, so credentials cannot leave for another host.
 
-The Gateway hook call never waits for credential I/O or HTTP. Deliveries are
-ordered per session, with at most 64 pending envelopes across the handler. Each
-HTTP request is aborted after one second; this is an HTTP deadline, not a deadline
-for credential reads or the entire queue. Queue overflow drops observation events.
-Handler errors are contained and no replies or vendor event state are mutated.
+Vendor callbacks never await credential I/O or HTTP. Only copied primitives enter
+the per-session ordered queue, capped at 64 HTTP envelopes. Every accepted start
+reserves a terminal slot. Up to 256 reset-only events can be coalesced per session
+while queued, retaining their source-time sequence. A later start cannot be
+accepted while its session reset is deferred; the gap policy below applies. Each HTTP request
+has a one-second abort, never a run-completion timeout. The shared runtime caps
+run records at 512 and retains active/reset protection instead of evicting it to
+accept new activity. Reset tombstones identify known old run IDs; a new run does
+not require a changed transcript ID because a soft reset can preserve it.
+
+If a valid user start cannot be accepted because its queue/run registry is full
+or its reset is still deferred, the observer withdraws already tracked active
+runs in the same session with `run:unobserved`. That session then suppresses new
+starts until a native reset, so completion of a remaining known run cannot imply
+completion of an unobserved concurrent run. The gap-session set holds at most
+1,024 session keys. A valid native new/reset clears its session gap immediately;
+a start arriving while that reset remains deferred creates a gap again.
+If another gap would exceed the cap, the observer withdraws
+all known active runs and stops accepting all starts until a fresh observer is
+loaded by a Gateway restart. A session reset does not clear that global gap.
+These bounds trade observation coverage for bounded
+state; there is no timer-based completion or hidden polling.
 
 ## Verification boundary
 
-Tests install only into isolated directories and execute the generated JavaScript
-with Node, using synthetic vendor-shaped events and actual loopback HTTP. They
-cover every supported event, privacy allowlisting, absent/malformed/unsafe
-credentials, event ordering, offline delivery, stalled-request abort, redirect
-refusal, registry route decoding, ownership collisions, strict JSON refusal,
-read-only diagnostics, partial installations, rollback, and concurrent edits.
-These tests do not start or restart a real OpenClaw Gateway, modify the user's
-OpenClaw configuration, or constitute a real-agent acceptance receipt.
+Synthetic tests use isolated configuration directories and execute generated
+JavaScript against real loopback HTTP. They exercise the metadata-only callback,
+user/heartbeat separation, terminal and ambiguous outcomes, retries, run identity,
+reset ordering, credentials, transport bounds, privacy filtering, plugin policy,
+explicit opt-in, ownership, rollback and uninstall. UI tests cover exclusive
+review, cancellation/invalidation and bilingual disclosure. These tests do not
+write the user's OpenClaw configuration or restart a real Gateway.
 
-The separate 2026-09-25 live check used the official
-`openclaw gateway restart --safe` flow. The Gateway PID changed, its RPC health
-check passed, and one effective `dev-island` handler was loaded. An isolated
-real Gateway agent run with `deliver: false` produced a visible Running card
-and Settings showed received activity. The QA session's subsequent
-`sessions.reset` succeeded and emitted the native `command:reset` event. Its
-replacement transcript held only an empty header, with zero messages and no
-new bootstrap. UI observation and source-scoped snapshot replacement confirmed
-that the QA card was removed. This verifies native bootstrap, transport
-receipt and reset observation without sending an external message; it does
-not establish real delivery success/failure, Webchat lifecycle coverage,
-every event, or full-turn completion semantics.
-
-A native Gateway `chat.send` request containing `/stop` returned
-`aborted: false` and left the card unchanged. That Gateway path calls abort
-directly without emitting `command:stop`, so it is not a verified stop-Hook
-path. The table describes the receiver's event mapping, not a guarantee that
-this RPC command can produce that event.
-
-A separate ordinary-main card remained after QA reset, from activity already
-present before that reset. All five Gateway preflight activity counters were
-zero at the final check. There were heartbeat indications, but the latest
-trigger was not established. This illustrates the known limit: background
-activity sharing an ordinary main key cannot reliably be excluded, and a
-Running card can remain when no delivery terminal event is emitted, including
-with `deliver: false`. A Running card alone therefore does not prove that the
-Gateway is still executing work. No identity or content from that unrelated
-session is retained in this acceptance note.
+The earlier 2026-09-25 **schema-1** live check safely restarted the Gateway,
+verified a changed PID, healthy RPC and one effective internal handler. An
+isolated `deliver: false` run produced a Running card and receipt status; native
+`sessions.reset` removed the QA card. The Gateway `chat.send` `/stop` path did not
+emit `command:stop`. A separate ordinary-main card remained while all activity
+counters were zero. That demonstrated the coarse contract's missing heartbeat
+classification and missing no-delivery completion; it did not establish the
+latest trigger of that unrelated session. No unrelated identity/content was
+retained. Native schema-2 loading, user-run completion without external delivery,
+heartbeat exclusion and real reset behavior require a fresh explicitly approved
+live check. No real schema-2 acceptance or release readiness is claimed here.

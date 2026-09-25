@@ -33,6 +33,22 @@ import Foundation
 /// inline curl lines they replace.
 public struct LocalHooksInstaller: Sendable {
 
+    /// Native observers need an explicit, informed grant before OpenClaw
+    /// will deliver conversational lifecycle hooks to the plugin.
+    public enum OpenClawAccessError: LocalizedError, Equatable, Sendable {
+        case conversationAccessApprovalRequired
+        case nativePluginPolicyBlocked
+
+        public var errorDescription: String? {
+            switch self {
+            case .conversationAccessApprovalRequired:
+                "OpenClaw conversation access needs approval. Review the native observer access before connecting."
+            case .nativePluginPolicyBlocked:
+                "OpenClaw plugin policy blocks Dev Island. Review the plugin settings in OpenClaw before connecting."
+            }
+        }
+    }
+
     /// The port `LocalHookServer` binds on 127.0.0.1.
     public static let defaultPort = 7824
 
@@ -92,7 +108,10 @@ public struct LocalHooksInstaller: Sendable {
                     expected: file.data,
                     marker: managedFileMarker
                 )
-            } && HookPackConfigEditor.isInstalled(at: url, hookName: pack.directoryName)
+            } && HookPackConfigEditor.isInstalled(
+                at: url, hookName: pack.directoryName,
+                nativePluginPath: nativePluginPath(configURL: url)
+            ) && (try? requireUnshadowedNativePlugin(configURL: url)) != nil
         }
         if case .tomlArrayOfTables = descriptor.hookEntryStyle {
             return TomlHookConfigEditor.isInstalled(
@@ -182,7 +201,11 @@ public struct LocalHooksInstaller: Sendable {
     /// A production install (no explicit `configURL`) first makes sure the
     /// launcher every line points at is present and current. Tests and
     /// fixtures pass their own config URL and manage the launcher themselves.
-    public func install(configURL: URL? = nil, port: Int = Self.defaultPort) throws {
+    public func install(
+        configURL: URL? = nil,
+        port: Int = Self.defaultPort,
+        allowOpenClawConversationAccess: Bool = false
+    ) throws {
         if configURL == nil {
             if descriptor.source == "hermes" {
                 try HermesHookPayloadHelper.ensureInstalled()
@@ -199,7 +222,10 @@ public struct LocalHooksInstaller: Sendable {
             return
         }
         if case .managedHookPack = descriptor.hookEntryStyle {
-            try installManagedHookPack(configURL: url, port: port)
+            try installManagedHookPack(
+                configURL: url, port: port,
+                allowOpenClawConversationAccess: allowOpenClawConversationAccess
+            )
             return
         }
         if case .tomlArrayOfTables = descriptor.hookEntryStyle {
@@ -279,7 +305,8 @@ public struct LocalHooksInstaller: Sendable {
             return try HookPackConfigEditor.preparedUninstall(
                 from: data,
                 at: url,
-                hookName: managedHookPack().directoryName
+                hookName: managedHookPack().directoryName,
+                nativePluginPath: hasOwnedNativePlugin(configURL: url) ? nativePluginPath(configURL: url) : nil
             ).map(PreparedHookUninstall.replace) ?? .unchanged
         }
         if case .tomlArrayOfTables = descriptor.hookEntryStyle {
@@ -421,6 +448,7 @@ public struct LocalHooksInstaller: Sendable {
     func installManagedHookPack(
         configURL: URL,
         port: Int,
+        allowOpenClawConversationAccess: Bool = false,
         beforeWrite: ((_ url: URL, _ index: Int) throws -> Void)? = nil
     ) throws {
         let pack = managedHookPack(port: port)
@@ -429,6 +457,16 @@ public struct LocalHooksInstaller: Sendable {
         let original = try ManagedConfigFile.snapshotIfExists(at: configURL)
         let ownsPack = try hasRemovableManagedHookPack(configURL: configURL)
         let directory = managedHookPackDirectory(for: pack, configURL: configURL)
+        if let pluginPath = nativePluginPath(configURL: configURL) {
+            try requireUnshadowedNativePlugin(configURL: configURL)
+            if !hasOwnedNativePlugin(configURL: configURL),
+               try HookPackConfigEditor.containsNativePluginReference(
+                    from: original?.data, at: configURL,
+                    hookName: pack.directoryName, pluginPath: pluginPath
+               ) {
+                throw StandalonePluginFileEditor.EditError.occupied(configURL)
+            }
+        }
         if !ownsPack {
             if HookPackConfigEditor.containsNamedEntry(at: configURL, hookName: pack.directoryName) {
                 throw StandalonePluginFileEditor.EditError.occupied(configURL)
@@ -441,7 +479,9 @@ public struct LocalHooksInstaller: Sendable {
         let plannedConfig = try HookPackConfigEditor.preparedInstall(
             from: original?.data,
             at: configURL,
-            hookName: pack.directoryName
+            hookName: pack.directoryName,
+            nativePluginPath: nativePluginPath(configURL: configURL),
+            allowConversationAccessOptIn: allowOpenClawConversationAccess
         )
         let files = managedHookPackFiles(pack, configURL: configURL)
         // Every pack path must be free or already ours before the first
@@ -454,10 +494,16 @@ public struct LocalHooksInstaller: Sendable {
         let originals = try files.map {
             try ManagedConfigFile.snapshotIfExists(at: $0.url, maximumBytes: StandalonePluginFileEditor.maximumPluginBytes)
         }
+        for (index, original) in originals.enumerated() {
+            if let original, original.data.range(of: Data(managedFileMarker.utf8)) == nil {
+                throw StandalonePluginFileEditor.EditError.occupied(files[index].url)
+            }
+        }
         var written: [(url: URL, original: ManagedConfigFile.Snapshot?, committed: ManagedConfigFile.Snapshot)] = []
         do {
             for (index, file) in files.enumerated() {
                 try beforeWrite?(file.url, index)
+                try requireUnshadowedNativePlugin(configURL: configURL)
                 let committed = try HookConfigEditor.writeData(
                     file.data,
                     to: file.url,
@@ -467,8 +513,18 @@ public struct LocalHooksInstaller: Sendable {
                 )
                 written.append((file.url, originals[index], committed))
             }
-            guard let plannedConfig else { return }
             try beforeWrite?(configURL, files.count)
+            try requireUnshadowedNativePlugin(configURL: configURL)
+            // Even when the named entries need no edit, an external revoke
+            // or policy change during file repair must abort the upgrade.
+            guard let plannedConfig else {
+                let current = try ManagedConfigFile.snapshotIfExists(at: configURL)
+                guard current?.data == original?.data,
+                      current?.permissions == original?.permissions else {
+                    throw ManagedConfigFile.FileError.configurationChanged(configURL)
+                }
+                return
+            }
             try HookConfigEditor.writeData(
                 plannedConfig,
                 to: configURL,
@@ -502,6 +558,35 @@ public struct LocalHooksInstaller: Sendable {
             }
             removeManagedHookPackDirectoryIfEmpty(configURL: configURL)
             throw error
+        }
+    }
+
+    private func nativePluginPath(configURL: URL) -> String? {
+        descriptor.source == "openclaw" ? managedHookPackDirectoryURL(configURL: configURL).path : nil
+    }
+
+    /// Legacy HOOK.md / handler.js markers do not grant ownership over a
+    /// native plugin with the same id. One native entry file must be ours.
+    private func hasOwnedNativePlugin(configURL: URL) -> Bool {
+        guard descriptor.source == "openclaw" else { return false }
+        let directory = managedHookPackDirectoryURL(configURL: configURL)
+        return ["index.js", "openclaw.plugin.json"].contains {
+            StandalonePluginFileEditor.containsManagedEntries(
+                at: directory.appendingPathComponent($0), marker: managedFileMarker
+            )
+        }
+    }
+
+    /// OpenClaw may prefer another entry over index.js, or let package.json
+    /// redirect discovery. Such user files cannot be safely adopted.
+    private func requireUnshadowedNativePlugin(configURL: URL) throws {
+        guard descriptor.source == "openclaw" else { return }
+        let directory = managedHookPackDirectoryURL(configURL: configURL)
+        for name in ["package.json", "index.ts", "index.mjs", "index.cjs"] {
+            let url = directory.appendingPathComponent(name)
+            if StandalonePluginFileEditor.pathEntryExists(at: url) {
+                throw StandalonePluginFileEditor.EditError.occupied(url)
+            }
         }
     }
 

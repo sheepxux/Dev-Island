@@ -3,7 +3,7 @@
 > Engineering-verified draft for owner and legal review. This file is not a
 > substitute for legal advice and has not been published as a new policy.
 
-Last updated: September 24, 2026
+Last updated: September 25, 2026
 
 Dev Island is a local-first macOS application. The Dev Island maintainers do
 not operate an account system, advertising network, product-analytics service,
@@ -95,19 +95,33 @@ and bounded terminal/tmux headers. It does not send titles, prompts, messages,
 tool arguments, permission metadata, or raw errors. Its one-second request is
 not awaited and failure is ignored. Dev Island does not modify OpenCode's
 `permission.ask` output; OpenCode remains the only approval surface.
-The preview OpenClaw Hook pack filters inside the Gateway before loopback
-transit. It sends only schema version, one of six event categories, session
-key and optional session ID, agent ID, channel ID, cwd and delivery-success
-Boolean. A session key may itself contain provider or conversation identifiers;
-it becomes the normalized task identity and may enter local task history.
-Message text, sender/recipient fields, sender metadata, configuration,
-bootstrap files and raw errors are excluded. Known cron, hook, subagent and
-explicit heartbeat session keys are filtered, but a heartbeat using an ordinary
-conversation key cannot be distinguished. Delivery is unawaited, ordered per
-session, capped at 64 pending events and aborted after one second per HTTP
-request. OpenClaw approval decisions and reply arrays are never modified.
-The Hook pack reads the same bounded private authorization Header file; no
-credential is embedded in its source or OpenClaw configuration.
+The preview OpenClaw native observer requires an explicit conversation-access
+grant. OpenClaw can then supply its hooks with prompts and conversation history.
+Dev Island ignores that payload and reads only run ID, session/transcript identity,
+workspace path and trigger metadata. Only a native user-triggered run creates a
+task; heartbeat, cron and other non-user or unknown triggers do not, even when
+sharing an ordinary conversation key. The observer watches native lifecycle
+categories to complete a known run or report explicit cancellation. An ambiguous
+error/end removes that run without claiming success or failure. Message delivery
+and elapsed time are never used to guess execution state. Old schema-1 packets
+provide receipt evidence only and cannot create or change task state.
+Before loopback transit, the observer copies only schema version, event category,
+session key, observer ID, sequence number and optional run ID, transcript session
+ID and cwd. Session keys may contain provider/conversation identifiers and may
+enter local normalized task history. Prompt/history bodies, messages, sender or
+recipient fields, configuration, bootstrap files, tool input and raw errors are
+not inspected or sent. OpenClaw events, prompts, tools, replies and approvals are
+never modified. Delivery goes only to authenticated numeric loopback, is unawaited
+and ordered per session, with at most 64 pending events and a one-second HTTP
+abort. Every accepted start reserves a terminal queue slot. The run registry is
+capped at 512 records and pending reset-only events coalesce per session up to
+256 records. A capacity/deferred-reset gap withdraws known active runs in that
+session without a completion claim and suppresses new starts until a native reset.
+At most 1,024 gap-session keys are held; exceeding this limit withdraws all known
+active runs and stops new observations until a fresh observer is loaded by a
+Gateway restart. Active/reset protection is not evicted to make room. No background
+polling or completion timeout is introduced. The observer reads the same bounded
+private authorization Header file; no credential is embedded in its source or OpenClaw configuration.
 When an exact Codex configuration is present, Dev Island may start a
 short-lived OpenAI-signed Codex App Server process solely to call `hooks/list`.
 The bounded response can momentarily include metadata for unrelated Hooks, but
@@ -270,15 +284,23 @@ The six consented command strings remain unchanged. The bundled
 private `~/Library/Application Support/island-app/bin/dev-island-hermes-payload`
 with mode `0700`, using the launcher's atomic, no-link file checks.
 Restart Hermes after disconnecting to unload callbacks already held in memory.
-For OpenClaw Preview, Dev Island owns only marked `HOOK.md` and `handler.js`
-files in `~/.openclaw/hooks/dev-island/` and the
-`hooks.internal.entries.dev-island.enabled` key in `~/.openclaw/openclaw.json`.
-Strict JSON editing preserves unrelated settings, including added options on
-the same Hook entry, and refuses JSON5 or duplicate keys. Installation also
-refuses an explicitly disabled global Hook setting. Pack files use mode `0600`; newly created pack
-directories use `0700`. File changes share the existing prepare/compare/rollback
-boundary. Dev Island does not automatically restart the Gateway; the user must
-reload it to apply installation, updates or removal of already loaded code.
+For OpenClaw Preview, Dev Island owns marked `HOOK.md`, `handler.js`,
+`openclaw.plugin.json`, `index.js` and `observer.mjs` in
+`~/.openclaw/hooks/dev-island/`. In `~/.openclaw/openclaw.json`, it manages only the
+named internal Hook enabled key, the exact pack path in `plugins.load.paths`,
+`plugins.entries.dev-island.enabled` and the separately approved
+`plugins.entries.dev-island.hooks.allowConversationAccess` grant. A legacy Hook
+marker does not establish ownership over existing native plugin configuration.
+Connect/Update explains the host's prompt/history access before adding the grant;
+only explicit confirmation can add it. Cancel or dismissal leaves connector
+configuration unchanged. Refresh, update and reconnect do not silently broaden
+access. Strict JSON editing preserves unrelated settings and added entry options,
+refuses JSON5/duplicate keys and does not bypass globally disabled hooks/plugins,
+plugin deny rules or restrictive allowlists. Pack files use `0600`; new directories
+use `0700`. All pack/config changes share preflight, snapshot comparison and
+rollback; removal preserves unrelated files/options and removes only owned grants
+and exact paths. Dev Island does not automatically restart the Gateway. The user
+must reload it to apply installation, updates or removal of already loaded code.
 
 ## 2. Manus connector
 
@@ -662,7 +684,7 @@ data flow before the corresponding feature ships. Questions can be sent to
 > 这是经过工程实现核对的草案，仍需产品负责人及法律专业人士审阅；目前尚未作为
 > 新版线上政策发布，也不构成法律意见。
 
-最后更新：2026 年 9 月 24 日
+最后更新：2026 年 9 月 25 日
 
 Dev Island 是一款本地优先的 macOS 应用。维护者没有为 App 运行账号系统、广告
 网络、产品分析服务或由开发者控制的崩溃上报服务。但当用户主动启用某些功能时，
@@ -726,14 +748,23 @@ Hermes 原生会话令牌仅在内存中使用；响应中可能含标题与短�
 被恢复为运行任务。探测不发送消息、不恢复对话、不授予权限、不进行后台轮询，
 原始响应与原生凭据不持久化或记录日志。
 
-OpenClaw 预览 Hook 包先在 Gateway 内过滤再发送，只传输 schema 版本、六类事件之一、
-session key，以及可选的会话 ID、Agent ID、channel ID、cwd 与投递成功布尔值。
-session key 本身可能含提供方或对话标识，并会作为标准化任务身份进入本地任务历史。
-消息正文、收发方字段、发送者 metadata、配置、bootstrap 文件与原始错误均不发送。
-已知 cron、hook、subagent 与显式 heartbeat key 会被过滤，但无法识别复用普通对话
-key 的 heartbeat。发送不被等待，按会话保持顺序，最多排队 64 个事件，每个 HTTP
-请求在一秒后中止；不会修改 OpenClaw 的审批结果或 reply array。Hook 包读取同一个
-有界的私有授权 Header 文件，凭据不会写进源码或 OpenClaw 配置。
+OpenClaw 预览原生观察器需要单独明确授予对话访问权限。该权限让 OpenClaw 能向其
+Hook 传递提示词和对话历史；Dev Island 忽略这些正文，仅读取运行 ID、会话/transcript
+身份、工作目录与触发来源。只有原生 user 触发创建任务；heartbeat、cron、其他非用户
+或未知来源均不创建，即使共用普通对话 key。观察器用原生生命周期类别完成已知 run 或
+报告明确取消；模糊 error/end 只移除该 run，不宣称成功或失败。消息投递与经过时间均
+不能用于猜执行状态。旧 schema-1 包只证明传输到达，不创建或修改任务。
+发送前仅复制 schema 版本、事件类别、session key、observer ID、序号及可选 run ID、
+transcript session ID、cwd。session key 可能含提供方/对话标识，可进入本机标准化
+任务历史。提示词/历史正文、消息、收发方字段、配置、bootstrap 文件、工具输入与原始
+错误均不检查或发送；不修改 OpenClaw 的事件、提示词、工具、回复或审批。唯一目的地
+是认证数字 loopback，发送不被等待，按会话排序，队列最多 64 个事件，HTTP 一秒中止。
+每个已接受 start 预留终态队列位；运行表最多 512 条，待发送 reset 按会话合并，最多
+256 条。容量或待发送 reset 导致观察缺口时，撤回同会话的已活动 run，不宣称完成；
+原生 reset 前暂停接受此会话新 start。缺口集合最多保留 1,024 个会话 key，再增将超限
+时撤回全部已活动 run，暂停新观察，直至 Gateway 重启加载新 observer。不会淘汰活动/
+reset 保护来腾空间，没有后台轮询或完成超时。观察器读取同一个有界私有授权 Header
+文件，凭据不写进源码或 OpenClaw 配置。
 
 当 Codex 的精确配置存在时，Dev Island 可能短暂启动由 OpenAI 签名的 Codex App
 Server，仅调用 `hooks/list` 检查自身 Hook 是否已启用并受信任。有界响应可能瞬时包含
@@ -833,13 +864,17 @@ Hermes Preview 仅维护默认的 `~/.hermes/config.yaml`，使用精确固定�
 App 内的 `Contents/Helpers/IslandHookPayload` 会以当前用户私有的 `0700` 权限复制到
 `~/Library/Application Support/island-app/bin/dev-island-hermes-payload`，沿用启动器的
 原子写入与拒绝链接检查。断开后需重启 Hermes，卸载已经留在内存中的 callback。
-OpenClaw Preview 仅拥有 `~/.openclaw/hooks/dev-island/` 下带 marker 的 `HOOK.md`
-和 `handler.js`，以及 `~/.openclaw/openclaw.json` 中
-`hooks.internal.entries.dev-island.enabled` 键。编辑器严格接受 JSON，保留无关设置及
-同一条目上用户添加的选项，拒绝 JSON5 与重复键；安装还会拒绝已明确关闭的全局 Hook
-开关。每个受管文件最多 256 KiB、权限为 `0600`，新建包目录使用 `0700`；文件修改参与
-同一准备、比较和回滚边界。Dev Island 不自动重启 Gateway，用户须自行重载才能让安装、
-更新或移除的代码在已运行的 Gateway 中生效。
+OpenClaw Preview 拥有 `~/.openclaw/hooks/dev-island/` 下带 marker 的 `HOOK.md`、
+`handler.js`、`openclaw.plugin.json`、`index.js` 与 `observer.mjs`。在
+`~/.openclaw/openclaw.json` 中仅管理 named internal Hook enabled、
+`plugins.load.paths` 的精确包路径、`plugins.entries.dev-island.enabled` 及单独批准的
+`plugins.entries.dev-island.hooks.allowConversationAccess`。旧 Hook marker 不足以
+证明已有同名 native plugin 配置的所有权。连接/更新会先解释主机提供的提示词/历史
+访问能力，明确同意后才增加 grant；取消或关闭不改连接配置。刷新、更新与重连均不静默
+扩权。严格 JSON 编辑保留无关设置及条目其他选项，拒绝 JSON5/重复键，不绕过全局
+Hook/plugin 禁用、deny 或限制性 allowlist。受管文件 `0600`，新建目录 `0700`，配置与
+包文件共同预检、比较和回滚；移除保留无关文件/选项，只移除受管 grant 与精确路径。
+Dev Island 不自动重启 Gateway，用户须自行重载才能使安装、更新或移除的代码生效。
 
 ## 2. Manus 连接器
 

@@ -73,12 +73,13 @@ struct OnboardingConnectionMutationOutcome: Equatable, Sendable {
 }
 
 enum OnboardingConnectionWorker {
-    static func inspect() -> LocalAgentHookHealthSnapshot {
-        LocalAgentHookDiagnostics.snapshotResolvingVendorActivation()
+    static func inspect(hookEventSources: Set<String> = []) -> LocalAgentHookHealthSnapshot {
+        LocalAgentHookDiagnostics.snapshotResolvingVendorActivation(hookEventSources: hookEventSources)
     }
 
     static func install(
-        _ descriptors: [LocalAgentDescriptor]
+        _ descriptors: [LocalAgentDescriptor],
+        hookEventSources: Set<String> = []
     ) -> OnboardingConnectionMutationOutcome {
         var writeFailedSources: Set<String> = []
 
@@ -93,7 +94,7 @@ enum OnboardingConnectionWorker {
         return classifyMutation(
             targetSources: Set(descriptors.map(\.source)),
             writeFailedSources: writeFailedSources,
-            snapshot: inspect()
+            snapshot: inspect(hookEventSources: hookEventSources.subtracting(descriptors.map(\.source)))
         )
     }
 

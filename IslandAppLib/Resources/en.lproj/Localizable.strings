@@ -622,3 +622,5 @@
 "Stopped" = "Stopped";
 "Restart the OpenClaw Gateway to unload its previously loaded Dev Island connection." = "Restart the OpenClaw Gateway to unload its previously loaded Dev Island connection.";
 "Preview configured · review hooks in Hermes" = "Preview configured · review hooks in Hermes";
+"Preview configured · waiting for first activity" = "Preview configured · waiting for first activity";
+"Preview · activity received" = "Preview · activity received";

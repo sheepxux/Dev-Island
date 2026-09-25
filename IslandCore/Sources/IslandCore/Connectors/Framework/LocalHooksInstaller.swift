@@ -12,7 +12,8 @@ import Foundation
 ///         --route /hooks/<source> --event <Event> --port 7824 || true
 ///
 /// The launcher (`LocalHookLauncher`, rendered by `launcherScript`) forwards
-/// the JSON payload an agent pipes on stdin to `LocalHookServer`. Lifecycle
+/// the JSON payload an agent pipes on stdin to `LocalHookServer`, filtering
+/// Hermes to categorical fields before transport. Lifecycle
 /// hooks are fire-and-forget (`-m 2`, output discarded). Verified action hooks
 /// remain synchronous long enough for a decision and preserve the server's
 /// stdout JSON for the agent.
@@ -183,6 +184,9 @@ public struct LocalHooksInstaller: Sendable {
     /// fixtures pass their own config URL and manage the launcher themselves.
     public func install(configURL: URL? = nil, port: Int = Self.defaultPort) throws {
         if configURL == nil {
+            if descriptor.source == "hermes" {
+                try HermesHookPayloadHelper.ensureInstalled()
+            }
             try LocalHookLauncher.ensureInstalled()
         }
         let url = configURL ?? descriptor.configURL
@@ -531,10 +535,10 @@ extension LocalHooksInstaller {
     /// Seconds a lifecycle Hook may spend before it is abandoned fail-open.
     static let launcherPassiveTimeoutSeconds = 2
 
-    /// The launcher is a static `sh` program: no template variables, so its
-    /// bytes — and the vendor line that points at it — never change between
-    /// Dev Island versions. Only the registry decides which route/event pairs
-    /// wait for a decision and which routes carry terminal hints.
+    /// The launcher is a deterministic `sh` program. Its managed implementation
+    /// can be upgraded while the vendor's already-reviewed command stays fixed.
+    /// The registry decides which route/event pairs wait for a decision and
+    /// which routes carry terminal hints.
     static func launcherScript(registry: [LocalAgentDescriptor] = LocalAgentRegistry.all) -> String {
         let commandDescriptors = registry.filter(\.installsCommandHooks)
         let actionPatterns = commandDescriptors.flatMap { descriptor in
@@ -557,7 +561,8 @@ extension LocalHooksInstaller {
         return """
         #!/bin/sh
         # Dev Island local Hook launcher. Managed by Dev Island; do not edit.
-        # Forwards the Agent's JSON from stdin to the loopback listener. Fail-open:
+        # Filters Hermes stdin before forwarding; other Agent payloads retain
+        # their existing transport. Fail-open:
         # a stopped or missing Dev Island never fails the Agent's turn.
         ROUTE=""; EVENT=""; PORT=""
         while [ $# -gt 0 ]; do
@@ -582,7 +587,14 @@ extension LocalHooksInstaller {
             /usr/bin/curl --noproxy 127.0.0.1 -sf -m "$1" -X POST "http://127.0.0.1:${PORT}${ROUTE}" \(commonHeaders)--data-binary @-
           fi
         }
-        if [ "$MODE" = action ]; then
+        if [ "$ROUTE" = /hooks/hermes ]; then
+          HELPER=\(HermesHookPayloadHelper.shellPath)
+          [ -f "$HELPER" ] && [ ! -L "$HELPER" ] && [ -x "$HELPER" ] || exit 0
+          [ "$(/usr/bin/stat -f '%u:%Lp:%l' "$HELPER" 2>/dev/null)" = "$(/usr/bin/id -u):700:1" ] || exit 0
+          FILTERED=$("$HELPER" --hermes-event "$EVENT" 2>/dev/null) || exit 0
+          [ -n "$FILTERED" ] || exit 0
+          printf '%s' "$FILTERED" | send \(launcherPassiveTimeoutSeconds) >/dev/null 2>&1 || true
+        elif [ "$MODE" = action ]; then
           send \(launcherActionTimeoutSeconds) 2>/dev/null || true
         else
           send \(launcherPassiveTimeoutSeconds) >/dev/null 2>&1 || true

@@ -50,6 +50,7 @@ BUILD_DIR="${BUILD_DIR:-${ROOT}/build}"
 # The Cask formula's `app "Dev Island.app"` line and the Info.plist
 # CFBundleDisplayName must all agree on this name.
 EXEC_NAME="IslandApp"
+HOOK_PAYLOAD_NAME="IslandHookPayload"
 # Bundle identifier in reverse-DNS form. The product domain is
 # devisland.app, so the reverse is `app.devisland.X` where X is the
 # stable product code. We use `Island` for X to match the Swift
@@ -226,6 +227,12 @@ build_architecture() {
             -c "${CONFIG}" --arch "${architecture}" \
             --product "${EXEC_NAME}"
     fi
+    # The hook launcher installs this standalone transformer outside the App;
+    # it must never depend on IslandCore or bundled frameworks.
+    swift build --disable-keychain --scratch-path "${SWIFT_SCRATCH_DIR}" \
+        --only-use-versions-from-resolved-file \
+        -c "${CONFIG}" --arch "${architecture}" \
+        --product "${HOOK_PAYLOAD_NAME}"
 }
 
 # SwiftPM does not promise a stable per-architecture output layout. Its
@@ -243,24 +250,26 @@ build_architecture() {
 # no lock-file flag; the Package.resolved hash check below still covers it.
 stage_architecture() {
     local architecture="$1"
-    local bin_directory built_binary built_archs
+    local bin_directory executable_name built_binary built_archs
     bin_directory="$(swift build --disable-keychain --scratch-path "${SWIFT_SCRATCH_DIR}" \
         -c "${CONFIG}" --arch "${architecture}" --show-bin-path)"
     if [[ "${bin_directory}" != "${SWIFT_SCRATCH_DIR}/"* ]]; then
         echo "error: SwiftPM binary directory for ${architecture} escaped the reviewed scratch"
         exit 1
     fi
-    built_binary="${bin_directory}/${EXEC_NAME}"
-    if [[ ! -f "${built_binary}" || -L "${built_binary}" || ! -x "${built_binary}" ]]; then
-        echo "error: ${architecture} IslandApp is missing from the SwiftPM binary directory"
-        exit 1
-    fi
-    built_archs="$(lipo -archs "${built_binary}")"
-    if [[ "${built_archs}" != "${architecture}" ]]; then
-        echo "error: ${architecture} build produced an executable for '${built_archs}'"
-        exit 1
-    fi
-    /usr/bin/install -m 0755 "${built_binary}" "${SLICE_ROOT}/${EXEC_NAME}-${architecture}"
+    for executable_name in "${EXEC_NAME}" "${HOOK_PAYLOAD_NAME}"; do
+        built_binary="${bin_directory}/${executable_name}"
+        if [[ ! -f "${built_binary}" || -L "${built_binary}" || ! -x "${built_binary}" ]]; then
+            echo "error: ${architecture} ${executable_name} is missing from the SwiftPM binary directory"
+            exit 1
+        fi
+        built_archs="$(lipo -archs "${built_binary}")"
+        if [[ "${built_archs}" != "${architecture}" ]]; then
+            echo "error: ${architecture} ${executable_name} build produced an executable for '${built_archs}'"
+            exit 1
+        fi
+        /usr/bin/install -m 0755 "${built_binary}" "${SLICE_ROOT}/${executable_name}-${architecture}"
+    done
     echo "==> Staged ${architecture} slice from ${bin_directory#"${SWIFT_SCRATCH_DIR}/"}"
 }
 
@@ -283,16 +292,20 @@ fi
 
 ARM_BIN="${SLICE_ROOT}/${EXEC_NAME}-arm64"
 X86_BIN="${SLICE_ROOT}/${EXEC_NAME}-x86_64"
+HOOK_ARM_BIN="${SLICE_ROOT}/${HOOK_PAYLOAD_NAME}-arm64"
+HOOK_X86_BIN="${SLICE_ROOT}/${HOOK_PAYLOAD_NAME}-x86_64"
 
 echo "==> Lipoing into universal binary"
 APP="${STAGING_ROOT}/Dev Island.app"
-mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources" "${APP}/Contents/Frameworks"
+mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources" "${APP}/Contents/Frameworks" "${APP}/Contents/Helpers"
 lipo -create -output "${APP}/Contents/MacOS/${EXEC_NAME}" "${ARM_BIN}" "${X86_BIN}"
 chmod +x "${APP}/Contents/MacOS/${EXEC_NAME}"
+lipo -create -output "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}" "${HOOK_ARM_BIN}" "${HOOK_X86_BIN}"
+chmod +x "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}"
 # The output boundary publishes the App by moving it out of the stage and
 # then removes the emptied stage with a plain rmdir, so nothing else may be
-# left inside it. Drop the two staged slices explicitly, never recursively.
-rm -f -- "${ARM_BIN}" "${X86_BIN}"
+# left inside it. Drop the staged slices explicitly, never recursively.
+rm -f -- "${ARM_BIN}" "${X86_BIN}" "${HOOK_ARM_BIN}" "${HOOK_X86_BIN}"
 rmdir "${SLICE_ROOT}"
 
 # Verify the actual lipo'd executable, not only compiler flags or scratch-path
@@ -327,28 +340,36 @@ install_name_tool \
 # product frameworks must resolve inside Contents/Frameworks, so a shipping
 # bundle must never depend on the build Mac's Xcode installation. Remove known
 # developer-toolchain paths and fail closed on any other unexpected rpath.
-for ARCH in arm64 x86_64; do
-    otool -arch "${ARCH}" -l "${APP}/Contents/MacOS/${EXEC_NAME}"
-done \
+for BINARY in "${APP}/Contents/MacOS/${EXEC_NAME}" "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}"; do
+    for ARCH in arm64 x86_64; do
+        otool -arch "${ARCH}" -l "${BINARY}"
+    done \
     | awk '$1 == "cmd" && $2 == "LC_RPATH" { found=1; next }
            found && $1 == "path" { print $2; found=0 }' \
     | sort -u \
     | while IFS= read -r RPATH; do
         case "${RPATH}" in
-            /usr/lib/swift|@loader_path|@executable_path/../Frameworks)
+            /usr/lib/swift)
+                ;;
+            @loader_path|@executable_path/../Frameworks)
+                if [[ "${BINARY}" == "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}" ]]; then
+                    # The copied helper has no bundle framework search path.
+                    install_name_tool -delete_rpath "${RPATH}" "${BINARY}"
+                fi
                 ;;
             /Applications/Xcode.app/*|/Library/Developer/*)
                 echo "==> Removing developer-only rpath"
                 install_name_tool -delete_rpath \
                     "${RPATH}" \
-                    "${APP}/Contents/MacOS/${EXEC_NAME}"
+                    "${BINARY}"
                 ;;
             *)
-                echo "error: unexpected runtime search path in IslandApp"
+                echo "error: unexpected runtime search path in $(basename "${BINARY}")"
                 exit 1
                 ;;
         esac
     done
+done
 
 # Verify the resulting binary really is universal — caught a regression
 # locally once where lipo silently passed through one arch.
@@ -565,6 +586,8 @@ sign_and_verify_bundle() {
     xattr -cr "${APP}"
     xattr -d com.apple.FinderInfo "${APP}" 2>/dev/null || true
     xattr -d 'com.apple.fileprovider.fpfs#P' "${APP}" 2>/dev/null || true
+    codesign --force --sign - -i "${BUNDLE_ID}.HookPayload" \
+        "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}" || return 1
     codesign --force --deep --sign - -i "${BUNDLE_ID}" "${APP}" || return 1
     codesign --verify --strict --deep --verbose=2 "${APP}" || return 1
 }

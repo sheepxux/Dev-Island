@@ -99,12 +99,29 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
             XCTAssertEqual(LocalAgentRowPresentation.action(for: .configured, descriptor: descriptor), .expand)
             XCTAssertEqual(LocalAgentRowPresentation.action(for: .connected, descriptor: descriptor), .expand)
             for language in [DevIslandLanguage.english, .simplifiedChinese] {
-                let guidance = try XCTUnwrap(LocalAgentRowPresentation.activationGuidance(for: descriptor, language: language))
+                let guidance = try XCTUnwrap(LocalAgentRowPresentation.activationGuidance(
+                    for: descriptor, state: .configured, language: language
+                ))
                 XCTAssertFalse(guidance.contains("Codex"))
                 XCTAssertFalse(guidance.isEmpty)
             }
         }
-        XCTAssertNil(LocalAgentRowPresentation.activationGuidance(for: .codex, language: .english))
+        XCTAssertNil(LocalAgentRowPresentation.activationGuidance(for: .codex, state: .configured, language: .english))
+    }
+
+    func testHermesReceiptReplacesSetupPromptWithoutClaimingStableSupport() {
+        for language in [DevIslandLanguage.english, .simplifiedChinese] {
+            let awaiting = LocalAgentRowPresentation.statusLine(state: .configured, descriptor: .hermes, language: language)
+            let received = LocalAgentRowPresentation.statusLine(state: .connected, descriptor: .hermes, language: language)
+            XCTAssertNotEqual(awaiting, received)
+            XCTAssertEqual(received, language == .english ? "Preview · activity received" : "预览版 · 已收到活动")
+            XCTAssertEqual(awaiting, language == .english
+                           ? "Preview configured · waiting for first activity" : "预览版已配置 · 等待首次活动")
+            for state: LocalAgentHookConnectionState? in [nil, .connected, .disconnected, .updateRequired] {
+                XCTAssertNil(LocalAgentRowPresentation.activationGuidance(for: .hermes, state: state, language: language))
+            }
+            XCTAssertNotNil(LocalAgentRowPresentation.activationGuidance(for: .hermes, state: .configured, language: language))
+        }
     }
 
     func testPreviewSetupExplainsTheRemainingVendorStep() throws {

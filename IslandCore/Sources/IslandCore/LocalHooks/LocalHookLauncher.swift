@@ -111,7 +111,16 @@ public enum LocalHookLauncher {
     /// never logs a path, and never blocks the listener: a Hook that cannot
     /// find its launcher fails open exactly like a stopped Dev Island.
     public static func selfHeal() {
-        _ = try? ensureInstalled()
+        selfHeal(helperSourceURL: HermesHookPayloadHelper.bundledURL,
+                 helperURL: HermesHookPayloadHelper.url(), launcherURL: url())
+    }
+
+    static func selfHeal(helperSourceURL: URL, helperURL: URL, launcherURL: URL) {
+        // Prepare the helper first, but still replace an old raw-forwarding
+        // launcher if it fails. The new launcher skips Hermes when no safe
+        // helper is available and leaves other routes operational.
+        _ = try? HermesHookPayloadHelper.ensureInstalled(sourceURL: helperSourceURL, at: helperURL)
+        _ = try? ensureInstalled(at: launcherURL)
     }
 
     /// Remove the launcher when no Agent configuration references it any more.

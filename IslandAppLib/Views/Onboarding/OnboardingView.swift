@@ -97,6 +97,7 @@ struct OnboardingView: View {
         .foregroundStyle(Palette.Window.ink)
         .tint(Palette.Window.ink)
         .onAppear(perform: loadInstalledSources)
+        .onChange(of: store.localHookEventSources) { _, _ in loadInstalledSources() }
         .onChange(of: observedLiveSignal, initial: true) { _, latched in
             guard latched != liveSignal else { return }
             withAnimation(
@@ -552,12 +553,13 @@ struct OnboardingView: View {
 
     private func loadInstalledSources() {
         guard let refreshID = connectionOperation.beginRefresh() else { return }
+        let hookEventSources = store.localHookEventSources
 
         Task { @MainActor in
             let snapshot = await LocalAgentConfigurationExecutor.run(
                 priority: .userInitiated
             ) {
-                OnboardingConnectionWorker.inspect()
+                OnboardingConnectionWorker.inspect(hookEventSources: hookEventSources)
             }
             guard connectionOperation.completeRefresh(id: refreshID) else {
                 return
@@ -593,12 +595,13 @@ struct OnboardingView: View {
         for source in sources {
             connectionErrors[source] = nil
         }
+        let hookEventSources = store.localHookEventSources
 
         Task { @MainActor in
             let outcome = await LocalAgentConfigurationExecutor.run(
                 priority: .userInitiated
             ) {
-                OnboardingConnectionWorker.install(candidates)
+                OnboardingConnectionWorker.install(candidates, hookEventSources: hookEventSources)
             }
             for source in sources.subtracting(outcome.failedSources) {
                 store.resetLocalHookActivationEvidence(for: source)
@@ -607,6 +610,7 @@ struct OnboardingView: View {
                 return
             }
             applyMutationOutcome(outcome, targetSources: sources)
+            loadInstalledSources()
         }
     }
 

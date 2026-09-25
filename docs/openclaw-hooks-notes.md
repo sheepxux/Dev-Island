@@ -2,8 +2,11 @@
 
 Reviewed against OpenClaw **2026.6.6**, commit
 [`8c802aa683510c7f7503597b54c3021733245e59`](https://github.com/openclaw/openclaw/commit/8c802aa683510c7f7503597b54c3021733245e59).
-The upstream source and documentation were read on 2026-09-24. This is a
-source-reviewed contract, not a claim that a real Gateway workflow was exercised.
+The upstream source and documentation were read on 2026-09-24. On 2026-09-25,
+a bounded live Gateway check verified a safe restart, handler loading,
+running activity reaching Dev Island and removal after a native session reset.
+This remains a Preview contract;
+successful or failed real message delivery has not been verified.
 
 ## Upstream evidence
 
@@ -13,6 +16,9 @@ source-reviewed contract, not a claim that a real Gateway workflow was exercised
 - [Gateway restart documentation](https://github.com/openclaw/openclaw/blob/8c802aa683510c7f7503597b54c3021733245e59/docs/cli/gateway.md): `openclaw gateway restart --safe` preflights active work and defers restart until it drains. Dev Island shows this operator command and never runs it automatically.
 
 ## Observable behavior
+
+These mappings apply when the named internal Hook event is emitted; they do
+not imply that every Gateway surface emits every event.
 
 | Internal hook | Dev Island behavior |
 | --- | --- |
@@ -65,8 +71,8 @@ preserved and surfaced for manual review.
 
 The running Gateway must load the pack after the operator chooses a safe restart.
 Exact on-disk bytes initially mean **Configured**. A received hook can establish
-activation for this app process; successful install/update/disconnect clears old
-activation evidence. A packet proves channel activity, not the version of code
+activation for the current listener cycle; successful install/update/disconnect
+or a new listener cycle clears old activation evidence. A packet proves channel activity, not the version of code
 already loaded in the Gateway. An old in-memory handler can still report after
 an update or uninstall until the Gateway restarts, so safe restart is required
 for those operations to take effect there. The CLI has no process observation
@@ -103,3 +109,32 @@ refusal, registry route decoding, ownership collisions, strict JSON refusal,
 read-only diagnostics, partial installations, rollback, and concurrent edits.
 These tests do not start or restart a real OpenClaw Gateway, modify the user's
 OpenClaw configuration, or constitute a real-agent acceptance receipt.
+
+The separate 2026-09-25 live check used the official
+`openclaw gateway restart --safe` flow. The Gateway PID changed, its RPC health
+check passed, and one effective `dev-island` handler was loaded. An isolated
+real Gateway agent run with `deliver: false` produced a visible Running card
+and Settings showed received activity. The QA session's subsequent
+`sessions.reset` succeeded and emitted the native `command:reset` event. Its
+replacement transcript held only an empty header, with zero messages and no
+new bootstrap. UI observation and source-scoped snapshot replacement confirmed
+that the QA card was removed. This verifies native bootstrap, transport
+receipt and reset observation without sending an external message; it does
+not establish real delivery success/failure, Webchat lifecycle coverage,
+every event, or full-turn completion semantics.
+
+A native Gateway `chat.send` request containing `/stop` returned
+`aborted: false` and left the card unchanged. That Gateway path calls abort
+directly without emitting `command:stop`, so it is not a verified stop-Hook
+path. The table describes the receiver's event mapping, not a guarantee that
+this RPC command can produce that event.
+
+A separate ordinary-main card remained after QA reset, from activity already
+present before that reset. All five Gateway preflight activity counters were
+zero at the final check. There were heartbeat indications, but the latest
+trigger was not established. This illustrates the known limit: background
+activity sharing an ordinary main key cannot reliably be excluded, and a
+Running card can remain when no delivery terminal event is emitted, including
+with `deliver: false`. A Running card alone therefore does not prove that the
+Gateway is still executing work. No identity or content from that unrelated
+session is retained in this acceptance note.

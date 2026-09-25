@@ -90,10 +90,13 @@ enum LocalAgentRowPresentation {
             case .disconnected?: key = "Preview · connect to receive task activity"
             case .configured?:
                 key = descriptor.source == "hermes"
-                    ? "Preview configured · review hooks in Hermes"
+                    ? "Preview configured · waiting for first activity"
                     : "Preview configured · finish setup in the Agent"
             case .updateRequired?: key = "Preview setup needs an update"
-            case .connected?: key = "Preview configured · real CLI verification pending"
+            case .connected?:
+                key = descriptor.source == "hermes" || descriptor.source == "openclaw"
+                    ? "Preview · activity received"
+                    : "Preview configured · real CLI verification pending"
             case nil: key = "Checking…"
             }
             return L10n.string(key, language: language)
@@ -146,8 +149,10 @@ enum LocalAgentRowPresentation {
 
     static func activationGuidance(
         for descriptor: LocalAgentDescriptor,
+        state: LocalAgentHookConnectionState?,
         language: DevIslandLanguage
     ) -> String? {
+        guard state == .configured else { return nil }
         switch descriptor.source {
         case "hermes":
             return L10n.string(

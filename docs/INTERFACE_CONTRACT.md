@@ -1,11 +1,27 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-09-24 | 版本: v7.2.1
+> 最后更新: 2026-09-25 | 版本: v7.2.2
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
 
 ## Hermes 与 OpenClaw 观察型预览连接器（v7.2.0）
+
+### Hermes 发送端载荷过滤（v7.2.2）
+
+- 六条受管 Hook 命令字符串保持不变；共享 POSIX 启动器仅在 `/hooks/hermes` 分支调用
+  原生 Foundation/Darwin 辅助程序。App 内来源为 `Contents/Helpers/IslandHookPayload`，
+  复制到 `~/Library/Application Support/island-app/bin/dev-island-hermes-payload`；
+  可执行文件上限 4 MiB、当前用户所有、权限 `0700`，沿用原子写入、拒绝链接与并发漂移检查。
+  不修改 Hermes 原生 allowlist、自动同意设置或已获同意的命令身份。
+- 原始 stdin 仅在内存中有界读取，输入上限 32 MiB；辅助程序硬时限两秒，输出上限
+  16 KiB。只输出与固定 `--event` 匹配的 `hook_event_name`、≤ 256 UTF-8 bytes 的
+  `session_id`、可选的绝对 `cwd`（≤ 4,096 UTF-8 bytes）、严格布尔类型的
+  `extra.completed/failed/interrupted`，以及适用时唯一的 `extra.surface=smart` 标记。
+  Prompt、历史、工具输入、审批命令、错误文本及其他用户/厂商正文均不得进入发送结果。
+- 辅助程序本身不发网络请求；缺失、失败、超时、输入无效或超限时不发请求，绝不回退
+  原始载荷。仅成功过滤后的 JSON 交给现有 curl，另有两秒 HTTP 时限；服务器 1 MiB 上限
+  与其他来源的启动器行为不变。超出辅助程序边界的事件仍被丢弃，不宣称无限历史可观测。
 
 ### Hermes 桌面运行状态恢复（v7.2.1）
 
@@ -29,7 +45,7 @@
   `pre_llm_call`、`pre_approval_request`、`post_approval_response`、`on_session_end`
   与 `on_session_finalize`；`on_session_end` 是本轮结果，finalize 才移除会话。smart 自动
   审批与缺少生命周期 session ID 的旧审批载荷不得制造人工注意力。原始 stdin 可含敏感
-  内容并瞬时经过认证 loopback，只有 session/cwd 与类别化 outcome/surface 字段进入标准化状态。
+  内容，须先经过上述原生辅助程序过滤；认证 loopback 只传输白名单身份与类别字段。
 - YAML 使用精确 Yams `6.2.2`（`a27b21e0c81c5bf42049b897a62aaf387e80f279`）完整校验，
   只编辑显式 managed block、保留其余字节；不支持结构、重复键、受管块漂移与不安全文件失败关闭。
   首次同意需在终端运行 `hermes --profile default --cli`，由 Hermes 自己询问；桌面后台无
@@ -49,15 +65,33 @@
   await、按会话排序、队列上限 64、HTTP 一秒 abort，私有授权 Header 以 no-follow descriptor
   有界读取；不修改审批/reply array，不提供终端 fallback 或精确会话深链接。
 - Settings/Welcome 为两者展示各自激活指引，不得弹 Codex 授权流程。Hermes 的同意状态
-  不独立验证，始终保持 **Configured**；OpenClaw 配置存在但尚无到达事件时为 **Configured**，
-  到达仅证明通道有活动，不能证明 Gateway 加载的 handler 版本。新增
+  不独立验证；精确配置存在且本进程收到经过认证与解码的 Hermes Hook 后才显示
+  **Connected**（已收到活动），否则为 **Configured**（等待首次活动）。桌面恢复、历史与
+  其他来源事件均不构成 Hermes 连接证据；收到 smart 忽略事件仍证明传输到达，但不产生
+  人工注意力。Settings、Welcome 与 Support 共用此来源证据，已到达时不再重复首次同意
+  指引；CLI 无本进程到达证据，仍保持 Configured。OpenClaw 配置存在但尚无到达事件时为
+  **Configured**。到达仅证明通道有活动，不证明 Hermes 六项全部获准或 Gateway 加载的
+  handler 版本。新增
   `TaskStore.resetLocalHookActivationEvidence(for: String? = nil)`；成功 install/update/uninstall
-  后清除变更前缓存的到达证据，Disconnect All 清除全部。仍在内存中的旧 handler 可以再次
+  后清除变更前缓存的到达证据，Disconnect All 清除全部。监听器重试/新周期也清除旧
+  到达证据；迟到的状态回调只清除其边界之前的事件，`.listening` 不得清除新事件。
+  重置同时失效报告缓存和旧异步诊断结果，即使重置前后事件集合都为空也不得重新发布。
+  仍在内存中的旧 handler 可以再次
   发出事件，更新或移除后必须重启 Gateway 才实际生效；到达证据不代替真实会话验收。
-- 实现验证仅包括隔离 fixtures：Hermes 配置、载荷与命令 argv，OpenClaw 配置、渲染 handler
-  的 Node 执行与 loopback；
-  Hermes 首次同意、OpenClaw Gateway 重启与真实使用验收未完成。使用产品 monogram，未新增官方
-  品牌资产；既有九套品牌素材及其发布门禁继续保留。
+- 隔离 fixtures 覆盖 Hermes 配置、载荷与命令 argv，以及 OpenClaw 配置、渲染 handler
+  的 Node 执行与 loopback。2026-09-25 已在本机完成 Hermes 六项原生同意，并实际观察到
+  岛重启后恢复桌面运行卡片；这不代替完整生命周期、过滤后的长历史或原生 Allow/Deny
+  验收。同日已通过 OpenClaw 官方 `gateway restart --safe` 完成真机安全重启，确认
+  PID 变更、RPC 健康及唯一有效 `dev-island` handler 加载；隔离 Gateway agent 的
+  `deliver: false` 真实执行已出现 Running 卡片，Settings 已显示收到活动。Gateway
+  `chat.send` 的 `/stop` 实测返回 `aborted: false` 且卡片不变；该路径直接 abort，
+  不触发 `command:stop`，不能算 stop-Hook 验收。QA 的 `sessions.reset` 已成功触发
+  原生 `command:reset`；新 transcript 为零消息空头、无新 bootstrap，UI 与来源快照
+  替换共同确认 QA 卡片移除。另一个重置前就有活动的普通 main-key 卡片仍在，最终
+  Gateway 五项活动预检均为零；虽有 heartbeat 迹象，不能断言最新触发来源。普通 key
+  的后台活动仍无法可靠排除，缺少投递终态（含 `deliver: false`）时 Running 可能残留，
+  不能单凭卡片推定仍在执行。不宣称真实投递成功/失败、Webchat 完整生命周期或无投递
+  时的 turn 完成验收；不记录非 QA 会话身份与内容。品牌素材另受既有发布门禁约束。
 
 ## Codex 监控合并前评审修正（v6.95.0）
 
@@ -3296,3 +3330,4 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-09-24 | v7.0.0 | **岛上跳转与手形光标可靠性**：`TaskStore.jumpToTask(_:)` 返回是否已请求宿主 App 激活（`@discardableResult`），`SourceAppResolver` 改用协作式激活（`yieldActivation` + `activate(from:)`，失败回退 `activate()`）；行点击命中宿主后岛发出 `islandActivationHandedOff`，`IslandWindow.handOffActivation()` 让随后的收起不再把激活交还给点击前的 App；`PointingHandCursor` 经 `IslandCursorAffordance` 登记悬停中的控件，`IslandWindow` 轮询在悬停控件期间以 25Hz 重设手形并新增 `hoveringControl` 节律参数（`testExpandedPointerOverAControlKeepsTheHandAlive`），未悬停时仍为 1s 看门狗 | `[S][contract] fix(app): keep the pointing hand and the jump's activation on the island` |
 | 2026-09-24 | v7.1.0 | **跳转到具体会话（深链接）**：`SessionDeepLinkPolicy` 在解析出的宿主为 Codex Desktop / Claude Desktop / Cursor 时拼装 `codex://threads/<id>`、`claude://claude.ai/epitaxy/<app 会话 id>`（`ClaudeDesktopSessionIndex` 只读 App 自己的会话索引中 `sessionId`/`cliSessionId` 两个键，≤ 512 个文件、每个 ≤ 256 KiB）、`cursor://file/<目录>`（目录须先通过 `TaskDestinationPolicy`）；`jumpToTask` 先经注入的 `openDestination` 打开链接再回退 App 级激活；id 必须是 UUID 形，`taskURL` 与厂商文本永不进入链接（`SessionDeepLinkPolicyTests`） | `[S][contract] feat(core): open the exact session through vendor deep links` |
 | 2026-09-24 | v7.2.0 | **Hermes / OpenClaw Preview**：Hermes 六类被动 Hook、精确 Yams 校验与字节保全 YAML，状态保持 Configured；OpenClaw 六类 Gateway 事件、发送端字段白名单及多文件 Hook-pack 事务，到达仅证明通道活动而非代码版本，变更清除此前缓存证据。各自保留原生同意/重启流程；仅 fixture 验证、无岛内审批及真实会话验收声明 | `[S][contract] feat(core): complete Hermes and OpenClaw preview connectors` |
+| 2026-09-25 | v7.2.2 | **Hermes 发送前过滤**：保留六条同意命令身份，共享启动器调用随 App 打包的原生辅助程序；32 MiB 内存输入与两秒辅助程序时限，只输出至多 16 KiB 的事件/会话/目录/严格布尔与 smart 标记；失败不请求、不回退原始正文，现有两秒 HTTP 与服务器 1 MiB 限界保持不变 | `[S][contract] reliability: filter Hermes payloads before loopback transit` |

@@ -22,9 +22,10 @@ trap 'rm -rf "$FIXTURE_ROOT"' EXIT
 BASE_APP="$FIXTURE_ROOT/base/Fixture.app"
 MAIN="$BASE_APP/Contents/MacOS/Fixture"
 LIBRARY="$BASE_APP/Contents/Frameworks/libFixture.dylib"
+HELPER="$BASE_APP/Contents/Helpers/IslandHookPayload"
 LIBRARY_SOURCE='int fixture(void) { return 0; }'
 MAIN_SOURCE='int fixture(void); int main(void) { return fixture(); }'
-mkdir -p "$(dirname "$MAIN")" "$(dirname "$LIBRARY")"
+mkdir -p "$(dirname "$MAIN")" "$(dirname "$LIBRARY")" "$(dirname "$HELPER")"
 
 for architecture in arm64 x86_64; do
   library_object="$FIXTURE_ROOT/libFixture.$architecture.o"
@@ -48,6 +49,11 @@ for architecture in arm64 x86_64; do
     '-Wl,-headerpad_max_install_names' \
     '-Wl,-rpath,@executable_path/../Frameworks' \
     -o "$main_binary"
+
+  printf '%s\n' 'int main(void) { return 0; }' \
+    | xcrun clang -arch "$architecture" -x c - \
+      '-Wl,-headerpad_max_install_names' \
+      -o "$FIXTURE_ROOT/IslandHookPayload.$architecture"
 done
 
 lipo -create \
@@ -58,11 +64,15 @@ lipo -create \
   "$FIXTURE_ROOT/Fixture.arm64" \
   "$FIXTURE_ROOT/Fixture.x86_64" \
   -output "$MAIN"
+lipo -create \
+  "$FIXTURE_ROOT/IslandHookPayload.arm64" \
+  "$FIXTURE_ROOT/IslandHookPayload.x86_64" \
+  -output "$HELPER"
 
-chmod 0755 "$MAIN" "$LIBRARY"
+chmod 0755 "$MAIN" "$LIBRARY" "$HELPER"
 
 PASS_OUTPUT="$("$VERIFIER" --app "$BASE_APP")"
-rg -Fq 'App bundle dependency closure: PASS (2 Mach-O files, arm64+x86_64)' \
+rg -Fq 'App bundle dependency closure: PASS (3 Mach-O files, arm64+x86_64)' \
   <<<"$PASS_OUTPUT" \
   || fail "Valid Universal fixture did not pass dependency verification"
 
@@ -158,5 +168,37 @@ expect_failure \
   symlink-escape \
   'Bundle symlink escapes or is dangling' \
   "$SYMLINK_APP"
+
+HELPER_RPATH_APP="$(copy_case helper-bundle-rpath)"
+install_name_tool \
+  -add_rpath '@loader_path/../Frameworks' \
+  "$HELPER_RPATH_APP/Contents/Helpers/IslandHookPayload"
+expect_failure \
+  helper-bundle-rpath \
+  'Standalone hook helper contains a non-system rpath' \
+  "$HELPER_RPATH_APP"
+
+HELPER_DEPENDENCY_APP="$(copy_case helper-bundled-dependency)"
+cp "$HELPER_DEPENDENCY_APP/Contents/MacOS/Fixture" \
+  "$HELPER_DEPENDENCY_APP/Contents/Helpers/IslandHookPayload"
+install_name_tool \
+  -delete_rpath '@executable_path/../Frameworks' \
+  -change '@rpath/libFixture.dylib' '@loader_path/../Frameworks/libFixture.dylib' \
+  "$HELPER_DEPENDENCY_APP/Contents/Helpers/IslandHookPayload"
+expect_failure \
+  helper-bundled-dependency \
+  'Standalone hook helper has a non-system dependency' \
+  "$HELPER_DEPENDENCY_APP"
+
+HELPER_THIN_APP="$(copy_case helper-single-architecture)"
+lipo -thin arm64 \
+  "$HELPER_THIN_APP/Contents/Helpers/IslandHookPayload" \
+  -output "$HELPER_THIN_APP/Contents/Helpers/IslandHookPayload.thin"
+mv "$HELPER_THIN_APP/Contents/Helpers/IslandHookPayload.thin" \
+  "$HELPER_THIN_APP/Contents/Helpers/IslandHookPayload"
+expect_failure \
+  helper-single-architecture \
+  'Mach-O is not exactly arm64+x86_64' \
+  "$HELPER_THIN_APP"
 
 echo "App bundle dependency fixtures: PASS"

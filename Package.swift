@@ -31,6 +31,7 @@ let package = Package(
         .library(   name: "IslandAppLib",  targets: ["IslandAppLib"]),
         .library(   name: "IslandCore",    targets: ["IslandCore"]),
         .executable(name: "IslandCoreCLI", targets: ["IslandCoreCLI"]),
+        .executable(name: "IslandHookPayload", targets: ["IslandHookPayload"]),
     ],
     dependencies: [
         .package(url: "https://github.com/hummingbird-project/hummingbird.git", from: "2.0.0"),
@@ -108,12 +109,20 @@ let package = Package(
             dependencies: ["IslandCore"],
             path: "IslandCoreCLI/Sources/IslandCoreCLI"
         ),
+        // A small system-library-only stdin filter. It never initializes the
+        // app, connects to a service, or loads the connector dependency graph.
+        .executableTarget(
+            name: "IslandHookPayload",
+            path: "IslandHookPayload",
+            swiftSettings: coreSettings
+        ),
 
         // ── S 侧：单元测试 ────────────────────────────────────────────
         .testTarget(
             name: "IslandCoreTests",
             dependencies: [
                 "IslandCore",
+                "IslandHookPayload",
                 .product(name: "Hummingbird", package: "hummingbird"),
                 .product(name: "SQLite", package: "SQLite.swift"),
             ],

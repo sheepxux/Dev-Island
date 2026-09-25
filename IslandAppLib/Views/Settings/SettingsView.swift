@@ -1076,13 +1076,14 @@ private struct SupportSection: View {
         let apiKeyStatus = store.apiKeyStatus
         let tasks = store.tasks
         let listenerStatus = store.localHookServiceStatus
+        let hookEventSources = store.localHookEventSources
         let previousLaunchState = LaunchHealthTracker.shared.previousLaunchState
         let consecutiveStartupInterruptions =
             LaunchHealthTracker.shared.consecutiveStartupInterruptions
         let localAgentHooks = await SupportDiagnosticsIOExecutor.run(
             priority: .userInitiated
         ) {
-            LocalAgentHookDiagnostics.snapshotResolvingVendorActivation()
+            LocalAgentHookDiagnostics.snapshotResolvingVendorActivation(hookEventSources: hookEventSources)
         }
         return SupportDiagnostics.report(
             connectionStatus: connectionStatus,
@@ -2357,7 +2358,9 @@ private struct AgentConnectionRow: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let guidance = LocalAgentRowPresentation.activationGuidance(for: descriptor, language: language) {
+            if let guidance = LocalAgentRowPresentation.activationGuidance(
+                for: descriptor, state: connectionState, language: language
+            ) {
                 Text(guidance)
                     .font(Typo.callout)
                     .foregroundStyle(Palette.Window.textSecondary)

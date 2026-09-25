@@ -76,7 +76,10 @@ public enum LocalAgentHookDiagnostics {
     /// conservatively `configured`.
     ///
     /// `hookEventSources` are the sources that already delivered a Hook
-    /// event to this process. OpenClaw registers its handler only when the
+    /// event to this process. Hermes' first receipt proves its Hook transport
+    /// is active, without attesting that all six commands have consent. Desktop
+    /// recovery and historical tasks are not Hook receipts. OpenClaw registers
+    /// its handler only when the
     /// Gateway starts and offers no read-only surface that says which
     /// handlers the running Gateway loaded, so the first loopback event is
     /// evidence that the lifecycle channel reported. This does not attest
@@ -91,13 +94,11 @@ public enum LocalAgentHookDiagnostics {
         if codexInstaller.isInstalled(), CodexHookTrustProbe().verifiesCurrentInstall() {
             verified.insert(LocalAgentDescriptor.codex.source)
         }
-        if hookEventSources.contains(LocalAgentDescriptor.openClaw.source) {
-            verified.insert(LocalAgentDescriptor.openClaw.source)
-        }
         return snapshot(
             descriptors: LocalAgentRegistry.all,
             configURLsBySource: [:],
-            verifiedActivatedSources: verified
+            verifiedActivatedSources: verified,
+            hookEventSources: hookEventSources
         )
     }
 
@@ -106,8 +107,12 @@ public enum LocalAgentHookDiagnostics {
     static func snapshot(
         descriptors: [LocalAgentDescriptor],
         configURLsBySource: [String: URL],
-        verifiedActivatedSources: Set<String> = []
+        verifiedActivatedSources: Set<String> = [],
+        hookEventSources: Set<String> = []
     ) -> LocalAgentHookHealthSnapshot {
+        // Receipt-based activation is limited to these observer integrations.
+        // Codex still requires its independent read-only trust verification.
+        let observedSources = hookEventSources.intersection(["hermes", "openclaw"])
         let agents = descriptors.map { descriptor in
             let installer = LocalHooksInstaller(descriptor)
             let configURL = configURLsBySource[descriptor.source]
@@ -119,6 +124,7 @@ public enum LocalAgentHookDiagnostics {
                     state = .connected
                 case .reviewInAgent:
                     state = verifiedActivatedSources.contains(descriptor.source)
+                        || observedSources.contains(descriptor.source)
                         ? .connected
                         : .configured
                 }

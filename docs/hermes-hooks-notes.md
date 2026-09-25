@@ -1,9 +1,11 @@
 # Hermes Agent shell hooks — Preview contract
 
-Reviewed 2026-09-24 against NousResearch/hermes-agent **0.21.5**, commit
+Reviewed 2026-09-25 against NousResearch/hermes-agent **0.21.5**, commit
 [`749220ef0007f8d87bd1531f1c24b0fe93816385`](https://github.com/NousResearch/hermes-agent/tree/749220ef0007f8d87bd1531f1c24b0fe93816385).
-This is a source-backed Preview integration. No signed-in Hermes session or
-real approval acceptance has been claimed.
+This remains a source-backed Preview integration. On 2026-09-25, a real
+Hermes Desktop running task was observed again after Dev Island restarted.
+That bounded observation does not establish full lifecycle or native-approval
+acceptance.
 
 ## Primary sources
 
@@ -68,15 +70,37 @@ path containing spaces or shell metacharacters remains one executable path:
 /bin/sh -c '"${HOME}/Library/Application Support/island-app/bin/dev-island-hook" --route /hooks/hermes --event <event> --port 7824 || true'
 ```
 
-The event is a descriptor constant. Vendor payload only enters stdin. The
-shared launcher sends to the authenticated `127.0.0.1` listener with a two
-second passive deadline, discards stdout and fails open. Each YAML hook has
-`timeout: 5`. No synchronous decision protocol is exposed to Hermes.
+The event is a descriptor constant. Vendor payload only enters stdin. The six
+command strings remain unchanged, preserving Hermes' existing per-command
+consents. For `/hooks/hermes`, the shared POSIX launcher runs the bundled native
+payload helper with a hard two-second budget before sending only its filtered
+output to the authenticated `127.0.0.1` listener with a separate two-second HTTP
+deadline. It discards stdout and fails open. Each YAML hook retains `timeout: 5`.
+Other connectors keep their existing launcher behavior. No synchronous decision
+protocol is exposed to Hermes.
+
+The App bundles `Contents/Helpers/IslandHookPayload`, a Foundation/Darwin
+executable, and copies it to
+`~/Library/Application Support/island-app/bin/dev-island-hermes-payload`.
+The installed helper is current-user-owned, mode `0700`, and uses the shared
+launcher's atomic write and no-link safety checks. It does not make network
+requests or change Hermes configuration or native consent.
 
 Hermes separately asks for first-use consent for each `(event, command)` pair.
 Dev Island never changes `hooks_auto_accept`, `HERMES_ACCEPT_HOOKS`, or
 `shell-hooks-allowlist.json`, and never starts Hermes to obtain consent.
-Settings/diagnostics stay **Configured**. The setup command is
+Settings, Welcome and Support stay **Configured** until an authenticated,
+decoded Hermes Hook reaches this app process. A receipt plus the exact current
+configuration promotes the status to **Connected** and removes the repeated
+setup prompt; it proves observed transport activity, not consent for all six
+commands or complete lifecycle acceptance. Desktop recovery, history and other
+Agents' receipts cannot supply that evidence. Successful install, update,
+disconnect or a new listener cycle clears prior receipts. Delayed status
+callbacks preserve receipts newer than that cycle boundary, and `.listening`
+does not erase a new arrival. Reset also invalidates cached reporting health
+and any earlier diagnostic read, including when no receipt existed yet.
+The CLI, which has no in-process receipt,
+remains **Configured**. The setup command is
 `hermes --profile default --cli`: it opens the default profile in the classic
 interactive terminal so Hermes can request consent for each managed command.
 `hermes hooks list` is read-only and cannot complete that consent.
@@ -85,7 +109,9 @@ unapproved hooks. After terminal consent, create a new Desktop session or
 restart Desktop so a newly constructed agent registers the hooks. Installed
 0.21.5 source at `ee5ee84a345204a3b1d6ef6ba1ab747e602867b9` additionally confirms
 Desktop registration in `tui_gateway/server.py` and
-non-TTY rejection in `agent/shell_hooks.py`; real event acceptance remains pending.
+non-TTY rejection in `agent/shell_hooks.py`. All six native consents were
+completed in the local verification environment, and Desktop recovery was
+observed on 2026-09-25; broader real lifecycle acceptance remains pending.
 Safe mode, declined consent and an already-running process can prevent events
 from firing even when the config is present.
 
@@ -123,16 +149,28 @@ display name and state.
 
 ## Data boundary
 
-The existing shared launcher forwards the original Hermes stdin JSON over
-loopback. That envelope can contain prompts, history and approval commands;
-it is **not filtered at the sender**. The server bounds request bodies to
-1 MiB, so an oversized history-bearing `pre_llm_call` can be dropped. No claim
-of full observation for every long conversation is made before live testing.
-The decoder retains only `hook_event_name`, `session_id`, `cwd`, and
-`extra.completed`, `extra.failed`, `extra.interrupted`, `extra.surface` long
-enough to normalize categorical state. Vendor text is neither persisted nor
-included in Support diagnostics. Existing bounded terminal/tmux hints use the
-shared local launcher path.
+The native helper reads raw stdin only in memory, up to **32 MiB**, under a hard
+**two-second** helper budget. It accepts a JSON object and emits a fresh object
+of at most **16 KiB**, limited to:
+
+- `hook_event_name`, matching the launcher's fixed `--event` argument;
+- a valid `session_id` of at most 256 UTF-8 bytes, plus optional absolute `cwd`
+  of at most 4,096 UTF-8 bytes;
+- strict Boolean `extra.completed`, `extra.failed` and `extra.interrupted`;
+- `extra.surface` only when its value is the fixed `smart` marker.
+
+History, prompts, tool inputs, approval commands, titles, error strings and
+other user/vendor text are excluded before transmission. A missing helper,
+invalid input, overflow, timeout or helper failure produces **no request**;
+the launcher never falls back to raw stdin. The helper makes no network
+requests of its own. Only its successful filtered output is sent, with a separate
+two-second HTTP deadline. The listener's existing **1 MiB** body limit is
+unchanged. Inputs beyond the helper's bounds remain unobserved, so this is not
+a claim of support for arbitrarily large histories.
+
+The decoder normalizes only the same allowlisted identity and category fields.
+Vendor text is neither persisted nor included in Support diagnostics. Existing
+bounded terminal/tmux hints use the shared local launcher path.
 
 ## Verification and remaining acceptance
 
@@ -150,8 +188,10 @@ upstream MIT notice. SHA-256:
 A test installs, diagnoses, and uninstalls against all 122,075 original bytes
 and requires exact restoration. The fixture does not enter the app bundle.
 
-Before stable support, use a disposable signed-in default-profile Hermes
-0.21.5 environment to verify consent prompts, a second turn, native Allow and
-Deny, interrupted and failed turns, session exit, stopped-listener fail-open,
-long-history payload behavior and restart after disconnect. These are pending
-real-agent checks, not replaced by the fixture or argv tests.
+The 2026-09-25 local Desktop check established running-card recovery after an
+island restart, with all six native Hook consents already present. Before
+stable support, a disposable signed-in default-profile Hermes 0.21.5
+environment must still verify a second turn, native Allow and Deny,
+interrupted and failed turns, session exit, stopped-listener fail-open,
+filtered long-history payload behavior and restart after disconnect. These
+remaining real-agent checks are not replaced by fixture or argv tests.

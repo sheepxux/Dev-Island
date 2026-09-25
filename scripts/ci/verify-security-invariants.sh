@@ -4608,7 +4608,7 @@ for regression in \
   'lock-hardlink' \
   'lock-mode' \
   'lock-content' \
-  'EXPECTED_SCRATCH="$ROOT/.build/tests-authoritative"' \
+  'EXPECTED_SCRATCH="$AUTHORITATIVE_FIXTURE_ROOT/.build/tests-authoritative"' \
   'executed an unexpected Swift command count' \
   '--skip-build --filter' \
   'sourceStatus") == "unsafe-file"' \

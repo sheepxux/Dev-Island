@@ -49,12 +49,23 @@ Kimi Preview likewise discards prompt, tool input, permission display/result
 text, and error messages; only an allowlisted error category and fixed approval
 copy can enter normalized state. Kimi's native UI remains the only approval
 surface.
-Hermes Preview uses the shared command launcher, so its original stdin body
-can transiently include prompts, conversation history, tool inputs and
-approval commands on loopback. Only event name, session ID, cwd and categorical
-completion/failure/interruption/approval-surface fields are decoded into
-normalized state; content is not retained or logged. Approval stays in Hermes,
-and automatic smart-approval events do not create human attention.
+Hermes Preview filters Hook data before loopback transit. Its shared launcher
+passes stdin to a bundled native helper, which reads at most 32 MiB in memory
+with a two-second deadline and makes no network requests. It emits at most
+16 KiB containing only the fixed event name, a bounded session ID, optional
+absolute cwd, strict completion/failure/interruption Booleans, and the fixed
+`smart` approval-surface marker when applicable. Prompts, conversation history,
+tool inputs, approval commands and other vendor text are excluded. A missing
+helper, invalid input, overflow or helper failure sends no request; there is
+no raw-payload fallback. The filtered request has a separate two-second HTTP
+deadline. Content is not retained or logged. Approval stays in Hermes, and
+automatic smart-approval events do not create human attention.
+The app keeps only the source and time of received Hook events in memory to
+report connection activity. A Hermes connection is shown as active only while
+its exact configuration is present and a Hook has arrived in this app process;
+Desktop recovery and history do not count. Installation changes and listener
+restarts clear prior receipt evidence. This does not verify consent for every
+Hermes command.
 For an installed and individually authorized Hermes connection, Dev Island
 can recover missing running cards at startup, wake, or an explicit connection
 retry. It reads bounded default-profile process and Desktop-session registries,
@@ -254,6 +265,10 @@ with exactly pinned Yams 6.2.2 and changes only explicit managed blocks,
 preserving unrelated bytes. Unsupported YAML structures, malformed input,
 duplicate keys and edited managed blocks fail closed. Dev Island never writes
 Hermes' Hook allowlist or `hooks_auto_accept`; Hermes owns first-use consent.
+The six consented command strings remain unchanged. The bundled
+`Contents/Helpers/IslandHookPayload` executable is copied to the current user's
+private `~/Library/Application Support/island-app/bin/dev-island-hermes-payload`
+with mode `0700`, using the launcher's atomic, no-link file checks.
 Restart Hermes after disconnecting to unload callbacks already held in memory.
 For OpenClaw Preview, Dev Island owns only marked `HOOK.md` and `handler.js`
 files in `~/.openclaw/hooks/dev-island/` and the
@@ -693,10 +708,16 @@ schema 版本、七类事件之一、会话 ID、cwd、`busy` / `idle` / `retry`
 进入传输。请求不会被 await，并在一秒后 abort，失败会被忽略。Dev Island 不修改
 OpenCode 的 `permission.ask` output，审批始终回 OpenCode 完成。
 
-Hermes Preview 使用共用命令启动器，原始 stdin 可能在本机回环传输时短暂包含 Prompt、
-会话历史、工具输入与审批命令。解码器只提取事件名、会话 ID、cwd，以及完成、失败、
-中断与审批界面类别字段；正文不被保留或记录。审批始终留在 Hermes，自动 smart 审批
-事件不会制造人工注意力。
+Hermes Preview 在本机回环传输前过滤 Hook 数据。共用命令启动器将 stdin 交给随 App
+打包的原生辅助程序，最多在内存中读取 32 MiB，限时两秒，辅助程序本身不访问网络。
+输出最多 16 KiB，仅含固定事件名、有界会话 ID、可选的绝对 cwd、严格布尔类型的
+完成/失败/中断字段，以及适用时的固定 `smart` 审批界面标记。Prompt、会话历史、工具
+输入、审批命令及其他厂商正文不进入传输。辅助程序缺失、输入无效、超限或运行失败
+时不发送请求，绝不回退到原始载荷；过滤后的 HTTP 请求另有两秒时限。正文不被保留
+或记录。审批始终留在 Hermes，自动 smart 审批事件不会制造人工注意力。
+App 仅在内存中保存已收到 Hook 的来源与时间，用于显示连接活动。Hermes 只有精确配置
+仍存在且本进程已收到 Hook 时才显示连接已活动；桌面恢复与历史不算到达证据。安装
+变更与监听器重启会清除之前的到达证据；这一状态不证明每条 Hermes 命令均已获得同意。
 对于已安装且逐项完成 Hermes 原生授权的连接，Dev Island 可在启动、唤醒或手动重试
 连接时恢复缺失的运行卡片。它有界读取默认 profile 的进程与桌面会话登记，校验进程
 身份后，通过短暂的本机 HTTP/WebSocket 请求查询 Hermes 的 `session.active_list`。
@@ -808,8 +829,10 @@ All…**。两种方式都只删除 Dev Island 受管 Hook 条目及归属明确
 Hermes Preview 仅维护默认的 `~/.hermes/config.yaml`，使用精确固定的 Yams 6.2.2
 校验后只修改显式受管区块，其余字节保留；不支持的 YAML 结构、损坏语法、重复键或
 被修改的受管区块均失败关闭。Dev Island 不写 Hermes 的 Hook allowlist 或
-`hooks_auto_accept`，首次同意由 Hermes 自己处理；断开后需重启 Hermes，卸载已经留在
-内存中的 callback。
+`hooks_auto_accept`，首次同意由 Hermes 自己处理。六条已同意的命令字符串保持不变。
+App 内的 `Contents/Helpers/IslandHookPayload` 会以当前用户私有的 `0700` 权限复制到
+`~/Library/Application Support/island-app/bin/dev-island-hermes-payload`，沿用启动器的
+原子写入与拒绝链接检查。断开后需重启 Hermes，卸载已经留在内存中的 callback。
 OpenClaw Preview 仅拥有 `~/.openclaw/hooks/dev-island/` 下带 marker 的 `HOOK.md`
 和 `handler.js`，以及 `~/.openclaw/openclaw.json` 中
 `hooks.internal.entries.dev-island.enabled` 键。编辑器严格接受 JSON，保留无关设置及

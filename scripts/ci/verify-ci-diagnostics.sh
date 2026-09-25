@@ -113,7 +113,17 @@ trap cleanup EXIT
 FAKE_BIN="$TEMP_DIR/fake-bin"
 FAKE_SWIFT_LOG="$TEMP_DIR/fake-swift.log"
 AUTHORITATIVE_OUTPUT="$TEMP_DIR/authoritative-tests.output"
+AUTHORITATIVE_FIXTURE_ROOT="$TEMP_DIR/authoritative-runner"
+AUTHORITATIVE_FIXTURE_RUNNER="$AUTHORITATIVE_FIXTURE_ROOT/scripts/ci/run-authoritative-tests.sh"
+EXPECTED_SCRATCH="$AUTHORITATIVE_FIXTURE_ROOT/.build/tests-authoritative"
+FAKE_SWIFT_BIN_PATH="$EXPECTED_SCRATCH/out/Products/Debug"
 mkdir -m 700 "$FAKE_BIN"
+mkdir -p -m 700 "$AUTHORITATIVE_FIXTURE_ROOT/scripts/ci" "$FAKE_SWIFT_BIN_PATH"
+for script in run-authoritative-tests.sh verify-local-version-probe-stability.sh \
+  verify-hermetic-local-listener.sh verify-tmux-process-stability.sh \
+  verify-codex-hook-trust-process-stability.sh verify-sleep-wake-lifecycle-stability.sh; do
+  cp "scripts/ci/$script" "$AUTHORITATIVE_FIXTURE_ROOT/scripts/ci/$script"
+done
 ruby - "$FAKE_BIN/swift" <<'RUBY'
 path = ARGV.fetch(0)
 File.binwrite(path, <<~'BASH')
@@ -121,6 +131,11 @@ File.binwrite(path, <<~'BASH')
   set -euo pipefail
   : "${FAKE_SWIFT_LOG:?}"
   printf '%s\n' "$*" >>"$FAKE_SWIFT_LOG"
+  if [[ "$1" == "build" && "$*" == *"--show-bin-path"* ]]; then
+    : "${FAKE_SWIFT_BIN_PATH:?}"
+    printf '%s\n' "$FAKE_SWIFT_BIN_PATH"
+    exit 0
+  fi
   if [[ "${FAKE_SWIFT_BLOCK_ON_FULL:-0}" == "1" && "$*" != *"--skip-build"* ]]; then
     : "${FAKE_SWIFT_READY:?}"
     : "${FAKE_SWIFT_RELEASE:?}"
@@ -135,12 +150,15 @@ File.binwrite(path, <<~'BASH')
 BASH
 RUBY
 chmod 700 "$FAKE_BIN/swift"
-ruby - "$FAKE_BIN/IslandCoreCLI" <<'RUBY'
+ruby - "$FAKE_SWIFT_BIN_PATH/IslandCoreCLI" <<'RUBY'
 path = ARGV.fetch(0)
 File.binwrite(path, <<~'BASH')
   #!/usr/bin/env bash
   set -euo pipefail
   [[ "$#" -eq 1 && "$1" == "local-hermetic-listener-check" ]] || exit 64
+  if [[ -n "${FAKE_HERMETIC_INVOCATION_LOG:-}" ]]; then
+    printf '%s\n' 'local-hermetic-listener-check' >>"$FAKE_HERMETIC_INVOCATION_LOG"
+  fi
   printf '%s\n' \
     '[CLI] Hermetic local listener check' \
     '[CLI] listener=verified' \
@@ -149,21 +167,7 @@ File.binwrite(path, <<~'BASH')
     '[CLI] result=verified'
 BASH
 RUBY
-chmod 700 "$FAKE_BIN/IslandCoreCLI"
-ruby - "$FAKE_BIN/find" <<'RUBY'
-path = ARGV.fetch(0)
-File.binwrite(path, <<~'BASH')
-  #!/usr/bin/env bash
-  set -euo pipefail
-  : "${FAKE_HERMETIC_CLI:?}"
-  if [[ "$*" == *"/tests-authoritative"* && "$*" == *"*/debug/IslandCoreCLI"* ]]; then
-    printf '%s\n' "$FAKE_HERMETIC_CLI"
-  else
-    exec /usr/bin/find "$@"
-  fi
-BASH
-RUBY
-chmod 700 "$FAKE_BIN/find"
+chmod 700 "$FAKE_SWIFT_BIN_PATH/IslandCoreCLI"
 
 AUTHORITATIVE_READY="$TEMP_DIR/authoritative.ready"
 AUTHORITATIVE_RELEASE="$TEMP_DIR/authoritative.release"
@@ -172,8 +176,8 @@ PATH="$FAKE_BIN:$PATH" \
   FAKE_SWIFT_BLOCK_ON_FULL=1 \
   FAKE_SWIFT_READY="$AUTHORITATIVE_READY" \
   FAKE_SWIFT_RELEASE="$AUTHORITATIVE_RELEASE" \
-  FAKE_HERMETIC_CLI="$FAKE_BIN/IslandCoreCLI" \
-  "$AUTHORITATIVE_TESTS" >"$AUTHORITATIVE_OUTPUT" 2>&1 &
+  FAKE_SWIFT_BIN_PATH="$FAKE_SWIFT_BIN_PATH" \
+  "$AUTHORITATIVE_FIXTURE_RUNNER" >"$AUTHORITATIVE_OUTPUT" 2>&1 &
 AUTHORITATIVE_PID=$!
 
 for ((attempt = 0; attempt < 250; attempt++)); do
@@ -192,8 +196,8 @@ if PATH="$FAKE_BIN:$PATH" \
   FAKE_SWIFT_BLOCK_ON_FULL=1 \
   FAKE_SWIFT_READY="$AUTHORITATIVE_READY" \
   FAKE_SWIFT_RELEASE="$AUTHORITATIVE_RELEASE" \
-  FAKE_HERMETIC_CLI="$FAKE_BIN/IslandCoreCLI" \
-  "$AUTHORITATIVE_TESTS" >"$CONTENDED_OUTPUT" 2>&1; then
+  FAKE_SWIFT_BIN_PATH="$FAKE_SWIFT_BIN_PATH" \
+  "$AUTHORITATIVE_FIXTURE_RUNNER" >"$CONTENDED_OUTPUT" 2>&1; then
   fail "A concurrent authoritative test run entered the shared graph"
 fi
 (( SECONDS - contended_started <= 1 )) \
@@ -212,8 +216,7 @@ wait "$AUTHORITATIVE_PID" \
   || fail "Authoritative test isolation fixture did not pass"
 AUTHORITATIVE_PID=""
 
-EXPECTED_SCRATCH="$ROOT/.build/tests-authoritative"
-[[ "$(wc -l <"$FAKE_SWIFT_LOG" | tr -d ' ')" -eq 66 ]] \
+[[ "$(wc -l <"$FAKE_SWIFT_LOG" | tr -d ' ')" -eq 67 ]] \
   || fail "Authoritative test runner executed an unexpected Swift command count"
 FIRST_INVOCATION="$(sed -n '1p' "$FAKE_SWIFT_LOG")"
 [[ "$FIRST_INVOCATION" == \
@@ -224,6 +227,8 @@ if rg -v -F -- "--scratch-path $EXPECTED_SCRATCH" "$FAKE_SWIFT_LOG"; then
 fi
 [[ "$(rg -Fc -- '--skip-build --filter' "$FAKE_SWIFT_LOG")" -eq 65 ]] \
   || fail "Stability repetitions did not reuse the built authoritative graph"
+rg -Fxq "build --disable-keychain --scratch-path $EXPECTED_SCRATCH -c debug --show-bin-path" "$FAKE_SWIFT_LOG" \
+  || fail "Hermetic listener did not resolve the authoritative SwiftPM product path"
 [[ "$(rg -Fc 'LocalLiveReadinessTests.testRepeatedFastVersionProcessesDoNotLoseTerminationOrOutput' "$FAKE_SWIFT_LOG")" -eq 20 ]] \
   || fail "Local version process repetitions drifted"
 [[ "$(rg -Fc 'SourceAppResolverTests.testTmuxNavigatorKillsBackgroundDescendantAfterLeaderExits' "$FAKE_SWIFT_LOG")" -eq 20 ]] \
@@ -242,6 +247,67 @@ for accepted in \
   rg -Fq "$accepted" "$AUTHORITATIVE_OUTPUT" \
     || fail "Authoritative test runner omitted completion state: $accepted"
 done
+
+LISTENER_FIXTURE="$AUTHORITATIVE_FIXTURE_ROOT/scripts/ci/verify-hermetic-local-listener.sh"
+LISTENER_SWIFT_LOG="$TEMP_DIR/listener-path-swift.log"
+LISTENER_INVOCATIONS="$TEMP_DIR/listener-invocations.log"
+LEGACY_BIN_PATH="$EXPECTED_SCRATCH/arm64-apple-macosx/debug"
+mkdir -p -m 700 "$LEGACY_BIN_PATH"
+cp "$FAKE_SWIFT_BIN_PATH/IslandCoreCLI" "$LEGACY_BIN_PATH/IslandCoreCLI"
+PATH="$FAKE_BIN:$PATH" \
+  FAKE_SWIFT_LOG="$LISTENER_SWIFT_LOG" \
+  FAKE_SWIFT_BIN_PATH="$LEGACY_BIN_PATH" \
+  FAKE_HERMETIC_INVOCATION_LOG="$LISTENER_INVOCATIONS" \
+  "$LISTENER_FIXTURE" >"$TEMP_DIR/listener-legacy.output" 2>&1 \
+  || fail "Legacy SwiftPM product layout fixture failed"
+[[ "$(wc -l <"$LISTENER_INVOCATIONS" | tr -d ' ')" -eq 10 ]] \
+  || fail "Legacy SwiftPM layout did not execute all ten hermetic rounds"
+
+expect_listener_path_failure() {
+  local case_name="$1" bin_path="$2" expected="$3"
+  local output="$TEMP_DIR/listener-path-${case_name}.output"
+  : >"$LISTENER_INVOCATIONS"
+  if PATH="$FAKE_BIN:$PATH" \
+    FAKE_SWIFT_LOG="$LISTENER_SWIFT_LOG" \
+    FAKE_SWIFT_BIN_PATH="$bin_path" \
+    FAKE_HERMETIC_INVOCATION_LOG="$LISTENER_INVOCATIONS" \
+    "$LISTENER_FIXTURE" >"$output" 2>&1; then
+    fail "Unsafe listener product path fixture passed: $case_name"
+  fi
+  [[ ! -s "$LISTENER_INVOCATIONS" ]] \
+    || fail "Unsafe listener product path executed a CLI: $case_name"
+  rg -Fxq "::error::$expected" "$output" \
+    || fail "Unsafe listener product path failed for the wrong reason: $case_name"
+}
+
+expect_listener_path_failure outside-scratch "$FAKE_BIN" \
+  "Authoritative SwiftPM product directory escaped the test scratch"
+expect_listener_path_failure multiline "$FAKE_SWIFT_BIN_PATH"$'\n/other' \
+  "Authoritative SwiftPM product directory must be one path"
+expect_listener_path_failure parent-component "$EXPECTED_SCRATCH/out/../out/Products/Debug" \
+  "Authoritative SwiftPM product directory contains an unsafe component"
+ln -s "$FAKE_SWIFT_BIN_PATH" "$EXPECTED_SCRATCH/linked-products"
+expect_listener_path_failure linked-directory "$EXPECTED_SCRATCH/linked-products" \
+  "Authoritative product directory ownership boundary failed"
+unlink "$EXPECTED_SCRATCH/linked-products"
+unlink "$LEGACY_BIN_PATH/IslandCoreCLI"
+ln -s "$FAKE_SWIFT_BIN_PATH/IslandCoreCLI" "$LEGACY_BIN_PATH/IslandCoreCLI"
+expect_listener_path_failure linked-executable "$LEGACY_BIN_PATH" \
+  "Authoritative IslandCoreCLI ownership boundary failed"
+unlink "$LEGACY_BIN_PATH/IslandCoreCLI"
+ln "$FAKE_SWIFT_BIN_PATH/IslandCoreCLI" "$LEGACY_BIN_PATH/IslandCoreCLI"
+expect_listener_path_failure hardlinked-executable "$LEGACY_BIN_PATH" \
+  "Authoritative IslandCoreCLI ownership boundary failed"
+unlink "$LEGACY_BIN_PATH/IslandCoreCLI"
+cp "$FAKE_SWIFT_BIN_PATH/IslandCoreCLI" "$LEGACY_BIN_PATH/IslandCoreCLI"
+chmod 600 "$LEGACY_BIN_PATH/IslandCoreCLI"
+expect_listener_path_failure nonexecutable "$LEGACY_BIN_PATH" \
+  "Authoritative IslandCoreCLI ownership boundary failed"
+chmod 700 "$LEGACY_BIN_PATH/IslandCoreCLI"
+chmod 777 "$LEGACY_BIN_PATH"
+expect_listener_path_failure writable-directory "$LEGACY_BIN_PATH" \
+  "Authoritative product directory must not be group/other writable"
+chmod 700 "$LEGACY_BIN_PATH"
 
 LOCK_FIXTURE_ROOT="$TEMP_DIR/authoritative-lock-fixtures"
 LOCK_FIXTURE_RUNNER="$LOCK_FIXTURE_ROOT/scripts/ci/run-authoritative-tests.sh"

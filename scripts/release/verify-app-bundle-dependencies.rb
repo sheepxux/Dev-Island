@@ -132,6 +132,10 @@ class AppBundleDependencyVerifier
 
   def verify_rpaths!(binary, architecture)
     rpaths(binary, architecture).each do |raw_path|
+      if standalone_hook_payload?(binary) && !system_path?(raw_path)
+        raise BundleDependencyError,
+              "Standalone hook helper contains a non-system rpath: #{relative(binary)}"
+      end
       expanded = expand_token_path(raw_path, binary)
       if raw_path.start_with?("/")
         next if system_path?(raw_path)
@@ -174,6 +178,10 @@ class AppBundleDependencyVerifier
       end
 
       resolved = resolve_dependency(dependency, binary, architecture)
+      if standalone_hook_payload?(binary) && !(resolved && system_path?(resolved))
+        raise BundleDependencyError,
+              "Standalone hook helper has a non-system dependency: #{relative(binary)}"
+      end
       unless resolved
         raise BundleDependencyError,
               "Mach-O has an unresolved bundled dependency: #{relative(binary)}"
@@ -223,6 +231,10 @@ class AppBundleDependencyVerifier
   end
 
   def runpath_owners(binary)
+    # This helper is installed outside the App and cannot inherit its loader
+    # paths, even when validating the bundled source executable.
+    return [binary] if standalone_hook_payload?(binary)
+
     owners = [binary]
     bundle = nearest_code_bundle(binary)
     main_directory = File.join(bundle, "Contents", "MacOS")
@@ -258,7 +270,13 @@ class AppBundleDependencyVerifier
   end
 
   def executable_directory(binary)
+    return File.dirname(binary) if standalone_hook_payload?(binary)
+
     File.join(nearest_code_bundle(binary), "Contents", "MacOS")
+  end
+
+  def standalone_hook_payload?(binary)
+    binary == File.join(@app, "Contents", "Helpers", "IslandHookPayload")
   end
 
   def expand_token_path(path, owner)

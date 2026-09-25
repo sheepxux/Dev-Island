@@ -319,6 +319,11 @@ jobs:
             --sign "${SIGNING_IDENTITY}" --timestamp "${SPARKLE}"
 
           codesign --force --options runtime \
+            --sign "${SIGNING_IDENTITY}" --timestamp \
+            -i app.devisland.Island.HookPayload \
+            "${APP}/Contents/Helpers/IslandHookPayload"
+
+          codesign --force --options runtime \
             --sign "${SIGNING_IDENTITY}" \
             -i app.devisland.Island \
             --timestamp \

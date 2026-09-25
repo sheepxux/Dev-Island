@@ -152,6 +152,8 @@ public final class TaskStore {
     public private(set) var codexSessionMonitorStatus: CodexSessionMonitorStatus = .stopped
     /// Arrival time of the last Hook event per source. Memory only.
     private var lastLocalHookEventAt: [String: Date] = [:]
+    /// A reset also invalidates scans made before any receipt existed.
+    private var localHookEvidenceGeneration: UInt64 = 0
 
     /// Task status-transition callback (contract v1.4.0, J1). B side assigns
     /// once at app startup and maps transitions to notifications.
@@ -780,6 +782,8 @@ public final class TaskStore {
             guard let self,
                   !self.shutdownRequested,
                   self.localHookServer === server else { return }
+            self.lastLocalHookEventAt.removeAll()
+            self.invalidateLocalHookReportingHealth()
             await self.restartLocalHookServer(server)
             self.scheduleHermesDesktopRecovery()
         }
@@ -868,31 +872,52 @@ public final class TaskStore {
         now: Date = .now,
         probe: LocalAgentActivityProbe = LocalAgentActivityProbe()
     ) async -> LocalAgentReportingSnapshot {
+        await refreshReportingHealth { lastEvents, liveSources in
+            await Task.detached(priority: .utility) {
+                let hooks = LocalAgentHookDiagnostics.snapshot(
+                    descriptors: LocalAgentRegistry.all,
+                    configURLsBySource: [:],
+                    hookEventSources: Set(lastEvents.keys)
+                )
+                var activity: [String: LocalAgentActivityProbe.Activity] = [:]
+                for agent in hooks.agents where agent.state == .connected || agent.state == .configured {
+                    activity[agent.source] = probe.activity(for: agent.source)
+                }
+                return LocalAgentReportingSnapshot.derive(
+                    hooks: hooks,
+                    activity: activity,
+                    lastHookEventAt: lastEvents,
+                    liveSources: liveSources,
+                    now: now
+                )
+            }.value
+        }
+    }
+
+    /// A delayed read cannot restore connection evidence cleared by a reset,
+    /// nor overwrite a newer Hook observation. The internal closure keeps
+    /// lifecycle regressions hermetic without changing the public probe API.
+    @discardableResult
+    internal func refreshReportingHealth(
+        using inspect: @Sendable ([String: Date], Set<String>) async -> LocalAgentReportingSnapshot
+    ) async -> LocalAgentReportingSnapshot {
         let lastEvents = lastLocalHookEventAt
         let liveSources = liveHookReportingSources
-        let snapshot = await Task.detached(priority: .utility) {
-            let hooks = LocalAgentHookDiagnostics.snapshot()
-            var activity: [String: LocalAgentActivityProbe.Activity] = [:]
-            for agent in hooks.agents where agent.state == .connected || agent.state == .configured {
-                activity[agent.source] = probe.activity(for: agent.source)
-            }
-            return LocalAgentReportingSnapshot.derive(
-                hooks: hooks,
-                activity: activity,
-                lastHookEventAt: lastEvents,
-                liveSources: liveSources,
-                now: now
-            )
-        }.value
-        guard !shutdownRequested else { return snapshot }
+        let generation = localHookEvidenceGeneration
+        let snapshot = await inspect(lastEvents, liveSources)
+        guard !shutdownRequested,
+              generation == localHookEvidenceGeneration,
+              liveSources == liveHookReportingSources else { return snapshot }
         reportingHealth = snapshot
         return snapshot
     }
 
-    /// Sources that delivered at least one Hook event to this process. It is
-    /// the only activation evidence for a vendor that loads Dev Island's
+    /// Sources that delivered at least one Hook event in the current listener
+    /// cycle and since their last configuration change. It is
+    /// activation evidence for Hermes and for a vendor that loads Dev Island's
     /// handler at its own startup and reports nothing about it afterwards
-    /// (OpenClaw); Settings hands it to `LocalAgentHookDiagnostics`.
+    /// (OpenClaw). Desktop recovery and historical rows do not add receipts.
+    /// Settings, Welcome and Support hand it to `LocalAgentHookDiagnostics`.
     public var localHookEventSources: Set<String> {
         Set(lastLocalHookEventAt.keys)
     }
@@ -900,6 +925,7 @@ public final class TaskStore {
     /// Explicit install/update/disconnect operations invalidate evidence from
     /// a previously loaded handler. Settings calls this after a successful edit.
     public func resetLocalHookActivationEvidence(for source: String? = nil) {
+        invalidateLocalHookReportingHealth()
         if let source {
             lastLocalHookEventAt.removeValue(forKey: source)
         } else {
@@ -914,10 +940,12 @@ public final class TaskStore {
         }
     }
 
-    /// Passive Codex visibility is not proof that the Hook channel reports.
+    /// Passive Codex visibility and Hermes Desktop recovery are not proof
+    /// that either Hook channel reports.
     internal var liveHookReportingSources: Set<String> {
-        var sources = Set(tasks.filter { $0.source != "codex" }.map(\.source))
+        var sources = Set(tasks.filter { $0.source != "codex" && $0.source != "hermes" }.map(\.source))
         if !codexHookSnapshot.isEmpty { sources.insert("codex") }
+        if !hermesHookSnapshot.isEmpty { sources.insert("hermes") }
         return sources
     }
 
@@ -1634,6 +1662,8 @@ public final class TaskStore {
 
     private func startLocalHookPipeline() {
         guard !shutdownRequested else { return }
+        lastLocalHookEventAt.removeAll()
+        invalidateLocalHookReportingHealth()
         // One generic connector per registered agent — the registry is the
         // single source of truth for which agents exist.
         let connectors = Dictionary(uniqueKeysWithValues: LocalAgentRegistry.all.map {
@@ -1656,9 +1686,10 @@ public final class TaskStore {
                     return await self.awaitActionResponse(for: request)
                 },
                 onStatusChange: { [weak self] status in
+                    let boundary = Date.now
                     Task { @MainActor [weak self] in
                         guard let self, !self.shutdownRequested else { return }
-                        self.localHookServiceStatus = status
+                        self.applyLocalHookServiceStatus(status, receiptBoundary: boundary)
                     }
                 }
             ) { [weak self] source, event in
@@ -1668,6 +1699,24 @@ public final class TaskStore {
         }
         let sources = LocalAgentRegistry.all.map(\.source).joined(separator: ", ")
         IslandLogger.store.info("Local hook pipeline started (\(sources))")
+    }
+
+    /// Clear the old listener cycle's evidence without dropping a new receipt
+    /// that arrived while this status callback waited for the main actor.
+    internal func applyLocalHookServiceStatus(
+        _ status: LocalHookServiceStatus,
+        receiptBoundary: Date
+    ) {
+        guard !shutdownRequested else { return }
+        localHookServiceStatus = status
+        guard status != .listening else { return }
+        lastLocalHookEventAt = lastLocalHookEventAt.filter { $0.value > receiptBoundary }
+        invalidateLocalHookReportingHealth()
+    }
+
+    private func invalidateLocalHookReportingHealth() {
+        localHookEvidenceGeneration &+= 1
+        reportingHealth = nil
     }
 
     /// Keep the lifecycle half of a synchronous action Hook ordered before
@@ -1680,6 +1729,7 @@ public final class TaskStore {
     ) async {
         guard !shutdownRequested else { return }
         lastLocalHookEventAt[source] = .now
+        invalidateLocalHookReportingHealth()
         if source == "hermes", case .ignored = event.action { return }
         if source == "hermes" {
             hermesHookRevision &+= 1

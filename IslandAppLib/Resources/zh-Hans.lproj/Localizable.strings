@@ -622,3 +622,5 @@
 "Stopped" = "已停止";
 "Restart the OpenClaw Gateway to unload its previously loaded Dev Island connection." = "请重启 OpenClaw Gateway，以卸载此前已加载的 Dev Island 连接。";
 "Preview configured · review hooks in Hermes" = "预览版已配置 · 请在 Hermes 中审阅 Hook";
+"Preview configured · waiting for first activity" = "预览版已配置 · 等待首次活动";
+"Preview · activity received" = "预览版 · 已收到活动";

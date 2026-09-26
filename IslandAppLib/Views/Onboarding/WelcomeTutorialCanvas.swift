@@ -29,14 +29,10 @@ struct WelcomeTutorialCanvas: View {
         case request
         case menuBar
         case connect
-        case reminders
-        case firstSignal
 
         var setupStep: OnboardingView.Step? {
             switch self {
             case .connect: return .connect
-            case .reminders: return .reminders
-            case .firstSignal: return .firstSignal
             case .island, .panel, .request, .menuBar: return nil
             }
         }
@@ -45,20 +41,21 @@ struct WelcomeTutorialCanvas: View {
         var showsExample: Bool {
             switch self {
             case .island, .panel, .request: return true
-            case .menuBar, .connect, .reminders, .firstSignal: return false
+            case .menuBar, .connect: return false
             }
         }
 
         /// The steps that point at something on screen.
         var hasTarget: Bool {
             switch self {
-            case .island, .panel, .request, .menuBar, .firstSignal: return true
-            case .connect, .reminders: return false
+            case .island, .panel, .request, .menuBar: return true
+            case .connect: return false
             }
         }
     }
 
-    static let totalStepCount = Step.allCases.count
+    static let initialStep: Step = .connect
+    static let tutorialStepCount = Step.allCases.filter { $0.setupStep == nil }.count
 
     /// How long the island's own "Allowed once" / "Answers sent" receipt
     /// plays before the next example beat arrives.
@@ -82,7 +79,8 @@ struct WelcomeTutorialCanvas: View {
         static let actionSlotHeight: CGFloat = 40
     }
 
-    @State private var step: Step = .island
+    @State private var step: Step = Self.initialStep
+    @State private var userSelectedNotifications = false
     @State private var cardSize: CGSize = .zero
     @State private var coordinator = IslandCoordinator.shared
     @State private var revealed = false
@@ -146,7 +144,6 @@ struct WelcomeTutorialCanvas: View {
         .tint(Palette.Window.ink)
         .preferredColorScheme(.light)
         .onAppear {
-            coordinator.beginTutorialDemo(WelcomeDemoContent.demo(beat: .working, language: language))
             enter()
         }
         .onDisappear {
@@ -176,7 +173,7 @@ struct WelcomeTutorialCanvas: View {
     private func targetRect(in canvas: CGRect) -> CGRect? {
         let screenRect: CGRect?
         switch step {
-        case .island, .panel, .request, .firstSignal:
+        case .island, .panel, .request:
             screenRect = WelcomeTutorialLayout.usableTarget(anchors.islandRect, within: anchors.screenFrame)
         case .menuBar:
             // An item the menu bar moved into its overflow is not pointed at.
@@ -187,7 +184,7 @@ struct WelcomeTutorialCanvas: View {
                 height: anchors.menuBarHeight
             )
             screenRect = WelcomeTutorialLayout.usableTarget(anchors.statusItemRect, within: band)
-        case .connect, .reminders:
+        case .connect:
             screenRect = nil
         }
         guard let screenRect else { return nil }
@@ -381,12 +378,13 @@ struct WelcomeTutorialCanvas: View {
     @ViewBuilder
     private var content: some View {
         if let setupStep = step.setupStep {
-            // One OnboardingView across the three setup steps so its
-            // connection state survives; only its content changes.
+            // Connection, automatic verification and optional preferences
+            // share one final card.
             OnboardingView(
                 step: setupStep,
-                onContinue: { advance() },
-                onFinish: onFinish
+                onFinish: onFinish,
+                onExploreIsland: exploreIsland,
+                notificationSelection: $userSelectedNotifications
             )
             .padding(.top, 6)
         } else {
@@ -476,7 +474,7 @@ struct WelcomeTutorialCanvas: View {
             }
         case .menuBar:
             primaryAction("Start setup") { advance() }
-        case .connect, .reminders, .firstSignal:
+        case .connect:
             EmptyView()
         }
     }
@@ -508,7 +506,7 @@ struct WelcomeTutorialCanvas: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            ledger
+            if step.setupStep == nil { ledger }
 
             Spacer()
 
@@ -517,21 +515,16 @@ struct WelcomeTutorialCanvas: View {
                     move(to: .connect)
                 }
                 .buttonStyle(.window(.quiet))
-            } else if let previous = Step(rawValue: step.rawValue - 1), previous.setupStep != nil {
-                Button(L10n.string("Back", language: language)) {
-                    move(to: previous)
-                }
-                .buttonStyle(.window(.quiet))
             }
         }
         .padding(.horizontal, OnboardingMetrics.contentHorizontalPadding)
         .frame(height: CardRhythm.footerHeight)
     }
 
-    /// Seven equal marks reading progress: done, current, still to come.
+    /// Equal marks reading progress: done, current, still to come.
     private var ledger: some View {
         HStack(spacing: 6) {
-            ForEach(0..<Self.totalStepCount, id: \.self) { index in
+            ForEach(0..<Self.tutorialStepCount, id: \.self) { index in
                 ledgerMark(for: index)
             }
         }
@@ -545,7 +538,7 @@ struct WelcomeTutorialCanvas: View {
                 "Step %lld of %lld",
                 language: language,
                 Int64(step.rawValue + 1),
-                Int64(Self.totalStepCount)
+                Int64(Self.tutorialStepCount)
             ) + " " + L10n.string(stepName, language: language)
         )
     }
@@ -569,9 +562,7 @@ struct WelcomeTutorialCanvas: View {
         case .panel: return "The panel"
         case .request: return "Your turn"
         case .menuBar: return "The menu bar"
-        case .connect: return "Connect"
-        case .reminders: return "Reminders"
-        case .firstSignal: return "First signal"
+        case .connect: return "Quick setup"
         }
     }
 
@@ -586,7 +577,7 @@ struct WelcomeTutorialCanvas: View {
             case .askingPermission, .working, nil: return "When it needs you, it asks."
             }
         case .menuBar: return "Always one click away."
-        case .connect, .reminders, .firstSignal: return ""
+        case .connect: return ""
         }
     }
 
@@ -604,12 +595,18 @@ struct WelcomeTutorialCanvas: View {
             }
         case .menuBar:
             return "The menu-bar item opens the island, Settings and this tour, and quits Dev Island."
-        case .connect, .reminders, .firstSignal:
+        case .connect:
             return ""
         }
     }
 
     // MARK: - Navigation
+
+    private func exploreIsland() {
+        beatHandoffID = UUID()
+        coordinator.beginTutorialDemo(WelcomeDemoContent.demo(beat: .working, language: language))
+        move(to: .island)
+    }
 
     private func advance() {
         guard let next = Step(rawValue: step.rawValue + 1) else { return }
@@ -621,6 +618,9 @@ struct WelcomeTutorialCanvas: View {
     /// otherwise moves on the step curve unless the island's own morph is
     /// the cause.
     private func move(to next: Step, plateAnimation cause: Animation? = nil) {
+        if step == .request, next != .request {
+            beatHandoffID = UUID()
+        }
         let plateReturns = !step.hasTarget && next.hasTarget
         prepareIsland(for: next)
         plateAnimation = cause ?? (next.hasTarget ? Motion.tourStep : Motion.tourRetract)
@@ -665,7 +665,7 @@ struct WelcomeTutorialCanvas: View {
             openIsland()
         case .menuBar:
             coordinator.collapse()
-        case .connect, .reminders, .firstSignal:
+        case .connect:
             // From here on the island shows only real sessions.
             coordinator.endTutorialDemo()
             if coordinator.mode == .expanded {

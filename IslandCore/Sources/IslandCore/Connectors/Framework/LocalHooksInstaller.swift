@@ -204,21 +204,28 @@ public struct LocalHooksInstaller: Sendable {
         return HookConfigEditor.containsManagedEntries(at: url, marker: descriptor.endpointPath)
     }
 
+    public struct InstallationResult: Equatable, Sendable {
+        /// Hermes checks its loaded source and activation marker identities.
+        /// Only a change to those files invalidates its existing observer.
+        public let runtimeFilesChanged: Bool
+    }
+
     /// A production install (no explicit `configURL`) first makes sure the
     /// launcher every line points at is present and current. Tests and
     /// fixtures pass their own config URL and manage the launcher themselves.
+    @discardableResult
     public func install(
         configURL: URL? = nil,
         port: Int = Self.defaultPort,
         allowOpenClawConversationAccess: Bool = false
-    ) throws {
+    ) throws -> InstallationResult {
         if configURL == nil {
             try LocalHookLauncher.ensureInstalled()
         }
         let url = configURL ?? descriptor.configURL
         if case .hermesNativePlugin = descriptor.hookEntryStyle {
-            try HermesPluginInstaller.install(configURL: url, port: port)
-            return
+            return InstallationResult(runtimeFilesChanged:
+                try HermesPluginInstaller.install(configURL: url, port: port))
         }
         if case .standaloneJavaScriptPlugin = descriptor.hookEntryStyle {
             try StandalonePluginFileEditor.install(
@@ -226,14 +233,14 @@ public struct LocalHooksInstaller: Sendable {
                 expected: standalonePluginData(port: port),
                 marker: managedFileMarker
             )
-            return
+            return InstallationResult(runtimeFilesChanged: false)
         }
         if case .managedHookPack = descriptor.hookEntryStyle {
             try installManagedHookPack(
                 configURL: url, port: port,
                 allowOpenClawConversationAccess: allowOpenClawConversationAccess
             )
-            return
+            return InstallationResult(runtimeFilesChanged: false)
         }
         if case .tomlArrayOfTables = descriptor.hookEntryStyle {
             try TomlHookConfigEditor.install(
@@ -241,7 +248,7 @@ public struct LocalHooksInstaller: Sendable {
                 definitions: tomlDefinitions(port: port),
                 marker: descriptor.endpointPath
             )
-            return
+            return InstallationResult(runtimeFilesChanged: false)
         }
         if case .yamlEventLists = descriptor.hookEntryStyle {
             try YamlHookConfigEditor.install(
@@ -249,7 +256,7 @@ public struct LocalHooksInstaller: Sendable {
                 definitions: yamlDefinitions(port: port),
                 marker: descriptor.endpointPath
             )
-            return
+            return InstallationResult(runtimeFilesChanged: false)
         }
         var rootDefaults: [String: Any] = [:]
         if case .flatVersioned = descriptor.hookEntryStyle {
@@ -266,6 +273,7 @@ public struct LocalHooksInstaller: Sendable {
             marker: descriptor.endpointPath,
             rootDefaults: rootDefaults
         )
+        return InstallationResult(runtimeFilesChanged: false)
     }
 
     public func uninstall(configURL: URL? = nil) throws {

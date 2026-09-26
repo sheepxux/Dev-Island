@@ -68,6 +68,9 @@ public struct SettingsView: View {
             isExpanded: true,
             onToggleExpanded: {},
             onConnectionChanged: {},
+            onAuthorize: {},
+            configurationState: .constant(LocalAgentInstallationOperationState()),
+            feedback: .constant(LocalAgentConnectionFeedback()),
             connectionsOperation: .constant(LocalAgentConnectionsOperationState()),
             inspectsConfiguration: false
         )
@@ -327,7 +330,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .agents:
             return L10n.string(
-                "Connect the tools you use. Task activity and approvals are checked separately.",
+                "Connect an Agent. Its activity appears here automatically.",
                 language: language
             )
         case .general:
@@ -1326,8 +1329,8 @@ enum SettingsAgentGroup: Hashable {
     }
 }
 
-/// Stable connections are grouped by required action; preview capabilities
-/// stay separate. A requested diagnostics result appears above the list.
+/// Existing connections stay visible. Additional Agents and troubleshooting
+/// are disclosed on demand; Preview is a property of each Agent, not a drawer.
 private struct ConnectedServicesSection: View {
     let store: TaskStore
     let showsTitle: Bool
@@ -1344,7 +1347,12 @@ private struct ConnectedServicesSection: View {
     @State private var connectionStates: [String: LocalAgentHookConnectionState]
     @State private var connectionSnapshotToken = UUID()
     @State private var expandedSource: String?
-    @State private var showsPreviewConnectors = false
+    @State private var showsAvailableAgents = false
+    @State private var showsCloudConnection = false
+    @State private var showsTroubleshooting = false
+    @State private var showsCodexAuthorization = false
+    @State private var rowInstallationStates: [String: LocalAgentInstallationOperationState] = [:]
+    @State private var rowFeedback: [String: LocalAgentConnectionFeedback] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
 
@@ -1361,6 +1369,9 @@ private struct ConnectedServicesSection: View {
         self.onRevealDiagnostics = onRevealDiagnostics
         _connectionsOperation = connectionsOperation
         _connectionStates = State(initialValue: initialConnectionStates)
+        _showsAvailableAgents = State(initialValue: !initialConnectionStates.isEmpty
+            && initialConnectionStates.values.allSatisfy { $0 == .disconnected })
+        _showsTroubleshooting = State(initialValue: initialLiveReadinessSnapshot != nil)
         _liveReadinessCheckState = State(
             initialValue: LocalLiveReadinessCheckState(
                 snapshot: initialLiveReadinessSnapshot
@@ -1373,11 +1384,6 @@ private struct ConnectedServicesSection: View {
             if showsTitle { sectionTitle("Agent Connections") }
 
             summaryLine
-
-            Text(L10n.string("Connection components are included in Dev Island and set up automatically when you connect an Agent.", language: language))
-                .font(Typo.callout)
-                .foregroundStyle(Palette.Window.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
 
             switch store.localHookServiceStatus {
             case .retrying, .unavailable, .stopped:
@@ -1402,24 +1408,16 @@ private struct ConnectedServicesSection: View {
                     .task { await store.refreshReportingHealth() }
             }
 
-            if liveReadinessCheckState.isChecking || liveReadinessCheckState.snapshot != nil {
-                readinessCard
-            }
-
-            ForEach(Array(groupedLocalAgents.enumerated()), id: \.offset) { _, entry in
-                if entry.group == .preview {
-                    DisclosureGroup(isExpanded: $showsPreviewConnectors) {
+            ForEach(groupedLocalAgents, id: \.group) { entry in
+                if entry.group == .notConnected {
+                    DisclosureGroup(isExpanded: $showsAvailableAgents) {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(L10n.string("These connectors are awaiting real CLI verification. Review their capabilities before connecting. They are not included in your setup count.", language: language))
-                                .font(Typo.callout)
-                                .foregroundStyle(Palette.Window.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
                             agentRows(entry.descriptors)
                         }
                         .padding(.top, 10)
                     } label: {
                         HStack {
-                            Text(L10n.string("Preview connectors", language: language))
+                            Text(L10n.string("Add an Agent", language: language))
                             Spacer()
                             Text("\(entry.descriptors.count)")
                                 .monospacedDigit()
@@ -1444,13 +1442,28 @@ private struct ConnectedServicesSection: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 7) {
-                groupLabel(L10n.string("Cloud", language: language), tone: .raised)
+            if store.apiKeyStatus == .valid {
                 ManusServiceRow(store: store)
                     .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
+            } else {
+                DisclosureGroup(isExpanded: $showsCloudConnection) {
+                    ManusServiceRow(store: store)
+                        .padding(.top, 10)
+                } label: {
+                    Text(L10n.string("Connect Manus cloud", language: language))
+                        .font(Typo.calloutStrong)
+                }
+                .padding(14)
+                .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
             }
 
-            footer
+            DisclosureGroup(isExpanded: $showsTroubleshooting) {
+                footer.padding(.top, 10)
+            } label: {
+                Text(L10n.string("Connection help", language: language))
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.Window.textSecondary)
+            }
             if showsGatewayRestartAfterBulkDisconnect {
                 GatewayRestartReminder()
                     .padding(.horizontal, 14)
@@ -1465,6 +1478,9 @@ private struct ConnectedServicesSection: View {
         .onAppear {
             refreshManagedHookState()
             refreshConnectionStates()
+        }
+        .sheet(isPresented: $showsCodexAuthorization) {
+            CodexHookAuthorizationSheet(onAuthorized: refreshConnectionStates)
         }
         .onDisappear {
             managedHookRefreshID = UUID()
@@ -1530,6 +1546,20 @@ private struct ConnectedServicesSection: View {
                     isExpanded: expandedSource == descriptor.source,
                     onToggleExpanded: { toggleExpanded(descriptor.source) },
                     onConnectionChanged: refreshConnectionStates,
+                    onAuthorize: { showsCodexAuthorization = true },
+                    configurationState: Binding(
+                        get: { rowInstallationStates[descriptor.source] ?? LocalAgentInstallationOperationState() },
+                        set: { rowInstallationStates[descriptor.source] = $0 }
+                    ),
+                    feedback: Binding(
+                        get: { rowFeedback[descriptor.source] ?? LocalAgentConnectionFeedback() },
+                        set: {
+                            rowFeedback[descriptor.source] = $0
+                            if $0.error != nil || $0.showsGatewayRestartReminder {
+                                showsAvailableAgents = true
+                            }
+                        }
+                    ),
                     connectionsOperation: $connectionsOperation
                 )
             }
@@ -1571,9 +1601,7 @@ private struct ConnectedServicesSection: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !liveReadinessCheckState.isChecking && liveReadinessCheckState.snapshot == nil {
-                readinessCard
-            }
+            readinessCard
             localAgentMaintenanceRow
         }
         .padding(.top, 6)
@@ -1646,6 +1674,10 @@ private struct ConnectedServicesSection: View {
                 uniquingKeysWith: { first, _ in first }
             )
             guard states != connectionStates else { return }
+            if connectionStates.isEmpty, !states.isEmpty,
+               states.values.allSatisfy({ $0 == .disconnected }) {
+                showsAvailableAgents = true
+            }
             withAnimation(reduceMotion ? nil : Motion.layout) {
                 connectionStates = states
             }
@@ -1675,6 +1707,7 @@ private struct ConnectedServicesSection: View {
 
     private func checkLiveReadiness(for source: String?) {
         guard let checkID = liveReadinessCheckState.begin(source: source) else { return }
+        showsTroubleshooting = true
         onRevealDiagnostics()
 
         Task { @MainActor in
@@ -2190,23 +2223,27 @@ private struct AgentConnectionRow: View {
     let isExpanded: Bool
     let onToggleExpanded: () -> Void
     let onConnectionChanged: () -> Void
+    let onAuthorize: () -> Void
+    @Binding var configurationState: LocalAgentInstallationOperationState
+    @Binding var feedback: LocalAgentConnectionFeedback
     @Binding var connectionsOperation: LocalAgentConnectionsOperationState
     var inspectsConfiguration = true
 
-    @State private var configurationState = LocalAgentInstallationOperationState()
-    @State private var lastError: String?
-    @State private var showsAuthorization = false
-    @State private var showsGatewayRestartReminder = false
     @State private var showsOpenClawAccessApproval = false
     @State private var pendingOpenClawAccessApproval: PendingOpenClawAccessApproval?
     @State private var isHovering = false
     @State private var copiedActivationCommand = false
+    @State private var isVisible = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
 
     private var installer: LocalHooksInstaller { .init(descriptor) }
     private var action: LocalAgentRowAction {
-        LocalAgentRowPresentation.action(for: connectionState, descriptor: descriptor)
+        LocalAgentRowPresentation.action(
+            for: connectionState, descriptor: descriptor,
+            hermesPluginEnabled: configurationState.installationState == .checking
+                ? nil : configurationState.installationState == .current
+        )
     }
     /// Only a user-initiated change replaces the row's control with progress;
     /// the quiet background re-inspection keeps the section's known state.
@@ -2227,7 +2264,7 @@ private struct AgentConnectionRow: View {
                         : ""
                 )
 
-            if let lastError {
+            if let lastError = feedback.error {
                 Text(lastError)
                     .font(Typo.caption)
                     .foregroundStyle(Palette.Window.destructive)
@@ -2236,14 +2273,23 @@ private struct AgentConnectionRow: View {
                     .padding(.bottom, 10)
             }
 
-            if showsGatewayRestartReminder {
+            if feedback.showsGatewayRestartReminder {
                 GatewayRestartReminder()
                     .padding(.horizontal, 14)
                     .padding(.leading, 40)
                     .padding(.bottom, 10)
             }
 
-            if isExpanded, action == .expand {
+            if feedback.hermesMayNeedRestart, !store.localHookEventSources.contains("hermes") {
+                Text(L10n.string("If activity does not appear, quit and reopen Hermes when your current work is finished.", language: language))
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .padding(.horizontal, 14)
+                    .padding(.leading, 40)
+                    .padding(.bottom, 10)
+            }
+
+            if isExpanded, connectionState != nil, connectionState != .disconnected {
                 details
                     .padding(.horizontal, 14)
                     .padding(.leading, 40)
@@ -2251,14 +2297,14 @@ private struct AgentConnectionRow: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
-        .onAppear { refreshInstallationState() }
+        .onAppear {
+            isVisible = true
+            refreshInstallationState()
+        }
         .onChange(of: refreshToken) { _, _ in refreshInstallationState() }
         .onDisappear {
+            isVisible = false
             cancelOpenClawAccessApproval()
-            configurationState.invalidate()
-        }
-        .sheet(isPresented: $showsAuthorization) {
-            CodexHookAuthorizationSheet(onAuthorized: onConnectionChanged)
         }
         .alert(
             L10n.string("Allow OpenClaw conversation access?", language: language),
@@ -2291,11 +2337,39 @@ private struct AgentConnectionRow: View {
     @ViewBuilder
     private var connectionHeader: some View {
         if action == .expand {
-            Button(action: onToggleExpanded) { headline.contentShape(Rectangle()) }
+            Button(action: onToggleExpanded) {
+                HStack(spacing: 12) {
+                    headline
+                    Spacer(minLength: 8)
+                    trailingControl
+                }
+                .contentShape(Rectangle())
+            }
                 .buttonStyle(.plain)
                 .disabled(isBusy)
         } else {
-            headline
+            HStack(spacing: 12) {
+                if connectionState != nil, connectionState != .disconnected {
+                    Button(action: onToggleExpanded) {
+                        HStack(spacing: 8) {
+                            headline
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Palette.Window.textTertiary)
+                                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                        .buttonStyle(.plain)
+                        .disabled(isBusy)
+                        .help(L10n.string(isExpanded ? "Hide details" : "Show details", language: language))
+                } else {
+                    headline
+                }
+                Spacer(minLength: 8)
+                trailingControl
+            }
         }
     }
 
@@ -2313,33 +2387,27 @@ private struct AgentConnectionRow: View {
             AgentStateTile(state: connectionState, isBusy: isBusy, source: descriptor.source)
 
             VStack(alignment: .leading, spacing: 2) {
-                // Preview connectors live in their own "Preview connectors"
-                // group, which already says what a tag here would.
-                Text(descriptor.displayName)
-                    .font(Typo.bodyStrong)
-                    .foregroundStyle(Palette.Window.ink)
+                HStack(spacing: 7) {
+                    Text(descriptor.displayName)
+                        .font(Typo.bodyStrong)
+                        .foregroundStyle(Palette.Window.ink)
+                    if descriptor.releaseStage == .preview {
+                        Text(L10n.string("Preview", language: language))
+                            .font(Typo.caption)
+                            .foregroundStyle(Palette.Window.textSecondary)
+                            .help(L10n.string("Preview connection. Some activity and approval behavior is still being verified.", language: language))
+                    }
+                }
                 Text(statusLine)
                     .font(Typo.callout)
                     .foregroundStyle(
-                        action == .authorize || action == .update
+                        action == .authorize || action == .update || action == .activate
                             ? Palette.Window.attentionText
                             : Palette.Window.textSecondary
                     )
                     .fixedSize(horizontal: false, vertical: true)
-                if descriptor.releaseStage == .stable, connectionState == .connected {
-                    Text(L10n.string(
-                        store.tasks.contains { $0.source == descriptor.source && ($0.status == .running || $0.status == .waiting) }
-                            ? "Task activity visible" : "Waiting for task activity",
-                        language: language
-                    ))
-                    .font(Typo.callout)
-                    .foregroundStyle(Palette.Window.textSecondary)
-                }
             }
 
-            Spacer(minLength: 8)
-
-            trailingControl
         }
     }
 
@@ -2372,7 +2440,7 @@ private struct AgentConnectionRow: View {
 
             case .authorize:
                 Button {
-                    showsAuthorization = true
+                    onAuthorize()
                 } label: {
                     Text(CodexTrustGuidance.actionTitle(language: language))
                 }
@@ -2387,7 +2455,7 @@ private struct AgentConnectionRow: View {
                 Button {
                     apply(.update)
                 } label: {
-                    Text(L10n.string("Update connection", language: language))
+                    Text(L10n.string("Repair connection", language: language))
                 }
                 .buttonStyle(.window(.primary))
                 .disabled(connectionsOperation.isMutating)
@@ -2396,16 +2464,31 @@ private struct AgentConnectionRow: View {
                 Button {
                     apply(.enable)
                 } label: {
-                    Text(L10n.string("Connect", language: language))
+                    Text(L10n.string(descriptor.source == "hermes" ? "Connect and enable" : "Connect", language: language))
                 }
                 .buttonStyle(.window(.secondary))
-                .disabled(connectionsOperation.isMutating || connectionState == nil)
+                .disabled(connectionsOperation.isMutating || configurationState.isBusy || connectionState == nil)
+
+            case .activate:
+                Button {
+                    apply(.activateHermes)
+                } label: {
+                    Text(L10n.string("Connect and enable", language: language))
+                }
+                .buttonStyle(.window(.primary))
+                .disabled(connectionsOperation.isMutating || configurationState.isBusy)
             }
         }
     }
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if descriptor.releaseStage == .preview {
+                Text(L10n.string("Preview connection. Some activity and approval behavior is still being verified.", language: language))
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let guidance = LocalAgentRowPresentation.activationGuidance(
                 for: descriptor, state: connectionState, language: language,
                 hermesPluginEnabled: configurationState.installationState == .current
@@ -2414,17 +2497,7 @@ private struct AgentConnectionRow: View {
                     .font(Typo.callout)
                     .foregroundStyle(Palette.Window.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if descriptor.source == "hermes" {
-                    if configurationState.installationState == .awaitingActivation {
-                        Button {
-                            apply(.activateHermes)
-                        } label: {
-                            Text(L10n.string("Activate Hermes plugin", language: language))
-                        }
-                        .buttonStyle(.window(.primary))
-                        .disabled(connectionsOperation.isMutating || configurationState.isBusy)
-                    }
-                } else if let command = descriptor.hookActivationRequirement.reviewCommand {
+                if descriptor.source != "hermes", let command = descriptor.hookActivationRequirement.reviewCommand {
                     HStack(alignment: .top, spacing: 12) {
                         Text(command)
                             .font(Typo.mono)
@@ -2480,7 +2553,7 @@ private struct AgentConnectionRow: View {
                 ) {
                     if descriptor.source == "codex" {
                         Button {
-                            showsAuthorization = true
+                            onAuthorize()
                         } label: {
                             Text(L10n.string("View commands", language: language))
                         }
@@ -2537,6 +2610,9 @@ private struct AgentConnectionRow: View {
 
     private var approvalsSubtitle: String {
         if descriptor.source == "codex" {
+            guard connectionState == .connected else {
+                return L10n.string("Approval access needs authorization", language: language)
+            }
             return L10n.format(
                 "Authorized · %lld commands",
                 language: language,
@@ -2571,7 +2647,8 @@ private struct AgentConnectionRow: View {
             state: connectionState,
             descriptor: descriptor,
             language: language,
-            hermesPluginEnabled: configurationState.installationState == .current
+            hermesPluginEnabled: configurationState.installationState == .current,
+            hasReceivedActivity: store.localHookEventSources.contains(descriptor.source)
         )
     }
 
@@ -2587,8 +2664,7 @@ private struct AgentConnectionRow: View {
             connectionsOperation.cancel(surfaceOperationID)
             return
         }
-        lastError = nil
-        showsGatewayRestartReminder = false
+        feedback = LocalAgentConnectionFeedback()
         if descriptor.source == "hermes" {
             // The official enable command may deliver its first callback before
             // returning. Clear old receipts before dispatch, preserving new ones.
@@ -2631,6 +2707,13 @@ private struct AgentConnectionRow: View {
                !allowOpenClawConversationAccess,
                connectionsOperation.activeOperationID == surfaceOperationID,
                configurationState.requestConversationAccessApproval(for: operationID) {
+                guard isVisible else {
+                    // No files changed before this grant. A collapsed or
+                    // departed row must not hold an invisible permission review.
+                    _ = configurationState.accept(outcome.installationState, for: operationID)
+                    _ = connectionsOperation.cancel(surfaceOperationID)
+                    return
+                }
                 pendingOpenClawAccessApproval = PendingOpenClawAccessApproval(
                     operation: operation,
                     operationID: operationID,
@@ -2647,18 +2730,19 @@ private struct AgentConnectionRow: View {
                 outcome.installationState,
                 for: operationID
             )
-            if surfaceAccepted, descriptor.source == "hermes", operation != .activateHermes {
+            if surfaceAccepted, descriptor.source == "hermes", outcome.configurationWriteFailed {
                 // Failed file transactions may already have revoked a loaded
                 // observer, even if rollback restored identical config bytes.
                 // This store invariant survives a row disappearing mid-operation.
                 store.resetLocalHookActivationEvidence(for: descriptor.source)
             }
             guard surfaceAccepted, rowAccepted else { return }
+            feedback.hermesMayNeedRestart = outcome.hermesMayNeedRestart
             if outcome.succeeded {
                 if descriptor.source != "hermes" {
                     store.resetLocalHookActivationEvidence(for: descriptor.source)
                 }
-                showsGatewayRestartReminder = descriptor.source == "openclaw" && operation == .disable
+                feedback.showsGatewayRestartReminder = descriptor.source == "openclaw" && operation == .disable
             }
 
             if outcome.succeeded, operation != .disable,
@@ -2666,7 +2750,13 @@ private struct AgentConnectionRow: View {
                 onToggleExpanded()
             }
 
-            lastError = outcome.succeeded
+            if outcome.needsCodexAuthorization {
+                // Continue the connection flow with the actual command review.
+                // The sheet still requires the user's own authorization.
+                onAuthorize()
+            }
+
+            feedback.error = outcome.succeeded
                 ? nil
                 : L10n.string(
                     outcome.hermesActivationFailed

@@ -60,11 +60,14 @@ public enum HermesPluginInstaller {
         }
     }
 
+    /// Returns whether the source or activation marker changed, invalidating
+    /// an observer already loaded by Hermes. Config-only migration does not.
+    @discardableResult
     static func install(
         configURL: URL,
         port: Int,
         beforeWrite: ((_ url: URL, _ index: Int) throws -> Void)? = nil
-    ) throws {
+    ) throws -> Bool {
         try requireSafeDirectories(configURL: configURL)
         let config = try ManagedConfigFile.snapshotIfExists(at: configURL)
         let originals = try ownedSnapshots(configURL: configURL)
@@ -129,6 +132,10 @@ public enum HermesPluginInstaller {
             }
             if conflict { throw InstallError.rollbackRequired }
             throw error
+        }
+        return plans.contains {
+            $0.url == fileURL("__init__.py", configURL: configURL)
+                || $0.url == fileURL(activeFile, configURL: configURL)
         }
     }
 

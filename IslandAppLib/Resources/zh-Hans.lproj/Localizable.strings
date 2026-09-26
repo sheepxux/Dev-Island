@@ -640,3 +640,26 @@
 "Hermes activation did not finish. Check that Hermes is installed and available, then reopen these settings. If the plugin is enabled, start a new Hermes session to verify activity." = "Hermes 启用操作未完成。请确认 Hermes 已安装且可用，然后重新打开此设置页。如果插件已启用，请开启新会话以验证活动。";
 "Hermes connection files may have been restored, but its previous plugin has stopped. Quit and reopen Hermes Desktop to resume observation." = "Hermes 连接文件可能已还原，但之前加载的插件已停止发送。请退出并重开 Hermes 桌面端以恢复观察。";
 "Could not update the Hermes connection. Reopen these settings to check its state. If files were restored, quit and reopen Hermes Desktop before verifying activity." = "无法更新 Hermes 连接。请重新打开设置检查状态；如果连接文件已还原，请先退出并重开 Hermes 桌面端再验证活动。";
+
+/* Simplified connections */
+"Your Agents" = "已添加";
+"Add an Agent" = "添加 Agent";
+"Connect an Agent. Its activity appears here automatically." = "连接 Agent，任务活动会自动显示在岛上。";
+"Connect Manus cloud" = "连接 Manus 云端";
+"Connection help" = "连接帮助";
+"If activity does not appear, quit and reopen Hermes when your current work is finished." = "如果仍未显示活动，请在当前任务结束后退出并重新打开 Hermes。";
+"Preview connection. Some activity and approval behavior is still being verified." = "预览连接，部分任务状态和审批行为仍在验证中。";
+"Repair connection" = "修复连接";
+"Connect and enable" = "连接并启用";
+"Connect to enable the Hermes plugin." = "连接时会自动启用 Hermes 插件。";
+"Connection needs an update" = "连接需要更新";
+"Waiting for activity" = "等待任务活动";
+"Activity received" = "已收到活动";
+"Restart Gateway to finish connecting" = "重启 Gateway 后完成连接";
+
+/* Quick setup */
+"Connect the tools you use. Activity is checked automatically. You can skip this and add tools later in Settings." = "连接你使用的工具，活动会自动验证。也可以直接开始，稍后在设置中添加。";
+"Notifications and startup (optional)" = "通知与启动（可选）";
+"Local listener unavailable" = "本地监听服务不可用";
+"Explore the island" = "了解灵动岛";
+"Quick setup" = "快速设置";

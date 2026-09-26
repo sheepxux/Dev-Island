@@ -118,6 +118,14 @@ struct LocalAgentConfigurationMutationOutcome: Equatable, Sendable {
     var needsAccessApproval = false
     var nativePluginPolicyBlocked = false
     var hermesActivationFailed = false
+    var attemptedHermesActivation = false
+    /// A failed file transaction can revoke the previous observer even when
+    /// rollback restores the same bytes. Discard receipts from that attempt.
+    var configurationWriteFailed = false
+    /// The official enable command does not reload an already enabled plugin.
+    /// A new receipt, not this command's exit status, proves the live observer.
+    var hermesMayNeedRestart = false
+    var needsCodexAuthorization = false
 }
 
 /// One testable hop from the main actor to blocking configuration work.
@@ -154,27 +162,44 @@ enum LocalAgentConfigurationWorker {
         installer: LocalHooksInstaller,
         allowOpenClawConversationAccess: Bool = false
     ) -> LocalAgentConfigurationMutationOutcome {
+        perform(
+            operation,
+            source: installer.descriptor.source,
+            allowOpenClawConversationAccess: allowOpenClawConversationAccess,
+            inspect: { inspect(installer: installer) },
+            install: { try installer.install(allowOpenClawConversationAccess: $0).runtimeFilesChanged },
+            uninstall: { try installer.uninstall() },
+            activateHermes: { HermesPluginActivation.enableDefaultProfile() },
+            codexHooksAreAuthorized: { (try? CodexHookAuthorization().review().isAlreadyAuthorized) == true }
+        )
+    }
+
+    /// Fully injected worker boundary: tests never fall back to the user's
+    /// configuration or vendor executable. Only explicit UI mutations call it.
+    static func perform(
+        _ operation: LocalAgentConfigurationOperation,
+        source: String,
+        allowOpenClawConversationAccess: Bool = false,
+        inspect: () -> LocalAgentInstallationState,
+        install: (Bool) throws -> Bool,
+        uninstall: () throws -> Void,
+        activateHermes: () -> HermesPluginActivationResult,
+        codexHooksAreAuthorized: () -> Bool = { false }
+    ) -> LocalAgentConfigurationMutationOutcome {
         let writeCompleted: Bool
         var needsAccessApproval = false
         var nativePluginPolicyBlocked = false
-        var hermesActivationFailed = false
+        var configurationWriteFailed = false
+        var runtimeFilesChanged = false
         do {
             switch operation {
             case .enable, .update:
-                try installer.install(
-                    allowOpenClawConversationAccess: allowOpenClawConversationAccess
-                )
+                runtimeFilesChanged = try install(allowOpenClawConversationAccess)
             case .disable:
-                try installer.uninstall()
+                try uninstall()
             case .activateHermes:
-                // This path is only reached by the explicit activation button.
-                // Never enable an unowned or stale plugin through the vendor CLI.
-                guard installer.descriptor.source == "hermes", installer.isInstalled() else {
-                    return .init(installationState: inspect(installer: installer), succeeded: false,
-                                 hermesActivationFailed: true)
-                }
-                guard HermesPluginActivation.enableDefaultProfile() == .commandSucceeded else {
-                    return .init(installationState: inspect(installer: installer), succeeded: false,
+                guard source == "hermes" else {
+                    return .init(installationState: inspect(), succeeded: false,
                                  hermesActivationFailed: true)
                 }
             }
@@ -187,18 +212,39 @@ enum LocalAgentConfigurationWorker {
             nativePluginPolicyBlocked = true
         } catch {
             writeCompleted = false
+            configurationWriteFailed = true
         }
 
-        let state = inspect(installer: installer)
-        let preparedHermes = installer.descriptor.source == "hermes"
-            && (operation == .enable || operation == .update) && state == .awaitingActivation
-        hermesActivationFailed = operation == .activateHermes && state != .current
+        var attemptedHermesActivation = false
+        var hermesMayNeedRestart = false
+        var activationResult: HermesPluginActivationResult?
+        let shouldActivateHermes = source == "hermes" && operation != .disable
+        if writeCompleted && shouldActivateHermes {
+            let preparedState = inspect()
+            // install() owns file preparation; the official CLI owns enable
+            // and any native consent. Recheck ownership before crossing over.
+            if preparedState == .current || preparedState == .awaitingActivation {
+                hermesMayNeedRestart = runtimeFilesChanged && preparedState == .current
+                attemptedHermesActivation = true
+                activationResult = activateHermes()
+            }
+        }
+
+        let state = inspect()
+        let hermesActivationFailed = writeCompleted && shouldActivateHermes
+            && (activationResult != .commandSucceeded || state != .current)
+        let succeeded = writeCompleted && state == operation.expectedState && !hermesActivationFailed
         return LocalAgentConfigurationMutationOutcome(
             installationState: state,
-            succeeded: writeCompleted && (state == operation.expectedState || preparedHermes),
+            succeeded: succeeded,
             needsAccessApproval: needsAccessApproval,
             nativePluginPolicyBlocked: nativePluginPolicyBlocked,
-            hermesActivationFailed: hermesActivationFailed
+            hermesActivationFailed: hermesActivationFailed,
+            attemptedHermesActivation: attemptedHermesActivation,
+            configurationWriteFailed: configurationWriteFailed,
+            hermesMayNeedRestart: hermesMayNeedRestart,
+            needsCodexAuthorization: succeeded && source == "codex"
+                && (operation == .enable || operation == .update) && !codexHooksAreAuthorized()
         )
     }
 }

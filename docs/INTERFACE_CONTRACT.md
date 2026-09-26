@@ -5,6 +5,24 @@
 
 ---
 
+## 一次连接与快速设置（2026-09-26）
+
+- 首次启动为一页 Quick setup：连接、活动状态和开始按钮在同一页；可跳过连接，通知与
+  登录启动为可选设置。真实岛交互演示通过 Explore the island 自愿进入，演示不产生
+  Agent 连接回执，也不作为真实接入验证。
+- Settings 中已添加的 Preview Agent 与其他 Agent 同页展示并保留 Preview badge；
+  其他 Agent 收在 Add an Agent，诊断位于 Connection help。汇总统计配置状态，
+  不把 Preview 配置成功计作稳定支持或真实厂商验收。
+- 明确 Connect/Repair 负责该连接所需的准备及可自动执行的厂商启用。Hermes 在一次
+  操作内准备受管文件再调用官方 enable，已准备的插件直接提供同一个“连接并启用”入口。
+  原生授权仍由用户作出：Codex 连接/修复后需要授权时直接进入精确命令审阅，已有授权
+  不重复弹窗；不支持的版本保留 Codex CLI `/hooks` 手动路径。只读检查不授予信任。
+- OpenClaw 缺少 conversation-access grant 时仍需明确同意；原生插件策略不被放宽。
+  连接、更新或移除后仍由用户执行 `openclaw gateway restart --safe`，详情仅展示命令，
+  没有新增重启 runner，也不自动重启其他 Agent。
+- 活动验证沿用真实本机回执，不发测试提示词、创建厂商会话或伪造“已收到活动”。本轮
+  流程简化不改下述历史验收结论，不代表完整 vendor live 测试或提高 Preview 发布等级。
+
 ## Hermes 与 OpenClaw 观察型预览连接器（v7.2.0）
 
 ### Hermes 原生插件与单 App 接入（v7.2.4）
@@ -12,18 +30,25 @@
 - 原生插件 API 审阅固定于 Hermes `8fe53200c7fcb65ef0650d6ede59b28d5cd761e9`。
   复用六个生命周期/审批观察事件，插件进程内运行，只拷贝身份与分类字段；不序列化
   历史、提示词、工具参数或原始错误。插件不返回审批结果。
-- Connect/Update 只准备默认 profile 的 `plugins/dev-island/` 三个受管文件并事务迁移
-  精确旧 shell Hook；不隐式修改 `plugins.enabled` 或 shell consent。没有单独下载或
+- 用户明确 Connect/Repair 时，先准备默认 profile 的 `plugins/dev-island/` 三个受管文件，
+  事务迁移精确旧 shell Hook，再通过官方命令启用；文件准备自身不直接改 `plugins.enabled`
+  或 shell consent。文件事务失败不得调用启用。没有单独下载或
   可见 QA Launcher。共享旧 shell launcher 对 Hermes 直接退出，防旧内存 callbacks 重复发。
-- 设置明确说明进程内加载与本机数据范围，用户点击“启用 Hermes 插件”才调用固定 argv
+- “连接并启用”明确说明会启用插件，详情解释进程内加载与本机数据范围；连接或修复调用固定 argv
   `hermes --profile default plugins enable dev-island`。有限时子进程、无 shell、无继承的
   profile/project 环境；命令可能即时通知 Desktop/Gateway 加载，不自动重启或补全额外授权。
+  `.awaitingActivation` 的已准备插件可直接重试启用，无需先展开详情或另开终端。
 - `.awaitingActivation` 与 `.current` 区分准备/启用。当前配置启用且本进程收到真实事件后
   diagnostics 才为 Connected；配置禁用不能被旧 receipt 覆盖。异步结果必须匹配 row 与
   页面 operation ID 后才能更新 UI。激活前清旧 receipt，保留官方命令返回前到达的新事件；
+  命令超时后也保留本次新事件，不把已保存 enabled 当作命令完成或热加载成功。
   文件事务失败回滚也清旧证据，提示重开 Hermes，因为恢复字节不等于恢复已撤销的运行对象。
   官方 CLI 可通过其插件管理器准备环境/下载依赖；仅 observer 传输承诺纯 loopback。
   桌面恢复也先验证完整受管插件与 enabled/disabled。
+- `LocalHooksInstaller.install(...)` 返回可丢弃的 `InstallationResult.runtimeFilesChanged`；
+  Hermes 仅源文件或运行 marker 实际替换时为 true。已 enabled 且运行文件变更才提示可能
+  需要稍后重开，因为官方重复 enable 不强制 reload；无改动修复、仅旧配置迁移或首次启用
+  不出现此提示。新活动回执使提示隐藏，不自动退出或重启当前会话。
 - native 发送队列与网络时限有界，认证文件每次安全读取，不跟随代理/重定向。运行 marker
   与源文件身份变化永久停止旧 worker；断开优先撤销 marker，并通过原有全局多文件事务
   清理 owned 文件及精确插件配置引用。已发送的请求不保证撤回，重启 Hermes 才完全卸载代码。

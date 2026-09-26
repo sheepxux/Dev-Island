@@ -24,23 +24,18 @@ enum OnboardingMetrics {
     static let islandRequestRadius: CGFloat = 22
 }
 
-/// The setup half of the Welcome tutorial. `WelcomeTutorialCanvas` owns the
-/// full-screen stage, the card chrome and the step track; this view carries
-/// one setup step's content in the card's 520pt column and keeps its live
-/// state across the three steps: the connection grid reads and writes real
-/// Hook configuration through the shared off-main executor, and the final
-/// step reads its answer straight from `TaskStore`, so the first signal a
-/// new user sees is never simulated.
+/// The setup card keeps connection and automatic verification together.
+/// Only explicit Agent actions write configuration; optional preferences never
+/// block finishing, and activity comes from live Hook receipts rather than history.
 struct OnboardingView: View {
     enum Step: Int, CaseIterable, Equatable {
         case connect
-        case reminders
-        case firstSignal
     }
 
     let step: Step
-    let onContinue: () -> Void
     let onFinish: (_ requestsNotificationAuthorization: Bool) -> Void
+    let onExploreIsland: () -> Void
+    private let notificationSelection: Binding<Bool>?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
@@ -49,8 +44,8 @@ struct OnboardingView: View {
     @State private var hasLoadedConnectionStates: Bool
     @State private var connectionErrors: [String: String] = [:]
     @State private var connectionOperation = OnboardingConnectionOperationState()
-    @State private var liveSignal = OnboardingLiveSignalState.waiting
-    @State private var copiedCommandFeedbackID: UUID?
+    @State private var showsOptionalPreferences = false
+    @State private var localNotificationSelection = false
     @State private var showsCodexAuthorization = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var launchAtLoginError: String?
@@ -60,19 +55,19 @@ struct OnboardingView: View {
     @AppStorage(TaskNotificationPreferences.completionsKey)
     private var completions = false
 
-    /// `liveSignalStore` exists so previews and offscreen snapshots can bind
-    /// the final step to an inert fixture instead of the bootstrapping
-    /// shared store. The App always passes nothing and observes the live one.
+    /// Fixtures bind to an inert store; the App observes the live store.
     init(
         step: Step = .connect,
-        onContinue: @escaping () -> Void = {},
         onFinish: @escaping (_ requestsNotificationAuthorization: Bool) -> Void,
+        onExploreIsland: @escaping () -> Void = {},
+        notificationSelection: Binding<Bool>? = nil,
         initialHookSnapshot: LocalAgentHookHealthSnapshot? = nil,
         liveSignalStore: TaskStore? = nil
     ) {
         self.step = step
-        self.onContinue = onContinue
         self.onFinish = onFinish
+        self.onExploreIsland = onExploreIsland
+        self.notificationSelection = notificationSelection
         _store = State(initialValue: liveSignalStore ?? TaskStore.shared)
         _connectionStates = State(initialValue: Dictionary(
             uniqueKeysWithValues: initialHookSnapshot?.agents.map {
@@ -82,14 +77,19 @@ struct OnboardingView: View {
         _hasLoadedConnectionStates = State(initialValue: initialHookSnapshot != nil)
     }
 
-    var body: some View {
-        // The host keeps this view's identity across steps so connection
-        // state survives; only the content swaps.
-        ZStack {
-            stepContent
-                .id(step)
-                .transition(stepTransition)
+    private var userSelectedNotifications: Bool {
+        get { notificationSelection?.wrappedValue ?? localNotificationSelection }
+        nonmutating set {
+            if let notificationSelection {
+                notificationSelection.wrappedValue = newValue
+            } else {
+                localNotificationSelection = newValue
+            }
         }
+    }
+
+    var body: some View {
+        connectionsStep
         .frame(width: OnboardingMetrics.columnWidth)
         // The column keeps the card's header/footer insets on both sides so
         // the card reads as one composition (see `WelcomeTutorialCanvas`).
@@ -98,13 +98,8 @@ struct OnboardingView: View {
         .tint(Palette.Window.ink)
         .onAppear(perform: loadInstalledSources)
         .onChange(of: store.localHookEventSources) { _, _ in loadInstalledSources() }
-        .onChange(of: observedLiveSignal, initial: true) { _, latched in
-            guard latched != liveSignal else { return }
-            withAnimation(
-                Motion.respectingReducedMotion(reduceMotion, preferred: Motion.contentReveal)
-            ) {
-                liveSignal = latched
-            }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loadInstalledSources()
         }
         .sheet(isPresented: $showsCodexAuthorization) {
             CodexHookAuthorizationSheet(onAuthorized: loadInstalledSources)
@@ -117,16 +112,7 @@ struct OnboardingView: View {
         }
     }
 
-    // MARK: - Steps
-
-    @ViewBuilder
-    private var stepContent: some View {
-        switch step {
-        case .connect: connectionsStep
-        case .reminders: remindersStep
-        case .firstSignal: firstSignalStep
-        }
-    }
+    // MARK: - Connection setup
 
     private func stepCopy(title: String, detail: String) -> some View {
         VStack(spacing: 10) {
@@ -149,47 +135,31 @@ struct OnboardingView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // Step 2 — real connections.
-
     private var connectionsStep: some View {
         VStack(spacing: 22) {
             stepCopy(
                 title: L10n.string("Bring your tools onto the island.", language: language),
                 detail: L10n.string(
-                    "Connect the ones you use. Connection components are included. You can add others later in Settings.",
+                    "Connect the tools you use. Activity is checked automatically. You can skip this and add tools later in Settings.",
                     language: language
                 )
             )
 
             connectionGrid
 
-            if updateRequiredAgents.count > 1 || connectionOperation.isBulkUpdating {
-                Button(action: updateAllRequiredConnections) {
-                    HStack(spacing: 6) {
-                        if connectionOperation.isBulkUpdating {
-                            ProgressView()
-                                .controlSize(.mini)
-                                .accessibilityHidden(true)
-                        }
-                        Text(L10n.string(
-                            connectionOperation.isBulkUpdating ? "Updating…" : "Update all",
-                            language: language
-                        ))
-                    }
-                }
-                .buttonStyle(.window(.secondary))
-                .disabled(connectionOperation.isBusy)
-                .accessibilityHint(L10n.string(
-                    "Refreshes every shown Dev Island-managed Hook that needs an update.",
-                    language: language
-                ))
-            }
+            optionalPreferences
 
-            Button(action: onContinue) {
-                Text(L10n.string("Continue", language: language))
+            VStack(spacing: 8) {
+                Button(action: finishTour) {
+                    Text(L10n.string("Start Dev Island", language: language))
+                }
+                .buttonStyle(.window(.primary, size: .large))
+                .keyboardShortcut(.defaultAction)
+
+                Button(L10n.string("Explore the island", language: language), action: onExploreIsland)
+                    .buttonStyle(.window(.quiet))
             }
-            .buttonStyle(.window(.primary, size: .large))
-            .keyboardShortcut(.defaultAction)
+            .disabled(connectionOperation.activeMutationID != nil || showsCodexAuthorization)
         }
         .padding(.top, 8)
     }
@@ -224,17 +194,12 @@ struct OnboardingView: View {
                         ? connectionStates[descriptor.source] ?? .disconnected
                         : nil,
                     isWorking: connectionOperation.workingSources.contains(descriptor.source),
-                    isInteractionDisabled: connectionOperation.isBusy,
+                    isInteractionDisabled: connectionOperation.isBusy || showsCodexAuthorization,
+                    listenerStatus: store.localHookServiceStatus,
+                    hasReceivedActivity: store.localHookEventSources.contains(descriptor.source),
                     errorMessage: connectionErrors[descriptor.source],
                     onEnable: { enable(descriptor) },
-                    onAuthorize: { showsCodexAuthorization = true }
-                )
-            }
-
-            WelcomeManusChip {
-                NotificationCenter.default.post(
-                    name: .islandOpenSettingsRequested,
-                    object: nil
+                    onAuthorize: presentCodexAuthorization
                 )
             }
         }
@@ -248,248 +213,52 @@ struct OnboardingView: View {
         OnboardingAgentSelection.descriptors(from: LocalAgentRegistry.all)
     }
 
-    private var updateRequiredAgents: [LocalAgentDescriptor] {
-        OnboardingAgentSelection.descriptorsNeedingUpdate(
-            from: onboardingAgents,
-            states: connectionStates
-        )
-    }
-
-    // Step 3 — what may interrupt.
-
-    private var remindersStep: some View {
-        VStack(spacing: 22) {
-            stepCopy(
-                title: L10n.string("Interruptions only when they matter.", language: language),
-                detail: L10n.string(
-                    "Choose when Dev Island may send a notification. The island itself always shows every session.",
-                    language: language
-                )
-            )
-
-            // Island only sends nothing, so finishing the tour does not ask
-            // macOS for notification permission.
-            HStack(alignment: .top, spacing: 10) {
-                WelcomeChoice(
-                    title: L10n.string("When I'm needed", language: language),
-                    detail: L10n.string("Waiting for input, or failed", language: language),
-                    isSelected: attentionRequired && !completions
-                ) {
-                    attentionRequired = true
-                    completions = false
-                }
-
-                WelcomeChoice(
-                    title: L10n.string("Also when it finishes", language: language),
-                    detail: L10n.string("Plus finished responses", language: language),
-                    isSelected: attentionRequired && completions
-                ) {
-                    attentionRequired = true
-                    completions = true
-                }
-
-                WelcomeChoice(
-                    title: L10n.string("Island only", language: language),
-                    detail: L10n.string("No system notifications", language: language),
-                    isSelected: !attentionRequired && !completions
-                ) {
-                    attentionRequired = false
-                    completions = false
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-
-            Button(action: onContinue) {
-                Text(L10n.string("Continue", language: language))
-            }
-            .buttonStyle(.window(.primary, size: .large))
-            .keyboardShortcut(.defaultAction)
-        }
-        .padding(.top, 8)
-    }
-
-    // Step 4 — the first real signal.
-
-    private var firstSignalStep: some View {
-        VStack(spacing: 20) {
-            stepCopy(
-                title: liveSignal.hasSeenEvent
-                    ? L10n.string("Your island is listening.", language: language)
-                    : L10n.string("Light up your island.", language: language),
-                detail: liveSignal.hasSeenEvent
-                    ? L10n.string(
-                        "Real task activity has reached your island. Approval delivery needs a separate live request to confirm it.",
-                        language: language
-                    )
-                    : L10n.string(
-                        "Run one real command and watch the island answer. Nothing here is staged.",
-                        language: language
-                    )
-            )
-
-            if !liveSignal.hasSeenEvent {
-                liveSignalInstructions
-            }
-
-            VStack(spacing: 10) {
-                Button {
-                    finishTour()
-                } label: {
-                    Text(L10n.string("Start Dev Island", language: language))
-                }
-                .buttonStyle(.window(.primary, size: .large))
-                .keyboardShortcut(.defaultAction)
-
-                launchAtLoginToggle
-            }
-        }
-        .padding(.top, 8)
-    }
-
-    /// Resolved from the listener health and the states the Connections step
-    /// already read from disk. Welcome never probes an Agent for this page.
-    private var liveSignalRecipe: OnboardingLiveSignalRecipe {
-        OnboardingLiveSignalRecipe.resolve(
-            listener: store.localHookServiceStatus,
-            states: hasLoadedConnectionStates ? connectionStates : [:],
-            candidateSources: onboardingAgents.map(\.source),
-            codexSessionMonitoringEnabled: store.codexSessionMonitoringEnabled
-        )
-    }
-
-    private var liveSignalSources: Set<String> {
-        OnboardingLiveSignalRecipe.signalSources(
-            states: connectionStates,
-            codexSessionMonitoringEnabled: store.codexSessionMonitoringEnabled
-        ).intersection(Set(onboardingAgents.map(\.source)))
-    }
-
-    /// Derived from the live store on every change; `onChange` fires only
-    /// when the latch actually moves, so unrelated task churn never
-    /// re-animates the stage and a removed session never resets it.
-    private var observedLiveSignal: OnboardingLiveSignalState {
-        liveSignal.advanced(with: store.tasks, sources: liveSignalSources)
-    }
-
-    @ViewBuilder
-    private var liveSignalInstructions: some View {
-        VStack(spacing: 10) {
-            if !hasLoadedConnectionStates {
-                quietLiveSignalLine("Checking…")
-            } else {
-                switch liveSignalRecipe {
-                case .listenerStarting:
-                    quietLiveSignalLine("The local listener is starting…")
-
-                case .command(_, let command):
-                    quietLiveSignalLine("Run this in a new terminal window.")
-                    liveSignalCommandRow(command)
-
-                case .codexSessionMonitoring:
-                    quietLiveSignalLine("Send a prompt in Codex. Hook authorization is only needed for approvals.")
-                    if connectionStates["codex"] == .configured {
-                        codexAuthorizationButton
+    private var optionalPreferences: some View {
+        DisclosureGroup(isExpanded: $showsOptionalPreferences) {
+            VStack(spacing: 14) {
+                HStack(alignment: .top, spacing: 10) {
+                    WelcomeChoice(
+                        title: L10n.string("When I'm needed", language: language),
+                        detail: L10n.string("Waiting for input, or failed", language: language),
+                        isSelected: attentionRequired && !completions
+                    ) {
+                        userSelectedNotifications = true
+                        attentionRequired = true
+                        completions = false
                     }
 
-                case .codexTrust:
-                    quietLiveSignalLine("Review and authorize the Dev Island hooks, then send a prompt in Codex.")
-                    codexAuthorizationButton
+                    WelcomeChoice(
+                        title: L10n.string("Also when it finishes", language: language),
+                        detail: L10n.string("Plus finished responses", language: language),
+                        isSelected: attentionRequired && completions
+                    ) {
+                        userSelectedNotifications = true
+                        attentionRequired = true
+                        completions = true
+                    }
 
-                case .cursorChat:
-                    quietLiveSignalLine("Start an agent chat in Cursor and send any prompt.")
-
-                case .anySession(let source):
-                    Text(L10n.format(
-                        "Start a session in %@ and send any prompt.",
-                        language: language,
-                        agentDisplayName(for: source)
-                    ))
-                    .font(Typo.callout)
-                    .foregroundStyle(Palette.Window.textSecondary)
-                    .multilineTextAlignment(.center)
-
-                case .connectAgent:
-                    quietLiveSignalLine("No agent is connected yet. Go back one step to connect one.")
+                    WelcomeChoice(
+                        title: L10n.string("Island only", language: language),
+                        detail: L10n.string("No system notifications", language: language),
+                        isSelected: !attentionRequired && !completions
+                    ) {
+                        userSelectedNotifications = false
+                        attentionRequired = false
+                        completions = false
+                    }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                launchAtLoginToggle
             }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private var codexAuthorizationButton: some View {
-        Button {
-            showsCodexAuthorization = true
+            .padding(.top, 12)
         } label: {
-            Text(CodexTrustGuidance.actionTitle(language: language))
-        }
-        .buttonStyle(.window(.secondary))
-        .accessibilityHint(L10n.string(
-            "Review the exact commands before authorizing Dev Island hooks",
-            language: language
-        ))
-    }
-
-    private func quietLiveSignalLine(_ key: String) -> some View {
-        Text(L10n.string(key, language: language))
-            .font(Typo.callout)
-            .foregroundStyle(Palette.Window.textSecondary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// Commands are verbatim product strings, never localized, and never
-    /// executed by Dev Island: the user runs them in their own terminal.
-    /// The well keeps the island's ground, the product's terminal tile.
-    private func liveSignalCommandRow(_ command: String) -> some View {
-        HStack(spacing: 10) {
-            Text(verbatim: command)
-                .font(Typo.islandCode)
-                .foregroundStyle(Palette.warmWhite)
-                .lineLimit(1)
-                .textSelection(.enabled)
-
-            Spacer(minLength: 8)
-
-            Button {
-                copyLiveSignalCommand(command)
-            } label: {
-                Text(L10n.string(
-                    copiedCommandFeedbackID == nil ? "Copy" : "Copied",
-                    language: language
-                ))
-                .accessibilityLabel(L10n.string("Copy command", language: language))
-            }
-            .buttonStyle(IslandQuietActionButtonStyle())
-            .accessibilityHint(L10n.string(
-                "Copies the command to the clipboard",
-                language: language
-            ))
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 6)
-        .frame(width: 340, height: 40)
-        .background(Capsule().fill(Palette.islandTop))
-    }
-
-    private func copyLiveSignalCommand(_ command: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(command, forType: .string)
-
-        let feedbackID = UUID()
-        copiedCommandFeedbackID = feedbackID
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            // Only the timer that created this feedback may clear it.
-            if copiedCommandFeedbackID == feedbackID {
-                copiedCommandFeedbackID = nil
-            }
+            Text(L10n.string("Notifications and startup (optional)", language: language))
+                .font(Typo.callout)
+                .foregroundStyle(Palette.Window.textSecondary)
         }
     }
 
-    /// Keeping the island running is what makes "connect once, stay
-    /// connected" true, so the last step offers it. It is off until the
-    /// user turns it on; Dev Island never registers a login item by itself.
+    /// Login startup changes only when the user toggles this optional setting.
     private var launchAtLoginToggle: some View {
         VStack(spacing: 4) {
             Toggle(
@@ -529,24 +298,16 @@ struct OnboardingView: View {
         launchAtLogin = service.status == .enabled
     }
 
-    private func agentDisplayName(for source: String) -> String {
-        LocalAgentRegistry.all.first { $0.source == source }?.displayName ?? source
-    }
-
-    // MARK: - Navigation
-
-    private var stepTransition: AnyTransition {
-        guard !reduceMotion else { return .opacity }
-        return .asymmetric(
-            insertion: .opacity.combined(with: .offset(y: 6)),
-            removal: .opacity
-        )
-    }
+    // MARK: - Completion
 
     private func finishTour() {
         // Authorization is requested by the window owner only after its exit
         // animation completes, so the system sheet never overlaps the tour.
-        onFinish(true)
+        onFinish(OnboardingCompletionPolicy.requestsNotificationAuthorization(
+            userSelectedNotifications: userSelectedNotifications,
+            attentionRequired: attentionRequired,
+            completions: completions
+        ))
     }
 
     // MARK: - Local connections
@@ -575,21 +336,19 @@ struct OnboardingView: View {
         install([descriptor])
     }
 
-    private func updateAllRequiredConnections() {
-        guard !connectionOperation.isBusy,
-              updateRequiredAgents.count > 1 else { return }
-        install(updateRequiredAgents, isBulkOperation: true)
+    private func presentCodexAuthorization() {
+        guard !connectionOperation.isBusy, !showsCodexAuthorization else { return }
+        showsCodexAuthorization = true
     }
 
     private func install(
-        _ descriptors: [LocalAgentDescriptor],
-        isBulkOperation: Bool = false
+        _ descriptors: [LocalAgentDescriptor]
     ) {
         let candidates = descriptors
         let sources = Set(candidates.map(\.source))
         guard let mutationID = connectionOperation.beginMutation(
             sources: sources,
-            isBulk: isBulkOperation
+            isBulk: false
         ) else { return }
 
         for source in sources {
@@ -610,6 +369,9 @@ struct OnboardingView: View {
                 return
             }
             applyMutationOutcome(outcome, targetSources: sources)
+            if outcome.pendingAuthorizationSources.contains("codex") {
+                presentCodexAuthorization()
+            }
             loadInstalledSources()
         }
     }
@@ -706,40 +468,6 @@ private struct WelcomeChoice: View {
     }
 }
 
-private struct WelcomeManusChip: View {
-    let onOpenSettings: () -> Void
-    @Environment(\.devIslandLanguage) private var language
-
-    var body: some View {
-        HStack(spacing: 10) {
-            AgentStateTile(state: .disconnected, size: 24, source: "manus")
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Manus")
-                    .font(Typo.bodyStrong)
-                    .foregroundStyle(Palette.Window.ink)
-                Text(L10n.string("Cloud · optional", language: language))
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.Window.textTertiary)
-            }
-
-            Spacer(minLength: 4)
-
-            Button(L10n.string("Set up", language: language), action: onOpenSettings)
-                .buttonStyle(.window(.secondary))
-                .accessibilityLabel(L10n.string("Set up Manus in Settings", language: language))
-                .accessibilityHint(L10n.string(
-                    "Opens the optional Manus cloud connection",
-                    language: language
-                ))
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 50)
-        .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
-        .accessibilityElement(children: .contain)
-    }
-}
-
 // MARK: - Agent chip
 
 private struct WelcomeAgentChip: View {
@@ -747,6 +475,8 @@ private struct WelcomeAgentChip: View {
     let connectionState: LocalAgentHookConnectionState?
     let isWorking: Bool
     let isInteractionDisabled: Bool
+    let listenerStatus: LocalHookServiceStatus
+    let hasReceivedActivity: Bool
     let errorMessage: String?
     let onEnable: () -> Void
     let onAuthorize: () -> Void
@@ -789,12 +519,16 @@ private struct WelcomeAgentChip: View {
             ProgressView()
                 .controlSize(.small)
                 .frame(width: 28)
+        } else if errorMessage != nil {
+            Button(L10n.string("Retry", language: language), action: onEnable)
+                .buttonStyle(.window(.secondary))
+                .disabled(isInteractionDisabled)
         } else if connectionState == .connected {
-            Image(systemName: "checkmark")
+            Image(systemName: verification == .listenerUnavailable ? "exclamationmark.circle" : "checkmark")
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Palette.Window.stateCompleted)
+                .foregroundStyle(statusColor)
                 .frame(width: 28, height: 24)
-                .accessibilityLabel(L10n.string("Setup complete", language: language))
+                .accessibilityLabel(L10n.string(verification.statusKey, language: language))
         } else if connectionState == .configured, descriptor.source == "codex" {
             Button(L10n.string("Authorize", language: language), action: onAuthorize)
                 .buttonStyle(.window(.secondary))
@@ -838,11 +572,17 @@ private struct WelcomeAgentChip: View {
     private var statusLabel: String {
         OnboardingConnectionStatusPresentation.compactLabel(
             state: connectionState,
-            hasError: errorMessage != nil
+            hasError: errorMessage != nil,
+            listener: listenerStatus,
+            hasReceivedActivity: hasReceivedActivity
         )
     }
 
-    /// A chip with an action button lets the button carry the state ("Add",
+    private var verification: OnboardingConnectionVerification {
+        .resolve(state: connectionState, listener: listenerStatus, hasReceivedActivity: hasReceivedActivity)
+    }
+
+    /// A chip with an action button lets the button carry the state ("Connect",
     /// "Update", "Authorize"); errors always keep their line.
     private var showsStatusLine: Bool {
         if errorMessage != nil { return true }
@@ -859,12 +599,11 @@ private struct WelcomeAgentChip: View {
 
     private var statusColor: Color {
         if errorMessage != nil { return Palette.Window.stateFailed }
-        switch connectionState {
-        case nil: return Palette.Window.textTertiary
-        case .connected: return Palette.Window.stateCompleted
-        case .configured: return Palette.Window.attentionText
-        case .updateRequired: return Palette.Window.attentionText
-        case .disconnected: return Palette.Window.textTertiary
+        switch verification {
+        case .activityReceived: return Palette.Window.stateCompleted
+        case .needsAuthorization, .needsUpdate, .listenerUnavailable: return Palette.Window.attentionText
+        case .waitingForActivity: return Palette.Window.textSecondary
+        case .checking, .notConnected, .listenerStarting: return Palette.Window.textTertiary
         }
     }
 
@@ -880,7 +619,7 @@ private struct WelcomeAgentChip: View {
 
     private var actionLabel: String {
         if errorMessage != nil { return "Retry" }
-        return connectionState == .updateRequired ? "Update" : "Add"
+        return connectionState == .updateRequired ? "Update" : "Connect"
     }
 
     private var actionAccessibilityHint: String {
@@ -900,16 +639,16 @@ enum OnboardingConnectionStatusPresentation {
     /// accessibility description and full Settings surface.
     static func compactLabel(
         state: LocalAgentHookConnectionState?,
-        hasError: Bool
+        hasError: Bool,
+        listener: LocalHookServiceStatus = .listening,
+        hasReceivedActivity: Bool = false
     ) -> String {
         if hasError { return "Try again" }
-        switch state {
-        case nil: return "Checking…"
-        case .connected: return "Setup complete"
-        case .configured: return "Needs authorization"
-        case .updateRequired: return "Needs update"
-        case .disconnected: return "Not connected"
-        }
+        return OnboardingConnectionVerification.resolve(
+            state: state,
+            listener: listener,
+            hasReceivedActivity: hasReceivedActivity
+        ).statusKey
     }
 }
 

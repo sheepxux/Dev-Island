@@ -76,12 +76,12 @@ menu-bar item keeps the same controls within reach.
 | **GitHub Copilot CLI — Preview** | Lifecycle + permission/input attention; actions stay in Copilot CLI | Privacy-minimal personal Hook (`127.0.0.1`); implementation and loopback verified, real CLI acceptance pending |
 | **Kimi Code CLI — Preview** | Lifecycle + approval attention; approval stays in Kimi Code | Privacy-minimal passive loopback Hook with lossless TOML maintenance; pinned `0.38.0` default engine, real CLI acceptance pending |
 | **OpenCode — Preview** | Lifecycle + permission attention; approval stays in OpenCode | Dependency-free global plugin posts a privacy-minimal allowlist to `127.0.0.1`; pinned `1.18.23`, real CLI acceptance pending |
-| **Hermes Agent — Preview** | Lifecycle + approval attention; approval stays in Hermes | Bundled native plugin, explicit in-app activation; native Desktop acceptance and vendor failure compatibility remain open |
+| **Hermes Agent — Preview** | Lifecycle + approval attention; approval stays in Hermes | One explicit Connect action prepares and enables the bundled native plugin; full native Desktop acceptance and vendor failure compatibility remain open |
 | **OpenClaw — Preview** | Native user-run start, completion and cancellation; no island approvals | Metadata observer sends allowlisted fields to `127.0.0.1`; reviewed `2026.6.6`, explicit conversation-access consent and Gateway restart required; bounded live checks passed |
 | **Cursor** | Lifecycle observation | Loopback only (`127.0.0.1`) |
 
-Local integrations need no Dev Island account and no API key. Enable one from
-the Welcome Tour or **Settings → Connected Services**. To connect agents already
+Local integrations need no Dev Island account and no API key. Connect one from
+Quick setup or **Settings → Agent Connections**. To connect agents already
 installed on your Mac, you only need to add **Dev Island.app**: connection
 components are bundled and automatically installed and managed by the app.
 No separate helper app or QA launcher is required. Dev Island adds only its
@@ -90,13 +90,14 @@ command Hook entry points at an automatically managed background script in
 `~/Library/Application Support/island-app/bin`, so a Hook you have reviewed never
 changes when Dev Island updates.
 Codex separately trusts each non-managed Hook definition by its current hash.
-After setup, Dev Island briefly asks the OpenAI-signed Codex App Server for
-Hook metadata on-device. It reports **Connected** only when every exact Dev
-Island definition is enabled and `trusted` or `managed`; unavailable,
-untrusted, modified, disabled, mismatched, or malformed results stay
-**Configured** with a prompt to review `/hooks`. The check never changes trust,
-starts a thread, uses a PATH shim, sends data over the network, or retains the
-App Server response.
+Connect or Repair continues directly to the in-app review when the exact Dev
+Island hooks still need authorization. You review the commands and explicitly
+authorize them; an already-authorized repair skips that step. Dev Island uses
+the OpenAI-signed Codex App Server on-device and reports **Connected** only when
+every exact definition is enabled and `trusted` or `managed`. Unsupported or
+unavailable verification stays **Configured**, with manual Codex CLI `/hooks`
+review as a fallback. Read-only checks never grant trust, start a thread, use a
+PATH shim, send data over the network, or retain the App Server response.
 The loopback listener verifies that it owns the local port, retries bind
 failures, and surfaces an explicit recovery control instead of failing
 silently.
@@ -110,28 +111,36 @@ The evidence-backed implementation depth for every connector is documented in
 the [Agent capability matrix](docs/AGENT_CAPABILITY_MATRIX.md).
 Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi Code CLI, OpenCode, Hermes Agent
 and OpenClaw remain explicitly labeled Preview until real signed-in sessions pass their pinned
-acceptance checklists. No Preview connector is counted as stable support based
-on simulation alone. OpenCode's mutable permission decision hook is
+acceptance checklists. Added Preview agents appear alongside other agents with
+a badge. Setup counts describe configuration state, not stable support or
+successful live acceptance. OpenCode's mutable permission decision hook is
 deliberately unused; Preview approval remains in OpenCode.
-Hermes prepares a bundled native plugin for the default `~/.hermes` profile.
-Choose **Activate Hermes plugin** in Settings to run the official
-`hermes --profile default plugins enable dev-island` command. This can load the
-plugin into a running Desktop or Gateway; no separate app or six shell-Hook
-prompts are required. Start a new session to verify activity, and reopen Hermes
-Desktop if an older session does not report. Plugin preparation, enablement and
-received activity are distinct states. Only the owned, enabled plugin plus an
-authenticated event received by this app proves **Connected**.
+For Hermes, choose **Connect and enable** once in Settings. Dev Island prepares
+the bundled native plugin for the default `~/.hermes` profile, then runs the
+official `hermes --profile default plugins enable dev-island` command. **Repair
+connection** follows the same sequence; an already-prepared plugin offers the
+same direct enable action. No separate app, terminal command or six shell-Hook
+prompts are required. Hermes may load the plugin into its running Desktop or
+Gateway, and Dev Island automatically watches for real activity. Preparation,
+enablement and received activity remain distinct: only the owned, enabled
+plugin plus an authenticated event received by this app proves **Connected**.
+The app does not submit a test prompt or invent a receipt. If an already-enabled
+plugin's runtime files changed, finish your current work before reopening Hermes
+if activity does not return; Dev Island does not restart it for you.
 Some vendor failure paths omit the end event and can leave a card Running.
 The native-plugin migration does not fix that upstream issue. A candidate vendor
-patch was tested separately and is not distributed with Dev Island. Historical
-Desktop acceptance used shell Hooks; native-plugin Desktop acceptance remains
-a separate Preview gate. See the [Hermes Preview contract](docs/hermes-hooks-notes.md).
+patch was tested separately and is not distributed with Dev Island. Earlier
+Desktop lifecycle checks used shell Hooks; the bounded native enablement and
+first-activity check has its own record. Full native lifecycle and update/reload
+acceptance remain Preview gates. This setup change adds no vendor live-test
+coverage. See the [Hermes Preview contract](docs/hermes-hooks-notes.md).
 
 OpenClaw uses a native observer for user-run lifecycle events, including
 completion without message delivery. Setup requires explicit conversation-access
 consent: OpenClaw can provide prompts and history to the plugin, although the
-observer reads only metadata. Run `openclaw gateway restart --safe` to load it;
-Dev Island never restarts the Gateway. Exact configuration remains
+observer reads only metadata. You must run `openclaw gateway restart --safe` to
+load it; Dev Island shows the command in connection details and has no Gateway
+restart runner. Exact configuration remains
 **Configured** until an authenticated, decoded receipt reaches the app. A receipt
 proves activity, not the loaded module version; restart after updates or removal
 to unload old code. Legacy message-delivery packets cannot change task state.
@@ -181,9 +190,11 @@ notarized in GitHub Actions.
 
 ### First run
 
-The full-screen Welcome tour coaches the real island — an example approval
-and an example question are answered on it — connects the local tools you
-choose, and asks which events deserve notifications. Waiting, failure and
+First launch opens a single **Quick setup** page. Connect the tools you use or
+start immediately and add them later in Settings. Activity is checked
+automatically; notification and launch-at-login choices are optional. **Explore
+the island** opens the optional interaction demo, which does not count as a live
+agent connection. Waiting, failure and
 completion use distinct, restrained signal sounds delivered through macOS
 Notification Center, so system Focus rules still apply. Sounds can be previewed
 or muted in Settings.
@@ -321,12 +332,12 @@ Dev Island 把这些会话集中到 MacBook 顶部的一块小界面中。任务
 | **GitHub Copilot CLI — 预览** | 生命周期 + 权限/输入提醒；操作仍回 Copilot CLI 完成 | 隐私最小化的个人 Hook（`127.0.0.1`）；实现与回环链路已验证，真实 CLI 验收待完成 |
 | **Kimi Code CLI — 预览** | 生命周期 + 权限等待提醒；审批仍回 Kimi Code 完成 | 隐私最小化的被动本机 Hook + 无损 TOML 维护；固定 `0.38.0` 默认引擎，真实 CLI 验收待完成 |
 | **OpenCode — 预览** | 生命周期 + 权限注意力；审批仍回 OpenCode 完成 | 无依赖全局插件只向 `127.0.0.1` 发送隐私最小化白名单；固定 `1.18.23`，真实 CLI 验收待完成 |
-| **Hermes Agent — 预览** | 生命周期 + 审批提醒；审批仍回 Hermes 完成 | 内置原生插件，App 内明确启用；新插件桌面验收与厂商失败路径兼容性仍待完成 |
+| **Hermes Agent — 预览** | 生命周期 + 审批提醒；审批仍回 Hermes 完成 | 一次明确连接操作即可准备并启用内置原生插件；完整桌面验收与厂商失败路径兼容性仍待完成 |
 | **OpenClaw — 预览** | 原生用户任务开始、完成与取消；不提供岛内审批 | 元数据观察器仅向 `127.0.0.1` 发送白名单字段；审阅版本 `2026.6.6`，需要明确授予对话访问权限并重启 Gateway，有限真实会话验收已通过 |
 | **Cursor** | 生命周期观察 | 仅本机回环地址（`127.0.0.1`） |
 
-本地连接器不需要注册 Dev Island 账号，也不需要 API Key。可以在首次欢迎引导，
-或 **设置 → Connected Services** 中启用。连接 Mac 上已有的 Agent，只需再安装一个
+本地连接器不需要注册 Dev Island 账号，也不需要 API Key。可以在首次快速设置，
+或 **设置 → Agent Connections** 中连接。连接 Mac 上已有的 Agent，只需再安装一个
 **Dev Island.app**；
 连接组件已内置，由 App 自动安装和管理，无需另行下载辅助应用或 QA 启动器。
 Dev Island 只写入自己的 Hook 条目，
@@ -334,12 +345,12 @@ Dev Island 只写入自己的 Hook 条目，
 `~/Library/Application Support/island-app/bin` 里的后台脚本，因此你审阅过的 Hook 不会因为
 Dev Island 升级而改变。本机监听器会验证端口确由当前进程持有；发生端口冲突
 时自动重试，并在设置中明确提示和提供恢复按钮，不会静默失效。
-Codex 会按当前 Hook 定义的哈希单独记录非托管 Hook 的信任状态。配置后，Dev Island
-只会在本机短暂调用 OpenAI 签名的 Codex App Server 读取 Hook 元数据；只有每个精确的
-Dev Island 定义都已启用且状态为 `trusted` 或 `managed`，才显示**已连接**。不可用、
-未信任、已修改、已停用、定义不匹配或响应异常时仍显示**已配置**，并提示前往
-Codex `/hooks` 审阅。该检查不会修改信任、创建线程、执行 PATH 中的同名程序、联网，
-也不会保留 App Server 原始响应。
+Codex 会按当前 Hook 定义的哈希单独记录非托管 Hook 的信任状态。连接或修复后，
+尚需授权时直接进入 App 内的命令审阅，由你明确确认；已有授权的修复不再重复弹窗。
+Dev Island 在本机调用 OpenAI 签名的 Codex App Server，只有每个精确定义都已启用且
+状态为 `trusted` 或 `managed`，才显示**已连接**。版本不支持或无法验证时仍显示
+**已配置**，可回退到 Codex CLI 的 `/hooks` 手动审阅。只读检查不会授予信任、创建线程、
+执行 PATH 中的同名程序、联网，也不会保留 App Server 原始响应。
 受管终端 Hook 只在活跃会话期间保留有限的宿主与 tmux 跳回提示；点击任务会优先激活
 真正发出事件的终端，并可在不调用 shell、不申请辅助功能权限的前提下选择原 tmux
 window 与 pane。本机 tmux 命令具有严格的输出、截止时间和进程组边界，也不会继承 HOME。
@@ -347,20 +358,26 @@ window 与 pane。本机 tmux 命令具有严格的输出、截止时间和进�
 每个连接器已经验证到什么深度、依据是什么，详见
 [Agent 能力矩阵](docs/AGENT_CAPABILITY_MATRIX.md)。
 Gemini CLI、Qwen Code、GitHub Copilot CLI、Kimi Code CLI、OpenCode、Hermes Agent 与 OpenClaw 会一直
-保留“预览”标记，直到真实登录会话通过各自固定版本的完整验收清单；不会因为模拟测试
-通过就提前计入稳定支持。OpenCode 的可变权限决策 Hook 在预览阶段明确不使用，审批仍
+保留“预览”标记，直到真实登录会话通过各自固定版本的完整验收清单。已添加的预览 Agent
+在同一页展示并保留标记；设置数量表示配置状态，不代表稳定支持或真实验收通过。
+OpenCode 的可变权限决策 Hook 在预览阶段明确不使用，审批仍
 回 OpenCode 完成。
-Hermes 接入会为默认 `~/.hermes` 配置准备内置原生插件。在设置中点击**启用 Hermes 插件**，
-App 通过 Hermes 官方命令启用，可能立即加载到正在运行的桌面端或 Gateway；无需另装应用或
-逐项批准六条 shell Hook。随后开启新会话验证活动；旧会话未上报时退出并重开 Hermes 桌面端。
-“组件已准备”“插件已启用”“已收到活动”分别显示；只有插件完整、启用且 App 收到经过认证的
-真实事件，才显示**已连接**。部分厂商失败路径缺少结束事件，原生插件迁移不会修复这一问题。
-候选厂商补丁未随 Dev Island 分发。此前的桌面验收使用 shell Hook，新原生插件的桌面验收仍是
-独立的预览发布门槛。详见 [Hermes 预览契约](docs/hermes-hooks-notes.md)。
+Hermes 在设置中点击一次**连接并启用**，App 会为默认 `~/.hermes` 配置准备内置原生插件，
+随后调用官方 `hermes --profile default plugins enable dev-island`。**修复连接**沿用同一
+流程；已准备但未启用的插件也提供直接启用按钮。无需另装应用、输入终端命令或逐项批准
+六条 shell Hook。Hermes 可能立即加载到桌面端或 Gateway，App 自动等待真实活动；
+准备完成、插件启用与活动到达仍是不同状态，只有完整且启用的插件与经过认证的事件才能
+证明**已连接**。App 不发送测试提示词或制造回执。已启用插件的运行文件更新后，如果活动
+没有恢复，请在当前工作结束后重开 Hermes；App 不替你重启。部分厂商失败路径缺少结束事件，
+原生插件迁移不会修复这一问题。
+候选厂商补丁未随 Dev Island 分发。较早的桌面生命周期验收使用 shell Hook，有限的原生启用
+与首次活动检查另有记录；完整原生生命周期与更新重载仍是预览发布门槛，本轮流程简化不增加
+厂商真机验收覆盖。详见 [Hermes 预览契约](docs/hermes-hooks-notes.md)。
 
 OpenClaw 使用原生观察器跟踪用户任务生命周期，包括不投递消息的任务完成。
 接入需要明确授予对话访问权限：OpenClaw 可向插件提供提示词和历史，观察器只读取元数据。
-用户运行 `openclaw gateway restart --safe` 后加载，Dev Island 不会自动重启 Gateway。
+仍需用户运行 `openclaw gateway restart --safe` 才能加载。Dev Island 仅在连接详情展示
+命令，不提供 Gateway 重启执行器。
 配置精确匹配后，在 App 收到经过认证、成功解码的事件前仍保持**已配置**；事件只证明通道
 有活动，不能证明加载的模块版本，更新或移除后仍需重启以卸载旧代码。旧版消息投递事件
 不能改变任务状态。当前不提供岛内审批、终端跳回或精确会话深链接。详见
@@ -405,8 +422,9 @@ Developer ID 签名和 Apple 公证。
 
 ### 首次使用
 
-三步欢迎引导会介绍核心交互、连接你选择的本地工具，并让你决定哪些事件需要
-通知。等待、失败和完成分别使用克制且可区分的状态音，并通过 macOS 通知中心
+首次启动进入一页**快速设置**：连接常用工具，也可以直接开始、稍后在设置添加。活动自动
+检查，通知和登录启动均为可选设置。**了解灵动岛**演示也是可选项，不计作真实 Agent
+连接验证。等待、失败和完成分别使用克制且可区分的状态音，并通过 macOS 通知中心
 投递，因此仍遵循系统的专注模式；可以在设置中试听或一键静音。
 
 界面默认跟随 Mac 的语言。可以在 **设置 → 通用 → 语言** 中单独切换 English / 简体中文，

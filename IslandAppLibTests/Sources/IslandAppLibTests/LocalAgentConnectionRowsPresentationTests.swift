@@ -35,7 +35,7 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
         states["cursor"] = .disconnected
         let grouped = LocalAgentRowPresentation.grouped(all, states: states)
 
-        XCTAssertEqual(grouped.map(\.group), [.needsAttention, .connected, .notConnected, .preview])
+        XCTAssertEqual(grouped.map(\.group), [.needsAttention, .connected, .notConnected])
         for entry in grouped {
             let sources = entry.descriptors.map(\.source)
             let registryOrder = all.map(\.source).filter(sources.contains)
@@ -44,15 +44,12 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
         XCTAssertEqual(grouped.flatMap(\.descriptors).count, all.count, "no row is lost or duplicated")
     }
 
-    func testIncompleteSnapshotKeepsPreviewSeparateWhileStableRowsLoad() {
+    func testIncompleteSnapshotKeepsRegistryOrderWhileAllRowsLoad() {
         let all = LocalAgentRegistry.all
-        let partial = [all[0].source: LocalAgentHookConnectionState.connected]
-        let grouped = LocalAgentRowPresentation.grouped(all, states: partial)
-        XCTAssertEqual(grouped.count, 2)
+        let grouped = LocalAgentRowPresentation.grouped(all, states: [all[0].source: .connected])
+        XCTAssertEqual(grouped.count, 1)
         XCTAssertNil(grouped[0].group)
-        XCTAssertEqual(grouped[0].descriptors.map(\.source), all.filter { $0.releaseStage == .stable }.map(\.source))
-        XCTAssertEqual(grouped[1].group, .preview)
-        XCTAssertTrue(grouped[1].descriptors.allSatisfy { $0.releaseStage == .preview })
+        XCTAssertEqual(grouped[0].descriptors.map(\.source), all.map(\.source))
     }
 
     func testStatusLinesDescribeInstalledCapabilityWithoutLeakingTrustInternals() {
@@ -69,7 +66,7 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
         let english = LocalAgentRowPresentation.statusLine(state: .connected, descriptor: claude, language: .english)
         let chinese = LocalAgentRowPresentation.statusLine(state: .connected, descriptor: claude, language: .simplifiedChinese)
         XCTAssertNotEqual(english, chinese)
-        XCTAssertEqual(english, "Task and approval access configured")
+        XCTAssertEqual(english, "Waiting for activity")
         XCTAssertEqual(
             LocalAgentRowPresentation.statusLine(state: nil, descriptor: claude, language: .english),
             "Checking…"
@@ -84,13 +81,40 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
         }
     }
 
-    func testPreviewScopeRemainsExplicitBeforeAndAfterSetup() {
-        let preview = LocalAgentRegistry.all.first { $0.releaseStage == .preview }!
-        for state in [LocalAgentHookConnectionState.disconnected, .configured, .updateRequired, .connected] {
-            let copy = LocalAgentRowPresentation.statusLine(state: state, descriptor: preview, language: .english)
-            XCTAssertTrue(copy.lowercased().contains("preview"), copy)
-            XCTAssertFalse(copy.lowercased().contains("simulat"), copy)
-        }
+    func testPreviewAgentsStayVisibleWithoutChangingTheirReleaseStage() {
+        let descriptors: [LocalAgentDescriptor] = [.hermes, .codex, .openClaw]
+        let grouped = LocalAgentRowPresentation.grouped(descriptors, states: [
+            "hermes": .connected, "codex": .disconnected, "openclaw": .configured
+        ])
+        XCTAssertEqual(grouped.first?.descriptors.map(\.source), ["openclaw"])
+        XCTAssertEqual(grouped[1].descriptors.map(\.source), ["hermes"])
+        XCTAssertEqual(grouped.last?.descriptors.map(\.source), ["codex"])
+        XCTAssertEqual(grouped[1].descriptors.first?.releaseStage, .preview)
+    }
+
+    func testPreparedHermesOffersActivationWithoutOpeningDetails() {
+        XCTAssertEqual(LocalAgentRowPresentation.action(
+            for: .configured, descriptor: .hermes, hermesPluginEnabled: false
+        ), .activate)
+        XCTAssertEqual(LocalAgentRowPresentation.action(
+            for: .configured, descriptor: .hermes, hermesPluginEnabled: true
+        ), .expand)
+        XCTAssertEqual(LocalAgentRowPresentation.action(
+            for: .disconnected, descriptor: .hermes, hermesPluginEnabled: false
+        ), .connect)
+    }
+
+    func testConfigurationAndHistoricalTaskPresenceCannotClaimActivity() {
+        XCTAssertEqual(LocalAgentRowPresentation.statusLine(
+            state: .connected, descriptor: .claudeCode, language: .english
+        ), "Waiting for activity")
+        XCTAssertEqual(LocalAgentRowPresentation.statusLine(
+            state: .connected, descriptor: .claudeCode, language: .english, hasReceivedActivity: true
+        ), "Activity received")
+        XCTAssertEqual(LocalAgentRowPresentation.statusLine(
+            state: .configured, descriptor: .hermes, language: .english,
+            hermesPluginEnabled: false, hasReceivedActivity: true
+        ), "Connect to enable the Hermes plugin.")
     }
 
     func testVendorSetupNeverOpensCodexAuthorizationForOtherAgents() throws {
@@ -114,9 +138,9 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
             let awaiting = LocalAgentRowPresentation.statusLine(state: .configured, descriptor: .hermes, language: language)
             let received = LocalAgentRowPresentation.statusLine(state: .connected, descriptor: .hermes, language: language)
             XCTAssertNotEqual(awaiting, received)
-            XCTAssertEqual(received, language == .english ? "Preview · activity received" : "预览版 · 已收到活动")
+            XCTAssertEqual(received, language == .english ? "Activity received" : "已收到活动")
             XCTAssertEqual(awaiting, language == .english
-                           ? "Plugin ready · activation needed" : "插件已准备 · 需要启用")
+                           ? "Connect to enable the Hermes plugin." : "连接时会自动启用 Hermes 插件。")
             for state: LocalAgentHookConnectionState? in [nil, .connected, .disconnected, .updateRequired] {
                 XCTAssertNil(LocalAgentRowPresentation.activationGuidance(for: .hermes, state: state, language: language))
             }
@@ -127,7 +151,7 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
     func testHermesEnabledStateStillRequiresARealReceipt() throws {
         XCTAssertEqual(LocalAgentRowPresentation.statusLine(
             state: .configured, descriptor: .hermes, language: .english, hermesPluginEnabled: true
-        ), "Plugin enabled · waiting for first activity")
+        ), "Waiting for activity")
         for language in [DevIslandLanguage.english, .simplifiedChinese] {
             let ready = try XCTUnwrap(LocalAgentRowPresentation.activationGuidance(
                 for: .hermes, state: .configured, language: language
@@ -145,11 +169,11 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
         let descriptor = try XCTUnwrap(LocalAgentRegistry.descriptor(for: "openclaw"))
         XCTAssertEqual(
             LocalAgentRowPresentation.statusLine(state: .configured, descriptor: descriptor, language: .english),
-            "Preview configured · finish setup in the Agent"
+            "Restart Gateway to finish connecting"
         )
         XCTAssertEqual(
             LocalAgentRowPresentation.statusLine(state: .configured, descriptor: descriptor, language: .simplifiedChinese),
-            "预览版已配置 · 请在 Agent 中完成接入"
+            "重启 Gateway 后完成连接"
         )
         XCTAssertNotEqual(
             LocalAgentRowPresentation.statusLine(state: .configured, descriptor: descriptor, language: .english),
@@ -176,15 +200,16 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
         )
     }
 
-    func testPreviewSetupDoesNotInflateUsableConnectionCount() {
-        let states = Dictionary(uniqueKeysWithValues: LocalAgentRegistry.all.map { ($0.source, LocalAgentHookConnectionState.connected) })
+    func testConfigurationCountIncludesPreviewWithoutClaimingStableSupport() {
+        let descriptors = LocalAgentRegistry.all
+        let states = Dictionary(uniqueKeysWithValues: descriptors.map { ($0.source, LocalAgentHookConnectionState.connected) })
         XCTAssertEqual(LocalAgentRowPresentation.summary(
-            descriptors: LocalAgentRegistry.all, states: states, language: .english
-        ), "3 set up")
-        let groups = LocalAgentRowPresentation.grouped(LocalAgentRegistry.all, states: states)
-        XCTAssertEqual(groups.first?.descriptors.count, 3)
-        XCTAssertEqual(groups.last?.group, .preview)
-        XCTAssertEqual(groups.last?.descriptors.count, 7)
+            descriptors: descriptors, states: states, language: .english
+        ), "10 set up")
+        let groups = LocalAgentRowPresentation.grouped(descriptors, states: states)
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups.first?.descriptors.count, 10)
+        XCTAssertEqual(groups.first?.descriptors.filter { $0.releaseStage == .preview }.count, 7)
     }
 
     func testSnapshotSummaryFoldsConfiguredAndUpdateRequiredIntoAttention() {

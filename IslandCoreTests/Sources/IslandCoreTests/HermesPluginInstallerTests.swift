@@ -21,7 +21,7 @@ final class HermesPluginInstallerTests: XCTestCase {
     }
 
     func testConnectPreparesThreeFilesWithoutCreatingConsentOrConfig() throws {
-        try installer.install(configURL: config)
+        XCTAssertTrue(try installer.install(configURL: config).runtimeFilesChanged)
         XCTAssertTrue(installer.isInstalled(configURL: config))
         XCTAssertTrue(installer.hasManagedEntries(configURL: config))
         XCTAssertFalse(HermesPluginInstaller.isEnabled(configURL: config))
@@ -37,9 +37,9 @@ final class HermesPluginInstallerTests: XCTestCase {
     func testNoOpPreparationPreservesLiveRuntimeMarkerIdentityAndUserBytes() throws {
         let original = "# keep\nmodel: 'user-model'\nplugins:\n  enabled: [another-plugin]\n  disabled: []\n"
         try write(original)
-        try installer.install(configURL: config)
+        XCTAssertTrue(try installer.install(configURL: config).runtimeFilesChanged)
         let identities = try HermesNativePlugin.fileNames.map { try inode(file($0)) }
-        try installer.install(configURL: config)
+        XCTAssertFalse(try installer.install(configURL: config).runtimeFilesChanged)
         XCTAssertEqual(try HermesNativePlugin.fileNames.map { try inode(file($0)) }, identities)
         XCTAssertEqual(try String(contentsOf: config, encoding: .utf8), original)
     }
@@ -48,8 +48,19 @@ final class HermesPluginInstallerTests: XCTestCase {
         try installer.install(configURL: config)
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file("__init__.py").path)
         XCTAssertFalse(installer.isInstalled(configURL: config))
-        try installer.install(configURL: config)
+        XCTAssertTrue(try installer.install(configURL: config).runtimeFilesChanged)
         XCTAssertTrue(installer.isInstalled(configURL: config))
+    }
+
+    func testConfigOnlyLegacyMigrationPreservesNativeRuntime() throws {
+        try installer.install(configURL: config)
+        try write("plugins:\n  enabled: [dev-island]\n")
+        let identities = try HermesNativePlugin.fileNames.map { try inode(file($0)) }
+        try installLegacy()
+
+        XCTAssertFalse(try installer.install(configURL: config).runtimeFilesChanged)
+        XCTAssertEqual(try HermesNativePlugin.fileNames.map { try inode(file($0)) }, identities)
+        XCTAssertTrue(HermesPluginInstaller.isEnabled(configURL: config))
     }
 
     func testVendorEnabledAndDisabledListsControlActivationOnlyAfterExactFiles() throws {

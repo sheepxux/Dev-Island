@@ -70,6 +70,7 @@ struct OnboardingConnectionOperationState: Equatable {
 struct OnboardingConnectionMutationOutcome: Equatable, Sendable {
     let snapshot: LocalAgentHookHealthSnapshot
     let failedSources: Set<String>
+    let pendingAuthorizationSources: Set<String>
 }
 
 enum OnboardingConnectionWorker {
@@ -119,7 +120,10 @@ enum OnboardingConnectionWorker {
 
         return OnboardingConnectionMutationOutcome(
             snapshot: snapshot,
-            failedSources: failedSources
+            failedSources: failedSources,
+            pendingAuthorizationSources: Set(targetSources.filter {
+                $0 == "codex" && !failedSources.contains($0) && states[$0] == .configured
+            })
         )
     }
 }

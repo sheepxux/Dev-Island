@@ -640,3 +640,26 @@
 "Hermes activation did not finish. Check that Hermes is installed and available, then reopen these settings. If the plugin is enabled, start a new Hermes session to verify activity." = "Hermes activation did not finish. Check that Hermes is installed and available, then reopen these settings. If the plugin is enabled, start a new Hermes session to verify activity.";
 "Hermes connection files may have been restored, but its previous plugin has stopped. Quit and reopen Hermes Desktop to resume observation." = "Hermes connection files may have been restored, but its previous plugin has stopped. Quit and reopen Hermes Desktop to resume observation.";
 "Could not update the Hermes connection. Reopen these settings to check its state. If files were restored, quit and reopen Hermes Desktop before verifying activity." = "Could not update the Hermes connection. Reopen these settings to check its state. If files were restored, quit and reopen Hermes Desktop before verifying activity.";
+
+/* Simplified connections */
+"Your Agents" = "Your Agents";
+"Add an Agent" = "Add an Agent";
+"Connect an Agent. Its activity appears here automatically." = "Connect an Agent. Its activity appears here automatically.";
+"Connect Manus cloud" = "Connect Manus cloud";
+"Connection help" = "Connection help";
+"If activity does not appear, quit and reopen Hermes when your current work is finished." = "If activity does not appear, quit and reopen Hermes when your current work is finished.";
+"Preview connection. Some activity and approval behavior is still being verified." = "Preview connection. Some activity and approval behavior is still being verified.";
+"Repair connection" = "Repair connection";
+"Connect and enable" = "Connect and enable";
+"Connect to enable the Hermes plugin." = "Connect to enable the Hermes plugin.";
+"Connection needs an update" = "Connection needs an update";
+"Waiting for activity" = "Waiting for activity";
+"Activity received" = "Activity received";
+"Restart Gateway to finish connecting" = "Restart Gateway to finish connecting";
+
+/* Quick setup */
+"Connect the tools you use. Activity is checked automatically. You can skip this and add tools later in Settings." = "Connect the tools you use. Activity is checked automatically. You can skip this and add tools later in Settings.";
+"Notifications and startup (optional)" = "Notifications and startup (optional)";
+"Local listener unavailable" = "Local listener unavailable";
+"Explore the island" = "Explore the island";
+"Quick setup" = "Quick setup";

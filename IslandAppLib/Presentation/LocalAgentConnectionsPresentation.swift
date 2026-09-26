@@ -16,6 +16,14 @@ enum LocalAgentMaintenanceOutcome: Equatable, Sendable {
     case failed
 }
 
+/// Owned by the connections surface so regrouping a row cannot dismiss an
+/// activation failure or lose a restart hint during a connection transaction.
+struct LocalAgentConnectionFeedback: Equatable {
+    var error: String?
+    var hermesMayNeedRestart = false
+    var showsGatewayRestartReminder = false
+}
+
 struct LocalAgentConnectionsOperationState: Equatable {
     private(set) var activeOperationID: UUID?
     private(set) var activeMutation: LocalAgentConnectionsMutation?

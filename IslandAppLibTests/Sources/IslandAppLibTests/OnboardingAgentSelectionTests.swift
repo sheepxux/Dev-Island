@@ -130,6 +130,26 @@ final class OnboardingAgentSelectionTests: XCTestCase {
             ["cursor", "gemini-cli", "missing"]
         )
         XCTAssertEqual(outcome.snapshot, snapshot)
+        XCTAssertEqual(outcome.pendingAuthorizationSources, ["codex"])
+    }
+
+    func testAuthorizationFollowsOnlyTheSuccessfulSelectedCodexConnection() {
+        let snapshot = hookSnapshot([("codex", .configured), ("claude-code", .connected)])
+        let otherAgent = OnboardingConnectionWorker.classifyMutation(
+            targetSources: ["claude-code"], writeFailedSources: [], snapshot: snapshot
+        )
+        XCTAssertTrue(otherAgent.pendingAuthorizationSources.isEmpty)
+
+        let failedCodex = OnboardingConnectionWorker.classifyMutation(
+            targetSources: ["codex"], writeFailedSources: ["codex"], snapshot: snapshot
+        )
+        XCTAssertTrue(failedCodex.pendingAuthorizationSources.isEmpty)
+
+        let authorizedCodex = OnboardingConnectionWorker.classifyMutation(
+            targetSources: ["codex"], writeFailedSources: [],
+            snapshot: hookSnapshot([("codex", .connected)])
+        )
+        XCTAssertTrue(authorizedCodex.pendingAuthorizationSources.isEmpty)
     }
 
     private func hookSnapshot(

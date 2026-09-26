@@ -8,14 +8,12 @@ enum LocalAgentConnectionGroup: Hashable, CaseIterable {
     case needsAttention
     case connected
     case notConnected
-    case preview
 
     func title(language: DevIslandLanguage) -> String {
         switch self {
-        case .connected:      return L10n.string("Setup complete", language: language)
+        case .connected:      return L10n.string("Your Agents", language: language)
         case .needsAttention: return L10n.string("Needs action", language: language)
-        case .notConnected:   return L10n.string("Not connected", language: language)
-        case .preview:        return L10n.string("Preview connectors", language: language)
+        case .notConnected:   return L10n.string("Add an Agent", language: language)
         }
     }
 }
@@ -27,6 +25,7 @@ enum LocalAgentRowAction: Equatable {
     case authorize
     case update
     case connect
+    case activate
 }
 
 enum LocalAgentRowPresentation {
@@ -44,11 +43,15 @@ enum LocalAgentRowPresentation {
 
     static func action(
         for state: LocalAgentHookConnectionState?,
-        descriptor: LocalAgentDescriptor
+        descriptor: LocalAgentDescriptor,
+        hermesPluginEnabled: Bool? = nil
     ) -> LocalAgentRowAction {
         switch state {
         case .connected?:      return .expand
-        case .configured?:     return descriptor.source == "codex" ? .authorize : .expand
+        case .configured?:
+            if descriptor.source == "codex" { return .authorize }
+            if descriptor.source == "hermes", hermesPluginEnabled == false { return .activate }
+            return .expand
         case .updateRequired?: return .update
         case .disconnected?, nil: return .connect
         }
@@ -60,21 +63,13 @@ enum LocalAgentRowPresentation {
         _ descriptors: [LocalAgentDescriptor],
         states: [String: LocalAgentHookConnectionState]
     ) -> [(group: LocalAgentConnectionGroup?, descriptors: [LocalAgentDescriptor])] {
-        let stable = descriptors.filter { $0.releaseStage == .stable }
-        let preview = descriptors.filter { $0.releaseStage == .preview }
-        var groups: [(group: LocalAgentConnectionGroup?, descriptors: [LocalAgentDescriptor])] = []
-        if stable.allSatisfy({ states[$0.source] != nil }) {
-            groups = LocalAgentConnectionGroup.allCases.filter { $0 != .preview }.compactMap { group in
-                let members = stable.filter { self.group(for: states[$0.source]) == group }
-                return members.isEmpty ? nil : (group, members)
-            }
-        } else if !stable.isEmpty {
-            groups.append((nil, stable))
+        guard descriptors.allSatisfy({ states[$0.source] != nil }) else {
+            return descriptors.isEmpty ? [] : [(nil, descriptors)]
         }
-        if !preview.isEmpty {
-            groups.append((.preview, preview))
+        return LocalAgentConnectionGroup.allCases.compactMap { group in
+            let members = descriptors.filter { self.group(for: states[$0.source]) == group }
+            return members.isEmpty ? nil : (group, members)
         }
-        return groups
     }
 
     /// One human sentence per state. Vendor mechanics (Hooks, trust hashes)
@@ -83,73 +78,35 @@ enum LocalAgentRowPresentation {
         state: LocalAgentHookConnectionState?,
         descriptor: LocalAgentDescriptor,
         language: DevIslandLanguage,
-        hermesPluginEnabled: Bool? = nil
+        hermesPluginEnabled: Bool? = nil,
+        hasReceivedActivity: Bool = false
     ) -> String {
-        if descriptor.releaseStage == .preview, state != nil {
-            let key: String
-            switch state {
-            case .disconnected?: key = "Preview · connect to receive task activity"
-            case .configured?:
-                if descriptor.source == "hermes" {
-                    key = hermesPluginEnabled == true
-                        ? "Plugin enabled · waiting for first activity"
-                        : "Plugin ready · activation needed"
-                } else {
-                    key = "Preview configured · finish setup in the Agent"
-                }
-            case .updateRequired?: key = "Preview setup needs an update"
-            case .connected?:
-                key = descriptor.source == "hermes" || descriptor.source == "openclaw"
-                    ? "Preview · activity received"
-                    : "Preview configured · real CLI verification pending"
-            case nil: key = "Checking…"
-            }
-            return L10n.string(key, language: language)
-        }
+        let key: String
         switch state {
         case nil:
-            return L10n.string("Checking…", language: language)
+            key = "Checking…"
         case .disconnected?:
-            return L10n.string(
-                "Connect to receive task activity",
-                language: language
-            )
+            key = descriptor.source == "hermes"
+                ? "Connect to enable the Hermes plugin."
+                : "Connect to receive task activity"
         case .updateRequired?:
-            return L10n.string(
-                "Update this connection to keep receiving activity.",
-                language: language
-            )
+            key = "Connection needs an update"
         case .configured?:
-            return L10n.string(
-                "Approval access needs authorization",
-                language: language
-            )
+            switch descriptor.source {
+            case "hermes":
+                key = hermesPluginEnabled == true
+                    ? "Waiting for activity"
+                    : "Connect to enable the Hermes plugin."
+            case "openclaw":
+                key = "Restart Gateway to finish connecting"
+            default:
+                key = "Approval access needs authorization"
+            }
         case .connected?:
-            let capabilities = descriptor.capabilities
-            if descriptor.source == "codex" {
-                return L10n.string("Approval access authorized", language: language)
-            }
-            if capabilities.permissionRequests == .bidirectional
-                || capabilities.questionRequests == .bidirectional
-                || capabilities.planReviews == .bidirectional {
-                return L10n.string(
-                    "Task and approval access configured",
-                    language: language
-                )
-            }
-            if capabilities.permissionRequests == .observeOnly
-                || capabilities.questionRequests == .observeOnly
-                || capabilities.planReviews == .observeOnly {
-                return L10n.string(
-                    "Attention monitoring configured · respond in the Agent",
-                    language: language
-                )
-            }
-            return L10n.string(
-                "Task monitoring configured",
-                language: language
-            )
+            key = hasReceivedActivity || descriptor.source == "hermes" || descriptor.source == "openclaw"
+                ? "Activity received" : "Waiting for activity"
         }
+        return L10n.string(key, language: language)
     }
 
     static func activationGuidance(
@@ -205,15 +162,16 @@ enum LocalAgentRowPresentation {
         states: [String: LocalAgentHookConnectionState],
         language: DevIslandLanguage
     ) -> String {
-        let stable = descriptors.filter { $0.releaseStage == .stable }
-        guard stable.allSatisfy({ states[$0.source] != nil }) else {
+        guard descriptors.allSatisfy({ states[$0.source] != nil }) else {
             return L10n.string("Checking local Agents…", language: language)
         }
-        let stableStates = stable.compactMap { states[$0.source] }
+        // These are configuration counts, not a claim of stable support.
+        // Preview remains visible on each row, including configured Agents.
+        let allStates = descriptors.compactMap { states[$0.source] }
         return summary(
-            connected: stableStates.filter { $0 == .connected }.count,
-            needsAttention: stableStates.filter { $0 == .configured || $0 == .updateRequired }.count,
-            notConnected: stableStates.filter { $0 == .disconnected }.count,
+            connected: allStates.filter { $0 == .connected }.count,
+            needsAttention: allStates.filter { $0 == .configured || $0 == .updateRequired }.count,
+            notConnected: allStates.filter { $0 == .disconnected }.count,
             language: language
         )
     }

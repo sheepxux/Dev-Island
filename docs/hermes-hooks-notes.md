@@ -21,37 +21,52 @@ interface and its own transport, ownership and removal implementation.
 
 ## Installation, activation and removal
 
-1. **Connect / Update** prepares `plugin.yaml`, `__init__.py` and
+1. One explicit **Connect and enable** or **Repair connection** action prepares
+   `plugin.yaml`, `__init__.py` and
    `.dev-island-active` in `~/.hermes/plugins/dev-island/`. These components are
    generated from the App; there is no extra app, launcher or dependency download
-   for the plugin. This action does not enable it.
-2. **Activate Hermes plugin** is an explicit Settings action. It invokes the
-   installed official CLI with fixed arguments
+   for the observer itself. After successful preparation, the same operation
+   invokes the installed official CLI; a failed file transaction never starts
+   activation. An already-prepared, disabled plugin offers the same direct
+   **Connect and enable** action without requiring another preparation step.
+2. Activation uses the fixed arguments
    `--profile default plugins enable dev-island`, closed stdin, bounded output
    and a ten-second child-process deadline. The environment and working directory
    are fixed to the default profile; no shell or inherited profile/project
    overrides are used. Standard `~/.hermes/hermes-agent` CLI layouts are supported;
-   custom installations and named profiles are not yet supported.
+   custom installations and named profiles are not yet supported. The user does
+   not need to open a terminal. Enablement persists for later Hermes launches;
+   it is not a step to repeat for every session.
 3. Hermes owns its plugin-manager transaction and may prepare its dependency
    environment, including downloads. This is separate from the observer's
    loopback-only event transport. The current official command can notify a live
    Desktop or Gateway to load the plugin immediately. Dev Island never answers
-   additional capability consent prompts. A timeout can occur after configuration
-   changes; Settings re-reads the state instead of assuming rollback.
-4. **Plugin ready**, **Plugin enabled / waiting**, and **Activity received** are
-   separate. Only exact managed files, vendor enablement and an authenticated
+   additional capability consent prompts and never restarts an Agent. A timeout
+   can occur after configuration changes; Settings re-reads the state and reports
+   incomplete activation even if the enabled setting was saved. A command exit
+   status is not proof of a successful live reload.
+4. Preparation, enablement and **Activity received** remain separate evidence.
+   The UI automatically waits for activity after setup; it does not submit a test
+   prompt, create a vendor session or manufacture a receipt. Only exact managed
+   files, vendor enablement and an authenticated
    decoded event received by this App promote the connection to Connected.
    `plugins.disabled` overrides enabled; a stale receipt cannot override revoke.
-   Start a new session to verify activity; older Desktop sessions may require a
-   full quit/reopen. Safe mode and vendor policy can still prevent loading.
+   Old receipts are cleared before the explicit operation; new receipts arriving
+   during enable are retained even if the command times out. File-transaction
+   failure clears that attempt's evidence because rollback may have revoked an
+   older worker. Use Hermes normally to verify activity; safe mode and vendor
+   policy can still prevent loading.
 5. **Disconnect / Disconnect All** prepares configuration and owned-file removal
    together. The runtime marker is removed first, stopping subsequent queued sends
    from loaded callbacks. Source/marker replacement never revives an old worker.
    Already sent requests may still arrive; restarting Hermes fully unloads code.
    A failed removal can restore file bytes without reviving the old worker; its
    receipt is cleared and Settings asks for a Desktop restart. The same restart
-   fallback applies when an already-enabled plugin is updated, since official
-   enable may be a no-op for an already-enabled ID.
+   fallback applies when source or marker replacement changes an already-enabled
+   plugin, since official enable is a no-op for an already-enabled ID. A no-op
+   repair or config-only legacy migration does not request a restart. If activity
+   does not return, the user can reopen Hermes after their current work finishes;
+   receipt of new activity hides the reminder.
    Only owned files and exact `dev-island` config references are removed; unrelated
    plugins, config and shell consent records remain intact.
 
@@ -64,8 +79,12 @@ remains a compatibility artifact, not the native transport.
 Native files use `0600`, new directories `0700`; unsafe links, partial foreign
 ownership, ambiguous config and concurrent edits fail closed. Yams remains pinned
 to 6.2.2 for full validation and source-range edits preserving unrelated bytes.
-The native activation button checks the current plugin before invoking the CLI,
+The connection operation checks the current plugin before invoking the CLI,
 whose discovery is separately checked for conflicting plugin identities.
+
+This connection-flow change does not extend the live acceptance evidence below.
+Those dated records retain their original preparation and activation steps;
+full native lifecycle and update/reload verification remain Preview gates.
 
 ## Observed events and privacy
 

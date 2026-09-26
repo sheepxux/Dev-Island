@@ -2,6 +2,15 @@ import XCTest
 @testable import IslandAppLib
 
 final class OnboardingLayoutTests: XCTestCase {
+    func testConnectionIsTheOnlySetupStepAndCanFinishWithoutLiveActivity() {
+        XCTAssertEqual(OnboardingView.Step.allCases, [.connect])
+        XCTAssertEqual(WelcomeTutorialCanvas.Step.allCases.compactMap(\.setupStep), [.connect])
+        XCTAssertEqual(WelcomeTutorialCanvas.Step.allCases.last, .connect)
+        XCTAssertFalse(WelcomeTutorialCanvas.Step.connect.showsExample)
+        XCTAssertEqual(WelcomeTutorialCanvas.initialStep, .connect)
+        XCTAssertEqual(WelcomeTutorialCanvas.tutorialStepCount, 4)
+    }
+
     /// Every step lays out on one central axis: the column plus the chrome
     /// margins must fit the fixed window, and the island specimen opens wider
     /// than it rests without ever leaving the column.

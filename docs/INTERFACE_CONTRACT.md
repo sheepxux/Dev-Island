@@ -83,6 +83,36 @@
   已恢复任务不会被其他会话的 Hook 快照删除；真实完成 Hook 接管其最终状态。
   关闭时取消并等待探测退出，测试与快照实例不启动探测；每个来源仍受 128 会话上限约束。
 
+### Hermes 桌面本机验收（2026-09-26）
+
+- 在默认 profile 的两个独立 synthetic QA 会话中，实际观察到首次完成、第二轮
+  Running → Completed，以及原生 Stop 后的 completed/Interrupted。两会话同时 Running
+  时正常退出岛，再从 T7 启动同一构建，GUI 恢复两张固定 Hermes Agent 名称的 Running
+  卡片；停止 QA A 后 QA B 继续 Running，随后正常完成。
+- 现有 Smart 审批策略将两次执行同一个 T7 自建固定输出脚本的请求自然升级为人工确认。
+  原生 Deny 与 Run once 均出现岛内 Waiting/需要审批，作出决定后恢复 Running 并
+  Completed。Deny 保持脚本 `0600` 未执行；Run once 仅成功输出固定标记。未修改审批
+  策略或原生 Hook 同意，配置与同意文件指纹不变。这不是 smart 自动裁决抑制的真机验收，
+  也不能把拒绝工具后的正常完成算作 failed turn；岛仍不提供审批应答或停止控制。
+- 仅对白名单中的两个自建 QA 身份调用精确原生 `session.close`，均返回 `closed: true`；
+  GUI 卡片数 4 → 3 → 2，移除 QA 卡片并保留会话历史。厂商关闭流程先发 interrupted
+  `on_session_end` 再 finalize，因此保留的 QA 行最终均为 completed/Interrupted；不声称
+  保持关闭前的 Completed 阶段。证据位于 T7
+  `CodexFiles/DevIsland-Optimization/qa/hermes-native-live-20260926/`，详见
+  `docs/hermes-hooks-notes.md`。
+- 另一次正常退出岛后，前后确认 7824 无监听，新建 QA C 的纯文本回合仍正常返回固定
+  回复。最终重启岛时，精确 SQLite 查询无 QA C 行，GUI 仅保留两个原有 Codex 卡片，
+  Idle 不被误恢复为 Running。随后精确原生关闭 QA C 返回 `closed: true`，保留历史，
+  GUI 仍为两卡；三个 QA 均已关闭。`listener-off.json` 只证明连接被拒绝时 fail-open，
+  不代替黑洞超时验收；这次最终重启与前述双会话运行恢复是两次独立检查。
+- Desktop GUI 显示 `v0.21.5+2291 (+1)`；此记录不证明运行进程加载了磁盘 vendor HEAD，
+  既有源码 pin 不变。原生大于 1 MiB 的历史载荷过滤、真实 failed turn、黑洞超时
+  fail-open、断开配置后重启 Hermes，以及 CLI/TUI/gateway 真机验收仍待完成。
+  已安装 helper 与运行 App 内 helper 的 SHA 一致，额外合成 stdin 检查将 2,097,465 bytes
+  过滤为 184 bytes，仅含事件/会话/目录；prompt/history 标记未保留，exit 0。此检查不发
+  HTTP，不是原生 Desktop 长历史验收；未向模型提交大历史。Preview 与现有 release gate
+  不变；本轮仅补验收证据，不改变生产 API、契约版本或宣称整体 release-ready。
+
 ### Hook 协议与安装
 
 - 注册表增加 `hermes`（Hermes Agent `0.21.5`，commit
@@ -118,8 +148,9 @@
   发出事件，更新或移除后必须重启 Gateway 才实际生效；到达证据不代替真实会话验收。
 - 隔离 fixtures 覆盖 Hermes 配置、载荷与命令 argv，以及 OpenClaw 配置、原生插件
   的 Node 执行与 loopback。2026-09-25 已在本机完成 Hermes 六项原生同意，并实际观察到
-  岛重启后恢复桌面运行卡片；这不代替完整生命周期、过滤后的长历史或原生 Allow/Deny
-  验收。同日 OpenClaw schema-1 的官方安全重启确认 PID 变更、RPC 健康及有效 handler；
+  岛重启后恢复桌面运行卡片；该历史证据范围仅限上述观察，后续验收见本节
+  2026-09-26 Hermes 桌面本机验收。同日 OpenClaw schema-1 的官方安全重启确认 PID 变更、
+  RPC 健康及有效 handler；
   `deliver: false` QA 运行到达后，原生 `sessions.reset` 移除了 QA 卡片。`chat.send` 的
   `/stop` 未发 stop Hook；另一个普通 main-key 卡片在 Gateway 全部活动计数为零时仍在，
   暴露了旧协议的背景分类与无投递终态缺陷。上述历史证据不作为 schema-2 验收，不记录

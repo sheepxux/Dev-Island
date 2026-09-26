@@ -2,10 +2,12 @@
 
 Reviewed 2026-09-25 against NousResearch/hermes-agent **0.21.5**, commit
 [`749220ef0007f8d87bd1531f1c24b0fe93816385`](https://github.com/NousResearch/hermes-agent/tree/749220ef0007f8d87bd1531f1c24b0fe93816385).
-This remains a source-backed Preview integration. On 2026-09-25, a real
-Hermes Desktop running task was observed again after Dev Island restarted.
-That bounded observation does not establish full lifecycle or native-approval
-acceptance.
+This remains a Preview integration. Bounded local Desktop acceptance on
+2026-09-26 verified repeated turns, native Stop, concurrent recovery after an
+island restart, native Deny and Run once, stopped-listener fail-open, and removal
+after native session close.
+The exact evidence and remaining checks are listed below; this does not establish
+full lifecycle or release readiness.
 
 ## Primary sources
 
@@ -110,8 +112,8 @@ restart Desktop so a newly constructed agent registers the hooks. Installed
 0.21.5 source at `ee5ee84a345204a3b1d6ef6ba1ab747e602867b9` additionally confirms
 Desktop registration in `tui_gateway/server.py` and
 non-TTY rejection in `agent/shell_hooks.py`. All six native consents were
-completed in the local verification environment, and Desktop recovery was
-observed on 2026-09-25; broader real lifecycle acceptance remains pending.
+completed in the local verification environment. Desktop recovery was observed
+on 2026-09-25; the additional bounded 2026-09-26 acceptance is recorded below.
 Safe mode, declined consent and an already-running process can prevent events
 from firing even when the config is present.
 
@@ -188,10 +190,57 @@ upstream MIT notice. SHA-256:
 A test installs, diagnoses, and uninstalls against all 122,075 original bytes
 and requires exact restoration. The fixture does not enter the app bundle.
 
-The 2026-09-25 local Desktop check established running-card recovery after an
-island restart, with all six native Hook consents already present. Before
-stable support, a disposable signed-in default-profile Hermes 0.21.5
-environment must still verify a second turn, native Allow and Deny,
-interrupted and failed turns, session exit, stopped-listener fail-open,
-filtered long-history payload behavior and restart after disconnect. These
-remaining real-agent checks are not replaced by fixture or argv tests.
+The 2026-09-26 local check used two independent synthetic QA conversations for
+lifecycle checks and a third for stopped-listener behavior, all in the default
+profile. Hermes Desktop displayed `v0.21.5+2291 (+1)`. This is the
+observed UI version, not an assertion that the vendor checkout's current HEAD
+was loaded by the running process; the reviewed source pin above is unchanged.
+All six native Hook consents were already present.
+
+| Real Desktop check | Observed result |
+| --- | --- |
+| First and second user turns | Fixed synthetic reply, then a second Running → Completed transition |
+| Native Stop | Running → completed with `Interrupted` phase |
+| Two concurrent conversations and island restart | Normal island exit and launch of the same T7 build restored both Running cards with fixed Hermes Agent labels |
+| Independent termination | Stopping QA A left QA B Running; QA B later completed normally |
+| Native Deny and Run once | Each request showed native human confirmation and island Waiting/approval attention, then resumed Running and Completed after its decision |
+| Native session close | Exact QA-only `session.close` returned `closed: true` for QA A and B; GUI card counts fell 4 → 3 → 2, preserving stored history |
+| Stopped-listener fail-open and idle recovery exclusion | With port 7824 confirmed unbound before and after its turn, new QA C completed its fixed reply; after the island restarted, QA C had no task row and no live card |
+
+Native close emits an interrupted `on_session_end` before `on_session_finalize`.
+The retained QA A/B rows therefore ended as completed/Interrupted before their live
+cards were removed; history preservation does not mean preserving the earlier
+Completed phase.
+
+The two approval requests used the same newly created T7 QA script that prints
+a fixed marker. The existing Smart policy naturally escalated these requests to human
+confirmation; no policy was changed. Deny left its script at `0600`; Run once
+executed only the fixed-marker script successfully. These are human-decision
+checks, not acceptance of smart automatic-decision suppression. A denied tool
+followed by a normally completed turn is not a failed-turn test. Decisions and
+Stop remained in Hermes, not in Dev Island. Configuration and native-consent
+fingerprints were unchanged. Pure-text QA turns requested no tools or external
+delivery; the approval probes performed only the described local script action.
+
+Sanitized evidence is in T7
+`CodexFiles/DevIsland-Optimization/qa/hermes-native-live-20260926/`.
+The stopped-listener check (`listener-off.json`) covers connection refusal,
+not a blackhole timeout. After the final island restart, only the two original
+Codex cards remained: idle QA C was not restored as Running. QA C was then closed
+by exact native `session.close` (`closed: true`), preserving history and leaving
+the two-card GUI unchanged. All three QA sessions were closed.
+
+An additional synthetic stdin check of the installed helper, whose SHA matched
+the running app's bundled helper, reduced 2,097,465 bytes to 184 bytes containing
+only event/session/cwd fields, excluding the prompt/history sentinels (exit 0;
+`installed-large-payload.json`). It made no HTTP request and is not a native
+Desktop long-history test.
+
+Before stable support, real failed turns, blackhole-timeout fail-open, filtering
+of a native history payload above 1 MiB, disconnect followed by a Hermes restart,
+and CLI/TUI/gateway acceptance remain pending. Large-payload evidence comprises
+fixtures, source review and the synthetic installed-helper check above. Seeding
+a large conversation then closing it does not exercise the history-bearing
+`pre_llm_call`, and submitting it cannot guarantee avoiding model or compaction
+calls. No such large history was submitted in this live check. Preview status
+and existing release gates remain unchanged.

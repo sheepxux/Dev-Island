@@ -5,6 +5,20 @@
 
 ---
 
+## Codex 官方安装布局兼容（2026-09-26）
+
+- 自动发现同时支持官方应用中的 `Contents/Resources/codex` 与新版 ChatGPT 的
+  `Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`，仅使用固定应用目录。
+  父应用、嵌套 CLI bundle 和实际可执行文件分别核验 OpenAI 签名及精确身份；拒绝路径
+  中的符号链接、非普通可执行文件、PATH shim 和错误签名，不因父应用已签名而信任替换的子程序。
+- 明确授权的版本白名单为 `0.153.4`、`0.158.0-alpha.2`，readiness 复用同一白名单；
+  邻近 alpha、stable 或未来版本仍走手动审阅，不自动扩大支持范围。
+- `0.158.0-alpha.2` 的官方 schema 与独立 HOME/CODEX_HOME 协议实验确认了原有
+  `hooks/list`、`config/read`、`config/batchWrite` 边界：只 upsert 目标 `trusted_hash`、
+  保留无关条目、拒绝旧 `expectedVersion`，并经新进程读取相同 key/hash/command 的信任。
+  实验禁用网络，未创建 thread/turn，未写用户配置。真实 Allow/Deny 与系统无障碍
+  发布证据仍待更新，不能以本次兼容实验或旧版本收据替代。
+
 ## 一次连接与快速设置（2026-09-26）
 
 - 首次启动为一页 Quick setup：连接、活动状态和开始按钮在同一页；可跳过连接，通知与

@@ -98,6 +98,10 @@ every exact definition is enabled and `trusted` or `managed`. Unsupported or
 unavailable verification stays **Configured**, with manual Codex `/hooks`
 review in the CLI as a fallback. Read-only checks never grant trust, start a
 thread, use a PATH shim, send data over the network, or retain the App Server response.
+Official standalone and ChatGPT-embedded Codex installations are detected
+automatically. In-app authorization supports the reviewed CLI versions 0.153.4
+and 0.158.0-alpha.2; both the application and its CLI must pass OpenAI signature
+checks. This protocol compatibility does not replace real approval acceptance.
 The loopback listener verifies that it owns the local port, retries bind
 failures, and surfaces an explicit recovery control instead of failing
 silently.
@@ -351,6 +355,9 @@ Dev Island 在本机调用 OpenAI 签名的 Codex App Server，只有每个精�
 状态为 `trusted` 或 `managed`，才显示**已连接**。版本不支持或无法验证时仍显示
 **已配置**，可回退到 Codex CLI 的 `/hooks` 手动审阅。只读检查不会授予信任、创建线程、
 执行 PATH 中的同名程序、联网，也不会保留 App Server 原始响应。
+官方独立版与 ChatGPT 内置的 Codex 会自动识别。App 内授权支持已审阅的 CLI
+0.153.4 和 0.158.0-alpha.2；应用与内置 CLI 都必须通过 OpenAI 签名验证。
+协议兼容验证不替代真实审批验收。
 受管终端 Hook 只在活跃会话期间保留有限的宿主与 tmux 跳回提示；点击任务会优先激活
 真正发出事件的终端，并可在不调用 shell、不申请辅助功能权限的前提下选择原 tmux
 window 与 pane。本机 tmux 命令具有严格的输出、截止时间和进程组边界，也不会继承 HOME。

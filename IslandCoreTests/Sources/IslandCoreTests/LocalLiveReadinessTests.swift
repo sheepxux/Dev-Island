@@ -30,11 +30,44 @@ final class LocalLiveReadinessTests: XCTestCase {
         )
         XCTAssertEqual(
             LocalCLIVersionProbe.compatibilityState(
-                output: Data("codex-cli 0.153.4\n".utf8),
+                output: Data("codex-cli 0.158.0-alpha.2\n".utf8),
                 expectedVersion: LocalLiveReadinessProbe.verifiedCodexVersion
             ),
             .verified
         )
+    }
+
+    func testCodexReadinessAndAuthorizationShareOnlyReviewedVersions() {
+        let versions = LocalLiveReadinessProbe.verifiedCodexVersions
+        XCTAssertEqual(versions, CodexHookAuthorization.supportedCLIVersions)
+        XCTAssertEqual(versions, ["0.153.4", "0.158.0-alpha.2"])
+        for version in versions {
+            XCTAssertEqual(LocalCLIVersionProbe.codexCompatibilityState(
+                output: Data("codex-cli \(version)\n".utf8)
+            ), .verified)
+        }
+        for version in ["0.158.0-alpha.1", "0.158.0-alpha.3", "0.158.0", "0.159.0"] {
+            XCTAssertEqual(LocalCLIVersionProbe.codexCompatibilityState(
+                output: Data("codex-cli \(version)\n".utf8)
+            ), .reviewRequired)
+        }
+        for banner in ["codex-cli 0.158.0-alpha.2+hotfix", "unverified codex-cli 0.158.0-alpha.2",
+                       "codex-cli 0.158.0-alpha.2\n0.159.0", "0.158.0-alpha.2"] {
+            let output = Data(banner.utf8)
+            XCTAssertFalse(CodexHookAuthorization.supportsCLIVersionOutput(output))
+            XCTAssertEqual(LocalCLIVersionProbe.codexCompatibilityState(output: output), .reviewRequired)
+        }
+        XCTAssertEqual(LocalCLIVersionProbe.codexCompatibilityState(
+            output: Data(repeating: 0x31, count: LocalCLIVersionProbe.outputLimitBytes + 1)
+        ), .checkFailed)
+    }
+
+    func testCodexProcessProbeUsesTheExactBannerClassifier() throws {
+        for (banner, expected) in [("codex-cli 0.158.0-alpha.2", LocalAgentCLIReadinessState.verified),
+                                   ("codex-cli 0.158.0-alpha.2+hotfix", .reviewRequired)] {
+            let executable = try makeExecutable("#!/bin/sh\nprintf '%s\\n' '\(banner)'\n")
+            XCTAssertEqual(LocalCLIVersionProbe.probeCodex(executableURL: executable, timeout: 5), expected)
+        }
     }
 
     func testVersionDriftAndMalformedOutputRequireReview() {

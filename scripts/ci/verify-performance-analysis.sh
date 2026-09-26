@@ -361,12 +361,15 @@ for regression in \
     || fail "Support diagnostics responsiveness regression missing: $regression"
 done
 
+# Welcome's final read-back now carries live receipts for untouched Agents and
+# drops receipts for the definitions just written. Keep requiring that fresh
+# inspection; install success alone must not imply a verified connection.
 for invariant in \
   'guard activeMutationID == nil else \{ return nil \}' \
   'activeRefreshID = nil' \
   'guard activeRefreshID == id else \{ return false \}' \
   'guard activeMutationID == id else \{ return false \}' \
-  'snapshot: inspect\(\)' \
+  'snapshot: inspect\(hookEventSources: hookEventSources\.subtracting\(descriptors\.map\(\\\.source\)\)\)' \
   'case \.connected\?, \.configured\?: return false'; do
   rg -q "$invariant" "$ONBOARDING_CONNECTION" \
     || fail "Welcome connection operation invariant missing: $invariant"
@@ -380,7 +383,8 @@ for regression in \
   'testConnectionRefreshIsLatestWins' \
   'testMutationSupersedesRefreshAndOwnsAllWorkingSources' \
   'testDepartedWelcomeRejectsLateMutationResult' \
-  'testMutationClassificationRequiresFinalReadBack'; do
+  'testMutationClassificationRequiresFinalReadBack' \
+  'testAuthorizationFollowsOnlyTheSuccessfulSelectedCodexConnection'; do
   rg -q "$regression" "$ONBOARDING_CONNECTION_TESTS" \
     || fail "Welcome connection operation regression missing: $regression"
 done

@@ -34,6 +34,9 @@ public enum CodexHookAuthorizationError: Error, Equatable, Sendable {
 /// This service never grants consent itself: authorize requires a previously
 /// displayed review and must only be called from the user's explicit action.
 public struct CodexHookAuthorization: Sendable {
+    /// Reviewed against each signed vendor build. Unknown versions keep the
+    /// manual review path; a newer version is never assumed compatible.
+    static let supportedCLIVersions: Set<String> = ["0.153.4", "0.158.0-alpha.2"]
     typealias Transport = @Sendable (_ method: String, _ params: Data) throws -> Data
     private let transport: Transport
     private let hooksPath: String
@@ -129,10 +132,21 @@ public struct CodexHookAuthorization: Sendable {
 
     private func requireSupportedVersion() throws {
         let version = try transport("--version", Data())
-        guard String(data: version, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) == "codex-cli 0.153.4" else {
+        guard Self.supportsCLIVersionOutput(version) else {
             throw CodexHookAuthorizationError.unsupportedVersion
         }
+    }
+
+    /// Readiness and authorization must accept the same complete banner,
+    /// not a version-looking substring from an unknown or modified build.
+    static func supportsCLIVersionOutput(_ data: Data) -> Bool {
+        guard data.count <= 4 * 1_024,
+              let output = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            Self.supportedCLIVersions.contains(where: { output == "codex-cli \($0)" }) else {
+            return false
+        }
+        return true
     }
 
     private func readEntries() throws -> [CodexHookAuthorizationReview.Entry] {

@@ -298,6 +298,7 @@ STATUS_MENU_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/StatusMenuPresent
 DOCK_VISIBILITY="IslandAppLib/Coordinator/DockVisibilityCoordinator.swift"
 DOCK_VISIBILITY_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/DockVisibilityCoordinatorTests.swift"
 CODEX_TRUST_PROBE="IslandCore/Sources/IslandCore/Connectors/Codex/CodexHookTrustProbe.swift"
+CODEX_EXECUTABLE_DISCOVERY="IslandCore/Sources/IslandCore/Connectors/Codex/CodexExecutableDiscovery.swift"
 CODEX_TRUST_TESTS="IslandCoreTests/Sources/IslandCoreTests/CodexHookTrustProbeTests.swift"
 CODEX_TRUST_STABILITY_FIXTURE="scripts/ci/verify-codex-hook-trust-process-stability.sh"
 BOUNDED_STDIO_CHILD_PROCESS="IslandCore/Sources/IslandCore/Internal/BoundedStdioChildProcess.swift"
@@ -4030,6 +4031,7 @@ fi
 
 for file in \
   "$CODEX_TRUST_PROBE" \
+  "$CODEX_EXECUTABLE_DISCOVERY" \
   "$CODEX_TRUST_TESTS" \
   "$CODEX_TRUST_STABILITY_FIXTURE" \
   "$BOUNDED_STDIO_CHILD_PROCESS" \
@@ -4040,9 +4042,7 @@ done
 test -x "$CODEX_TRUST_STABILITY_FIXTURE" \
   || fail "Codex Hook trust process stability fixture must be executable"
 for invariant in \
-  'codexBundleIdentifier = "com\.openai\.codex"' \
-  'openAITeamIdentifier = "2DC432GLL2"' \
-  'SecStaticCodeCheckValidity' \
+  'CodexExecutableDiscovery\.verifiedExecutable\(\)' \
   'BoundedStdioChildProcess\.requestResponse' \
   'arguments: \["app-server", "--stdio"\]' \
   'currentDirectoryURL: cwd' \
@@ -4060,6 +4060,34 @@ for invariant in \
   rg -q "$invariant" "$CODEX_TRUST_PROBE" \
     || fail "Codex Hook trust invariant missing: $invariant"
 done
+# Both official layouts must validate the enclosing app and the executable.
+# The nested CLI also has its own bundle identity; a signed parent alone is
+# never permission to execute a replaced child or a linked PATH shim.
+for invariant in \
+  'applicationIdentifier = "com.openai.codex"' \
+  'cliBundleIdentifier = "com.openai.codex.cli"' \
+  'cliSigningIdentifier = "codex"' \
+  'openAITeamIdentifier = "2DC432GLL2"' \
+  'Contents/Resources/codex-cli/CodexCLI.app' \
+  'signatureVerifier(application, applicationIdentifier)' \
+  'signatureVerifier(legacy, cliSigningIdentifier)' \
+  'signatureVerifier(cliBundle, cliSigningIdentifier)' \
+  'signatureVerifier(nested, cliSigningIdentifier)' \
+  'hasNoSymbolicLinks(executable)' \
+  'fileType(at: executable) == S_IFREG' \
+  'type != S_IFLNK' \
+  'SecStaticCodeCheckValidity'; do
+  rg -Fq "$invariant" "$CODEX_EXECUTABLE_DISCOVERY" \
+    || fail "Codex executable discovery boundary missing: $invariant"
+done
+for regression in \
+  'testBothOfficialApplicationNamesSupportLegacyAndNestedLayouts' \
+  'testValidParentCannotAuthorizeReplacedChildBundleOrExecutable' \
+  'testEveryCandidatePathComponentAndBothMetadataFilesRejectSymbolicLinks' \
+  'testProductionVerifierRejectsUnsignedFixtureApplications'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/CodexExecutableDiscoveryTests.swift \
+    || fail "Codex executable discovery regression missing: $regression"
+done
 for invariant in \
   'POSIX_SPAWN_SETPGROUP' \
   'F_DUPFD_CLOEXEC' \
@@ -4076,14 +4104,14 @@ for invariant in \
   rg -q "$invariant" "$BOUNDED_STDIO_CHILD_PROCESS" \
     || fail "Codex stdio process boundary invariant missing: $invariant"
 done
-if rg -n 'Process\(\)|Thread\s*\{|DispatchSemaphore' "$CODEX_TRUST_PROBE"; then
+if rg -n 'Process\(\)|Thread\s*\{|DispatchSemaphore' "$CODEX_TRUST_PROBE" "$CODEX_EXECUTABLE_DISCOVERY"; then
   fail "Codex trust verification must not depend on Process, helper threads, or run-loop callbacks"
 fi
 if rg -n '/usr/local|/opt/homebrew|which codex|executableURL = URL\(fileURLWithPath:.*codex' \
-  "$CODEX_TRUST_PROBE"; then
+  "$CODEX_TRUST_PROBE" "$CODEX_EXECUTABLE_DISCOVERY"; then
   fail "Codex trust verification must not execute PATH or package-manager shims"
 fi
-if rg -n 'IslandLogger|Logger\(|os_log|NSLog|print\(' "$CODEX_TRUST_PROBE"; then
+if rg -n 'IslandLogger|Logger\(|os_log|NSLog|print\(' "$CODEX_TRUST_PROBE" "$CODEX_EXECUTABLE_DISCOVERY"; then
   fail "Codex trust verification must never log App Server output"
 fi
 for regression in \
@@ -4174,13 +4202,28 @@ fi
 for invariant in \
   'outputLimit: CodexHookTrustProbe.responseLimitBytes, timeout: 3' \
   '"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"' \
-  '== "codex-cli 0.153.4"' \
+  'supportedCLIVersions: Set<String> = ["0.153.4", "0.158.0-alpha.2"]' \
+  'Self.supportedCLIVersions.contains(where: { output == "codex-cli \($0)" })' \
   'guard Self.monitorsInstalledHome else { throw CodexHookAuthorizationError.unsupportedHome }'; do
   rg -Fq "$invariant" "$CODEX_AUTHORIZATION" \
     || fail "Codex authorization process boundary missing: $invariant"
 done
-rg -Fq 'verifiedCodexVersion = "0.153.4"' IslandCore/Sources/IslandCore/Connectors/Framework/LocalLiveReadiness.swift \
-  || fail "Readiness and authorization must pin the same Codex CLI version"
+rg -Fq 'verifiedCodexVersions = CodexHookAuthorization.supportedCLIVersions' "$LOCAL_LIVE_READINESS" \
+  || fail "Readiness and authorization must share the exact Codex CLI allowlist"
+rg -Fq 'LocalCLIVersionProbe.probeCodex(' "$LOCAL_LIVE_READINESS" \
+  || fail "Codex readiness must use the exact vendor banner classifier"
+rg -Fq 'CodexHookAuthorization.supportsCLIVersionOutput(output)' "$LOCAL_LIVE_READINESS" \
+  || fail "Codex readiness must use the same reviewed banner as authorization"
+rg -Fq 'guard Self.supportsCLIVersionOutput(version)' "$CODEX_AUTHORIZATION" \
+  || fail "Codex authorization must use the shared exact banner classifier"
+for regression in \
+  'testReviewedEmbeddedCLIUsesTheSameExactDefinitionAndWriteGuards' \
+  'testNearbyAlphaStableAndMalformedVersionsStayUnsupported'; do
+  rg -Fq "$regression" "$CODEX_AUTHORIZATION_TESTS" \
+    || fail "Codex reviewed version regression missing: $regression"
+done
+rg -Fq 'testCodexReadinessAndAuthorizationShareOnlyReviewedVersions' "$LOCAL_LIVE_READINESS_TESTS" \
+  || fail "Readiness and authorization version parity regression missing"
 # Passive markers never reach a surface unlocalized.
 for invariant in \
   'CodexSessionMonitoringPresentation.displayPhase(for: task) ?? task.title'; do
@@ -4302,7 +4345,7 @@ for file in \
 done
 for invariant in \
   'verifiedClaudeCodeVersion = "2\.1\.197"' \
-  'verifiedCodexVersion = "0\.153\.4"' \
+  'verifiedCodexVersion = "0\.158\.0-alpha\.2"' \
   'case checkFailed = "check-failed"' \
   'outputLimitBytes = 4 \* 1_024' \
   'defaultTimeout: TimeInterval = 2' \

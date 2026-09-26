@@ -206,3 +206,31 @@ and a preparation-only preflight now live under:
 Actual new-task permissions, a human decision, current transport output and screenshots
 remain unverified. A new user-owned task in Ask for approval mode is required; the current
 never/full-access task cannot supply this evidence. Original receipts remain unchanged.
+
+## ChatGPT embedded CLI compatibility (2026-09-26)
+
+The installed official ChatGPT app now embeds CLI `0.158.0-alpha.2` at
+`Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`. The old discovery
+only checked `Contents/Resources/codex`, so it could not verify the existing
+installation. Both layouts now require the OpenAI-signed parent and executable;
+the nested layout additionally checks the CLI bundle identity and signature.
+Symbolic-link paths and non-regular executables are rejected.
+
+In-app authorization explicitly supports `0.153.4` and `0.158.0-alpha.2`.
+Readiness and authorization share the complete version-banner classifier,
+so unreviewed suffixes and prefixes cannot be accepted by only one path.
+The official new CLI passed a five-hook protocol experiment with separate
+HOME/CODEX_HOME, network denied and no real configuration writes: exact metadata,
+timeout defaults, targeted trust upsert, unchanged unrelated entries, stale
+version rejection and fresh-process trusted readback all matched the contract.
+
+The 84 focused core/UI tests and 12-test discovery subset passed. The production
+read-only CLI detects the real installed Codex version and listening Island,
+but reports `hook=configured activation=review-required`; this is not live
+authorization or approval acceptance. Configuration fingerprints stayed equal.
+The old 0.3.0 receipts still fail the 0.4.0 release gate. The live evidence parser
+also pins `source=vscode` to CLI 0.153.4 and needs a separately reviewed format
+compatibility update before using a new client task as accepted evidence.
+
+Artifacts: `CodexFiles/DevIsland-Optimization/qa/simple-connections-20260926/followup-release-checks/`
+on T7 Shield. No receipt, transcript, or user trust was rewritten.

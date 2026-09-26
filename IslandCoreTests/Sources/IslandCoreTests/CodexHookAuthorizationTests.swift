@@ -96,6 +96,40 @@ final class CodexHookAuthorizationTests: XCTestCase {
         XCTAssertTrue(foreignConfig.writes.isEmpty)
     }
 
+    func testReviewedEmbeddedCLIUsesTheSameExactDefinitionAndWriteGuards() throws {
+        let fixture = Fixture()
+        fixture.version = "codex-cli 0.158.0-alpha.2"
+        let review = try fixture.service.review()
+        XCTAssertEqual(review.entries.count, LocalAgentDescriptor.codex.hookEvents.count)
+        XCTAssertTrue(fixture.writes.isEmpty)
+        try fixture.service.authorize(review)
+        XCTAssertEqual(fixture.writes.count, 1)
+        XCTAssertTrue(try fixture.service.review().isAlreadyAuthorized)
+
+        let changed = Fixture()
+        changed.version = fixture.version
+        let changedReview = try changed.service.review()
+        changed.hooks[0]["currentHash"] = "sha256:" + String(repeating: "b", count: 64)
+        XCTAssertThrowsError(try changed.service.authorize(changedReview))
+        XCTAssertTrue(changed.writes.isEmpty)
+    }
+
+    func testNearbyAlphaStableAndMalformedVersionsStayUnsupported() throws {
+        for version in ["0.158.0-alpha.1", "0.158.0-alpha.3", "0.158.0", "0.159.0"] {
+            let fixture = Fixture()
+            fixture.version = "codex-cli \(version)"
+            XCTAssertThrowsError(try fixture.service.review()) { error in
+                XCTAssertEqual(error as? CodexHookAuthorizationError, .unsupportedVersion)
+            }
+            XCTAssertEqual(fixture.hookReads, 0)
+            XCTAssertTrue(fixture.writes.isEmpty)
+        }
+        let malformed = Fixture()
+        malformed.version = "unverified codex-cli 0.158.0-alpha.2"
+        XCTAssertThrowsError(try malformed.service.review())
+        XCTAssertTrue(malformed.writes.isEmpty)
+    }
+
     func testWriteAcknowledgementWithoutTrustedReadbackDoesNotClaimSuccess() throws {
         let fixture = Fixture()
         fixture.applyWrites = false

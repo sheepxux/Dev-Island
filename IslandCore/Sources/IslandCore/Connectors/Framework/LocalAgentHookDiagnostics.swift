@@ -76,8 +76,8 @@ public enum LocalAgentHookDiagnostics {
     /// conservatively `configured`.
     ///
     /// `hookEventSources` are the sources that already delivered a Hook
-    /// event to this process. Hermes' first receipt proves its Hook transport
-    /// is active, without attesting that all six commands have consent. Desktop
+    /// event to this process. Hermes also requires its owned native plugin to
+    /// remain enabled; a receipt cannot override a later vendor-side revoke. Desktop
     /// recovery and historical tasks are not Hook receipts. OpenClaw registers
     /// its handler only when the
     /// Gateway starts and offers no read-only surface that says which
@@ -123,8 +123,10 @@ public enum LocalAgentHookDiagnostics {
                 case .none:
                     state = .connected
                 case .reviewInAgent:
-                    state = verifiedActivatedSources.contains(descriptor.source)
-                        || observedSources.contains(descriptor.source)
+                    let activationAllowed = descriptor.source != "hermes"
+                        || HermesPluginInstaller.isEnabled(configURL: configURL)
+                    state = activationAllowed && (verifiedActivatedSources.contains(descriptor.source)
+                        || observedSources.contains(descriptor.source))
                         ? .connected
                         : .configured
                 }

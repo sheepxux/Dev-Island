@@ -76,7 +76,7 @@ menu-bar item keeps the same controls within reach.
 | **GitHub Copilot CLI — Preview** | Lifecycle + permission/input attention; actions stay in Copilot CLI | Privacy-minimal personal Hook (`127.0.0.1`); implementation and loopback verified, real CLI acceptance pending |
 | **Kimi Code CLI — Preview** | Lifecycle + approval attention; approval stays in Kimi Code | Privacy-minimal passive loopback Hook with lossless TOML maintenance; pinned `0.38.0` default engine, real CLI acceptance pending |
 | **OpenCode — Preview** | Lifecycle + permission attention; approval stays in OpenCode | Dependency-free global plugin posts a privacy-minimal allowlist to `127.0.0.1`; pinned `1.18.23`, real CLI acceptance pending |
-| **Hermes Agent — Preview** | Lifecycle + approval attention; approval stays in Hermes | Bundled helper filters passive Hooks before loopback; reviewed `0.21.5`, bounded Desktop checks passed; CLI acceptance and failure compatibility remain open |
+| **Hermes Agent — Preview** | Lifecycle + approval attention; approval stays in Hermes | Bundled native plugin, explicit in-app activation; native Desktop acceptance and vendor failure compatibility remain open |
 | **OpenClaw — Preview** | Native user-run start, completion and cancellation; no island approvals | Metadata observer sends allowlisted fields to `127.0.0.1`; reviewed `2026.6.6`, explicit conversation-access consent and Gateway restart required; bounded live checks passed |
 | **Cursor** | Lifecycle observation | Loopback only (`127.0.0.1`) |
 
@@ -113,18 +113,19 @@ and OpenClaw remain explicitly labeled Preview until real signed-in sessions pas
 acceptance checklists. No Preview connector is counted as stable support based
 on simulation alone. OpenCode's mutable permission decision hook is
 deliberately unused; Preview approval remains in OpenCode.
-Hermes configures only the default `~/.hermes/config.yaml` profile. Run
-`hermes --profile default --cli` in an interactive terminal and review the six
-first-use Hook requests. Hermes Desktop cannot display these terminal prompts;
-after approval, create a new Desktop session or restart Desktop.
-`hermes hooks list` only inspects configuration. Dev Island never grants consent
-on your behalf. Exact configuration plus an authenticated, decoded Hook received
-by the app changes **Configured** to **Connected**; it proves activity, not
-approval of all six Hooks or complete lifecycle coverage. Some vendor failure
-paths omit the end event and can leave a card Running. A candidate vendor patch
-was verified only in an isolated test environment and is not distributed with
-Dev Island; no QA launcher is required. See the
-[Hermes Preview contract](docs/hermes-hooks-notes.md).
+Hermes prepares a bundled native plugin for the default `~/.hermes` profile.
+Choose **Activate Hermes plugin** in Settings to run the official
+`hermes --profile default plugins enable dev-island` command. This can load the
+plugin into a running Desktop or Gateway; no separate app or six shell-Hook
+prompts are required. Start a new session to verify activity, and reopen Hermes
+Desktop if an older session does not report. Plugin preparation, enablement and
+received activity are distinct states. Only the owned, enabled plugin plus an
+authenticated event received by this app proves **Connected**.
+Some vendor failure paths omit the end event and can leave a card Running.
+The native-plugin migration does not fix that upstream issue. A candidate vendor
+patch was tested separately and is not distributed with Dev Island. Historical
+Desktop acceptance used shell Hooks; native-plugin Desktop acceptance remains
+a separate Preview gate. See the [Hermes Preview contract](docs/hermes-hooks-notes.md).
 
 OpenClaw uses a native observer for user-run lifecycle events, including
 completion without message delivery. Setup requires explicit conversation-access
@@ -202,9 +203,9 @@ appears only while a conventional window such as Welcome or Settings is open.
 - The OpenCode Preview plugin forwards only schema version, event category,
   session ID, cwd and an allowlisted status. It excludes prompts, titles,
   messages, tool arguments, permission metadata and raw errors.
-- Hermes' bundled helper removes prompts, history, commands and raw errors
-  before loopback transmission; only allowlisted identity and lifecycle fields
-  are sent. Invalid, oversized or timed-out input produces no request.
+- Hermes' bundled plugin copies only allowlisted identity and lifecycle fields
+  before loopback transmission; it never serializes prompts, history, commands
+  or raw errors. Its queue and network deadline are bounded.
   OpenClaw reads and sends only lifecycle metadata after explicit host
   conversation-access consent; its session key can contain a provider or
   conversation identifier. Neither integration returns approvals.
@@ -320,7 +321,7 @@ Dev Island 把这些会话集中到 MacBook 顶部的一块小界面中。任务
 | **GitHub Copilot CLI — 预览** | 生命周期 + 权限/输入提醒；操作仍回 Copilot CLI 完成 | 隐私最小化的个人 Hook（`127.0.0.1`）；实现与回环链路已验证，真实 CLI 验收待完成 |
 | **Kimi Code CLI — 预览** | 生命周期 + 权限等待提醒；审批仍回 Kimi Code 完成 | 隐私最小化的被动本机 Hook + 无损 TOML 维护；固定 `0.38.0` 默认引擎，真实 CLI 验收待完成 |
 | **OpenCode — 预览** | 生命周期 + 权限注意力；审批仍回 OpenCode 完成 | 无依赖全局插件只向 `127.0.0.1` 发送隐私最小化白名单；固定 `1.18.23`，真实 CLI 验收待完成 |
-| **Hermes Agent — 预览** | 生命周期 + 审批提醒；审批仍回 Hermes 完成 | 内置组件在本机 Hook 发送前过滤数据；审阅版本 `0.21.5`，有限桌面验收已通过，CLI 验收与失败路径兼容性仍待完成 |
+| **Hermes Agent — 预览** | 生命周期 + 审批提醒；审批仍回 Hermes 完成 | 内置原生插件，App 内明确启用；新插件桌面验收与厂商失败路径兼容性仍待完成 |
 | **OpenClaw — 预览** | 原生用户任务开始、完成与取消；不提供岛内审批 | 元数据观察器仅向 `127.0.0.1` 发送白名单字段；审阅版本 `2026.6.6`，需要明确授予对话访问权限并重启 Gateway，有限真实会话验收已通过 |
 | **Cursor** | 生命周期观察 | 仅本机回环地址（`127.0.0.1`） |
 
@@ -349,14 +350,13 @@ Gemini CLI、Qwen Code、GitHub Copilot CLI、Kimi Code CLI、OpenCode、Hermes 
 保留“预览”标记，直到真实登录会话通过各自固定版本的完整验收清单；不会因为模拟测试
 通过就提前计入稳定支持。OpenCode 的可变权限决策 Hook 在预览阶段明确不使用，审批仍
 回 OpenCode 完成。
-Hermes 只配置默认的 `~/.hermes/config.yaml` profile；首次需要在终端运行
-`hermes --profile default --cli`，逐项审阅六项 Hook 同意提示。桌面版无法显示这些终端提示，
-授权后需要在桌面版新建会话或重启桌面版。`hermes hooks list` 只查看配置，Dev Island
-不会代为同意。配置精确匹配且 App 收到经过认证、成功解码的 Hook 后，状态从**已配置**
-变为**已连接**；这只证明收到活动，不代表六项 Hook 均已批准或完整生命周期已通过验收。
-部分厂商失败路径缺少结束事件，可能使卡片停留在运行中。候选厂商补丁只在独立测试环境中
-验证，未随 Dev Island 分发，用户无需下载 QA 启动器。详见
-[Hermes 预览契约](docs/hermes-hooks-notes.md)。
+Hermes 接入会为默认 `~/.hermes` 配置准备内置原生插件。在设置中点击**启用 Hermes 插件**，
+App 通过 Hermes 官方命令启用，可能立即加载到正在运行的桌面端或 Gateway；无需另装应用或
+逐项批准六条 shell Hook。随后开启新会话验证活动；旧会话未上报时退出并重开 Hermes 桌面端。
+“组件已准备”“插件已启用”“已收到活动”分别显示；只有插件完整、启用且 App 收到经过认证的
+真实事件，才显示**已连接**。部分厂商失败路径缺少结束事件，原生插件迁移不会修复这一问题。
+候选厂商补丁未随 Dev Island 分发。此前的桌面验收使用 shell Hook，新原生插件的桌面验收仍是
+独立的预览发布门槛。详见 [Hermes 预览契约](docs/hermes-hooks-notes.md)。
 
 OpenClaw 使用原生观察器跟踪用户任务生命周期，包括不投递消息的任务完成。
 接入需要明确授予对话访问权限：OpenClaw 可向插件提供提示词和历史，观察器只读取元数据。

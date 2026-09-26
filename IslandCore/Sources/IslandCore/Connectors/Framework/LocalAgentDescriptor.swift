@@ -169,7 +169,7 @@ public struct LocalAgentDescriptor: Sendable {
         switch hookEntryStyle {
         case .nestedWithEmptyMatcher, .nested, .flatVersioned, .tomlArrayOfTables, .yamlEventLists:
             return true
-        case .standaloneJavaScriptPlugin, .managedHookPack:
+        case .standaloneJavaScriptPlugin, .managedHookPack, .hermesNativePlugin:
             return false
         }
     }
@@ -227,6 +227,8 @@ public enum HookTimeoutUnit: Sendable {
 /// with a genuinely new shape adds a case here plus its rendering in
 /// `LocalHooksInstaller` — the rest of the framework is unaffected.
 public enum HookEntryStyle: Sendable {
+    /// Default-profile Hermes native plugin; preparation does not enable it.
+    case hermesNativePlugin
     /// Claude Code `~/.claude/settings.json` and Gemini CLI
     /// `~/.gemini/settings.json`:
     /// `{"matcher": "", "hooks": [{"type": "command", "command": …}]}`

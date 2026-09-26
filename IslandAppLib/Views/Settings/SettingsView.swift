@@ -1339,6 +1339,7 @@ private struct ConnectedServicesSection: View {
     @State private var managedHookRefreshID = UUID()
     @State private var showDisconnectAllConfirmation = false
     @State private var showsGatewayRestartAfterBulkDisconnect = false
+    @State private var showsHermesRestartAfterBulkFailure = false
     @State private var liveReadinessCheckState: LocalLiveReadinessCheckState
     @State private var connectionStates: [String: LocalAgentHookConnectionState]
     @State private var connectionSnapshotToken = UUID()
@@ -1454,6 +1455,12 @@ private struct ConnectedServicesSection: View {
                 GatewayRestartReminder()
                     .padding(.horizontal, 14)
             }
+            if showsHermesRestartAfterBulkFailure {
+                Text(L10n.string("Hermes connection files may have been restored, but its previous plugin has stopped. Quit and reopen Hermes Desktop to resume observation.", language: language))
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .padding(.horizontal, 14)
+            }
         }
         .onAppear {
             refreshManagedHookState()
@@ -1466,6 +1473,7 @@ private struct ConnectedServicesSection: View {
         }
         // Manual CLI authorization can happen outside this window.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            installationRefreshToken = UUID()
             refreshConnectionStates()
         }
         .onChange(of: store.localHookServiceStatus) { _, _ in
@@ -1680,6 +1688,9 @@ private struct ConnectedServicesSection: View {
     private func disconnectAllLocalAgents() {
         guard let operationID = connectionsOperation.beginDisconnectAll() else { return }
         let hadOpenClawConnection = connectionStates["openclaw"] != .disconnected
+        let hadHermesConnection = connectionStates["hermes"] != .disconnected
+        showsHermesRestartAfterBulkFailure = false
+        store.resetLocalHookActivationEvidence()
         managedHookRefreshID = UUID()
         isRefreshingManagedHookState = false
         liveReadinessCheckState.invalidate()
@@ -1690,11 +1701,13 @@ private struct ConnectedServicesSection: View {
             ) {
                 LocalAgentMaintenanceWorker.disconnectAll()
             }
+            guard connectionsOperation.completeDisconnectAll(outcome, for: operationID) else { return }
+            // Rollback restores bytes, not the identity of a revoked runtime marker.
+            store.resetLocalHookActivationEvidence()
+            showsHermesRestartAfterBulkFailure = outcome == .failed && hadHermesConnection
             if outcome != .failed {
-                store.resetLocalHookActivationEvidence()
                 showsGatewayRestartAfterBulkDisconnect = hadOpenClawConnection
             }
-            connectionsOperation.completeDisconnectAll(outcome, for: operationID)
         }
     }
 
@@ -2394,13 +2407,24 @@ private struct AgentConnectionRow: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let guidance = LocalAgentRowPresentation.activationGuidance(
-                for: descriptor, state: connectionState, language: language
+                for: descriptor, state: connectionState, language: language,
+                hermesPluginEnabled: configurationState.installationState == .current
             ) {
                 Text(guidance)
                     .font(Typo.callout)
                     .foregroundStyle(Palette.Window.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let command = descriptor.hookActivationRequirement.reviewCommand {
+                if descriptor.source == "hermes" {
+                    if configurationState.installationState == .awaitingActivation {
+                        Button {
+                            apply(.activateHermes)
+                        } label: {
+                            Text(L10n.string("Activate Hermes plugin", language: language))
+                        }
+                        .buttonStyle(.window(.primary))
+                        .disabled(connectionsOperation.isMutating || configurationState.isBusy)
+                    }
+                } else if let command = descriptor.hookActivationRequirement.reviewCommand {
                     HStack(alignment: .top, spacing: 12) {
                         Text(command)
                             .font(Typo.mono)
@@ -2546,7 +2570,8 @@ private struct AgentConnectionRow: View {
         return LocalAgentRowPresentation.statusLine(
             state: connectionState,
             descriptor: descriptor,
-            language: language
+            language: language,
+            hermesPluginEnabled: configurationState.installationState == .current
         )
     }
 
@@ -2564,6 +2589,11 @@ private struct AgentConnectionRow: View {
         }
         lastError = nil
         showsGatewayRestartReminder = false
+        if descriptor.source == "hermes" {
+            // The official enable command may deliver its first callback before
+            // returning. Clear old receipts before dispatch, preserving new ones.
+            store.resetLocalHookActivationEvidence(for: descriptor.source)
+        }
         perform(
             operation,
             operationID: operationID,
@@ -2610,10 +2640,6 @@ private struct AgentConnectionRow: View {
                 showsOpenClawAccessApproval = true
                 return
             }
-            if outcome.succeeded {
-                store.resetLocalHookActivationEvidence(for: descriptor.source)
-                showsGatewayRestartReminder = descriptor.source == "openclaw" && operation == .disable
-            }
             let surfaceAccepted = connectionsOperation.completeAgentMutation(
                 surfaceOperationID
             )
@@ -2621,7 +2647,19 @@ private struct AgentConnectionRow: View {
                 outcome.installationState,
                 for: operationID
             )
+            if surfaceAccepted, descriptor.source == "hermes", operation != .activateHermes {
+                // Failed file transactions may already have revoked a loaded
+                // observer, even if rollback restored identical config bytes.
+                // This store invariant survives a row disappearing mid-operation.
+                store.resetLocalHookActivationEvidence(for: descriptor.source)
+            }
             guard surfaceAccepted, rowAccepted else { return }
+            if outcome.succeeded {
+                if descriptor.source != "hermes" {
+                    store.resetLocalHookActivationEvidence(for: descriptor.source)
+                }
+                showsGatewayRestartReminder = descriptor.source == "openclaw" && operation == .disable
+            }
 
             if outcome.succeeded, operation != .disable,
                descriptor.source == "hermes" || descriptor.source == "openclaw", !isExpanded {
@@ -2631,7 +2669,11 @@ private struct AgentConnectionRow: View {
             lastError = outcome.succeeded
                 ? nil
                 : L10n.string(
-                    outcome.nativePluginPolicyBlocked
+                    outcome.hermesActivationFailed
+                        ? "Hermes activation did not finish. Check that Hermes is installed and available, then reopen these settings. If the plugin is enabled, start a new Hermes session to verify activity."
+                        : descriptor.source == "hermes"
+                        ? "Could not update the Hermes connection. Reopen these settings to check its state. If files were restored, quit and reopen Hermes Desktop before verifying activity."
+                        : outcome.nativePluginPolicyBlocked
                         ? "OpenClaw’s plugin policy blocks this connection. Review its plugin settings before trying again."
                         : "Could not update this agent’s configuration.",
                     language: language

@@ -142,6 +142,28 @@ final class LocalAgentInstallationPresentationTests: XCTestCase {
         XCTAssertEqual(LocalAgentConfigurationOperation.disable.progressLocalizationKey, "Disabling…")
     }
 
+    func testNativeActivationIsExplicitAndCannotAcquireAnOpenClawGrant() {
+        var state = LocalAgentInstallationOperationState(installationState: .awaitingActivation)
+        let activation = state.beginMutation(.activateHermes)!
+        XCTAssertNil(state.beginMutation(.enable))
+        XCTAssertFalse(state.requestConversationAccessApproval(for: activation))
+        XCTAssertEqual(LocalAgentConfigurationOperation.activateHermes.expectedState, .current)
+        XCTAssertEqual(LocalAgentConfigurationOperation.activateHermes.progressLocalizationKey, "Activating plugin…")
+        XCTAssertTrue(state.accept(.current, for: activation))
+        XCTAssertFalse(state.isBusy)
+        XCTAssertEqual(state.installationState, .current)
+    }
+
+    func testCancelledNativeActivationCannotOverwriteFreshInspection() {
+        var state = LocalAgentInstallationOperationState(installationState: .awaitingActivation)
+        let activation = state.beginMutation(.activateHermes)!
+        state.invalidate()
+        let inspection = state.beginRefresh()!
+        XCTAssertFalse(state.accept(.current, for: activation))
+        XCTAssertTrue(state.accept(.awaitingActivation, for: inspection))
+        XCTAssertEqual(state.installationState, .awaitingActivation)
+    }
+
     @MainActor
     func testConfigurationExecutorLeavesTheMainThread() async {
         XCTAssertTrue(Thread.isMainThread)

@@ -12,8 +12,8 @@ import Foundation
 ///         --route /hooks/<source> --event <Event> --port 7824 || true
 ///
 /// The launcher (`LocalHookLauncher`, rendered by `launcherScript`) forwards
-/// the JSON payload an agent pipes on stdin to `LocalHookServer`, filtering
-/// Hermes to categorical fields before transport. Lifecycle
+/// the JSON payload an agent pipes on stdin to `LocalHookServer`. Hermes now
+/// uses a native observer; its retired shell route is always neutral. Lifecycle
 /// hooks are fire-and-forget (`-m 2`, output discarded). Verified action hooks
 /// remain synchronous long enough for a decision and preserve the server's
 /// stdout JSON for the agent.
@@ -93,6 +93,9 @@ public struct LocalHooksInstaller: Sendable {
     /// Installed = every event we need carries our command.
     public func isInstalled(configURL: URL? = nil) -> Bool {
         let url = configURL ?? descriptor.configURL
+        if case .hermesNativePlugin = descriptor.hookEntryStyle {
+            return HermesPluginInstaller.isInstalled(configURL: url)
+        }
         if case .standaloneJavaScriptPlugin = descriptor.hookEntryStyle {
             return StandalonePluginFileEditor.isInstalled(
                 at: url,
@@ -168,6 +171,9 @@ public struct LocalHooksInstaller: Sendable {
     /// never declares "all disconnected" while a managed Hook remains.
     public func hasManagedEntries(configURL: URL? = nil) -> Bool {
         let url = configURL ?? descriptor.configURL
+        if case .hermesNativePlugin = descriptor.hookEntryStyle {
+            return HermesPluginInstaller.hasManagedEntries(configURL: url)
+        }
         if case .standaloneJavaScriptPlugin = descriptor.hookEntryStyle {
             return StandalonePluginFileEditor.containsManagedEntries(
                 at: url,
@@ -207,12 +213,13 @@ public struct LocalHooksInstaller: Sendable {
         allowOpenClawConversationAccess: Bool = false
     ) throws {
         if configURL == nil {
-            if descriptor.source == "hermes" {
-                try HermesHookPayloadHelper.ensureInstalled()
-            }
             try LocalHookLauncher.ensureInstalled()
         }
         let url = configURL ?? descriptor.configURL
+        if case .hermesNativePlugin = descriptor.hookEntryStyle {
+            try HermesPluginInstaller.install(configURL: url, port: port)
+            return
+        }
         if case .standaloneJavaScriptPlugin = descriptor.hookEntryStyle {
             try StandalonePluginFileEditor.install(
                 at: url,
@@ -263,6 +270,12 @@ public struct LocalHooksInstaller: Sendable {
 
     public func uninstall(configURL: URL? = nil) throws {
         let url = configURL ?? descriptor.configURL
+        if case .hermesNativePlugin = descriptor.hookEntryStyle {
+            try LocalAgentHookMaintenance.removeAllManagedHooks(
+                descriptors: [descriptor], configURLsBySource: [descriptor.source: url]
+            )
+            return
+        }
         if case .standaloneJavaScriptPlugin = descriptor.hookEntryStyle {
             try StandalonePluginFileEditor.uninstall(
                 at: url,
@@ -291,6 +304,10 @@ public struct LocalHooksInstaller: Sendable {
         from data: Data,
         at url: URL
     ) throws -> PreparedHookUninstall {
+        if case .hermesNativePlugin = descriptor.hookEntryStyle {
+            return try HermesPluginInstaller.preparedConfigurationRemoval(from: data, at: url)
+                .map(PreparedHookUninstall.replace) ?? .unchanged
+        }
         if case .standaloneJavaScriptPlugin = descriptor.hookEntryStyle {
             return try StandalonePluginFileEditor.shouldRemoveManagedFile(
                 from: data,
@@ -360,6 +377,8 @@ public struct LocalHooksInstaller: Sendable {
             preconditionFailure("TOML Hooks are rendered by TomlHookConfigEditor")
         case .yamlEventLists:
             preconditionFailure("YAML Hooks are rendered by YamlHookConfigEditor")
+        case .hermesNativePlugin:
+            preconditionFailure("Hermes native plugins have no command Hook group")
         case .standaloneJavaScriptPlugin:
             preconditionFailure("Standalone plugins are rendered by their descriptor")
         case .managedHookPack:
@@ -646,8 +665,8 @@ extension LocalHooksInstaller {
         return """
         #!/bin/sh
         # Dev Island local Hook launcher. Managed by Dev Island; do not edit.
-        # Filters Hermes stdin before forwarding; other Agent payloads retain
-        # their existing transport. Fail-open:
+        # Native Hermes replaces its retired shell route; other Agent payloads
+        # retain their existing transport. Fail-open:
         # a stopped or missing Dev Island never fails the Agent's turn.
         ROUTE=""; EVENT=""; PORT=""
         while [ $# -gt 0 ]; do
@@ -672,13 +691,11 @@ extension LocalHooksInstaller {
             /usr/bin/curl --noproxy 127.0.0.1 -sf -m "$1" -X POST "http://127.0.0.1:${PORT}${ROUTE}" \(commonHeaders)--data-binary @-
           fi
         }
+        # The native observer replaces Hermes shell Hooks. Old vendor
+        # processes can retain callbacks after YAML migration or disconnect;
+        # permanently neutralize their fixed launcher route without stdin I/O.
         if [ "$ROUTE" = /hooks/hermes ]; then
-          HELPER=\(HermesHookPayloadHelper.shellPath)
-          [ -f "$HELPER" ] && [ ! -L "$HELPER" ] && [ -x "$HELPER" ] || exit 0
-          [ "$(/usr/bin/stat -f '%u:%Lp:%l' "$HELPER" 2>/dev/null)" = "$(/usr/bin/id -u):700:1" ] || exit 0
-          FILTERED=$("$HELPER" --hermes-event "$EVENT" 2>/dev/null) || exit 0
-          [ -n "$FILTERED" ] || exit 0
-          printf '%s' "$FILTERED" | send \(launcherPassiveTimeoutSeconds) >/dev/null 2>&1 || true
+          exit 0
         elif [ "$MODE" = action ]; then
           send \(launcherActionTimeoutSeconds) 2>/dev/null || true
         else

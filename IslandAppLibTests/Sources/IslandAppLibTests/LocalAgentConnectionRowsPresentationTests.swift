@@ -116,11 +116,28 @@ final class LocalAgentConnectionRowsPresentationTests: XCTestCase {
             XCTAssertNotEqual(awaiting, received)
             XCTAssertEqual(received, language == .english ? "Preview · activity received" : "预览版 · 已收到活动")
             XCTAssertEqual(awaiting, language == .english
-                           ? "Preview configured · waiting for first activity" : "预览版已配置 · 等待首次活动")
+                           ? "Plugin ready · activation needed" : "插件已准备 · 需要启用")
             for state: LocalAgentHookConnectionState? in [nil, .connected, .disconnected, .updateRequired] {
                 XCTAssertNil(LocalAgentRowPresentation.activationGuidance(for: .hermes, state: state, language: language))
             }
             XCTAssertNotNil(LocalAgentRowPresentation.activationGuidance(for: .hermes, state: .configured, language: language))
+        }
+    }
+
+    func testHermesEnabledStateStillRequiresARealReceipt() throws {
+        XCTAssertEqual(LocalAgentRowPresentation.statusLine(
+            state: .configured, descriptor: .hermes, language: .english, hermesPluginEnabled: true
+        ), "Plugin enabled · waiting for first activity")
+        for language in [DevIslandLanguage.english, .simplifiedChinese] {
+            let ready = try XCTUnwrap(LocalAgentRowPresentation.activationGuidance(
+                for: .hermes, state: .configured, language: language
+            ))
+            let enabled = try XCTUnwrap(LocalAgentRowPresentation.activationGuidance(
+                for: .hermes, state: .configured, language: language, hermesPluginEnabled: true
+            ))
+            XCTAssertNotEqual(ready, enabled)
+            XCTAssertFalse(ready.contains("--cli"))
+            XCTAssertTrue(ready.contains(language == .english ? "runs inside Hermes" : "Hermes 进程内运行"))
         }
     }
 

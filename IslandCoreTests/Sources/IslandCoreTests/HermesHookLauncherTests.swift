@@ -43,64 +43,27 @@ final class HermesHookLauncherTests: XCTestCase {
         ])
     }
 
-    func testLargeHistoryIsFilteredBeforeAuthenticatedHTTP() throws {
+    func testRetiredLegacyRouteNeverSendsEvenValidEvents() throws {
         let receiver = try HermesLauncherHTTPReceiver.start()
         defer { receiver.stop() }
-        let sentinel = "PRIVATE-HERMES-LAUNCHER-CONTENT"
-        let original = try JSONSerialization.data(withJSONObject: [
-            "hook_event_name": "pre_llm_call", "session_id": "fixture-hermes-session",
-            "cwd": "/fixture/project", "tool_name": sentinel,
-            "tool_input": ["command": sentinel], "future_field": sentinel,
-            "extra": [
-                "conversation_history": [["content": String(repeating: sentinel, count: 60_000)]],
-                "user_message": sentinel, "command": sentinel, "reasoning": sentinel,
-            ],
-        ])
-        XCTAssertGreaterThan(original.count, 1_048_576)
-
-        let result = try runLauncher(event: "pre_llm_call", port: receiver.port, input: original)
-        assertSilentSuccess(result)
-        let requests = receiver.requests
-        XCTAssertEqual(requests.count, 1)
-        let request = try XCTUnwrap(requests.first)
-        XCTAssertEqual(request.requestLine, "POST /hooks/hermes HTTP/1.1")
-        XCTAssertEqual(request.headers[LocalHooksInstaller.requestHeaderName.lowercased()],
-                       LocalHooksInstaller.requestHeaderValue)
-        XCTAssertEqual(request.headers[LocalHookAuthorization.headerName.lowercased()],
-                       localHookTestAuthorization.headerValue)
-        XCTAssertLessThan(request.body.count, 256, "history must be removed before the HTTP body exists")
-        XCTAssertFalse(String(decoding: request.raw, as: UTF8.self).contains(sentinel))
-        let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: request.body) as? [String: Any])
-        XCTAssertEqual(Set(object.keys), ["hook_event_name", "session_id", "cwd"])
-        XCTAssertEqual(LocalAgentDescriptor.hermes.decodeEvent(request.body),
-                       LocalAgentDescriptor.hermes.decodeEvent(original))
+        for event in LocalAgentDescriptor.hermes.hookEvents {
+            assertSilentSuccess(try runLauncher(event: event, port: receiver.port,
+                input: payload(event: event, extra: ["user_message": "PRIVATE-LEGACY-CONTENT"])))
+        }
+        XCTAssertEqual(receiver.connectionCount, 0)
+        XCTAssertTrue(receiver.requests.isEmpty)
     }
 
-    func testSixEventsAndTerminalAndSmartOutcomesKeepReceiverSemantics() throws {
+    func testLegacyCallbackStaysRetiredWhenNativePluginIsRemoved() throws {
         let receiver = try HermesLauncherHTTPReceiver.start()
         defer { receiver.stop() }
-        let cases: [(String, [String: Any])] = [
-            ("on_session_start", [:]),
-            ("pre_llm_call", [:]),
-            ("pre_approval_request", ["surface": "desktop"]),
-            ("post_approval_response", ["surface": "cli"]),
-            ("on_session_end", ["completed": true, "failed": false, "interrupted": false]),
-            ("on_session_finalize", [:]),
-            ("on_session_end", ["completed": false, "failed": true, "interrupted": false]),
-            ("on_session_end", ["completed": false, "failed": false, "interrupted": true]),
-            ("pre_approval_request", ["surface": "smart"]),
-            ("post_approval_response", ["surface": "smart"]),
-        ]
-        for (index, fixture) in cases.enumerated() {
-            let original = try payload(event: fixture.0, extra: fixture.1)
-            assertSilentSuccess(try runLauncher(event: fixture.0, port: receiver.port, input: original))
-            let requests = receiver.requests
-            XCTAssertEqual(requests.count, index + 1, fixture.0)
-            let request = try XCTUnwrap(requests.last)
-            XCTAssertEqual(LocalAgentDescriptor.hermes.decodeEvent(request.body),
-                           LocalAgentDescriptor.hermes.decodeEvent(original), fixture.0)
-            XCTAssertLessThan(request.body.count, 512)
-        }
+        let config = home.appendingPathComponent(".hermes/config.yaml")
+        try LocalHooksInstaller(.hermes).install(configURL: config)
+        assertSilentSuccess(try runLauncher(event: "pre_llm_call", port: receiver.port, input: payload()))
+        try LocalHooksInstaller(.hermes).uninstall(configURL: config)
+        assertSilentSuccess(try runLauncher(event: "pre_llm_call", port: receiver.port, input: payload()))
+        XCTAssertEqual(receiver.connectionCount, 0)
+        XCTAssertTrue(receiver.requests.isEmpty)
     }
 
     func testMissingNonExecutableAndSymlinkHelpersNeverSendRawInput() throws {
@@ -153,15 +116,14 @@ final class HermesHookLauncherTests: XCTestCase {
         XCTAssertTrue(receiver.requests.isEmpty)
     }
 
-    func testStalledInputFailsOpenAtHelperDeadlineWithoutHTTP() throws {
+    func testRetiredRouteDoesNotWaitForStalledInput() throws {
         let receiver = try HermesLauncherHTTPReceiver.start()
         defer { receiver.stop() }
         let result = try runLauncher(
             event: "pre_llm_call", port: receiver.port, input: Data("{".utf8), closeInput: false
         )
         assertSilentSuccess(result)
-        XCTAssertGreaterThanOrEqual(result.seconds, 1.5)
-        XCTAssertLessThan(result.seconds, 4.5)
+        XCTAssertLessThan(result.seconds, 1.5)
         XCTAssertEqual(receiver.connectionCount, 0)
         XCTAssertTrue(receiver.requests.isEmpty)
     }

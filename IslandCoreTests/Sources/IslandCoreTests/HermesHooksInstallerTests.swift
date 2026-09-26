@@ -3,7 +3,16 @@ import XCTest
 @testable import IslandCore
 
 final class HermesHooksInstallerTests: XCTestCase {
-    private let installer = LocalHooksInstaller(.hermes)
+    // Keep the retired exact YAML contract executable for migration fixtures.
+    private static let legacyDescriptor = LocalAgentDescriptor(
+        source: "hermes", displayName: "Hermes Agent", settingsSubtitle: "Legacy fixture",
+        releaseStage: .preview, hookActivationRequirement: .reviewInAgent(command: "legacy"),
+        configPath: "~/.hermes/config.yaml", hookEvents: LocalAgentDescriptor.hermes.hookEvents,
+        hookEntryStyle: .yamlEventLists, appCandidates: [], usesTerminalFallback: true,
+        hookCommandRenderer: { LocalAgentDescriptor.hermesHookCommand(event: $0, port: $1) },
+        decodeEvent: LocalAgentDescriptor.hermes.decodeEvent
+    )
+    private let installer = LocalHooksInstaller(HermesHooksInstallerTests.legacyDescriptor)
     private var directory: URL!
     private var config: URL { directory.appendingPathComponent("config.yaml") }
 
@@ -34,7 +43,7 @@ final class HermesHooksInstallerTests: XCTestCase {
         XCTAssertFalse(installer.requiresUpdate(configURL: config))
         try installer.install(configURL: config)
         XCTAssertEqual(try read(), first)
-        let health = LocalAgentHookDiagnostics.snapshot(descriptors: [.hermes], configURLsBySource: ["hermes": config])
+        let health = LocalAgentHookDiagnostics.snapshot(descriptors: [Self.legacyDescriptor], configURLsBySource: ["hermes": config])
         XCTAssertEqual(health.agents.first?.state, .configured)
         XCTAssertEqual(health.connectedCount, 0)
         XCTAssertFalse(first.contains("hooks_auto_accept"))
@@ -173,7 +182,7 @@ final class HermesHooksInstallerTests: XCTestCase {
         let claudeBefore = try Data(contentsOf: claude)
         let hermesBefore = try Data(contentsOf: config)
         XCTAssertThrowsError(try LocalAgentHookMaintenance.removeAllManagedHooks(
-            descriptors: [.claudeCode, .hermes],
+            descriptors: [.claudeCode, Self.legacyDescriptor],
             configURLsBySource: ["claude-code": claude, "hermes": config],
             beforeWrite: { _, _, index in if index == 1 { throw Failure.injected } }
         ))
@@ -187,7 +196,7 @@ final class HermesHooksInstallerTests: XCTestCase {
         let before = try Data(contentsOf: claude)
         try write("hooks: [invalid # /hooks/hermes")
         XCTAssertThrowsError(try LocalAgentHookMaintenance.removeAllManagedHooks(
-            descriptors: [.claudeCode, .hermes],
+            descriptors: [.claudeCode, Self.legacyDescriptor],
             configURLsBySource: ["claude-code": claude, "hermes": config]
         ))
         XCTAssertEqual(try Data(contentsOf: claude), before)
@@ -204,7 +213,7 @@ final class HermesHooksInstallerTests: XCTestCase {
         try original.write(to: config)
         try installer.install(configURL: config)
         XCTAssertTrue(installer.isInstalled(configURL: config))
-        let health = LocalAgentHookDiagnostics.snapshot(descriptors: [.hermes], configURLsBySource: ["hermes": config])
+        let health = LocalAgentHookDiagnostics.snapshot(descriptors: [Self.legacyDescriptor], configURLsBySource: ["hermes": config])
         XCTAssertEqual(health.agents.first?.state, .configured)
         try installer.uninstall(configURL: config)
         XCTAssertEqual(try Data(contentsOf: config), original)

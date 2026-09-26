@@ -12,7 +12,7 @@ final class HermesConnectorTests: XCTestCase {
     func testDescriptorIsPreviewObserverWithIndependentVendorConsent() {
         let descriptor = LocalAgentDescriptor.hermes
         XCTAssertEqual(descriptor.releaseStage, .preview)
-        XCTAssertEqual(descriptor.hookActivationRequirement, .reviewInAgent(command: "hermes --profile default --cli"))
+        XCTAssertEqual(descriptor.hookActivationRequirement, .reviewInAgent(command: "hermes --profile default plugins enable dev-island"))
         XCTAssertEqual(descriptor.configPath, "~/.hermes/config.yaml")
         XCTAssertEqual(descriptor.capabilities.permissionRequests, .observeOnly)
         XCTAssertEqual(descriptor.capabilities.questionRequests, .unavailable)

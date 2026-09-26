@@ -1,183 +1,131 @@
-# Hermes Agent shell hooks — Preview contract
+# Hermes Agent native plugin — Preview contract
 
-Reviewed 2026-09-25 against NousResearch/hermes-agent **0.21.5**, commit
-[`749220ef0007f8d87bd1531f1c24b0fe93816385`](https://github.com/NousResearch/hermes-agent/tree/749220ef0007f8d87bd1531f1c24b0fe93816385).
-This remains a Preview integration. Bounded local Desktop acceptance on
-2026-09-26 verified repeated turns, native Stop, concurrent recovery after an
-island restart, native Deny and Run once, stopped-listener fail-open, and removal
-after native session close. Separate isolated native-runtime checks exercised
-large history and reproduced missing terminal Hooks on provider failures. The
-candidate fix subsequently passed bounded failure/recovery checks in a separate
-T7 Desktop instance; the user's daily Hermes installation remains unpatched.
-The exact evidence and remaining checks are listed below; this does not establish
-full lifecycle or release readiness.
+The native plugin API was reviewed on 2026-09-26 against installed Hermes source
+[`8fe53200c7fcb65ef0650d6ede59b28d5cd761e9`](https://github.com/NousResearch/hermes-agent/tree/8fe53200c7fcb65ef0650d6ede59b28d5cd761e9).
+This integration remains Preview. The Desktop receipts preserved below used the
+previous shell-Hook transport. They do not establish native-plugin Desktop
+activation, reload or full lifecycle acceptance.
 
-## Primary sources
+## Primary native-plugin sources
 
-All links are pinned to the reviewed commit:
+- [`hermes_cli/plugins.py`](https://github.com/NousResearch/hermes-agent/blob/8fe53200c7fcb65ef0650d6ede59b28d5cd761e9/hermes_cli/plugins.py): `register(ctx)`, lifecycle hooks and profile managers.
+- [`hermes_cli/plugins_cmd.py`](https://github.com/NousResearch/hermes-agent/blob/8fe53200c7fcb65ef0650d6ede59b28d5cd761e9/hermes_cli/plugins_cmd.py): official enable command and discovery.
+- [`hermes_cli/plugins_activation.py`](https://github.com/NousResearch/hermes-agent/blob/8fe53200c7fcb65ef0650d6ede59b28d5cd761e9/hermes_cli/plugins_activation.py): current backend/Gateway notification.
+- [`agent/conversation_loop.py`](https://github.com/NousResearch/hermes-agent/blob/8fe53200c7fcb65ef0650d6ede59b28d5cd761e9/agent/conversation_loop.py): failed early return which can omit `on_session_end`.
 
-- [`agent/shell_hooks.py`](https://github.com/NousResearch/hermes-agent/blob/749220ef0007f8d87bd1531f1c24b0fe93816385/agent/shell_hooks.py): config parsing, stdin envelope, POSIX command splitting, timeouts, consent, and observer responses.
-- [`website/docs/user-guide/features/hooks.md`](https://github.com/NousResearch/hermes-agent/blob/749220ef0007f8d87bd1531f1c24b0fe93816385/website/docs/user-guide/features/hooks.md): event semantics, shell hooks, independent first-use consent.
-- [`tests/tools/test_approval_hook_session_id.py`](https://github.com/NousResearch/hermes-agent/blob/749220ef0007f8d87bd1531f1c24b0fe93816385/tests/tools/test_approval_hook_session_id.py): approval `session_id` comes from bound observability context and can be absent on legacy paths.
-- [`hermes_cli/hooks.py`](https://github.com/NousResearch/hermes-agent/blob/749220ef0007f8d87bd1531f1c24b0fe93816385/hermes_cli/hooks.py): `hermes hooks list` reports configured command pairs and vendor allowlist state.
-- [`pyproject.toml`](https://github.com/NousResearch/hermes-agent/blob/749220ef0007f8d87bd1531f1c24b0fe93816385/pyproject.toml): version 0.21.5.
+Vibe Island's public [Hermes integration](https://vibeisland.app/hermes/) informs
+the single-App and explicit activation experience. Its commercial plugin source
+was not reviewed or copied. Dev Island uses the verified Hermes public plugin
+interface and its own transport, ownership and removal implementation.
 
-## Supported behavior
+## Installation, activation and removal
+
+1. **Connect / Update** prepares `plugin.yaml`, `__init__.py` and
+   `.dev-island-active` in `~/.hermes/plugins/dev-island/`. These components are
+   generated from the App; there is no extra app, launcher or dependency download
+   for the plugin. This action does not enable it.
+2. **Activate Hermes plugin** is an explicit Settings action. It invokes the
+   installed official CLI with fixed arguments
+   `--profile default plugins enable dev-island`, closed stdin, bounded output
+   and a ten-second child-process deadline. The environment and working directory
+   are fixed to the default profile; no shell or inherited profile/project
+   overrides are used. Standard `~/.hermes/hermes-agent` CLI layouts are supported;
+   custom installations and named profiles are not yet supported.
+3. Hermes owns its plugin-manager transaction and may prepare its dependency
+   environment, including downloads. This is separate from the observer's
+   loopback-only event transport. The current official command can notify a live
+   Desktop or Gateway to load the plugin immediately. Dev Island never answers
+   additional capability consent prompts. A timeout can occur after configuration
+   changes; Settings re-reads the state instead of assuming rollback.
+4. **Plugin ready**, **Plugin enabled / waiting**, and **Activity received** are
+   separate. Only exact managed files, vendor enablement and an authenticated
+   decoded event received by this App promote the connection to Connected.
+   `plugins.disabled` overrides enabled; a stale receipt cannot override revoke.
+   Start a new session to verify activity; older Desktop sessions may require a
+   full quit/reopen. Safe mode and vendor policy can still prevent loading.
+5. **Disconnect / Disconnect All** prepares configuration and owned-file removal
+   together. The runtime marker is removed first, stopping subsequent queued sends
+   from loaded callbacks. Source/marker replacement never revives an old worker.
+   Already sent requests may still arrive; restarting Hermes fully unloads code.
+   A failed removal can restore file bytes without reviving the old worker; its
+   receipt is cleared and Settings asks for a Desktop restart. The same restart
+   fallback applies when an already-enabled plugin is updated, since official
+   enable may be a no-op for an already-enabled ID.
+   Only owned files and exact `dev-island` config references are removed; unrelated
+   plugins, config and shell consent records remain intact.
+
+Migration removes only exact legacy managed shell blocks, with preflight,
+compare-before-write and rollback. The shared old shell launcher now exits for
+Hermes, including callbacks already loaded by an older process; it cannot double
+report or revive after native-plugin disconnect. The old packaged payload helper
+remains a compatibility artifact, not the native transport.
+
+Native files use `0600`, new directories `0700`; unsafe links, partial foreign
+ownership, ambiguous config and concurrent edits fail closed. Yams remains pinned
+to 6.2.2 for full validation and source-range edits preserving unrelated bytes.
+The native activation button checks the current plugin before invoking the CLI,
+whose discovery is separately checked for conflicting plugin identities.
+
+## Observed events and privacy
 
 | Hook | Dev Island behavior |
 | --- | --- |
 | `on_session_start` | Running |
-| `pre_llm_call` | Running at each turn |
-| `pre_approval_request` | Generic approval attention; smart automatic decisions are ignored |
-| `post_approval_response` | Resume observation of the running turn; smart automatic decisions are ignored |
-| `on_session_end` | Completed, failed, or interrupted according to explicit outcome booleans; missing outcome stays ignored |
-| `on_session_finalize` | Remove the session |
+| `pre_llm_call` | Running at each user turn, not a heartbeat |
+| `pre_approval_request` | Generic attention; smart automatic decisions ignored |
+| `post_approval_response` | Resume observation; no decision returned |
+| `on_session_end` | Explicit completed/failed/interrupted result only |
+| `on_session_finalize` | Remove session |
 
-`pre_llm_call` is once per user turn, not a tool/streaming heartbeat. A restart
-of Dev Island during a turn therefore needs a fresh native runtime snapshot
-to recover a running card. For an exactly installed and individually consented
-default-profile connection, a bounded one-shot probe at startup, wake or manual
-retry queries `session.active_list` from the live Desktop backend. Process
-identity and default-profile Desktop leases constrain discovery and session
-matching; no historical row is promoted to live state. Only missing working
-or starting rows are restored, with fixed labels and no recovery notification.
-Waiting/idle rows, titles and previews are excluded. Hooks supersede recovery,
-and shutdown, sleep, connection changes or a concurrent Hook invalidate an
-unfinished read. This does not create or resume a Hermes conversation.
+Callbacks accept narrow metadata parameters and never serialize history, prompts,
+tool input, approval commands or raw errors. The fresh JSON is bounded to 16 KiB:
+fixed event, valid session ID ≤256 UTF-8 bytes, optional absolute cwd ≤4,096 bytes,
+strict Boolean outcome fields and the fixed `smart` category. CLI/TUI terminal
+hints are bounded; Desktop uses its normal App jump target. No exact conversation
+deep link or island-side approval is provided.
 
-`on_session_end` means a **turn** ended, not that a session was deleted.
-An approval carrying only `session_key`, an empty ID, or a malformed ID is
-ignored: it cannot be joined safely to the lifecycle session. Raw commands,
-error text, prompts, titles and conversation history never become task labels.
-No tool gating, automatic approval, question answering, plan review, stop
-control, or verified vendor session deep link is provided.
+A single daemon worker drains at most 64 queued envelopes. Queue saturation loses
+observation rather than blocking Hermes or inventing outcomes. Each numeric
+`127.0.0.1` connect/send has a one-second total HTTP deadline, including at most 8 KiB of response headers before
+starting the next queued request. It reads the existing
+private authorization header safely for every request, bypasses proxies, follows
+no redirects and retains no response body. Missing/unsafe authorization or a
+revoked marker sends nothing. Raw objects never enter the queue. The listener's
+existing 1 MiB limit is unchanged.
 
-Jump back activates a running Hermes Desktop app using bundle identifier
-`com.nousresearch.hermes`, verified in the installed Desktop 0.17.6 app.
-This brings Desktop forward; it does not select the exact conversation.
-A captured terminal host takes precedence for CLI sessions, and a running
-terminal remains the fallback when Hermes Desktop is absent.
+A one-shot Desktop recovery probe at startup, wake or explicit retry requires
+an exact enabled default-profile plugin, verified process identity and live
+Desktop leases. It reads only native `session.active_list` and recovers missing
+working/starting cards with fixed labels. Historical SQLite rows, idle/waiting
+rows and recovery itself are not Hook-activation evidence. Revoke or lease change
+during a read invalidates the result.
 
-## Installation and activation
+Switching from shell Hooks to native hooks does not repair missing upstream
+terminal events. API failure paths can still leave Running cards. The candidate
+vendor patch described below is not bundled or installed into users' Hermes.
+Native Desktop enable/reload, non-default profiles and complete CLI/TUI/Gateway
+acceptance remain independent work; Preview and release gates stay unchanged.
 
-Only an explicit connection action adds the managed entries to the default
-profile's `~/.hermes/config.yaml`. Custom `HERMES_HOME`, named profiles and
-remote hosts are outside this installer's scope. Shell hooks may fire from
-other Hermes surfaces using that same default profile; real CLI/TUI/gateway
-acceptance remains pending.
+## Native-plugin isolated verification (2026-09-26)
 
-Hermes runs POSIX argv splitting with `shell=False`, unlike vendors that
-interpret the whole command in a shell. Each stable Dev Island definition
-therefore uses a fixed `/bin/sh -c` argv; its script quotes `${HOME}` so a home
-path containing spaces or shell metacharacters remains one executable path:
+A no-model, isolated test at vendor commit `8fe53200c7fcb65ef0650d6ede59b28d5cd761e9`
+used the real PluginManager to discover, opt-in, load and dispatch all six events
+through authenticated local HTTP. Extra content arguments were filtered by the
+native dispatcher; marker removal stopped the old callbacks, and vendor disable
+took precedence. The fixture wrote only its own test configuration, excluded
+unrelated bundled/entry-point plugins, and did not invoke the real enable CLI,
+Desktop, Gateway or user profile.
 
-```text
-/bin/sh -c '"${HOME}/Library/Application Support/island-app/bin/dev-island-hook" --route /hooks/hermes --event <event> --port 7824 || true'
-```
+Six separate transport fixtures cover lifecycle/privacy, invalid fields,
+authorization rotation and unsafe files, marker/source replacement and unload,
+queue bounds/revoke, and stopped/stalled/redirect/proxy/frontend behavior.
+Evidence is retained on T7 at
+`CodexFiles/DevIsland-Optimization/qa/hermes-native-plugin-20260926/`:
+`native-manager-result.json` and `standalone-fixture-results-v2.json`.
+These results establish the native callback/transport contract, not live Desktop
+activation or upstream failure-event completeness.
 
-The event is a descriptor constant. Vendor payload only enters stdin. The six
-command strings remain unchanged, preserving Hermes' existing per-command
-consents. For `/hooks/hermes`, the shared POSIX launcher runs the bundled native
-payload helper with a hard two-second budget before sending only its filtered
-output to the authenticated `127.0.0.1` listener with a separate two-second HTTP
-deadline. It discards stdout and fails open. Each YAML hook retains `timeout: 5`.
-Other connectors keep their existing launcher behavior. No synchronous decision
-protocol is exposed to Hermes.
-
-The App bundles `Contents/Helpers/IslandHookPayload`, a Foundation/Darwin
-executable, and copies it to
-`~/Library/Application Support/island-app/bin/dev-island-hermes-payload`.
-The installed helper is current-user-owned, mode `0700`, and uses the shared
-launcher's atomic write and no-link safety checks. It does not make network
-requests or change Hermes configuration or native consent.
-
-Hermes separately asks for first-use consent for each `(event, command)` pair.
-Dev Island never changes `hooks_auto_accept`, `HERMES_ACCEPT_HOOKS`, or
-`shell-hooks-allowlist.json`, and never starts Hermes to obtain consent.
-Settings, Welcome and Support stay **Configured** until an authenticated,
-decoded Hermes Hook reaches this app process. A receipt plus the exact current
-configuration promotes the status to **Connected** and removes the repeated
-setup prompt; it proves observed transport activity, not consent for all six
-commands or complete lifecycle acceptance. Desktop recovery, history and other
-Agents' receipts cannot supply that evidence. Successful install, update,
-disconnect or a new listener cycle clears prior receipts. Delayed status
-callbacks preserve receipts newer than that cycle boundary, and `.listening`
-does not erase a new arrival. Reset also invalidates cached reporting health
-and any earlier diagnostic read, including when no receipt existed yet.
-The CLI, which has no in-process receipt,
-remains **Configured**. The setup command is
-`hermes --profile default --cli`: it opens the default profile in the classic
-interactive terminal so Hermes can request consent for each managed command.
-`hermes hooks list` is read-only and cannot complete that consent.
-Hermes Desktop's non-TTY backend cannot show the first-use prompt and skips
-unapproved hooks. After terminal consent, create a new Desktop session or
-restart Desktop so a newly constructed agent registers the hooks. Installed
-0.21.5 source at `ee5ee84a345204a3b1d6ef6ba1ab747e602867b9` additionally confirms
-Desktop registration in `tui_gateway/server.py` and
-non-TTY rejection in `agent/shell_hooks.py`. All six native consents were
-completed in the local verification environment. Desktop recovery was observed
-on 2026-09-25; the additional bounded 2026-09-26 acceptance is recorded below.
-Safe mode, declined consent and an already-running process can prevent events
-from firing even when the config is present.
-
-Disconnect removes only exact owned blocks, using the same prepare-first,
-compare-before-write and rollback mechanism as other connectors. Hermes
-callbacks already registered in a running process can remain active until it
-restarts. The vendor allowlist is preserved; deleting it is not required for
-safe removal of the configuration entries.
-
-## YAML and file safety
-
-Yams is pinned to **6.2.2**, commit
-[`a27b21e0c81c5bf42049b897a62aaf387e80f279`](https://github.com/jpsim/Yams/tree/a27b21e0c81c5bf42049b897a62aaf387e80f279),
-with its MIT license and bundled CYaml parser. The full document is parsed
-before and after edits; no object construction, script execution or vendor
-configuration evaluation occurs. Parser errors are not surfaced with config
-contents.
-
-The editor preserves all bytes outside exact managed comment blocks. It
-supports a normal top-level block `hooks:` mapping, two-space event keys and
-four-space hook list items, and appends a mapping when no hooks key exists.
-Existing user hook entries and unrelated `outbound`/`output_spill` sections
-remain unchanged. It refuses duplicate keys, multiple documents, aliases,
-anchors, custom tags, complex keys, flow/empty hook layouts requiring a
-rewrite, edited/malformed managed blocks, or ambiguous ownership. Failure
-leaves the file untouched rather than normalizing it. A marker-looking YAML
-multiline scalar is never treated as an owned comment.
-
-The Yams parser is retained through validation because its nodes hold weak
-anchor references. Layout checks use parsed source marks and the original
-lines; they do not rely on Yams 6.2.2's mapping/sequence style field. Config I/O
-inherits `ManagedConfigFile` size, ownership, no-follow, single-link and
-atomic compare-before-write checks. Aggregate diagnostics report only source,
-display name and state.
-
-## Data boundary
-
-The native helper reads raw stdin only in memory, up to **32 MiB**, under a hard
-**two-second** helper budget. It accepts a JSON object and emits a fresh object
-of at most **16 KiB**, limited to:
-
-- `hook_event_name`, matching the launcher's fixed `--event` argument;
-- a valid `session_id` of at most 256 UTF-8 bytes, plus optional absolute `cwd`
-  of at most 4,096 UTF-8 bytes;
-- strict Boolean `extra.completed`, `extra.failed` and `extra.interrupted`;
-- `extra.surface` only when its value is the fixed `smart` marker.
-
-History, prompts, tool inputs, approval commands, titles, error strings and
-other user/vendor text are excluded before transmission. A missing helper,
-invalid input, overflow, timeout or helper failure produces **no request**;
-the launcher never falls back to raw stdin. The helper makes no network
-requests of its own. Only its successful filtered output is sent, with a separate
-two-second HTTP deadline. The listener's existing **1 MiB** body limit is
-unchanged. Inputs beyond the helper's bounds remain unobserved, so this is not
-a claim of support for arbitrarily large histories.
-
-The decoder normalizes only the same allowlisted identity and category fields.
-Vendor text is neither persisted nor included in Support diagnostics. Existing
-bounded terminal/tmux hints use the shared local launcher path.
-
-## Verification and remaining acceptance
+## Historical shell-Hook verification and remaining acceptance
 
 Hermetic tests cover event/approval normalization, rejected missing or invalid
 IDs, smart-approval suppression, no invented turn success, Preview capability
@@ -197,8 +145,8 @@ The 2026-09-26 local check used two independent synthetic QA conversations for
 lifecycle checks and a third for stopped-listener behavior, all in the default
 profile. Hermes Desktop displayed `v0.21.5+2291 (+1)`. This is the
 observed UI version, not an assertion that the vendor checkout's current HEAD
-was loaded by the running process; the reviewed source pin above is unchanged.
-All six native Hook consents were already present.
+was loaded by the running process; the historical shell-Hook source pin remains 749220ef0007f8d87bd1531f1c24b0fe93816385.
+All six shell-command Hook consents were already present.
 
 | Real Desktop check | Observed result |
 | --- | --- |

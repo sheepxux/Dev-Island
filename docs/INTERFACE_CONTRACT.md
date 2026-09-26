@@ -1,11 +1,35 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-09-26 | 版本: v7.2.3
+> 最后更新: 2026-09-26 | 版本: v7.2.4
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
 
 ## Hermes 与 OpenClaw 观察型预览连接器（v7.2.0）
+
+### Hermes 原生插件与单 App 接入（v7.2.4）
+
+- 原生插件 API 审阅固定于 Hermes `8fe53200c7fcb65ef0650d6ede59b28d5cd761e9`。
+  复用六个生命周期/审批观察事件，插件进程内运行，只拷贝身份与分类字段；不序列化
+  历史、提示词、工具参数或原始错误。插件不返回审批结果。
+- Connect/Update 只准备默认 profile 的 `plugins/dev-island/` 三个受管文件并事务迁移
+  精确旧 shell Hook；不隐式修改 `plugins.enabled` 或 shell consent。没有单独下载或
+  可见 QA Launcher。共享旧 shell launcher 对 Hermes 直接退出，防旧内存 callbacks 重复发。
+- 设置明确说明进程内加载与本机数据范围，用户点击“启用 Hermes 插件”才调用固定 argv
+  `hermes --profile default plugins enable dev-island`。有限时子进程、无 shell、无继承的
+  profile/project 环境；命令可能即时通知 Desktop/Gateway 加载，不自动重启或补全额外授权。
+- `.awaitingActivation` 与 `.current` 区分准备/启用。当前配置启用且本进程收到真实事件后
+  diagnostics 才为 Connected；配置禁用不能被旧 receipt 覆盖。异步结果必须匹配 row 与
+  页面 operation ID 后才能更新 UI。激活前清旧 receipt，保留官方命令返回前到达的新事件；
+  文件事务失败回滚也清旧证据，提示重开 Hermes，因为恢复字节不等于恢复已撤销的运行对象。
+  官方 CLI 可通过其插件管理器准备环境/下载依赖；仅 observer 传输承诺纯 loopback。
+  桌面恢复也先验证完整受管插件与 enabled/disabled。
+- native 发送队列与网络时限有界，认证文件每次安全读取，不跟随代理/重定向。运行 marker
+  与源文件身份变化永久停止旧 worker；断开优先撤销 marker，并通过原有全局多文件事务
+  清理 owned 文件及精确插件配置引用。已发送的请求不保证撤回，重启 Hermes 才完全卸载代码。
+- 仅默认 profile、标准 Hermes 安装布局；命名 profile、新 Bot 自动发现留待后续。
+  新原生插件的桌面运行验收独立于以下历史 shell-Hook 证据。切换插件不会补齐上游 API
+  失败早退遗漏的 `on_session_end`，不随 App 安装候选厂商补丁，Preview 与发布门槛不变。
 
 ### OpenClaw 原生运行观察与显式访问确认（v7.2.3）
 
@@ -54,7 +78,7 @@
   详见 `docs/openclaw-hooks-notes.md`。真实 heartbeat 未主动触发，排除仍仅有合成测试覆盖；
   Preview 与既有 release gate 不变，这些局部真机验收不构成整体 release-ready 声明。
 
-### Hermes 发送端载荷过滤（v7.2.2）
+### 历史 Hermes shell 发送端载荷过滤（v7.2.2，已由 v7.2.4 原生传输替代）
 
 - 面向已有 Agent 的用户只分发一个 Dev Island.app；连接组件随 App 内置并自动维护，
   QA Launcher 与测试用 Hermes 副本不是安装依赖。Bundle 依赖校验必须先确认
@@ -81,7 +105,7 @@
 
 - Hermes 的 `pre_llm_call` 在用户每轮开始时触发，不是工具执行期间的心跳。
   岛在执行中重启时，可在启动、唤醒或手动连接重试时做一次有界实时读取。
-- `HermesDesktopRuntimeProbe` 先验证精确安装与六项原生 Hook 同意，再校验默认 profile
+- `HermesDesktopRuntimeProbe` 在 v7.2.4 验证完整受管原生插件及官方 enabled/disabled（此前为六项 shell 同意），再校验默认 profile
   的进程登记、桌面会话租约、当前用户和进程启动身份。只访问数字 `127.0.0.1`，通过
   Hermes 原生临时令牌调用只读 `session.active_list`，无定时轮询、对话创建或恢复。
 - TaskStore 只为缺失的 `working`/`starting` 会话恢复 Running；Idle、Waiting 与历史
@@ -90,7 +114,7 @@
   已恢复任务不会被其他会话的 Hook 快照删除；真实完成 Hook 接管其最终状态。
   关闭时取消并等待探测退出，测试与快照实例不启动探测；每个来源仍受 128 会话上限约束。
 
-### Hermes 桌面本机验收（2026-09-26）
+### 历史 Hermes shell-Hook 桌面本机验收（2026-09-26）
 
 - 在默认 profile 的两个独立 synthetic QA 会话中，实际观察到首次完成、第二轮
   Running → Completed，以及原生 Stop 后的 completed/Interrupted。两会话同时 Running
@@ -182,7 +206,7 @@
   期间 interrupted-only 早退、Desktop 长历史、黑洞超时和日常实例部署等边界不变。
   Preview、源码 pin、契约版本与现有 release gates 均不变。
 
-### Hook 协议与安装
+### 历史 Hook 协议与安装（Hermes 已由 v7.2.4 替代）
 
 - 注册表增加 `hermes`（Hermes Agent `0.21.5`，commit
   `749220ef0007f8d87bd1531f1c24b0fe93816385`）与 `openclaw`（OpenClaw `2026.6.6`，
@@ -3472,3 +3496,5 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-09-24 | v7.2.0 | **Hermes / OpenClaw Preview**：Hermes 六类被动 Hook、精确 Yams 校验与字节保全 YAML，状态保持 Configured；OpenClaw 六类 Gateway 事件、发送端字段白名单及多文件 Hook-pack 事务，到达仅证明通道活动而非代码版本，变更清除此前缓存证据。各自保留原生同意/重启流程；仅 fixture 验证、无岛内审批及真实会话验收声明 | `[S][contract] feat(core): complete Hermes and OpenClaw preview connectors` |
 | 2026-09-25 | v7.2.2 | **Hermes 发送前过滤**：保留六条同意命令身份，共享启动器调用随 App 打包的原生辅助程序；32 MiB 内存输入与两秒辅助程序时限，只输出至多 16 KiB 的事件/会话/目录/严格布尔与 smart 标记；失败不请求、不回退原始正文，现有两秒 HTTP 与服务器 1 MiB 限界保持不变 | `[S][contract] reliability: filter Hermes payloads before loopback transit` |
 | 2026-09-25 | v7.2.3 | **OpenClaw 原生观察与显式访问确认**：仅原生 user trigger 创建 run，匹配 run 的终态结束任务，模糊状态仅移除观察；普通 key heartbeat 排除，schema 1 只计到达。五文件受管包与 named plugin 配置共同事务；主机 prompt/history 访问需独立确认，默认不扩权，取消不写配置。每个 start 预留终态队列位，run/reset 与乱序保护有界。隔离测试不代替待批准的 schema-2 真机验收 | `[S][contract] fix: observe native OpenClaw runs with explicit access review` |
+
+| 2026-09-26 | v7.2.4 | **Hermes 原生插件**：单 App 准备组件、明确官方 CLI 启用、旧 shell 迁移防双发、区分启用与事件到达、撤销后停止旧发送。默认 profile，保留原生桌面验收与上游缺失终态限制 | `[S][contract] feat: activate bundled Hermes plugin` |

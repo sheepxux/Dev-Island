@@ -82,16 +82,21 @@ enum LocalAgentRowPresentation {
     static func statusLine(
         state: LocalAgentHookConnectionState?,
         descriptor: LocalAgentDescriptor,
-        language: DevIslandLanguage
+        language: DevIslandLanguage,
+        hermesPluginEnabled: Bool? = nil
     ) -> String {
         if descriptor.releaseStage == .preview, state != nil {
             let key: String
             switch state {
             case .disconnected?: key = "Preview · connect to receive task activity"
             case .configured?:
-                key = descriptor.source == "hermes"
-                    ? "Preview configured · waiting for first activity"
-                    : "Preview configured · finish setup in the Agent"
+                if descriptor.source == "hermes" {
+                    key = hermesPluginEnabled == true
+                        ? "Plugin enabled · waiting for first activity"
+                        : "Plugin ready · activation needed"
+                } else {
+                    key = "Preview configured · finish setup in the Agent"
+                }
             case .updateRequired?: key = "Preview setup needs an update"
             case .connected?:
                 key = descriptor.source == "hermes" || descriptor.source == "openclaw"
@@ -150,13 +155,16 @@ enum LocalAgentRowPresentation {
     static func activationGuidance(
         for descriptor: LocalAgentDescriptor,
         state: LocalAgentHookConnectionState?,
-        language: DevIslandLanguage
+        language: DevIslandLanguage,
+        hermesPluginEnabled: Bool = false
     ) -> String? {
         guard state == .configured else { return nil }
         switch descriptor.source {
         case "hermes":
             return L10n.string(
-                "For first-time setup, run the command below in a terminal and review the six Dev Island hook requests. Then start a new Hermes Desktop session. Hermes Desktop cannot show these approval prompts.",
+                hermesPluginEnabled
+                    ? "The plugin is enabled for the default profile. Start a Hermes session to verify activity. If an existing Desktop session does not report, quit and reopen Hermes Desktop."
+                    : "Activate the bundled plugin for the default Hermes profile. This runs Hermes’ enable command and may load the plugin into a running Desktop or Gateway. The plugin runs inside Hermes and sends only session identifiers, working directory and activity metadata to Dev Island on this Mac. Approvals stay in Hermes.",
                 language: language
             )
         case "openclaw":

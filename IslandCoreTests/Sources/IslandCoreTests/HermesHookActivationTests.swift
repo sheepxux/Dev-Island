@@ -10,7 +10,13 @@ final class HermesHookActivationTests: XCTestCase {
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )
-        return directory.appendingPathComponent("config.yaml")
+        let config = directory.appendingPathComponent("config.yaml")
+        try Data("model: fixture\n".utf8).write(to: config)
+        return config
+    }
+
+    private func enableFixture(_ config: URL) throws {
+        try Data("model: fixture\nplugins:\n  enabled: [dev-island]\n".utf8).write(to: config)
     }
 
     private func state(config: URL, sources: Set<String> = []) throws -> LocalAgentHookConnectionState {
@@ -23,6 +29,9 @@ final class HermesHookActivationTests: XCTestCase {
         let config = try makeConfig()
         defer { try? FileManager.default.removeItem(at: config.deletingLastPathComponent()) }
         try LocalHooksInstaller(.hermes).install(configURL: config)
+        XCTAssertEqual(try state(config: config, sources: ["hermes"]), .configured,
+                       "a receipt cannot authorize a prepared but disabled plugin")
+        try enableFixture(config)
         let before = try Data(contentsOf: config)
 
         XCTAssertEqual(try state(config: config), .configured)
@@ -41,6 +50,7 @@ final class HermesHookActivationTests: XCTestCase {
         try LocalHooksInstaller(.hermes).install(configURL: config, port: 9_999)
         XCTAssertEqual(try state(config: config, sources: ["hermes"]), .updateRequired)
         try LocalHooksInstaller(.hermes).install(configURL: config)
+        try enableFixture(config)
         XCTAssertEqual(try state(config: config, sources: ["hermes"]), .connected)
         try LocalHooksInstaller(.hermes).uninstall(configURL: config)
         XCTAssertEqual(try state(config: config, sources: ["hermes"]), .disconnected)
@@ -51,6 +61,7 @@ final class HermesHookActivationTests: XCTestCase {
     func testCodexReceiptDoesNotBypassItsIndependentTrustProbe() throws {
         let config = try makeConfig()
         defer { try? FileManager.default.removeItem(at: config.deletingLastPathComponent()) }
+        try Data("{}".utf8).write(to: config)
         try LocalHooksInstaller(.codex).install(configURL: config)
         let snapshot = LocalAgentHookDiagnostics.snapshot(
             descriptors: [.codex], configURLsBySource: ["codex": config],
@@ -63,6 +74,7 @@ final class HermesHookActivationTests: XCTestCase {
         let config = try makeConfig()
         defer { try? FileManager.default.removeItem(at: config.deletingLastPathComponent()) }
         try LocalHooksInstaller(.hermes).install(configURL: config)
+        try enableFixture(config)
         let historical = AgentTask(
             id: "historical", source: "hermes", title: "Fixture history", status: .completed,
             createdAt: .now, updatedAt: .now, taskURL: ""

@@ -608,7 +608,6 @@
 "Preview configured · finish setup in the Agent" = "预览版已配置 · 请在 Agent 中完成接入";
 "Preview setup needs an update" = "预览版连接需要更新";
 "Preview configured · real CLI verification pending" = "预览版已配置 · 尚待真实 CLI 验证";
-"For first-time setup, run the command below in a terminal and review the six Dev Island hook requests. Then start a new Hermes Desktop session. Hermes Desktop cannot show these approval prompts." = "首次接入时，在终端运行下方命令，逐项审阅六个 Dev Island Hook 请求，然后在 Hermes 桌面版新建会话。Hermes 桌面版目前无法显示这些授权提示。";
 "Restart the OpenClaw Gateway to load this connection, then start a session. This preview only reports activity." = "重启 OpenClaw Gateway 以加载此连接，然后启动会话。此预览版仅汇报活动。";
 "These connectors are awaiting real CLI verification. Review their capabilities before connecting. They are not included in your setup count." = "这些连接器尚待真实 CLI 验证，请先了解其能力再连接。它们不计入已配置数量。";
 "Preview · approval behavior awaits real CLI verification" = "预览版 · 审批行为尚待真实 CLI 验证";
@@ -622,7 +621,6 @@
 "Stopped" = "已停止";
 "Restart the OpenClaw Gateway to unload its previously loaded Dev Island connection." = "请重启 OpenClaw Gateway，以卸载此前已加载的 Dev Island 连接。";
 "Preview configured · review hooks in Hermes" = "预览版已配置 · 请在 Hermes 中审阅 Hook";
-"Preview configured · waiting for first activity" = "预览版已配置 · 等待首次活动";
 "Preview · activity received" = "预览版 · 已收到活动";
 "Allow OpenClaw conversation access?" = "允许访问 OpenClaw 对话吗？";
 "Allow and connect" = "允许并连接";
@@ -631,3 +629,14 @@
 "OpenClaw’s plugin policy blocks this connection. Review its plugin settings before trying again." = "OpenClaw 的插件策略阻止了此连接。请先检查其插件设置，再重试。";
 
 "Connection components are included in Dev Island and set up automatically when you connect an Agent." = "接入组件已包含在 Dev Island 中，连接 Agent 时会自动配置。";
+
+/* Hermes native plugin activation */
+"Activating plugin…" = "正在启用插件…";
+"Activate Hermes plugin" = "启用 Hermes 插件";
+"Plugin ready · activation needed" = "插件已准备 · 需要启用";
+"Plugin enabled · waiting for first activity" = "插件已启用 · 等待首次活动";
+"The plugin is enabled for the default profile. Start a Hermes session to verify activity. If an existing Desktop session does not report, quit and reopen Hermes Desktop." = "插件已在默认配置中启用。开启一次 Hermes 会话以验证活动；如果现有桌面会话未上报，请退出并重新打开 Hermes 桌面端。";
+"Activate the bundled plugin for the default Hermes profile. This runs Hermes’ enable command and may load the plugin into a running Desktop or Gateway. The plugin runs inside Hermes and sends only session identifiers, working directory and activity metadata to Dev Island on this Mac. Approvals stay in Hermes." = "为 Hermes 默认配置启用内置插件。此操作会运行 Hermes 的启用命令，可能立即将插件加载到正在运行的桌面端或 Gateway。插件在 Hermes 进程内运行，仅向本机 Dev Island 发送会话标识、工作目录和活动元数据。审批仍在 Hermes 中完成。";
+"Hermes activation did not finish. Check that Hermes is installed and available, then reopen these settings. If the plugin is enabled, start a new Hermes session to verify activity." = "Hermes 启用操作未完成。请确认 Hermes 已安装且可用，然后重新打开此设置页。如果插件已启用，请开启新会话以验证活动。";
+"Hermes connection files may have been restored, but its previous plugin has stopped. Quit and reopen Hermes Desktop to resume observation." = "Hermes 连接文件可能已还原，但之前加载的插件已停止发送。请退出并重开 Hermes 桌面端以恢复观察。";
+"Could not update the Hermes connection. Reopen these settings to check its state. If files were restored, quit and reopen Hermes Desktop before verifying activity." = "无法更新 Hermes 连接。请重新打开设置检查状态；如果连接文件已还原，请先退出并重开 Hermes 桌面端再验证活动。";

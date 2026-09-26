@@ -27,7 +27,8 @@ enum BoundedChildProcess {
         environment: [String: String],
         outputLimit: Int,
         timeout: TimeInterval,
-        terminationGrace: TimeInterval = 0.25
+        terminationGrace: TimeInterval = 0.25,
+        currentDirectoryURL: URL? = nil
     ) -> Result? {
         guard executableURL.isFileURL,
               executableURL.path.hasPrefix("/"),
@@ -44,10 +45,12 @@ enum BoundedChildProcess {
               0.05...10 ~= timeout,
               terminationGrace.isFinite,
               0.01...1 ~= terminationGrace,
+              currentDirectoryURL.map(isSafeCurrentDirectory) ?? true,
               let spawned = spawn(
                   executablePath: executableURL.path,
                   arguments: arguments,
-                  environment: environment
+                  environment: environment,
+                  currentDirectoryPath: currentDirectoryURL?.path
               )
         else { return nil }
 
@@ -184,7 +187,8 @@ enum BoundedChildProcess {
     private static func spawn(
         executablePath: String,
         arguments: [String],
-        environment: [String: String]
+        environment: [String: String],
+        currentDirectoryPath: String?
     ) -> SpawnedProcess? {
         var descriptors = [Int32](repeating: -1, count: 2)
         guard Darwin.pipe(&descriptors) == 0 else { return nil }
@@ -201,6 +205,11 @@ enum BoundedChildProcess {
         var fileActions: posix_spawn_file_actions_t?
         guard posix_spawn_file_actions_init(&fileActions) == 0 else { return nil }
         defer { posix_spawn_file_actions_destroy(&fileActions) }
+        if let currentDirectoryPath {
+            guard posix_spawn_file_actions_addchdir_np(
+                &fileActions, currentDirectoryPath
+            ) == 0 else { return nil }
+        }
         guard posix_spawn_file_actions_adddup2(
             &fileActions,
             nullDescriptor,
@@ -329,6 +338,14 @@ enum BoundedChildProcess {
         maximumBytes: Int
     ) -> Bool {
         !value.contains("\0") && value.utf8.count <= maximumBytes
+    }
+
+    private static func isSafeCurrentDirectory(_ url: URL) -> Bool {
+        guard url.isFileURL, url.path.hasPrefix("/"),
+              isSafeProcessString(url.path, maximumBytes: 4_096) else { return false }
+        var information = stat()
+        return Darwin.lstat(url.path, &information) == 0
+            && (information.st_mode & S_IFMT) == S_IFDIR
     }
 
     private static func isSafeEnvironmentKey(_ key: String) -> Bool {

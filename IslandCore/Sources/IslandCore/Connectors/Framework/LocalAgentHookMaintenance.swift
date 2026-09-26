@@ -196,6 +196,29 @@ public enum LocalAgentHookMaintenance {
             }
         }
 
+        // Native Hermes uses its active marker as a runtime revocation
+        // boundary. Remove it before any configuration or source file and
+        // restore it last if the multi-Agent transaction must roll back.
+        var hermesMarkers: [PreparedChange] = []
+        for descriptor in descriptors {
+            guard case .hermesNativePlugin = descriptor.hookEntryStyle else { continue }
+            let configURL = configURLsBySource[descriptor.source] ?? descriptor.configURL
+            do {
+                for (fileURL, snapshot) in try HermesPluginInstaller.removalFiles(configURL: configURL) {
+                    let change = PreparedChange(url: fileURL, original: snapshot.data, updated: nil,
+                        permissions: snapshot.permissions, originalSnapshot: snapshot,
+                        maximumBytes: HermesPluginInstaller.maximumFileBytes,
+                        sources: [descriptor.source], isStandalonePlugin: true)
+                    if fileURL.lastPathComponent == HermesPluginInstaller.activeFile {
+                        hermesMarkers.append(change)
+                    } else { changes.append(change) }
+                }
+            } catch {
+                throw LocalAgentHookMaintenanceError.couldNotPrepare(source: descriptor.source)
+            }
+        }
+        changes.insert(contentsOf: hermesMarkers, at: 0)
+
         var written: [WrittenChange] = []
         for (index, change) in changes.enumerated() {
             let source = change.sources.first ?? "local Agent"

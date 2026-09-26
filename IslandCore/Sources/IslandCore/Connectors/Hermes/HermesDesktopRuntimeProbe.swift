@@ -56,10 +56,6 @@ public struct HermesDesktopRuntimeProbe: Sendable {
     }
 
     private struct Leases: Decodable { let entries: [Lease] }
-    private struct Approvals: Decodable {
-        struct Approval: Decodable { let event: String; let command: String }
-        let approvals: [Approval]
-    }
 
     private let homeDirectory: URL
     private let inspectProcess: @Sendable (Int32) -> ProcessIdentity?
@@ -80,7 +76,7 @@ public struct HermesDesktopRuntimeProbe: Sendable {
     /// nil means unavailable or unconsented; an empty array is a successful
     /// snapshot with no matching sessions. No credential or message is retained.
     public func snapshot() async -> [HermesDesktopRuntimeSession]? {
-        guard !Task.isCancelled, hasConsentedHooks(),
+        guard !Task.isCancelled, hasEnabledPlugin(),
               let ledger: [LedgerEntry] = decodeFile("spawn-ledger.json"),
               ledger.count <= Self.maximumEntries,
               let leases = readLeases() else { return nil }
@@ -103,7 +99,7 @@ public struct HermesDesktopRuntimeProbe: Sendable {
         do {
             let rows = try await fetchRuntime(backend)
             guard !Task.isCancelled, rows.count <= Self.maximumEntries,
-                  validProcess(pid: backend.pid, startedAt: backend.startedAt), hasConsentedHooks(),
+                  validProcess(pid: backend.pid, startedAt: backend.startedAt), hasEnabledPlugin(),
                   let currentLeases = readLeases() else { return nil }
             var seen = Set<String>()
             var result: [HermesDesktopRuntimeSession] = []
@@ -141,19 +137,12 @@ public struct HermesDesktopRuntimeProbe: Sendable {
             && process.startedAt.isFinite && abs(process.startedAt - startedAt) < 0.001
     }
 
-    private func hasConsentedHooks() -> Bool {
+    private func hasEnabledPlugin() -> Bool {
         let configURL = root.appendingPathComponent("config.yaml")
         guard let before = readFile("config.yaml"),
-              LocalHooksInstaller(.hermes).isInstalled(configURL: configURL),
-              readFile("config.yaml") == before,
-              let consent: Approvals = decodeFile("shell-hooks-allowlist.json"),
-              consent.approvals.count <= Self.maximumEntries else { return false }
-        let installer = LocalHooksInstaller(.hermes)
-        return LocalAgentDescriptor.hermes.hookEvents.allSatisfy { event in
-            let command = installer.hookCommand(for: event)
-                .replacingOccurrences(of: "${HOME}", with: homeDirectory.path)
-            return consent.approvals.contains { $0.event == event && $0.command == command }
-        }
+              HermesPluginInstaller.isEnabled(configURL: configURL),
+              readFile("config.yaml") == before else { return false }
+        return true
     }
 
     private var root: URL { homeDirectory.appendingPathComponent(".hermes", isDirectory: true) }

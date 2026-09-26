@@ -15,12 +15,8 @@ final class HermesDesktopRuntimeProbeTests: XCTestCase {
         home = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-runtime-\(UUID())")
         try FileManager.default.createDirectory(at: root.appendingPathComponent("runtime"),
             withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let installer = LocalHooksInstaller(.hermes)
-        try YamlHookConfigEditor.install(at: root.appendingPathComponent("config.yaml"),
-            definitions: LocalAgentDescriptor.hermes.hookEvents.map {
-                YamlHookDefinition(event: $0, command: installer.hookCommand(for: $0), timeout: 5)
-            }, marker: "/hooks/hermes")
-        try writeConsent()
+        try LocalHooksInstaller(.hermes).install(configURL: root.appendingPathComponent("config.yaml"))
+        try writeEnabledPlugin()
         try writeLedger()
         try writeLeases([lease()])
     }
@@ -31,13 +27,9 @@ final class HermesDesktopRuntimeProbeTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: value).write(to: root.appendingPathComponent(path))
     }
 
-    private func writeConsent(omitting: String? = nil, expanded: Bool = true) throws {
-        let installer = LocalHooksInstaller(.hermes)
-        let approvals = LocalAgentDescriptor.hermes.hookEvents.filter { $0 != omitting }.map { event in
-            ["event": event, "command": installer.hookCommand(for: event)
-                .replacingOccurrences(of: "${HOME}", with: expanded ? home.path : "${HOME}")]
-        }
-        try write(["approvals": approvals], "shell-hooks-allowlist.json")
+    private func writeEnabledPlugin(disabled: Bool = false) throws {
+        let config = "plugins:\n  enabled: [dev-island]\n  disabled: \(disabled ? "[dev-island]" : "[]")\n"
+        try Data(config.utf8).write(to: root.appendingPathComponent("config.yaml"))
     }
 
     private func ledger(host: String = "127.0.0.1", port: Int = 65266,
@@ -99,14 +91,27 @@ final class HermesDesktopRuntimeProbeTests: XCTestCase {
         XCTAssertEqual(value, [])
     }
 
-    func testMissingConsentAndUnexpandedConsentNeverContactBackend() async throws {
+    func testDisabledOrUnactivatedPluginNeverContactsBackend() async throws {
         let denied = HermesDesktopRuntimeProbe(homeDirectory: home, inspectProcess: { _ in
-            XCTFail("Unconsented probes must not reach process discovery"); return nil
-        }, fetchRuntime: { _ in XCTFail("Unconsented probes must not connect"); return [] })
-        try writeConsent(omitting: "on_session_finalize")
+            XCTFail("Unactivated probes must not reach process discovery"); return nil
+        }, fetchRuntime: { _ in XCTFail("Unactivated probes must not connect"); return [] })
+        try writeEnabledPlugin(disabled: true)
         await expectUnavailable(denied)
-        try writeConsent(expanded: false)
+        try Data("plugins: {enabled: []}\n".utf8).write(to: root.appendingPathComponent("config.yaml"))
         await expectUnavailable(denied)
+    }
+
+    func testPluginRevokedDuringProbeCannotResurrectSession() async throws {
+        let config = root.appendingPathComponent("config.yaml")
+        let response = [row()]
+        let start = processStart
+        let probe = HermesDesktopRuntimeProbe(homeDirectory: home,
+            inspectProcess: { _ in .init(uid: geteuid(), startedAt: start, isHermesDesktopBackend: true) },
+            fetchRuntime: { _ in
+                try Data("plugins: {enabled: []}\n".utf8).write(to: config)
+                return response
+            })
+        await expectUnavailable(probe)
     }
 
     func testDisconnectedHooksNeverContactBackend() async throws {
@@ -170,8 +175,8 @@ final class HermesDesktopRuntimeProbeTests: XCTestCase {
         await expectUnavailable(probe(rows: [row(), row(status: .idle)]))
     }
 
-    func testSymlinkConsentLedgerAndLeaseFilesAreRejected() async throws {
-        for relative in ["shell-hooks-allowlist.json", "spawn-ledger.json", "runtime/active_sessions.json"] {
+    func testSymlinkPluginConfigLedgerAndLeaseFilesAreRejected() async throws {
+        for relative in ["config.yaml", "plugins/dev-island/.dev-island-active", "spawn-ledger.json", "runtime/active_sessions.json"] {
             let file = root.appendingPathComponent(relative)
             let outside = home.appendingPathComponent("outside-\(UUID()).json")
             try FileManager.default.moveItem(at: file, to: outside)

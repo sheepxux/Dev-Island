@@ -14,7 +14,7 @@
 | **GitHub Copilot CLI — Preview** | Start, prompt, attention notification, stop, non-recoverable error, end | Observe permission prompts and elicitation dialogs with fixed private copy | **No — return to Copilot CLI** | No verified source | Dedicated personal Hook file → `127.0.0.1`; real CLI acceptance pending |
 | **Kimi Code CLI — Preview** | Start, turn start, permission request/result, stop, failure, interrupt, end | Observe the real approval boundary with fixed private copy | **No — return to Kimi Code** | No verified source | Passive command Hooks in losslessly maintained TOML → `127.0.0.1`; real CLI acceptance pending |
 | **OpenCode — Preview** | Created, busy/retry/idle, failure, delete | Observe permission requested/replied with fixed private copy | **No — return to OpenCode** | No verified source | Dependency-free global plugin → `127.0.0.1`; isolated fixture verified, real CLI acceptance pending |
-| **Hermes Agent — Preview** | Session start, turn start/outcome, finalize; vendor failure gaps remain | Observe human approval request/result with fixed private copy | **No — return to Hermes** | No verified source | Bundled helper filters passive Hooks → `127.0.0.1`; bounded Desktop acceptance, CLI acceptance pending |
+| **Hermes Agent — Preview** | Session start, turn start/outcome, finalize; vendor failure gaps remain | Observe human approval request/result with fixed private copy | **No — return to Hermes** | No verified source | Bundled native plugin → `127.0.0.1`; explicit activation; native Desktop acceptance pending |
 | **OpenClaw — Preview** | Native user-run start/end/cancel, new/reset; ambiguous outcomes withdraw observation | No verified permission event | **No** | No verified source | Native metadata observer → `127.0.0.1`; explicit conversation-access grant; bounded Gateway acceptance |
 | **Cursor** | Start, prompt, completed, aborted, failed, end | Not subscribed | No | No verified source | Local hook → `127.0.0.1` |
 
@@ -231,39 +231,37 @@
   approval request/result, `on_session_end` turn outcome and
   `on_session_finalize` removal. Smart automatic approvals and legacy approval
   payloads without a lifecycle session ID cannot create human attention.
-- Distribution: connecting agents already installed on the Mac only requires
-  adding **Dev Island.app**. Its native payload helper and managed background
-  script are included and installed automatically on connection;
-  separate helper apps and QA launchers are not distribution dependencies.
-- Privacy: the bundled helper reads raw stdin only in memory and filters before
-  authenticated loopback transmission. Only event, session ID, cwd and
-  categorical `extra.completed/failed/interrupted/surface` fields are sent.
-  Prompts, history, tool inputs, approval commands and raw errors are excluded.
-  Missing/failed helpers, invalid input, overflow and timeout produce no request;
-  there is no raw-payload fallback.
-- Configuration and activation: only the default `~/.hermes/config.yaml`
-  profile is edited, using exactly pinned Yams `6.2.2` for complete validation
-  around byte-preserving managed-block edits. Unsupported structures,
-  duplicate keys, modified blocks and unsafe files fail closed. A configured
-  connection requires Hermes' own six interactive first-use Hook consents via
-  `hermes --profile default --cli` in a terminal; `hermes hooks list`
-  only inspects it. Desktop cannot show the first-use terminal prompt;
-  after consent, create a new Desktop session or restart Desktop.
-  Dev Island never grants consent or changes the allowlist, `hooks_auto_accept`
-  or `HERMES_ACCEPT_HOOKS`. Exact current configuration plus an authenticated,
-  decoded Hook received by this app process promotes **Configured** to
-  **Connected**. Receipt proves activity, not all six approvals or full lifecycle
-  coverage; installation changes and listener renewal clear earlier receipts.
-  The CLI remains Configured without in-process receipts. Restart Hermes after
-  disconnecting to unload callbacks.
-- Verification limit: bounded Desktop checks cover repeated turns, native Stop
+- Distribution: **Dev Island.app** contains the native plugin; connection prepares
+  `~/.hermes/plugins/dev-island/{plugin.yaml,__init__.py,.dev-island-active}`.
+  There is no separate user-facing launcher or Python dependency download.
+- Native API review: installed Hermes source
+  `8fe53200c7fcb65ef0650d6ede59b28d5cd761e9` confirms lifecycle registration,
+  default-profile discovery and the official plugin activation command.
+- Privacy: callbacks copy only bounded event/session/cwd and categorical outcome
+  fields before enqueueing. Prompt, history, tool input, commands and raw errors
+  are never serialized. A bounded daemon queue sends only authenticated numeric
+  loopback requests; no approval decision is returned.
+- Configuration and activation: Connect/Update prepares owned files and removes
+  exact legacy managed shell-Hook blocks with a rollback transaction. It does not
+  grant plugin enablement or alter the shell consent allowlist. Settings offers
+  **Activate Hermes plugin**, invoking the official CLI with fixed arguments and
+  a bounded child process. That explicit action can hot-load a running Desktop
+  or Gateway. Only the default profile and reviewed standard Hermes installation
+  layout are supported. Other profiles and custom executable layouts remain open.
+- State: ready, enabled/waiting, and received activity are distinguished. Config
+  enablement alone does not prove a callback arrived; a past receipt cannot
+  override a disabled plugin. Disconnect removes only owned files and the exact
+  plugin ID references. Removing the runtime marker stops subsequent queued
+  sends by loaded callbacks; a request already sent may still arrive. The shared
+  legacy shell launcher stops Hermes forwarding, avoiding duplicate observation.
+- Verification limit: historical shell-Hook Desktop checks cover repeated turns, native Stop
   and approval decisions, concurrent recovery, session close and stopped-listener
   fail-open. Some vendor API failure paths omit terminal Hooks and can leave
   Running cards. A candidate fix passed bounded failure/recovery checks only in
   isolated runtime and Desktop QA. Dev Island does not distribute the patch or
   apply it to users' Hermes installations. Those QA launchers are not user setup
   requirements. Desktop long history, blackhole timeout, disconnect/restart and CLI/TUI/gateway acceptance
-  remain pending. Approval stays in Hermes and Preview gates are unchanged. See
+  and native-plugin Desktop activation/reload acceptance remain pending. Approval stays in Hermes and Preview gates are unchanged. See
   [`hermes-hooks-notes.md`](hermes-hooks-notes.md).
 
 ## OpenClaw — Preview
@@ -320,15 +318,12 @@
   Manus 使用安全轮询同步远程任务。
 - 连接 Mac 上已有的 Hermes 与 OpenClaw，只需再安装一个 **Dev Island.app**，连接组件
   已内置，由 App 自动安装和管理；辅助应用或 QA 启动器不是分发依赖。
-- Hermes Agent 预览版观察生命周期与人工审批等待。默认 profile 的六项 Hook 首次需在终端
-  运行 `hermes --profile default --cli` 逐项审阅，之后在桌面版新建会话或重启；Dev Island
-  不会代为同意，也不返回审批决定。内置组件在发送前移除提示词、历史、命令与原始错误。
-  配置精确匹配且当前 App 收到经过认证、成功解码的 Hook 才显示**已连接**；收到活动不代表
-  六项批准齐全或完整验收。有限桌面生命周期验收已通过；部分厂商失败路径仍可能缺少结束
-  事件。候选厂商补丁只在独立测试环境中验证，未随 Dev Island 分发，也不会修改用户的
-  Hermes 安装，用户无需下载 QA 启动器。
-  长历史等剩余桌面检查及 CLI/TUI/gateway 验收待完成，详见
-  [Hermes 预览契约](hermes-hooks-notes.md)。
+- Hermes Agent 预览版改为内置原生插件，连接只准备组件，设置中的“启用 Hermes 插件”
+  明确调用官方 CLI；可能即时加载桌面端或 Gateway，无需单独启动器与六次 shell 同意。
+  只支持默认 profile；元数据先过滤再发送，审批仍回 Hermes。已准备、已启用与收到活动
+  分开显示，禁用后旧收据不能维持已连接。迁移清理精确旧 Hook，断开撤销受管运行标记。
+  历史桌面验收基于旧 shell 传输，不代替原生插件验收。厂商遗漏终态的问题仍保留，
+  不给用户安装候选厂商补丁；详见 [Hermes 预览契约](hermes-hooks-notes.md)。
 - OpenClaw 预览版通过原生观察器跟踪用户任务的开始、完成与取消，不依赖消息投递判断
   完成；错误或不明确的结果会撤下观察，不猜测成功或失败。首次接入需明确授予对话访问
   权限：厂商可向插件提供提示词和历史，观察器只读取并发送元数据。用户自行运行

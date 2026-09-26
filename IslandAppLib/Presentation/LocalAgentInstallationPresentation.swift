@@ -8,6 +8,7 @@ enum LocalAgentInstallationState: Equatable, Sendable {
     case checking
     case absent
     case current
+    case awaitingActivation
     case updateRequired
 }
 
@@ -19,10 +20,11 @@ enum LocalAgentConfigurationOperation: Equatable, Sendable {
     case enable
     case update
     case disable
+    case activateHermes
 
     var expectedState: LocalAgentInstallationState {
         switch self {
-        case .enable, .update: return .current
+        case .enable, .update, .activateHermes: return .current
         case .disable: return .absent
         }
     }
@@ -32,6 +34,7 @@ enum LocalAgentConfigurationOperation: Equatable, Sendable {
         case .enable: return "Enabling…"
         case .update: return "Updating…"
         case .disable: return "Disabling…"
+        case .activateHermes: return "Activating plugin…"
         }
     }
 }
@@ -114,6 +117,7 @@ struct LocalAgentConfigurationMutationOutcome: Equatable, Sendable {
     let succeeded: Bool
     var needsAccessApproval = false
     var nativePluginPolicyBlocked = false
+    var hermesActivationFailed = false
 }
 
 /// One testable hop from the main actor to blocking configuration work.
@@ -136,7 +140,12 @@ enum LocalAgentConfigurationWorker {
     static func inspect(
         installer: LocalHooksInstaller
     ) -> LocalAgentInstallationState {
-        if installer.isInstalled() { return .current }
+        if installer.isInstalled() {
+            if installer.descriptor.source == "hermes", !HermesPluginInstaller.isEnabled() {
+                return .awaitingActivation
+            }
+            return .current
+        }
         return installer.hasManagedEntries() ? .updateRequired : .absent
     }
 
@@ -148,6 +157,7 @@ enum LocalAgentConfigurationWorker {
         let writeCompleted: Bool
         var needsAccessApproval = false
         var nativePluginPolicyBlocked = false
+        var hermesActivationFailed = false
         do {
             switch operation {
             case .enable, .update:
@@ -156,6 +166,17 @@ enum LocalAgentConfigurationWorker {
                 )
             case .disable:
                 try installer.uninstall()
+            case .activateHermes:
+                // This path is only reached by the explicit activation button.
+                // Never enable an unowned or stale plugin through the vendor CLI.
+                guard installer.descriptor.source == "hermes", installer.isInstalled() else {
+                    return .init(installationState: inspect(installer: installer), succeeded: false,
+                                 hermesActivationFailed: true)
+                }
+                guard HermesPluginActivation.enableDefaultProfile() == .commandSucceeded else {
+                    return .init(installationState: inspect(installer: installer), succeeded: false,
+                                 hermesActivationFailed: true)
+                }
             }
             writeCompleted = true
         } catch LocalHooksInstaller.OpenClawAccessError.conversationAccessApprovalRequired {
@@ -169,11 +190,15 @@ enum LocalAgentConfigurationWorker {
         }
 
         let state = inspect(installer: installer)
+        let preparedHermes = installer.descriptor.source == "hermes"
+            && (operation == .enable || operation == .update) && state == .awaitingActivation
+        hermesActivationFailed = operation == .activateHermes && state != .current
         return LocalAgentConfigurationMutationOutcome(
             installationState: state,
-            succeeded: writeCompleted && state == operation.expectedState,
+            succeeded: writeCompleted && (state == operation.expectedState || preparedHermes),
             needsAccessApproval: needsAccessApproval,
-            nativePluginPolicyBlocked: nativePluginPolicyBlocked
+            nativePluginPolicyBlocked: nativePluginPolicyBlocked,
+            hermesActivationFailed: hermesActivationFailed
         )
     }
 }

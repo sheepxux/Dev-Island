@@ -2,9 +2,10 @@
 
 The native plugin API was reviewed on 2026-09-26 against installed Hermes source
 [`8fe53200c7fcb65ef0650d6ede59b28d5cd761e9`](https://github.com/NousResearch/hermes-agent/tree/8fe53200c7fcb65ef0650d6ede59b28d5cd761e9).
-This integration remains Preview. The Desktop receipts preserved below used the
-previous shell-Hook transport. They do not establish native-plugin Desktop
-activation, reload or full lifecycle acceptance.
+This integration remains Preview. A bounded native-plugin Desktop check observed
+preparation, enabled runtime presence and first activity without restarting
+Hermes. Full native lifecycle and update/reload acceptance remain open. Earlier
+Desktop receipts used the shell-Hook transport and are labeled separately below.
 
 ## Primary native-plugin sources
 
@@ -103,8 +104,10 @@ during a read invalidates the result.
 Switching from shell Hooks to native hooks does not repair missing upstream
 terminal events. API failure paths can still leave Running cards. The candidate
 vendor patch described below is not bundled or installed into users' Hermes.
-Native Desktop enable/reload, non-default profiles and complete CLI/TUI/Gateway
-acceptance remain independent work; Preview and release gates stay unchanged.
+The bounded native Desktop check below establishes initial enablement and first
+activity. Complete native Desktop lifecycle, reload after an update, non-default
+profiles and complete CLI/TUI/Gateway acceptance remain independent work; Preview
+and release gates stay unchanged.
 
 ## Native-plugin isolated verification (2026-09-26)
 
@@ -122,8 +125,44 @@ queue bounds/revoke, and stopped/stalled/redirect/proxy/frontend behavior.
 Evidence is retained on T7 at
 `CodexFiles/DevIsland-Optimization/qa/hermes-native-plugin-20260926/`:
 `native-manager-result.json` and `standalone-fixture-results-v2.json`.
-These results establish the native callback/transport contract, not live Desktop
+These isolated results establish the native callback/transport contract, not live Desktop
 activation or upstream failure-event completeness.
+
+## Native Desktop enablement and first activity (2026-09-26)
+
+A bounded check of the default profile observed native-plugin preparation,
+enablement and real Desktop activity in the running Dev Island App. Sanitized
+evidence is retained on T7 at
+`CodexFiles/DevIsland-Optimization/qa/hermes-native-desktop-20260926/`:
+`before.json`, `prepared.json`, `prepared-component-verification.json`,
+`enabled.json`, `runtime-plugin-status.json`, `activity-first-observation.json`,
+`activity-origin.json`, `activity-observations.json`,
+`activity-final-observation.json` and `activity-received.png`.
+
+| Check | Observed result |
+| --- | --- |
+| Preparation without enablement | Three regular, user-owned `0600` files appeared; the plugin was not yet explicitly enabled and was not in the disabled list. All six legacy managed shell declarations were removed; the shell consent fingerprint was unchanged. |
+| Prepared component identity | The manifest matched the verified fixture, and the activation marker matched the installed module. The module matched after accounting for fixture port `17824` versus production port `7824`; the initial raw hash difference is preserved with this explanation. |
+| Enabled state | `plugins.enabled` contained `dev-island`, `plugins.disabled` did not, and Settings displayed **Plugin enabled · waiting for first activity**. |
+| Runtime registry | The existing Desktop backend's `plugins.list` returned an enabled plugin entry. This API alone exposes neither registered callbacks nor sender health. |
+| First activity observed | Settings changed to **Preview · Activity received**, also captured in the screenshot. A new island task was Running; its verified live lease identified the same Desktop backend with an explicit default profile. |
+| Process and source continuity | Desktop, backend and Gateway process identities were unchanged, as were shell consent and vendor conversation-loop fingerprints. The running island binary hash matched the build under test. |
+
+The enable initiator is not established. The automation click was not accepted
+after the UI changed, so these receipts record the resulting enabled state and
+activity, not a successful assistant-performed Activate action or measured
+official-CLI completion within its ten-second deadline. The same-process
+observation demonstrates that a full Hermes restart was unnecessary in this
+instance; it does not identify the activation mechanism or establish update/reload
+behavior for an already-enabled plugin.
+
+The final metadata-only observation at 17:25:54 UTC still showed the same task
+Running. Completed, Stop/interrupted,
+approval request/response, finalize, disconnect and reconnect have not passed
+this native-plugin Desktop check. Repeated turns, delivery of all six callbacks,
+failure handling and full lifecycle acceptance are also unproven by these
+receipts. Earlier shell-Hook checks and isolated native fixtures remain separate
+evidence; Preview status and release gates are unchanged.
 
 ## Historical shell-Hook verification and remaining acceptance
 

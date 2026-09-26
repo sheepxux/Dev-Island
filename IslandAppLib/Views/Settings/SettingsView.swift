@@ -2392,7 +2392,7 @@ private struct AgentConnectionRow: View {
                         .font(Typo.bodyStrong)
                         .foregroundStyle(Palette.Window.ink)
                     if descriptor.releaseStage == .preview {
-                        Text(L10n.string("Preview", language: language))
+                        Text(L10n.string("Preview release", language: language))
                             .font(Typo.caption)
                             .foregroundStyle(Palette.Window.textSecondary)
                             .help(L10n.string("Preview connection. Some activity and approval behavior is still being verified.", language: language))

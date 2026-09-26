@@ -4524,7 +4524,9 @@ done
 for regression in \
   'testEveryDiagnosticStateLandsInExactlyOneGroupWithOneAction' \
   'testGroupsKeepRegistryOrderInsideAndReadingOrderBetween' \
-  'testIncompleteSnapshotKeepsPreviewSeparateWhileStableRowsLoad' \
+  'testIncompleteSnapshotKeepsRegistryOrderWhileAllRowsLoad' \
+  'testPreviewAgentsStayVisibleWithoutChangingTheirReleaseStage' \
+  'testConfigurationAndHistoricalTaskPresenceCannotClaimActivity' \
   'testStatusLinesDescribeInstalledCapabilityWithoutLeakingTrustInternals'; do
   rg -q "$regression" IslandAppLibTests/Sources/IslandAppLibTests/LocalAgentConnectionRowsPresentationTests.swift \
     || fail "Settings grouped Agent rows regression missing: $regression"

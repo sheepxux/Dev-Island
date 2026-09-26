@@ -95,9 +95,9 @@ Island hooks still need authorization. You review the commands and explicitly
 authorize them; an already-authorized repair skips that step. Dev Island uses
 the OpenAI-signed Codex App Server on-device and reports **Connected** only when
 every exact definition is enabled and `trusted` or `managed`. Unsupported or
-unavailable verification stays **Configured**, with manual Codex CLI `/hooks`
-review as a fallback. Read-only checks never grant trust, start a thread, use a
-PATH shim, send data over the network, or retain the App Server response.
+unavailable verification stays **Configured**, with manual Codex `/hooks`
+review in the CLI as a fallback. Read-only checks never grant trust, start a
+thread, use a PATH shim, send data over the network, or retain the App Server response.
 The loopback listener verifies that it owns the local port, retries bind
 failures, and surfaces an explicit recovery control instead of failing
 silently.

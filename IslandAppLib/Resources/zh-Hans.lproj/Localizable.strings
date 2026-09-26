@@ -124,6 +124,7 @@
 "Signal Sounds" = "提示音";
 "Brief, distinct cues for input, failure, and completion." = "用简短、清晰的声音区分输入、失败与完成。";
 "Preview" = "试听";
+"Preview release" = "预览版";
 "Open System Settings" = "打开系统设置";
 "Disconnect" = "断开";
 "Connect" = "连接";

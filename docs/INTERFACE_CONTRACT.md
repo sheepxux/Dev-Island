@@ -106,12 +106,32 @@
   GUI 仍为两卡；三个 QA 均已关闭。`listener-off.json` 只证明连接被拒绝时 fail-open，
   不代替黑洞超时验收；这次最终重启与前述双会话运行恢复是两次独立检查。
 - Desktop GUI 显示 `v0.21.5+2291 (+1)`；此记录不证明运行进程加载了磁盘 vendor HEAD，
-  既有源码 pin 不变。原生大于 1 MiB 的历史载荷过滤、真实 failed turn、黑洞超时
-  fail-open、断开配置后重启 Hermes，以及 CLI/TUI/gateway 真机验收仍待完成。
+  既有源码 pin 不变。Desktop 长历史与真实 failed turn、黑洞超时 fail-open、断开配置后
+  重启 Hermes，以及 CLI/TUI/gateway 真机验收仍待完成；独立原生运行时检查见下节。
   已安装 helper 与运行 App 内 helper 的 SHA 一致，额外合成 stdin 检查将 2,097,465 bytes
   过滤为 184 bytes，仅含事件/会话/目录；prompt/history 标记未保留，exit 0。此检查不发
   HTTP，不是原生 Desktop 长历史验收；未向模型提交大历史。Preview 与现有 release gate
   不变；本轮仅补验收证据，不改变生产 API、契约版本或宣称整体 release-ready。
+
+### Hermes 隔离原生运行时与失败候选修复（2026-09-26）
+
+- 另以 vendor checkout `8fe53200c7fcb65ef0650d6ede59b28d5cd761e9` 为隔离测试基线，
+  不替换既有源码 pin，也不推断 Desktop 运行代码版本。T7 独立 HOME/config/cache、
+  空工具集合和精确随机 loopback provider 运行真实 `AIAgent.run_conversation`；未使用
+  真实凭据、用户历史或远端模型，未改原生同意/allowlist。
+- 测试进程观察原生生命周期回调，再调用原生 serializer 和现有已打包 helper；原始长
+  历史 `pre_llm_call` 从 2,098,011 bytes 过滤为 228 bytes，正常结束，未保留原始正文。
+  此路径不经过 Desktop 注册、launcher transport 或真实岛 HTTP 服务。
+- HTTP 400 和重复 HTTP 500 的失败结果在 API retry loop 后直接返回，绕过 finalizer
+  而无结束 Hook；原始失败证据保留。较早 500 的 body 为 `invalid_request_error`，属
+  非重试错误；另有 `server_error` 连续两次请求证明真实重试耗尽。
+- T7 候选 patch 只对该分支严格 `failed is True` 补原生 `on_session_end`，保留
+  `_persist_disabled` 条件、固定原因且不传原始错误。未改生产源码的 Swift decoder
+  将候选 400/耗尽 500 归一化为 Running → Failed；成功、长历史及 500→200 恢复均
+  恰好一次 Completed 结束；禁用持久化的成功与失败均无 Hook。补丁未安装到真实 Hermes。
+- 证据与补丁在 T7 `CodexFiles/DevIsland-Optimization/qa/hermes-isolated-runtime-20260926/`。
+  preflight、其他 transport 和重试退避期间 Stop 等仅 interrupted 早退不在候选范围内；
+  不据此声称全生命周期或 Desktop 失败验收通过。Preview、契约版本及发布门禁均不变。
 
 ### Hook 协议与安装
 

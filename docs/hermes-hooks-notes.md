@@ -5,7 +5,9 @@ Reviewed 2026-09-25 against NousResearch/hermes-agent **0.21.5**, commit
 This remains a Preview integration. Bounded local Desktop acceptance on
 2026-09-26 verified repeated turns, native Stop, concurrent recovery after an
 island restart, native Deny and Run once, stopped-listener fail-open, and removal
-after native session close.
+after native session close. Separate isolated native-runtime checks exercised
+large history and reproduced missing terminal Hooks on provider failures; the
+candidate fix described below has not been installed into Hermes.
 The exact evidence and remaining checks are listed below; this does not establish
 full lifecycle or release readiness.
 
@@ -236,11 +238,48 @@ only event/session/cwd fields, excluding the prompt/history sentinels (exit 0;
 `installed-large-payload.json`). It made no HTTP request and is not a native
 Desktop long-history test.
 
-Before stable support, real failed turns, blackhole-timeout fail-open, filtering
-of a native history payload above 1 MiB, disconnect followed by a Hermes restart,
-and CLI/TUI/gateway acceptance remain pending. Large-payload evidence comprises
-fixtures, source review and the synthetic installed-helper check above. Seeding
-a large conversation then closing it does not exercise the history-bearing
-`pre_llm_call`, and submitting it cannot guarantee avoiding model or compaction
-calls. No such large history was submitted in this live check. Preview status
-and existing release gates remain unchanged.
+No large history was submitted in this Desktop check. The isolated runtime check
+below separately exercises history-bearing `pre_llm_call` without a remote model.
+
+## Isolated native runtime and provider-failure candidate (2026-09-26)
+
+The isolated check loads the installed vendor checkout at commit
+`8fe53200c7fcb65ef0650d6ede59b28d5cd761e9`; this is a separate test baseline and
+does not replace the reviewed source pin or identify the running Desktop code.
+Its real `AIAgent.run_conversation` sends synthetic input only to an exact random
+loopback provider. A clean T7 home/config/cache, empty toolset, disabled memory
+and background review, and network/file/subprocess guards keep the test separate
+from user sessions and credentials. No shell-hook consent or allowlist is changed.
+
+A test-only in-process observer receives native lifecycle callbacks, invokes the
+unchanged native shell serializer, and passes its stdin to the existing packaged
+`IslandHookPayload`. The original large-history case reduced a **2,098,011-byte**
+native `pre_llm_call` payload to **228 bytes** and completed normally. Raw history
+and request bodies are not retained; filtered envelopes contain no test prompt,
+history or provider-error text. This exercises the engine, serializer and helper,
+not Desktop Hook registration, launcher transport or a live island HTTP request.
+
+HTTP 400 and repeated HTTP 500 failures return `failed=true` before
+`finalize_turn`, omitting `on_session_end`. The unchanged production Swift
+`HermesEvent` decoder therefore sees only Running. An earlier HTTP 500 fixture
+used an `invalid_request_error` body and was treated as non-retryable; separate
+`server_error` fixtures cover actual retry exhaustion. Original failing results
+are preserved, not promoted to passing acceptance.
+
+The T7-only `candidate-native-api-end.patch` adds a native terminal Hook at that
+specific API retry-loop return when `failed is True`, preserving
+`_persist_disabled` suppression and using a fixed reason without raw error text.
+Candidate HTTP 400 and exhausted HTTP 500 envelopes normalize as Running → Failed;
+ordinary success, large history and HTTP 500 → 200 recovery each have exactly one
+Completed end. Both successful and failed persistence-disabled turns emit no
+Hooks. The production decoder is compiled from unchanged repository sources;
+neither production app code nor the installed Hermes source is patched.
+
+Evidence, source hashes, the candidate patch and receiver results are in T7
+`CodexFiles/DevIsland-Optimization/qa/hermes-isolated-runtime-20260926/`.
+The patch is scoped to explicit failed API retry-loop returns: preflight returns,
+alternate transports and interrupted-only early exits such as Stop during retry
+backoff are not covered. Desktop application of the patch and failure acceptance,
+blackhole-timeout fail-open, disconnect followed by a Hermes restart, and
+CLI/TUI/gateway UI acceptance remain pending. Preview status and existing release
+gates remain unchanged.

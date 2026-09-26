@@ -196,28 +196,31 @@ action and requires explicit owner approval.
       and every published subject receives GitHub Sigstore-backed build
       provenance.
 - [x] PR CI and Release generate SPDX 2.3 from all exact SwiftPM revisions,
-      the compiled vendored toml++ version, all nine Agent source marks, the
-      exact 18 PNGs shipped in the App, and actual bundled license notices;
+      the compiled vendored toml++ version, all eleven Agent source marks, the
+      exact 22 PNGs shipped in the App, and actual bundled license notices;
       byte reproduction is mandatory and Release DMG/ZIP aliases receive a
       separate signed GitHub SBOM attestation.
 - [x] A deterministic brand manifest and attack-tested verifier reject missing,
       extra, symbolic-link or byte-drifted source/raster assets; the downloaded
-      Release verifier independently requires all nine brand SPDX packages and
+      Release verifier independently requires all eleven brand SPDX packages and
       their exact source/bundle hashes.
-- [x] All nine Agent sources now pin an immutable repository revision/path,
+- [x] All eleven Agent sources now pin an immutable repository revision/path,
       upstream SHA-256 and closed transform. Lobe Icons/Primer/OpenCode MIT and
       Kimi/Qwen Apache-2.0 notices are bundled with schema-v3 content hashes;
       attack fixtures reject upstream, transform, or notice drift, and the
       SPDX/download verifier preserves those facts.
-- [ ] Owner/legal trademark presentation approval for all nine Agent marks.
+- [ ] Owner/legal trademark presentation approval for all eleven Agent marks,
+      including Hermes Agent and OpenClaw.
       Apache-2.0 section 6 does not grant general trademark permission. The
       schema-v1 review record binds every decision to the exact source,
       rendered PNGs, upstream identity, notice and four product surfaces; a
       commercial Release additionally requires unexpired `WORLDWIDE` approval
-      for direct download, GitHub Release and Homebrew. All nine entries remain
+      for direct download, GitHub Release and Homebrew. All eleven entries remain
       explicit blockers; the tagged workflow fails before loading Release credentials.
       See `docs/BRAND_ASSET_REVIEW.md` and the T7
-      deterministic `trademark-review-pack-v2` evidence packet.
+      deterministic `trademark-review-pack-v2` evidence packet. That historical
+      packet contains nine marks and must be regenerated to include Hermes
+      Agent and OpenClaw before reviewing the current inventory.
 - [x] The lossless TOML parser is exactly pinned and `Package.resolved` is no
       longer ignored; Swift TOML and its bundled toml++ MIT notices are copied
       into the app and asserted by CI.
@@ -253,6 +256,24 @@ action and requires explicit owner approval.
       asset contract, GitHub build provenance, and all SBOM attestations before
       old-to-new update testing.
 - [ ] Final keyboard, VoiceOver, Reduced Motion, and visual audit.
+
+## Evidence refresh status (2026-09-26)
+
+The current `VERSION` is `0.4.0`. The checked-in Codex Allow, Codex Deny and
+system accessibility receipts all record historical `0.3.0` evidence from
+2026-08-30. All three independent validators reject those receipts against
+`0.4.0` for a version mismatch and accept them against historical `0.3.0`.
+This preserves the old evidence; it does not establish acceptance of the new
+version. As required by `docs/ROADMAP.md`, collect new real evidence for all
+three gates and export new receipts. Do not relabel the old receipts or relax
+their validators.
+
+The same audit confirmed that all eleven marks have reviewed provenance and
+still require trademark approval. These remain release blockers; connector
+acceptance does not satisfy them or the other outstanding gates above. The
+read-only audit and collection requirements are retained at:
+
+`/Volumes/T7 Shield/MacMini/CodexFiles/DevIsland-Optimization/qa/release-gate-audit-20260926/audit.md`
 
 ## Publication rule
 

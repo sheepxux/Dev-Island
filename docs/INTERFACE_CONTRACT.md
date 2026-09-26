@@ -1,6 +1,6 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-09-25 | 版本: v7.2.3
+> 最后更新: 2026-09-26 | 版本: v7.2.3
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
@@ -46,8 +46,13 @@
   新 observer 才恢复；不得由剩余已知 run 的结束推断未观察并发 run 的完成。无定时状态
   猜测、消息发送、审批应答或全局发现扩权。
 - 既有 schema-1 真机证据只证明先前 Hook 的加载、到达及 QA reset，不证明新原生观察器。
-  Schema 2 尚须在明确批准访问后独立验收加载、无外部投递的用户 run 完成、heartbeat
-  排除及 reset；完成代码与隔离测试不等于已经修改用户配置或完成真机验收。
+  2026-09-26 已明确批准 conversation access、安装五文件包并执行官方安全重启，
+  Gateway PID 51344、RPC 健康。独立 synthetic QA 用户 run 禁用外部投递和 message tool，
+  真实岛任务记录分别观察到 Running → Completed，以及精确原生 `chat.abort` 后的
+  Running → completed/Stopped；两次原生 `sessions.reset` 均成功，GUI 确认 QA 卡片移除。
+  证据位于 T7 的 `CodexFiles/DevIsland-Optimization/qa/openclaw-native-live-20260926/`，
+  详见 `docs/openclaw-hooks-notes.md`。真实 heartbeat 未主动触发，排除仍仅有合成测试覆盖；
+  Preview 与既有 release gate 不变，这些局部真机验收不构成整体 release-ready 声明。
 
 ### Hermes 发送端载荷过滤（v7.2.2）
 

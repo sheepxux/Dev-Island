@@ -5,8 +5,9 @@ Reviewed against OpenClaw **2026.6.6**, commit
 The upstream source and documentation were reviewed on 2026-09-24–25.
 Schema 2 observes native user-run lifecycle metadata. Installing this observer
 requires a separate explicit conversation-access grant. Its real Gateway
-acceptance is still pending; the earlier schema-1 receipt below does not
-establish schema-2 behavior.
+loading, no-delivery completion, exact-run cancellation and QA reset were
+verified on 2026-09-26 after that grant. Heartbeat exclusion remains covered
+only by synthetic tests; Preview status and release gates are unchanged.
 
 ## Upstream evidence and host permission
 
@@ -164,6 +165,25 @@ emit `command:stop`. A separate ordinary-main card remained while all activity
 counters were zero. That demonstrated the coarse contract's missing heartbeat
 classification and missing no-delivery completion; it did not establish the
 latest trigger of that unrelated session. No unrelated identity/content was
-retained. Native schema-2 loading, user-run completion without external delivery,
-heartbeat exclusion and real reset behavior require a fresh explicitly approved
-live check. No real schema-2 acceptance or release readiness is claimed here.
+retained. This historical schema-1 evidence does not validate schema 2.
+
+On 2026-09-26, explicit conversation-access approval installed the five-file
+schema-2 pack. The official safe restart produced Gateway PID 51344 with healthy
+RPC. Fresh synthetic QA user runs used `deliver: false`, `channel: "webchat"`
+and `disableMessageTool: true`. Read-only sampling of each exact QA task row
+observed Running → Completed at 7,671 → 9,137 ms in the completion run, and
+Running → completed/Stopped at 7,401 → 10,613 ms in the cancellation run.
+These are elapsed observation times from each QA command, not performance
+benchmarks. Cancellation was confirmed by native `chat.abort` with the exact
+session/run IDs and `aborted: true`; the original agent call's final `timeout`
+response is not completion evidence. Native `sessions.reset` succeeded for
+both QA sessions, and GUI checks confirmed both cards disappeared while
+unrelated cards remained. Reset removes live state, not retained task history.
+
+Sanitized evidence is under
+`/Volumes/T7 Shield/MacMini/CodexFiles/DevIsland-Optimization/qa/openclaw-native-live-20260926/`.
+The observed native task transitions establish activation in the restarted
+Gateway; a generic hook receipt alone still cannot prove loaded-code version.
+No real heartbeat was triggered for this acceptance. Its exclusion remains
+synthetic-test coverage only. OpenClaw remains Preview, and this scoped live
+acceptance does not establish overall release readiness or change release gates.

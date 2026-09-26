@@ -156,7 +156,7 @@ enum LocalAgentRowPresentation {
         switch descriptor.source {
         case "hermes":
             return L10n.string(
-                "Run this command in a terminal and review each Dev Island hook request. Hermes Desktop cannot show first-use hook consent. After approval, start a new Desktop session or restart Hermes Desktop.",
+                "For first-time setup, run the command below in a terminal and review the six Dev Island hook requests. Then start a new Hermes Desktop session. Hermes Desktop cannot show these approval prompts.",
                 language: language
             )
         case "openclaw":

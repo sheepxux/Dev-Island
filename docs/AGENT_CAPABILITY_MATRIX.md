@@ -1,6 +1,6 @@
 # Agent capability matrix / Agent 能力矩阵
 
-> Hermes/OpenClaw evidence added on 2026-09-24; earlier connector evidence retains its recorded baseline.
+> Hermes/OpenClaw evidence updated on 2026-09-26; earlier connector evidence retains its recorded baseline.
 > “Observe” means Dev Island can surface a state; “Act” means it can return a
 > documented decision to the agent from inside the island.
 
@@ -14,8 +14,8 @@
 | **GitHub Copilot CLI — Preview** | Start, prompt, attention notification, stop, non-recoverable error, end | Observe permission prompts and elicitation dialogs with fixed private copy | **No — return to Copilot CLI** | No verified source | Dedicated personal Hook file → `127.0.0.1`; real CLI acceptance pending |
 | **Kimi Code CLI — Preview** | Start, turn start, permission request/result, stop, failure, interrupt, end | Observe the real approval boundary with fixed private copy | **No — return to Kimi Code** | No verified source | Passive command Hooks in losslessly maintained TOML → `127.0.0.1`; real CLI acceptance pending |
 | **OpenCode — Preview** | Created, busy/retry/idle, failure, delete | Observe permission requested/replied with fixed private copy | **No — return to OpenCode** | No verified source | Dependency-free global plugin → `127.0.0.1`; isolated fixture verified, real CLI acceptance pending |
-| **Hermes Agent — Preview** | Session start, turn start/outcome, finalize | Observe human approval request/result with fixed private copy | **No — return to Hermes** | No verified source | Passive command Hooks in byte-preserved YAML → `127.0.0.1`; real CLI acceptance pending |
-| **OpenClaw — Preview** | Bootstrap, received/sent message, new/reset/stop | No verified permission event | **No** | No verified source | Managed Gateway Hook pack → `127.0.0.1`; message delivery is not a complete-turn guarantee; real Gateway acceptance pending |
+| **Hermes Agent — Preview** | Session start, turn start/outcome, finalize; vendor failure gaps remain | Observe human approval request/result with fixed private copy | **No — return to Hermes** | No verified source | Bundled helper filters passive Hooks → `127.0.0.1`; bounded Desktop acceptance, CLI acceptance pending |
+| **OpenClaw — Preview** | Native user-run start/end/cancel, new/reset; ambiguous outcomes withdraw observation | No verified permission event | **No** | No verified source | Native metadata observer → `127.0.0.1`; explicit conversation-access grant; bounded Gateway acceptance |
 | **Cursor** | Start, prompt, completed, aborted, failed, end | Not subscribed | No | No verified source | Local hook → `127.0.0.1` |
 
 ## Evidence and implementation depth
@@ -231,57 +231,78 @@
   approval request/result, `on_session_end` turn outcome and
   `on_session_finalize` removal. Smart automatic approvals and legacy approval
   payloads without a lifecycle session ID cannot create human attention.
-- Privacy: original stdin may contain prompt/history/tool/approval content on
-  authenticated loopback. Only event, session ID, cwd and categorical
-  `extra.completed/failed/interrupted/surface` fields are decoded; raw content
-  is not retained or logged. Oversized bodies can be dropped by the listener.
+- Distribution: connecting agents already installed on the Mac only requires
+  adding **Dev Island.app**. Its native payload helper and managed background
+  script are included and installed automatically on connection;
+  separate helper apps and QA launchers are not distribution dependencies.
+- Privacy: the bundled helper reads raw stdin only in memory and filters before
+  authenticated loopback transmission. Only event, session ID, cwd and
+  categorical `extra.completed/failed/interrupted/surface` fields are sent.
+  Prompts, history, tool inputs, approval commands and raw errors are excluded.
+  Missing/failed helpers, invalid input, overflow and timeout produce no request;
+  there is no raw-payload fallback.
 - Configuration and activation: only the default `~/.hermes/config.yaml`
   profile is edited, using exactly pinned Yams `6.2.2` for complete validation
   around byte-preserving managed-block edits. Unsupported structures,
   duplicate keys, modified blocks and unsafe files fail closed. A configured
-  Hook requires Hermes' own interactive first-use consent via
+  connection requires Hermes' own six interactive first-use Hook consents via
   `hermes --profile default --cli` in a terminal; `hermes hooks list`
   only inspects it. Desktop cannot show the first-use terminal prompt;
   after consent, create a new Desktop session or restart Desktop.
-  Dev Island never writes the allowlist or
-  `hooks_auto_accept`. Settings/diagnostics remain **Configured** because
-  consent is not independently verified. Restart Hermes after disconnecting
-  to unload callbacks.
-- Verification limit: isolated decoder, configuration and command-argv fixtures
-  do not prove real first-use consent, reload, timing or native approval
-  fallback. Approval stays in Hermes. See
+  Dev Island never grants consent or changes the allowlist, `hooks_auto_accept`
+  or `HERMES_ACCEPT_HOOKS`. Exact current configuration plus an authenticated,
+  decoded Hook received by this app process promotes **Configured** to
+  **Connected**. Receipt proves activity, not all six approvals or full lifecycle
+  coverage; installation changes and listener renewal clear earlier receipts.
+  The CLI remains Configured without in-process receipts. Restart Hermes after
+  disconnecting to unload callbacks.
+- Verification limit: bounded Desktop checks cover repeated turns, native Stop
+  and approval decisions, concurrent recovery, session close and stopped-listener
+  fail-open. Some vendor API failure paths omit terminal Hooks and can leave
+  Running cards. A candidate fix passed bounded failure/recovery checks only in
+  isolated runtime and Desktop QA. Dev Island does not distribute the patch or
+  apply it to users' Hermes installations. Those QA launchers are not user setup
+  requirements. Desktop long history, blackhole timeout, disconnect/restart and CLI/TUI/gateway acceptance
+  remain pending. Approval stays in Hermes and Preview gates are unchanged. See
   [`hermes-hooks-notes.md`](hermes-hooks-notes.md).
 
 ## OpenClaw — Preview
 
 - Vendor evidence: OpenClaw `2026.6.6` at commit
   [`8c802aa683510c7f7503597b54c3021733245e59`](https://github.com/openclaw/openclaw/tree/8c802aa683510c7f7503597b54c3021733245e59).
-- Implementation: `agent:bootstrap` and `message:received` show coarse Running;
-  `message:sent` reports explicit delivery success/failure; `command:stop`
-  reports Stopped and `command:new/reset` remove the session. A sent message
-  does not guarantee completion of the entire agent turn. Missing delivery
-  outcome is ignored. No approval response or exact-session jump is implemented.
-- Privacy: the handler sends only schema/event/session key and optional session
-  ID, agent ID, channel ID, cwd and success. Session keys can include provider
-  or conversation identifiers. It filters content, sender/recipient metadata,
-  configuration, bootstrap files and errors before transit. Known background
-  key patterns are excluded; a heartbeat sharing a normal conversation key
-  cannot reliably be excluded. Delivery is unawaited, ordered per session,
-  capped at 64 pending events and aborts each HTTP request after one second.
-- Configuration and activation: marked `HOOK.md` and `handler.js` under
-  `~/.openclaw/hooks/dev-island/` plus its own
-  `hooks.internal.entries.dev-island.enabled` key in strict `openclaw.json`
-  participate in the shared file transaction. Other options on that entry
-  survive removal. JSON5, duplicate keys and unsafe/unowned collisions fail
-  closed; installation also refuses an explicitly disabled global Hook setting.
-  Users run `openclaw gateway restart --safe`
-  to load changes; Dev Island does not restart the Gateway. Configuration stays
-  **Configured** until a Hook arrives; changing it clears prior activation
-  evidence. Arrival proves channel activity, not the loaded handler version;
-  an old in-memory handler can still report until the Gateway restarts.
-- Verification limit: temporary configuration, rendered-handler Node and
-  loopback fixtures do not prove real Gateway discovery, restart, delivery
-  timing or user workflows. See [`openclaw-hooks-notes.md`](openclaw-hooks-notes.md).
+- Implementation: the schema-2 native observer accepts `before_agent_run` only
+  for `trigger === "user"`, then tracks native lifecycle events by run ID.
+  Accepted ends complete a run without requiring message delivery; explicit
+  cancellation stops it. Errors and ambiguous outcomes withdraw observation
+  without claiming success or failure. Native new/reset removes conversation
+  state. Heartbeat, cron, hook, subagent and unknown triggers create no task.
+  Legacy schema-1 packets are receipt-only. There are no island approvals,
+  tool-progress claims or exact-session jumps.
+- Privacy and access: setup requires a separate explicit conversation-access
+  grant because OpenClaw can provide prompts/history to the plugin. The observer
+  does not inspect that payload; it sends only schema, event, session key,
+  observer ID, sequence and optional run ID, session ID and cwd. Session keys
+  can include provider/conversation identifiers. Vendor callbacks never await
+  HTTP; the per-session queue is bounded and each request has a one-second
+  deadline. Overflow withdraws observation rather than guessing completion.
+- Configuration and activation: the observer is included in Dev Island.app and
+  automatically managed under `~/.openclaw/hooks/dev-island/`; there is no extra
+  app to download. Its five marked files, owned internal Hook/plugin entries,
+  exact load path and approved access grant share the configuration transaction.
+  JSON5, duplicate keys, unsafe/unowned collisions and blocking native policy
+  fail closed. Existing explicit access may be retained on update; new access
+  requires **Allow and connect**. Cancellation writes no connector configuration.
+  Users run `openclaw gateway restart --safe` to load changes; Dev Island does
+  not restart the Gateway. Exact configuration stays **Configured** until an
+  authenticated decoded receipt arrives; connection changes and listener
+  renewal clear earlier receipts. Receipt proves activity, not the loaded
+  module version. Old schema-1 handlers may still report before restart but
+  cannot change tasks. The CLI remains Configured without process observation.
+- Verification limit: bounded native Gateway checks passed loading,
+  no-delivery completion, exact-run cancellation and QA reset after explicit
+  access approval. Heartbeat exclusion remains synthetic-test coverage only.
+  These checks do not establish full release readiness; Preview gates remain
+  unchanged. See [`openclaw-hooks-notes.md`](openclaw-hooks-notes.md).
 
 ## 中文说明
 
@@ -297,9 +318,23 @@
   预览版观察真实权限请求/结果，但审批仍回 Kimi 完成；OpenCode 预览版通过隔离插件
   观察生命周期和权限注意力，但审批仍回 OpenCode 完成；Cursor 只观察生命周期，
   Manus 使用安全轮询同步远程任务。
-- Hermes Agent 预览版观察生命周期与人工审批等待，不代替首次 Hook 同意，也不返回审批
-  结果。OpenClaw 预览版观察对话活动与投递结果；消息发送成功不表示整个 Agent 轮次结束。
-  两者仍需真实会话验收，安装配置成功也不等于已激活；OpenClaw 需用户自行安全重启 Gateway。
-  Hermes 始终显示已配置；OpenClaw 的到达事件仅证明通道有活动，不能证明加载的代码版本。
+- 连接 Mac 上已有的 Hermes 与 OpenClaw，只需再安装一个 **Dev Island.app**，连接组件
+  已内置，由 App 自动安装和管理；辅助应用或 QA 启动器不是分发依赖。
+- Hermes Agent 预览版观察生命周期与人工审批等待。默认 profile 的六项 Hook 首次需在终端
+  运行 `hermes --profile default --cli` 逐项审阅，之后在桌面版新建会话或重启；Dev Island
+  不会代为同意，也不返回审批决定。内置组件在发送前移除提示词、历史、命令与原始错误。
+  配置精确匹配且当前 App 收到经过认证、成功解码的 Hook 才显示**已连接**；收到活动不代表
+  六项批准齐全或完整验收。有限桌面生命周期验收已通过；部分厂商失败路径仍可能缺少结束
+  事件。候选厂商补丁只在独立测试环境中验证，未随 Dev Island 分发，也不会修改用户的
+  Hermes 安装，用户无需下载 QA 启动器。
+  长历史等剩余桌面检查及 CLI/TUI/gateway 验收待完成，详见
+  [Hermes 预览契约](hermes-hooks-notes.md)。
+- OpenClaw 预览版通过原生观察器跟踪用户任务的开始、完成与取消，不依赖消息投递判断
+  完成；错误或不明确的结果会撤下观察，不猜测成功或失败。首次接入需明确授予对话访问
+  权限：厂商可向插件提供提示词和历史，观察器只读取并发送元数据。用户自行运行
+  `openclaw gateway restart --safe` 加载。收到事件只证明通道有活动，不能证明模块版本；
+  旧版投递事件不能改变任务状态。有限真实 Gateway 加载、无投递完成、取消和重置已验证，
+  心跳排除仍只有合成测试证据。两者均保留预览与现有发布门槛，详见
+  [OpenClaw 预览契约](openclaw-hooks-notes.md)。
 - 能力矩阵只描述已经有官方或实测证据、并有测试覆盖的功能；不会因为某个 Agent
   “看起来可能支持”就提前标记为可用。

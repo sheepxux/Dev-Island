@@ -156,7 +156,7 @@ struct OnboardingView: View {
             stepCopy(
                 title: L10n.string("Bring your tools onto the island.", language: language),
                 detail: L10n.string(
-                    "Connect the ones you use. You can add others later in Settings.",
+                    "Connect the ones you use. Connection components are included. You can add others later in Settings.",
                     language: language
                 )
             )

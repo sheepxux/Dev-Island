@@ -541,7 +541,7 @@
 "Choose my agents" = "选择我的 Agent";
 "Choose when Dev Island may send a notification. The island itself always shows every session." = "选择 Dev Island 何时可以发送通知。岛上始终会显示每个会话。";
 "Claude Code · Prepare release build" = "Claude Code · 准备发布构建";
-"Connect the ones you use. You can add others later in Settings." = "连接你常用的工具，其他的以后可以在设置里添加。";
+"Connect the ones you use. Connection components are included. You can add others later in Settings." = "连接你常用的工具，接入组件已内置。其他工具以后可以在设置里添加。";
 "Interruptions only when they matter." = "只在值得时提醒你。";
 "It works. You focus." = "它在忙，你可以专注。";
 "Light up your island." = "点亮你的岛。";
@@ -608,7 +608,7 @@
 "Preview configured · finish setup in the Agent" = "预览版已配置 · 请在 Agent 中完成接入";
 "Preview setup needs an update" = "预览版连接需要更新";
 "Preview configured · real CLI verification pending" = "预览版已配置 · 尚待真实 CLI 验证";
-"Run this command in a terminal and review each Dev Island hook request. Hermes Desktop cannot show first-use hook consent. After approval, start a new Desktop session or restart Hermes Desktop." = "在终端运行下方命令，逐项审阅 Dev Island Hook 的运行请求。Hermes 桌面版无法显示首次 Hook 授权提示。授权后，请在桌面版新建会话，或重启 Hermes 桌面版。";
+"For first-time setup, run the command below in a terminal and review the six Dev Island hook requests. Then start a new Hermes Desktop session. Hermes Desktop cannot show these approval prompts." = "首次接入时，在终端运行下方命令，逐项审阅六个 Dev Island Hook 请求，然后在 Hermes 桌面版新建会话。Hermes 桌面版目前无法显示这些授权提示。";
 "Restart the OpenClaw Gateway to load this connection, then start a session. This preview only reports activity." = "重启 OpenClaw Gateway 以加载此连接，然后启动会话。此预览版仅汇报活动。";
 "These connectors are awaiting real CLI verification. Review their capabilities before connecting. They are not included in your setup count." = "这些连接器尚待真实 CLI 验证，请先了解其能力再连接。它们不计入已配置数量。";
 "Preview · approval behavior awaits real CLI verification" = "预览版 · 审批行为尚待真实 CLI 验证";
@@ -629,3 +629,5 @@
 "Waiting for access confirmation" = "等待确认访问权限";
 "OpenClaw requires conversation access for this observer, so its hooks can receive prompts and conversation history. Dev Island reads only run IDs, session metadata and the run trigger; it does not read or send conversation content. It sends activity only to this Mac. Cancel leaves your configuration unchanged." = "OpenClaw 要求为此观察器授予对话访问权限，因此其 Hook 能接收提示词和对话历史。Dev Island 仅读取运行 ID、会话元数据和触发来源，不读取或发送对话正文。活动只发送到这台 Mac。取消不会修改配置。";
 "OpenClaw’s plugin policy blocks this connection. Review its plugin settings before trying again." = "OpenClaw 的插件策略阻止了此连接。请先检查其插件设置，再重试。";
+
+"Connection components are included in Dev Island and set up automatically when you connect an Agent." = "接入组件已包含在 Dev Island 中，连接 Agent 时会自动配置。";

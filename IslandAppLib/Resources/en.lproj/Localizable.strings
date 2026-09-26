@@ -541,7 +541,7 @@
 "Choose my agents" = "Choose my agents";
 "Choose when Dev Island may send a notification. The island itself always shows every session." = "Choose when Dev Island may send a notification. The island itself always shows every session.";
 "Claude Code · Prepare release build" = "Claude Code · Prepare release build";
-"Connect the ones you use. You can add others later in Settings." = "Connect the ones you use. You can add others later in Settings.";
+"Connect the ones you use. Connection components are included. You can add others later in Settings." = "Connect the ones you use. Connection components are included. You can add others later in Settings.";
 "Interruptions only when they matter." = "Interruptions only when they matter.";
 "It works. You focus." = "It works. You focus.";
 "Light up your island." = "Light up your island.";
@@ -608,7 +608,7 @@
 "Preview configured · finish setup in the Agent" = "Preview configured · finish setup in the Agent";
 "Preview setup needs an update" = "Preview setup needs an update";
 "Preview configured · real CLI verification pending" = "Preview configured · real CLI verification pending";
-"Run this command in a terminal and review each Dev Island hook request. Hermes Desktop cannot show first-use hook consent. After approval, start a new Desktop session or restart Hermes Desktop." = "Run this command in a terminal and review each Dev Island hook request. Hermes Desktop cannot show first-use hook consent. After approval, start a new Desktop session or restart Hermes Desktop.";
+"For first-time setup, run the command below in a terminal and review the six Dev Island hook requests. Then start a new Hermes Desktop session. Hermes Desktop cannot show these approval prompts." = "For first-time setup, run the command below in a terminal and review the six Dev Island hook requests. Then start a new Hermes Desktop session. Hermes Desktop cannot show these approval prompts.";
 "Restart the OpenClaw Gateway to load this connection, then start a session. This preview only reports activity." = "Restart the OpenClaw Gateway to load this connection, then start a session. This preview only reports activity.";
 "These connectors are awaiting real CLI verification. Review their capabilities before connecting. They are not included in your setup count." = "These connectors are awaiting real CLI verification. Review their capabilities before connecting. They are not included in your setup count.";
 "Preview · approval behavior awaits real CLI verification" = "Preview · approval behavior awaits real CLI verification";
@@ -629,3 +629,5 @@
 "Waiting for access confirmation" = "Waiting for access confirmation";
 "OpenClaw requires conversation access for this observer, so its hooks can receive prompts and conversation history. Dev Island reads only run IDs, session metadata and the run trigger; it does not read or send conversation content. It sends activity only to this Mac. Cancel leaves your configuration unchanged." = "OpenClaw requires conversation access for this observer, so its hooks can receive prompts and conversation history. Dev Island reads only run IDs, session metadata and the run trigger; it does not read or send conversation content. It sends activity only to this Mac. Cancel leaves your configuration unchanged.";
 "OpenClaw’s plugin policy blocks this connection. Review its plugin settings before trying again." = "OpenClaw’s plugin policy blocks this connection. Review its plugin settings before trying again.";
+
+"Connection components are included in Dev Island and set up automatically when you connect an Agent." = "Connection components are included in Dev Island and set up automatically when you connect an Agent.";

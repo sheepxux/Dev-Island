@@ -1373,6 +1373,11 @@ private struct ConnectedServicesSection: View {
 
             summaryLine
 
+            Text(L10n.string("Connection components are included in Dev Island and set up automatically when you connect an Agent.", language: language))
+                .font(Typo.callout)
+                .foregroundStyle(Palette.Window.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
             switch store.localHookServiceStatus {
             case .retrying, .unavailable, .stopped:
                 LocalHookServiceNotice(store: store)
@@ -2182,6 +2187,7 @@ private struct AgentConnectionRow: View {
     @State private var showsOpenClawAccessApproval = false
     @State private var pendingOpenClawAccessApproval: PendingOpenClawAccessApproval?
     @State private var isHovering = false
+    @State private var copiedActivationCommand = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
 
@@ -2395,10 +2401,21 @@ private struct AgentConnectionRow: View {
                     .foregroundStyle(Palette.Window.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let command = descriptor.hookActivationRequirement.reviewCommand {
-                    Text(command)
-                        .font(Typo.mono)
-                        .foregroundStyle(Palette.Window.ink)
-                        .textSelection(.enabled)
+                    HStack(alignment: .top, spacing: 12) {
+                        Text(command)
+                            .font(Typo.mono)
+                            .foregroundStyle(Palette.Window.ink)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            copiedActivationCommand = NSPasteboard.general.setString(command, forType: .string)
+                        } label: {
+                            Text(L10n.string(copiedActivationCommand ? "Copied" : "Copy command", language: language))
+                        }
+                        .buttonStyle(.window(.secondary))
+                    }
                 }
             }
             VStack(spacing: 0) {
@@ -2605,6 +2622,11 @@ private struct AgentConnectionRow: View {
                 for: operationID
             )
             guard surfaceAccepted, rowAccepted else { return }
+
+            if outcome.succeeded, operation != .disable,
+               descriptor.source == "hermes" || descriptor.source == "openclaw", !isExpanded {
+                onToggleExpanded()
+            }
 
             lastError = outcome.succeeded
                 ? nil

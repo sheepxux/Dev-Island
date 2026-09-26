@@ -29,6 +29,7 @@ class AppBundleDependencyVerifier
   def verify!
     verify_symlinks!
     discover_mach_o_files!
+    verify_required_hook_payload!
     raise BundleDependencyError, "App bundle contains no Mach-O files" if @mach_o_files.empty?
 
     @mach_o_files.each do |binary|
@@ -97,6 +98,16 @@ class AppBundleDependencyVerifier
       @mach_o_files << path if description.include?("Mach-O")
     end
     @mach_o_files.sort!
+  end
+
+  def verify_required_hook_payload!
+    helper = File.join(@app, "Contents", "Helpers", "IslandHookPayload")
+    unless File.file?(helper) && !File.symlink?(helper)
+      raise BundleDependencyError, "Required hook helper is missing or not a regular file"
+    end
+    unless @mach_o_files.include?(helper)
+      raise BundleDependencyError, "Required hook helper is not Mach-O"
+    end
   end
 
   def architectures(binary)

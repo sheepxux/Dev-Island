@@ -56,6 +56,13 @@
 
 ### Hermes 发送端载荷过滤（v7.2.2）
 
+- 面向已有 Agent 的用户只分发一个 Dev Island.app；连接组件随 App 内置并自动维护，
+  QA Launcher 与测试用 Hermes 副本不是安装依赖。Bundle 依赖校验必须先确认
+  `Contents/Helpers/IslandHookPayload` 是实际存在的非链接普通 Mach-O 文件，再检查
+  Universal 架构与仅系统依赖；缺失及非 Mach-O helper 的发布夹具必须拒绝。
+  设置和欢迎引导说明组件已内置；Hermes/OpenClaw 连接或更新成功后展开厂商激活步骤，
+  复制按钮只复制固定命令，不执行、代为同意或重启厂商进程。Hermes 六项首次原生授权
+  仍在终端完成，授权后新建桌面会话。候选厂商补丁不随 Dev Island 自动安装。
 - 六条受管 Hook 命令字符串保持不变；共享 POSIX 启动器仅在 `/hooks/hermes` 分支调用
   原生 Foundation/Darwin 辅助程序。App 内来源为 `Contents/Helpers/IslandHookPayload`，
   复制到 `~/Library/Application Support/island-app/bin/dev-island-hermes-payload`；

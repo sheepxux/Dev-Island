@@ -169,6 +169,21 @@ expect_failure \
   'Bundle symlink escapes or is dangling' \
   "$SYMLINK_APP"
 
+MISSING_HELPER_APP="$(copy_case missing-helper)"
+rm "$MISSING_HELPER_APP/Contents/Helpers/IslandHookPayload"
+expect_failure \
+  missing-helper \
+  'Required hook helper is missing or not a regular file' \
+  "$MISSING_HELPER_APP"
+
+NON_MACHO_HELPER_APP="$(copy_case non-mach-o-helper)"
+printf '%s\n' 'not an executable binary' \
+  >"$NON_MACHO_HELPER_APP/Contents/Helpers/IslandHookPayload"
+expect_failure \
+  non-mach-o-helper \
+  'Required hook helper is not Mach-O' \
+  "$NON_MACHO_HELPER_APP"
+
 HELPER_RPATH_APP="$(copy_case helper-bundle-rpath)"
 install_name_tool \
   -add_rpath '@loader_path/../Frameworks' \

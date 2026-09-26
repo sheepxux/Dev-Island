@@ -76,14 +76,17 @@ menu-bar item keeps the same controls within reach.
 | **GitHub Copilot CLI — Preview** | Lifecycle + permission/input attention; actions stay in Copilot CLI | Privacy-minimal personal Hook (`127.0.0.1`); implementation and loopback verified, real CLI acceptance pending |
 | **Kimi Code CLI — Preview** | Lifecycle + approval attention; approval stays in Kimi Code | Privacy-minimal passive loopback Hook with lossless TOML maintenance; pinned `0.38.0` default engine, real CLI acceptance pending |
 | **OpenCode — Preview** | Lifecycle + permission attention; approval stays in OpenCode | Dependency-free global plugin posts a privacy-minimal allowlist to `127.0.0.1`; pinned `1.18.23`, real CLI acceptance pending |
-| **Hermes Agent — Preview** | Lifecycle + approval attention; approval stays in Hermes | Passive loopback Hooks with byte-preserving YAML maintenance; pinned `0.21.5`, Hermes first-use consent and real CLI acceptance pending |
-| **OpenClaw — Preview** | Conversation activity and message-delivery outcomes; no island approvals | Managed Gateway Hook pack sends allowlisted fields to `127.0.0.1`; pinned `2026.6.6`, Gateway restart and real-session acceptance pending |
+| **Hermes Agent — Preview** | Lifecycle + approval attention; approval stays in Hermes | Bundled helper filters passive Hooks before loopback; reviewed `0.21.5`, bounded Desktop checks passed; CLI acceptance and failure compatibility remain open |
+| **OpenClaw — Preview** | Native user-run start, completion and cancellation; no island approvals | Metadata observer sends allowlisted fields to `127.0.0.1`; reviewed `2026.6.6`, explicit conversation-access consent and Gateway restart required; bounded live checks passed |
 | **Cursor** | Lifecycle observation | Loopback only (`127.0.0.1`) |
 
 Local integrations need no Dev Island account and no API key. Enable one from
-the Welcome Tour or **Settings → Connected Services**. Dev Island adds only
-its own hook entries and preserves the rest of each tool's configuration. Each
-command Hook entry is one fixed line that points at a launcher Dev Island keeps in
+the Welcome Tour or **Settings → Connected Services**. To connect agents already
+installed on your Mac, you only need to add **Dev Island.app**: connection
+components are bundled and automatically installed and managed by the app.
+No separate helper app or QA launcher is required. Dev Island adds only its
+own hook entries and preserves the rest of each tool's configuration. Each
+command Hook entry points at an automatically managed background script in
 `~/Library/Application Support/island-app/bin`, so a Hook you have reviewed never
 changes when Dev Island updates.
 Codex separately trusts each non-managed Hook definition by its current hash.
@@ -111,15 +114,28 @@ acceptance checklists. No Preview connector is counted as stable support based
 on simulation alone. OpenCode's mutable permission decision hook is
 deliberately unused; Preview approval remains in OpenCode.
 Hermes configures only the default `~/.hermes/config.yaml` profile. Run
-`hermes --profile default --cli` in an interactive terminal and review its first-use Hook consent. Hermes Desktop cannot display that terminal prompt; after approval, create a new Desktop session or restart Desktop. `hermes hooks list` only inspects configuration. Dev Island never grants Hermes consent.
-OpenClaw loads the Hook pack after you run `openclaw gateway restart --safe`;
-Dev Island never restarts the Gateway. Hermes stays **Configured** because its
-consent is not independently verified. OpenClaw stays **Configured** until an
-event reaches the island; that proves channel activity, not which handler
-version the Gateway loaded. Restart after updates or removal to unload the old
-handler. An OpenClaw “Message sent” result confirms
-delivery only; it does not prove the entire agent turn has finished. OpenClaw
-does not provide terminal jump-back or an exact-session deep link here.
+`hermes --profile default --cli` in an interactive terminal and review the six
+first-use Hook requests. Hermes Desktop cannot display these terminal prompts;
+after approval, create a new Desktop session or restart Desktop.
+`hermes hooks list` only inspects configuration. Dev Island never grants consent
+on your behalf. Exact configuration plus an authenticated, decoded Hook received
+by the app changes **Configured** to **Connected**; it proves activity, not
+approval of all six Hooks or complete lifecycle coverage. Some vendor failure
+paths omit the end event and can leave a card Running. A candidate vendor patch
+was verified only in an isolated test environment and is not distributed with
+Dev Island; no QA launcher is required. See the
+[Hermes Preview contract](docs/hermes-hooks-notes.md).
+
+OpenClaw uses a native observer for user-run lifecycle events, including
+completion without message delivery. Setup requires explicit conversation-access
+consent: OpenClaw can provide prompts and history to the plugin, although the
+observer reads only metadata. Run `openclaw gateway restart --safe` to load it;
+Dev Island never restarts the Gateway. Exact configuration remains
+**Configured** until an authenticated, decoded receipt reaches the app. A receipt
+proves activity, not the loaded module version; restart after updates or removal
+to unload old code. Legacy message-delivery packets cannot change task state.
+No island approvals, terminal jump-back or exact-session deep link are provided.
+See the [OpenClaw Preview contract](docs/openclaw-hooks-notes.md).
 
 **Local Usage Insights** in Settings is opt-in and currently supports Codex.
 It scans a bounded number of entries, retains only the newest candidates, and
@@ -186,10 +202,12 @@ appears only while a conventional window such as Welcome or Settings is open.
 - The OpenCode Preview plugin forwards only schema version, event category,
   session ID, cwd and an allowlisted status. It excludes prompts, titles,
   messages, tool arguments, permission metadata and raw errors.
-- Hermes Hook bodies can transiently include prompts, history and commands on
-  loopback; only categorical lifecycle fields enter normalized task state.
-  OpenClaw filters before transit, but its session key can itself contain a
-  provider or conversation identifier. Neither integration returns approvals.
+- Hermes' bundled helper removes prompts, history, commands and raw errors
+  before loopback transmission; only allowlisted identity and lifecycle fields
+  are sent. Invalid, oversized or timed-out input produces no request.
+  OpenClaw reads and sends only lifecycle metadata after explicit host
+  conversation-access consent; its session key can contain a provider or
+  conversation identifier. Neither integration returns approvals.
 - Claude Code plans are rendered and decided locally. Plan Markdown and its
   injected tool input stay in memory only while the review is pending.
 - Dev Island does not include an advertising or product-analytics SDK.
@@ -302,14 +320,18 @@ Dev Island 把这些会话集中到 MacBook 顶部的一块小界面中。任务
 | **GitHub Copilot CLI — 预览** | 生命周期 + 权限/输入提醒；操作仍回 Copilot CLI 完成 | 隐私最小化的个人 Hook（`127.0.0.1`）；实现与回环链路已验证，真实 CLI 验收待完成 |
 | **Kimi Code CLI — 预览** | 生命周期 + 权限等待提醒；审批仍回 Kimi Code 完成 | 隐私最小化的被动本机 Hook + 无损 TOML 维护；固定 `0.38.0` 默认引擎，真实 CLI 验收待完成 |
 | **OpenCode — 预览** | 生命周期 + 权限注意力；审批仍回 OpenCode 完成 | 无依赖全局插件只向 `127.0.0.1` 发送隐私最小化白名单；固定 `1.18.23`，真实 CLI 验收待完成 |
-| **Hermes Agent — 预览** | 生命周期 + 审批提醒；审批仍回 Hermes 完成 | 被动本机 Hook 与字节保全 YAML 维护；固定 `0.21.5`，Hermes 首次同意及真实 CLI 验收待完成 |
-| **OpenClaw — 预览** | 对话活动与消息投递结果；不提供岛内审批 | 托管 Gateway Hook 包仅向 `127.0.0.1` 发送白名单字段；固定 `2026.6.6`，Gateway 重启及真实会话验收待完成 |
+| **Hermes Agent — 预览** | 生命周期 + 审批提醒；审批仍回 Hermes 完成 | 内置组件在本机 Hook 发送前过滤数据；审阅版本 `0.21.5`，有限桌面验收已通过，CLI 验收与失败路径兼容性仍待完成 |
+| **OpenClaw — 预览** | 原生用户任务开始、完成与取消；不提供岛内审批 | 元数据观察器仅向 `127.0.0.1` 发送白名单字段；审阅版本 `2026.6.6`，需要明确授予对话访问权限并重启 Gateway，有限真实会话验收已通过 |
 | **Cursor** | 生命周期观察 | 仅本机回环地址（`127.0.0.1`） |
 
 本地连接器不需要注册 Dev Island 账号，也不需要 API Key。可以在首次欢迎引导，
-或 **设置 → Connected Services** 中启用。Dev Island 只写入自己的 Hook 条目，
-不会覆盖工具原有的其他配置。命令式 Hook 使用固定不变的命令，指向 Dev Island 自己维护在
-`~/Library/Application Support/island-app/bin` 里的启动器，因此你审阅过的 Hook 不会因为 Dev Island 升级而改变。本机监听器会验证端口确由当前进程持有；发生端口冲突
+或 **设置 → Connected Services** 中启用。连接 Mac 上已有的 Agent，只需再安装一个
+**Dev Island.app**；
+连接组件已内置，由 App 自动安装和管理，无需另行下载辅助应用或 QA 启动器。
+Dev Island 只写入自己的 Hook 条目，
+不会覆盖工具原有的其他配置。命令式 Hook 使用固定不变的命令，指向 Dev Island 自动维护在
+`~/Library/Application Support/island-app/bin` 里的后台脚本，因此你审阅过的 Hook 不会因为
+Dev Island 升级而改变。本机监听器会验证端口确由当前进程持有；发生端口冲突
 时自动重试，并在设置中明确提示和提供恢复按钮，不会静默失效。
 Codex 会按当前 Hook 定义的哈希单独记录非托管 Hook 的信任状态。配置后，Dev Island
 只会在本机短暂调用 OpenAI 签名的 Codex App Server 读取 Hook 元数据；只有每个精确的
@@ -328,13 +350,21 @@ Gemini CLI、Qwen Code、GitHub Copilot CLI、Kimi Code CLI、OpenCode、Hermes 
 通过就提前计入稳定支持。OpenCode 的可变权限决策 Hook 在预览阶段明确不使用，审批仍
 回 OpenCode 完成。
 Hermes 只配置默认的 `~/.hermes/config.yaml` profile；首次需要在终端运行
-`hermes --profile default --cli`，逐项审阅 Hook 同意提示。桌面版无法显示这个终端提示，
-授权后需要在桌面版新建会话或重启桌面版。`hermes hooks list` 只查看配置，Dev Island 不会代为同意。
-OpenClaw 需要用户运行 `openclaw gateway restart --safe` 后才加载 Hook 包，Dev Island
-不会自动重启 Gateway。Hermes 的同意状态无法独立验证，始终保持**已配置**。OpenClaw
-在收到事件前保持**已配置**；事件只证明通道有活动，不能证明 Gateway 加载的 handler
-版本，更新或移除后仍需重启以卸载旧代码。OpenClaw 的“消息已发送”只证明
-投递成功，不表示整个 Agent 轮次已经结束；当前也不提供终端跳回或精确会话深链接。
+`hermes --profile default --cli`，逐项审阅六项 Hook 同意提示。桌面版无法显示这些终端提示，
+授权后需要在桌面版新建会话或重启桌面版。`hermes hooks list` 只查看配置，Dev Island
+不会代为同意。配置精确匹配且 App 收到经过认证、成功解码的 Hook 后，状态从**已配置**
+变为**已连接**；这只证明收到活动，不代表六项 Hook 均已批准或完整生命周期已通过验收。
+部分厂商失败路径缺少结束事件，可能使卡片停留在运行中。候选厂商补丁只在独立测试环境中
+验证，未随 Dev Island 分发，用户无需下载 QA 启动器。详见
+[Hermes 预览契约](docs/hermes-hooks-notes.md)。
+
+OpenClaw 使用原生观察器跟踪用户任务生命周期，包括不投递消息的任务完成。
+接入需要明确授予对话访问权限：OpenClaw 可向插件提供提示词和历史，观察器只读取元数据。
+用户运行 `openclaw gateway restart --safe` 后加载，Dev Island 不会自动重启 Gateway。
+配置精确匹配后，在 App 收到经过认证、成功解码的事件前仍保持**已配置**；事件只证明通道
+有活动，不能证明加载的模块版本，更新或移除后仍需重启以卸载旧代码。旧版消息投递事件
+不能改变任务状态。当前不提供岛内审批、终端跳回或精确会话深链接。详见
+[OpenClaw 预览契约](docs/openclaw-hooks-notes.md)。
 
 设置中的 **Local Usage Insights** 默认关闭，当前仅支持 Codex。开启后只会按需读取
 有限数量的最近本地 rollout 候选，并通过 no-follow descriptor 精确读取首次测量的有限
@@ -392,9 +422,10 @@ Dock 中才会显示应用图标。
   审批界面展示的命令不会离开这台 Mac。
 - OpenCode 预览插件只转发 schema 版本、事件类别、会话 ID、cwd 与白名单状态；
   prompt、标题、消息、工具参数、权限 metadata 和原始错误都不会进入该数据包。
-- Hermes Hook 原始正文可能在本机回环传输时短暂包含 Prompt、历史与命令，只有类别化
-  生命周期字段进入标准化任务状态。OpenClaw 在发送前过滤字段，但 session key 本身
-  可能含提供方或对话标识。两者都不会返回审批决定。
+- Hermes 内置组件在本机回环发送前去除提示词、历史、命令与原始错误，只发送白名单内的
+  身份与生命周期字段；输入无效、超限或处理超时则不发送请求。OpenClaw 在用户明确授予
+  厂商对话访问权限后只读取并发送生命周期元数据，但 session key 本身可能含提供方或对话
+  标识。两者都不会返回审批决定。
 - Dev Island 不包含广告或产品分析 SDK。
 - 正式签名版本的自动更新使用经过认证的 Sparkle Feed，不发送系统画像，可在设置中关闭；Feed
   与安装包都必须通过 Ed25519 验签后才会安装。

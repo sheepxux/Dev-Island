@@ -6,8 +6,9 @@ This remains a Preview integration. Bounded local Desktop acceptance on
 2026-09-26 verified repeated turns, native Stop, concurrent recovery after an
 island restart, native Deny and Run once, stopped-listener fail-open, and removal
 after native session close. Separate isolated native-runtime checks exercised
-large history and reproduced missing terminal Hooks on provider failures; the
-candidate fix described below has not been installed into Hermes.
+large history and reproduced missing terminal Hooks on provider failures. The
+candidate fix subsequently passed bounded failure/recovery checks in a separate
+T7 Desktop instance; the user's daily Hermes installation remains unpatched.
 The exact evidence and remaining checks are listed below; this does not establish
 full lifecycle or release readiness.
 
@@ -279,7 +280,74 @@ Evidence, source hashes, the candidate patch and receiver results are in T7
 `CodexFiles/DevIsland-Optimization/qa/hermes-isolated-runtime-20260926/`.
 The patch is scoped to explicit failed API retry-loop returns: preflight returns,
 alternate transports and interrupted-only early exits such as Stop during retry
-backoff are not covered. Desktop application of the patch and failure acceptance,
-blackhole-timeout fail-open, disconnect followed by a Hermes restart, and
-CLI/TUI/gateway UI acceptance remain pending. Preview status and existing release
-gates remain unchanged.
+backoff are not covered. The separate Desktop candidate check below adds native
+registration and live transport evidence without changing the daily installation.
+Desktop long-history acceptance, blackhole-timeout fail-open, disconnect followed
+by a Hermes restart, and CLI/TUI/gateway UI acceptance remain pending. Preview
+status and existing release gates remain unchanged.
+
+## Isolated Desktop candidate failure acceptance (2026-09-26)
+
+A separate `Hermes DevIsland QA.app` on T7 launches an archived copy of vendor
+commit `8fe53200c7fcb65ef0650d6ede59b28d5cd761e9` containing only the candidate
+conversation-loop patch. Its unique bundle identity, separate `HERMES_HOME` and
+Electron user-data directory, source `PYTHONPATH`, parent process and backend
+spawn identity are verified. The original installed Hermes source and the user's
+daily Desktop instance are not the candidate deployment target. This is a real
+Desktop backend with a synthetic loopback model, not a paid remote-model test.
+
+The user manually granted native consent for exactly three QA-profile commands:
+`pre_llm_call`, `on_session_end` and `on_session_finalize`. The QA client only
+reads those matching approvals; it does not write or auto-approve the allowlist.
+This does not expand the connector's supported default-profile installer or
+attest six consents in the daily profile. Newly minted, fixed-title QA sessions
+use a fixed synthetic prompt; only their stored/runtime IDs authorize subsequent
+RPCs. The served token stays in memory. Native Hooks pass through the installed
+launcher/helper and authenticated loopback listener into the existing Dev Island
+build. Exact QA SQLite queries retain only status, phase and update time.
+
+| New Desktop case | Physical provider requests | Verified terminal state |
+| --- | --- | --- |
+| `candidate-400-v2` | One streaming HTTP 400 | Native `message.complete=error`; island Running → Failed / `Turn failed` |
+| `candidate-500-exhausted-v2` | Three HTTP 500 responses, exactly two streaming requests | Native error; island Running → Failed / `Turn failed` |
+| `candidate-500-recovered` | HTTP 500, 500, 200, exactly two streaming requests | Native complete; island Running → Completed, without an intermediate Failed state |
+
+The 500 cases use an outer API attempt limit of two. Before propagating the first
+streaming 5xx, Hermes makes one non-streaming unmask probe; the agent's 60-second
+probe window suppresses a second probe on the outer retry. Thus three physical
+requests mean two outer attempts plus one probe, not three outer retries. The
+fixtures assert exact request/status counts and exactly two streaming requests.
+The explanation is pinned in `fixture-stream-probe-notes.json`; provider metadata
+records counts rather than an ordered per-request stream-flag trace.
+
+CUA inspection of each exact QA conversation confirmed the corresponding native
+format rejection, server error or synthetic completion, and the live island
+displayed failure or completion accordingly. The two passing failure cases also
+returned `closed: true` from exact native close and their GUI cards disappeared
+(6 → 5); close preserves history and changes retained failed rows to
+completed/Interrupted, so pre-close failure evidence is retained separately.
+The recovery case also returned true and its GUI card disappeared (6 → 5).
+These Desktop receipts record one observed `message.complete` per turn and the
+island state sequence; they do not directly count terminal Hook emissions.
+
+The initial `candidate-400` run remains failed evidence: a too-small synthetic
+context limit prevented agent initialization, with zero provider requests and no
+Hook. The first `candidate-500-exhausted` result also remains `ok: false`: its
+Running → Failed transition was correct, but its two-request expectation omitted
+the streaming probe. Neither result was rewritten; the new cases have distinct
+identities and explicit expectations. Evidence is in T7
+`CodexFiles/DevIsland-Optimization/qa/hermes-desktop-failure-20260926/`, including
+the `desktop-*-result.json` receipts and `desktop-gui-observations.json`.
+
+After native closes, the QA Desktop quit normally and its backend and local
+provider stopped. Final checks preserved all five original config/consent/vendor/
+launcher/helper fingerprints and found the original four application processes
+still alive. Both QA app bundles passed signature and archive-content checks
+before their launchable copies were removed; restorable archives remain on T7.
+`final-process-and-fingerprint-check.json` and `archive-cleanup.json` record this
+separate cleanup evidence, and CUA confirmed the QA launcher was no longer shown.
+
+This validates the bounded candidate Desktop failure path, not rollout to the
+daily Hermes installation, full lifecycle coverage, Desktop long history or
+release readiness. The narrow patch scope, Preview status, reviewed source pin
+and existing release gates remain unchanged.

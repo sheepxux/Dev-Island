@@ -106,8 +106,9 @@
   GUI 仍为两卡；三个 QA 均已关闭。`listener-off.json` 只证明连接被拒绝时 fail-open，
   不代替黑洞超时验收；这次最终重启与前述双会话运行恢复是两次独立检查。
 - Desktop GUI 显示 `v0.21.5+2291 (+1)`；此记录不证明运行进程加载了磁盘 vendor HEAD，
-  既有源码 pin 不变。Desktop 长历史与真实 failed turn、黑洞超时 fail-open、断开配置后
-  重启 Hermes，以及 CLI/TUI/gateway 真机验收仍待完成；独立原生运行时检查见下节。
+  既有源码 pin 不变。Desktop 长历史、默认日常实例的 failed turn 修复部署、黑洞超时
+  fail-open、断开配置后重启 Hermes，以及 CLI/TUI/gateway 真机验收仍待完成；独立
+  原生运行时与 T7 Desktop 候选检查见下节。
   已安装 helper 与运行 App 内 helper 的 SHA 一致，额外合成 stdin 检查将 2,097,465 bytes
   过滤为 184 bytes，仅含事件/会话/目录；prompt/history 标记未保留，exit 0。此检查不发
   HTTP，不是原生 Desktop 长历史验收；未向模型提交大历史。Preview 与现有 release gate
@@ -128,10 +129,51 @@
 - T7 候选 patch 只对该分支严格 `failed is True` 补原生 `on_session_end`，保留
   `_persist_disabled` 条件、固定原因且不传原始错误。未改生产源码的 Swift decoder
   将候选 400/耗尽 500 归一化为 Running → Failed；成功、长历史及 500→200 恢复均
-  恰好一次 Completed 结束；禁用持久化的成功与失败均无 Hook。补丁未安装到真实 Hermes。
+  恰好一次 Completed 结束；禁用持久化的成功与失败均无 Hook。补丁未安装到用户日常 Hermes。
 - 证据与补丁在 T7 `CodexFiles/DevIsland-Optimization/qa/hermes-isolated-runtime-20260926/`。
   preflight、其他 transport 和重试退避期间 Stop 等仅 interrupted 早退不在候选范围内；
-  不据此声称全生命周期或 Desktop 失败验收通过。Preview、契约版本及发布门禁均不变。
+  此原生运行时测试本身不证明 Desktop 注册与传输；另一次 Desktop 候选验收见下节。
+  不据此声称全生命周期通过。Preview、契约版本及发布门禁均不变。
+
+### Hermes T7 独立 Desktop 候选失败验收（2026-09-26）
+
+- T7 独立 `Hermes DevIsland QA.app` 使用唯一 Bundle ID、独立 `HERMES_HOME` 和
+  Electron userData，启动上述 vendor commit 的 T7 archive 与单文件候选补丁；校验
+  source `PYTHONPATH`、父进程身份、backend PID/启动时间及独立 spawn ledger。
+  用户日常 Hermes 安装未打补丁；此验收不等于候选已部署到日常实例。
+- 用户仅为 QA profile 的 `pre_llm_call`、`on_session_end`、`on_session_finalize`
+  三条精确命令手动完成原生同意；QA 客户端只读核对 allowlist，不写入或自动批准。
+  不据此声称日常 profile 六项同意，不扩展默认 profile 安装器支持范围。只创建新的
+  固定标题/合成 prompt QA 会话，保存其 stored/runtime ID 后才准许 submit/close；
+  临时 token 仅在内存中，SQLite 只查这些精确身份的 status/current_phase/updated_at。
+  模型仅为本地 loopback fixture；原生 Hook 经已安装 launcher/helper 与真实认证
+  loopback listener 到达现有岛构建，未使用远端模型或用户对话内容。
+- `candidate-400-v2` 恰好一次 streaming HTTP 400，原生 complete 事件状态为 error，
+  岛 Running → Failed / `Turn failed`。`candidate-500-exhausted-v2` 恰好三次 500，
+  其中两次 streaming，同样 Running → Failed。`candidate-500-recovered` 的响应为
+  500/500/200、其中两次 streaming，原生 complete 与岛 Running → Completed，未出现
+  中间 Failed。三份新结果均通过精确请求计数与状态断言，未放宽为“至少 N 次”。
+- 两个 500 用例的外层 API 尝试上限为 2；首个无 delta 的 streaming 5xx 额外发一次
+  non-stream unmask probe，60 秒窗口抑制下一次 probe。因此物理请求是两次外层
+  尝试加一次探测，不是三次外层重试。`fixture-stream-probe-notes.json` 固定源码
+  依据；provider 证据保存精确状态计数及 streaming 总数，不记录逐请求 stream 顺序。
+- CUA 分别核对精确 QA 路由内的原生格式拒绝、服务器错误与合成完成回复，岛 GUI
+  显示对应失败/完成。两个通过的失败用例 native close 均为 true，GUI 卡数 6 → 5；
+  关闭保留历史，数据库失败行随后变为 completed/Interrupted，故保留关闭前失败证据。
+  恢复用例 native close 也为 true，GUI 卡数同样 6 → 5。Desktop 记录的是每轮观察到
+  一条 `message.complete` 与状态序列，不直接证明终端 Hook 的发射次数。
+- 旧 `candidate-400` 因合成 context 上限不足而初始化失败，零 provider/Hook；旧
+  `candidate-500-exhausted` 虽正确进入 Failed，但原预期漏算 probe，仍保留 `ok:false`。
+  新用例使用独立身份，未改写旧证据。结果和 GUI 记录位于 T7
+  `CodexFiles/DevIsland-Optimization/qa/hermes-desktop-failure-20260926/`。
+- 单独的清理证据确认 QA Desktop 正常退出、backend 与本地 provider 停止；原实例
+  五项配置/同意/vendor/launcher/helper 指纹全同，原四个应用进程仍存活。两个 QA
+  App 的签名和归档内容通过校验后移除可启动副本，在 T7 保留可恢复归档，CUA 确认
+  QA launcher 消失。详见 `final-process-and-fingerprint-check.json` 与
+  `archive-cleanup.json`，不从回合终态推断清理完成。
+- 仅覆盖候选的严格 failed API retry-loop 终局；preflight、其他 transport、重试退避
+  期间 interrupted-only 早退、Desktop 长历史、黑洞超时和日常实例部署等边界不变。
+  Preview、源码 pin、契约版本与现有 release gates 均不变。
 
 ### Hook 协议与安装
 

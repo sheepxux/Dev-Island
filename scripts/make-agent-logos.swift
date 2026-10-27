@@ -40,6 +40,8 @@ func normalize(_ svg: String, source: String) -> String {
         .replacingOccurrences(of: "width=\"1em\"", with: "width=\"24\"")
         .replacingOccurrences(of: "currentColor", with: "#000000")
 
+    normalized = expandingArcFlags(in: normalized)
+
     if source == "opencode" {
         normalized = normalized
             .replacingOccurrences(
@@ -49,6 +51,71 @@ func normalize(_ svg: String, source: String) -> String {
             .replacingOccurrences(of: "fill=\"#F1ECEC\"", with: "fill=\"#000000\"")
     }
     return normalized
+}
+
+/// CoreSVG misreads arc flags written without separators: in
+/// `a6.105 6.105 0 013.046-.415` the flags are `0` and `1` and x is `3.046`,
+/// but CoreSVG reads a different argument split and draws the mark shifted and
+/// clipped (Codex rendered ~10% high and cut off at the top-left). Every path
+/// is re-serialized with explicit separators; the geometry is unchanged.
+func expandingArcFlags(in svg: String) -> String {
+    let attribute = try! NSRegularExpression(pattern: #"\bd="([^"]*)""#)
+    var result = svg
+    for match in attribute.matches(in: svg, range: NSRange(svg.startIndex..., in: svg)).reversed() {
+        guard let range = Range(match.range(at: 1), in: svg) else { continue }
+        result.replaceSubrange(range, with: separatedPathData(String(svg[range])))
+    }
+    return result
+}
+
+func separatedPathData(_ data: String) -> String {
+    let chars = Array(data)
+    var index = 0
+    var command: Character = " "
+    var argument = 0
+    var tokens: [String] = []
+
+    func isSeparator(_ c: Character) -> Bool { c == " " || c == "," || c == "\n" || c == "\t" || c == "\r" }
+    func readNumber() -> String {
+        var number = ""
+        if index < chars.count, chars[index] == "+" || chars[index] == "-" { number.append(chars[index]); index += 1 }
+        var seenDot = false
+        while index < chars.count {
+            let c = chars[index]
+            if c.isNumber { number.append(c) }
+            else if c == ".", !seenDot { seenDot = true; number.append(c) }
+            else { break }
+            index += 1
+        }
+        if index < chars.count, chars[index] == "e" || chars[index] == "E" {
+            number.append(chars[index]); index += 1
+            if index < chars.count, chars[index] == "+" || chars[index] == "-" { number.append(chars[index]); index += 1 }
+            while index < chars.count, chars[index].isNumber { number.append(chars[index]); index += 1 }
+        }
+        guard !number.isEmpty else { fatalError("unparseable path data near offset \(index): \(data)") }
+        return number
+    }
+
+    while index < chars.count {
+        if isSeparator(chars[index]) { index += 1; continue }
+        let c = chars[index]
+        if c.isLetter {
+            command = c
+            argument = 0
+            tokens.append(String(c))
+            index += 1
+            continue
+        }
+        let isArc = command == "a" || command == "A"
+        if isArc, argument % 7 == 3 || argument % 7 == 4 {
+            tokens.append(String(c))
+            index += 1
+        } else {
+            tokens.append(readNumber())
+        }
+        argument += 1
+    }
+    return tokens.joined(separator: " ")
 }
 
 func render(_ image: NSImage, px: Int, to url: URL) throws {

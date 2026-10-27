@@ -38,11 +38,11 @@
       "bundleFiles": [
         {
           "name": "AgentLogo-codex.png",
-          "sha256": "cdb6456355671df787378775b5024ac7724c23bcbe0489448d1fb51de43a0a6d"
+          "sha256": "4941270719270985708fd706da35f395088f19e99d05573fee04ded0fdc83ae0"
         },
         {
           "name": "AgentLogo-codex@2x.png",
-          "sha256": "5056af1a394772d6716b7b01df07de361757400ce48ae48b49546986d1cf5ec8"
+          "sha256": "70484fa6c57729c5c6126e941a2c70d387f88fd5101dd0a0706481564c072902"
         }
       ],
       "upstream": {
@@ -154,11 +154,11 @@
       "bundleFiles": [
         {
           "name": "AgentLogo-hermes.png",
-          "sha256": "60071a72f00609ddf1820387f8acf1c841bdc29c539699839ece6d571c0e3166"
+          "sha256": "7daa1f7fe6dacf7b9c7c3d3b723f7a675fd76e9ccff5424b8be3e37013d1f903"
         },
         {
           "name": "AgentLogo-hermes@2x.png",
-          "sha256": "ba8d5cd15a13cf2db8e4c5d823709d618aba2ea363e03015270275581c5a98e5"
+          "sha256": "b7438c7822b2ae1ca69e5e20c423926bbca13e5ea3f9ed69cb2e2e33d49debd0"
         }
       ],
       "upstream": {
@@ -212,11 +212,11 @@
       "bundleFiles": [
         {
           "name": "AgentLogo-manus.png",
-          "sha256": "215b1980a92d99e23ea4ee7705b34f7de868ee8f94def9dc549b8583c3014d7e"
+          "sha256": "a91bba4e5914ac811b8b6713299d3f8c726208d5afc81a39fe9ac0dd8c874db5"
         },
         {
           "name": "AgentLogo-manus@2x.png",
-          "sha256": "de52c1ed847ba0420b256d1f2a550434e91b618f62975ab7e81f43f27d497e4f"
+          "sha256": "fcd088618187d9456a03f98dd1f19934d8ec24215096838646bfd6b8f97a4554"
         }
       ],
       "upstream": {

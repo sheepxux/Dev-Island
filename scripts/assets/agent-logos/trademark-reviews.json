@@ -28,7 +28,7 @@
     },
     {
       "id": "codex",
-      "assetFingerprintSHA256": "64772f4d09f7b849bf24ba2e5a03529f6de7511ab26c3b2fd2d77a2e89b5b5d7",
+      "assetFingerprintSHA256": "983fd4b41cc3d19fdc1dffd1a3ff7b7562bddda0ff3efd6c0c28a8c402622064",
       "decision": "required",
       "reviewedAt": null,
       "reviewedBy": null,
@@ -84,7 +84,7 @@
     },
     {
       "id": "hermes",
-      "assetFingerprintSHA256": "ce57b2610012869ad9397f650b4f2114c6a5816ec62c26afeded1d6c0c06bb2d",
+      "assetFingerprintSHA256": "8d3618831dc5ff6e0bccb274910f74745b9e6ab15c1108e78fb407c9f383f376",
       "decision": "required",
       "reviewedAt": null,
       "reviewedBy": null,
@@ -112,7 +112,7 @@
     },
     {
       "id": "manus",
-      "assetFingerprintSHA256": "8fcccb4c92fa52f32b4a1faacaf83419ee104fc0b923eeb67442633f88b781cd",
+      "assetFingerprintSHA256": "e842d0369b13ea2ca4e2a9752d09cbde7b1d5f47c01fa520546453aa9184f537",
       "decision": "required",
       "reviewedAt": null,
       "reviewedBy": null,

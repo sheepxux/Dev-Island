@@ -42,7 +42,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
     func testRendererIsExactAndPinsReviewedUpstreamContract() throws {
         let pack = OpenClawHookPack.render(port: 17_824)
         XCTAssertEqual(pack.directoryName, "dev-island")
-        XCTAssertEqual(pack.files.map(\.name), ["HOOK.md", "handler.js", "openclaw.plugin.json", "index.js", "observer.mjs"])
+        XCTAssertEqual(pack.files.map(\.name), ["HOOK.md", "handler.js", "openclaw.plugin.json", "index.js", "observer.mjs", "approvals-protocol.mjs", "approvals.mjs"])
         for file in pack.files {
             XCTAssertTrue(String(decoding: file.data, as: UTF8.self).contains(OpenClawHookPack.managedMarker), file.name)
         }
@@ -65,7 +65,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
             XCTAssertFalse(source.contains(localHookTestAuthorization.headerValue))
         }
         XCTAssertTrue(handler.contains(#"import { observer } from "./observer.mjs""#))
-        XCTAssertTrue(entry.contains(#"import { observer } from "./observer.mjs""#))
+        XCTAssertTrue(entry.contains(#"import * as observerModule from "./observer.mjs""#))
         XCTAssertTrue(entry.contains(#"api.on("before_agent_run", (_payload, context)"#))
         XCTAssertTrue(entry.contains("registerAgentEventSubscription"))
         XCTAssertTrue(runtime.contains(#"const endpoint = "http://127.0.0.1:17824/hooks/openclaw""#))
@@ -83,7 +83,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         XCTAssertFalse(runtime.contains("await fetch("))
         XCTAssertTrue(runtime.contains("new AbortController()"))
         XCTAssertTrue(runtime.contains("setTimeout(() => controller.abort(), 1000)"))
-        XCTAssertTrue(runtime.contains(".finally(() => clearTimeout(timeout))"))
+        XCTAssertTrue(runtime.contains(".finally(() => { clearTimeout(timeout); requests.delete(controller) })"))
         XCTAssertTrue(runtime.contains(#"redirect: "error""#))
         for forbidden in [
             "event.messages", "X-Dev-Island-Terminal", "X-Dev-Island-TTY", "X-Dev-Island-Tmux",
@@ -91,7 +91,14 @@ final class OpenClawHooksInstallerTests: XCTestCase {
             "context.senderName", "context.metadata", "context.cfg", "context.bootstrapFiles",
             "context.previousSessionEntry.summary", "context.error", "context.transcript",
         ] {
-            XCTAssertFalse(runtime.contains(forbidden), forbidden)
+            if forbidden.hasPrefix("context.") || forbidden.hasPrefix("event.") {
+                // Check the forbidden member itself. `context.toolName` is
+                // categorical metadata, not access to the recipient `to`.
+                let member = NSRegularExpression.escapedPattern(for: forbidden) + #"(?![\p{L}\p{N}_$])"#
+                XCTAssertNil(runtime.range(of: member, options: .regularExpression), forbidden)
+            } else {
+                XCTAssertFalse(runtime.contains(forbidden), forbidden)
+            }
         }
         XCTAssertTrue(runtime.contains(#"rest.startsWith("cron:") || rest.startsWith("hook:") || rest.startsWith("subagent:")"#))
         XCTAssertTrue(runtime.contains(#"!lower.includes(":subagent:") && !lower.includes(":heartbeat")"#))
@@ -100,6 +107,38 @@ final class OpenClawHooksInstallerTests: XCTestCase {
     }
 
     // MARK: - Install / uninstall
+
+    func testRuntimeUpgradeGateRejectsMissingOldAndUnknownInstallationsWithoutExecutingThem() throws {
+        func check() throws {
+            try LocalHooksInstaller.requireOpenClawRuntime(homeDirectory: tempDir, systemBinDirectories: [])
+        }
+        XCTAssertThrowsError(try check()) {
+            XCTAssertEqual($0 as? LocalHooksInstaller.OpenClawAccessError, .runtimeUpdateRequired)
+        }
+        let package = tempDir.appendingPathComponent("runtime")
+        let bin = tempDir.appendingPathComponent(".local/npm/bin")
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let entry = package.appendingPathComponent("openclaw.mjs")
+        try Data("throw new Error('must never execute during installation preflight');".utf8).write(to: entry)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: entry.path)
+        try FileManager.default.createSymbolicLink(at: bin.appendingPathComponent("openclaw"), withDestinationURL: entry)
+        for version in ["2026.6.6", "2026.9.9", "2026.9.8"] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "name": "openclaw", "version": version, "bin": ["openclaw": "openclaw.mjs"],
+            ])
+            try data.write(to: package.appendingPathComponent("package.json"))
+            if version == "2026.9.8" {
+                XCTAssertNoThrow(try check())
+            } else {
+                XCTAssertThrowsError(try check()) {
+                    XCTAssertEqual($0 as? LocalHooksInstaller.OpenClawAccessError, .runtimeUpdateRequired)
+                }
+            }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: packDirectory.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: configURL.path))
+    }
 
     func testInstallWritesOwnedPackAndNamedConfigEntriesIdempotently() throws {
         let original = Data(#"""
@@ -654,6 +693,13 @@ final class OpenClawHooksInstallerTests: XCTestCase {
             let request = try XCTUnwrap(waitForRequest(receiver, count: index + 1), "request \(index) never arrived")
             var body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
             XCTAssertNotNil(UUID(uuidString: try XCTUnwrap(body.removeValue(forKey: "observer_id") as? String)))
+            let loaded = try XCTUnwrap(body.removeValue(forKey: "loaded_storage") as? [String: Any])
+            XCTAssertEqual(Set(loaded.keys), Set(["protocolVersion", "buildIdentifier", "profileKey", "generation"]))
+            XCTAssertEqual(loaded["protocolVersion"] as? Int, 2)
+            XCTAssertEqual(loaded["buildIdentifier"] as? String, OpenClawHookPack.buildIdentifier(port: Int(receiver.port)))
+            XCTAssertEqual(loaded["profileKey"] as? String,
+                           OpenClawPluginStorageLocation.profileKey(for: home.appendingPathComponent(".openclaw")))
+            XCTAssertTrue(loaded["generation"] is NSNull)
             XCTAssertEqual(body as NSDictionary, testCase.expected as NSDictionary)
             XCTAssertEqual(request.headers["content-type"], "application/json")
             XCTAssertEqual(request.headers["x-dev-island-hook"], "v1")
@@ -782,9 +828,11 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         let script = """
         const { createServer } = await import("node:http")
         let redirected = false
+        let received = 0
         const target = createServer((request, response) => { redirected = true; response.end() })
         await new Promise((resolve) => target.listen(0, "127.0.0.1", resolve))
         const source = createServer((request, response) => {
+          received++
           response.writeHead(307, { Location: `http://127.0.0.1:${target.address().port}/leak` })
           response.end()
         })
@@ -794,6 +842,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         await new Promise((resolve) => setTimeout(resolve, 500))
         source.closeAllConnections(); target.closeAllConnections()
         await Promise.all([new Promise(r => source.close(r)), new Promise(r => target.close(r))])
+        if (received !== 1) throw new Error("the configured listener did not receive the attempted request")
         if (redirected) throw new Error("credential left the configured listener")
         """
         XCTAssertEqual(try runHandler(node: node, home: home,
@@ -808,10 +857,15 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         ).agents.first?.state, .configured)
         XCTAssertEqual(LocalAgentHookDiagnostics.snapshot(
             descriptors: [.openClaw], configURLsBySource: urls, verifiedActivatedSources: ["openclaw"]
+        ).agents.first?.state, .configured)
+        XCTAssertEqual(LocalAgentHookDiagnostics.snapshot(
+            descriptors: [.openClaw], configURLsBySource: urls,
+            hasReceivedCurrentOpenClawPluginActivity: true
         ).agents.first?.state, .connected)
         try Data("// \(OpenClawHookPack.managedMarker) old".utf8).write(to: handlerURL)
         XCTAssertEqual(LocalAgentHookDiagnostics.snapshot(
-            descriptors: [.openClaw], configURLsBySource: urls, verifiedActivatedSources: ["openclaw"]
+            descriptors: [.openClaw], configURLsBySource: urls, verifiedActivatedSources: ["openclaw"],
+            hasReceivedCurrentOpenClawPluginActivity: true
         ).agents.first?.state, .updateRequired)
     }
 
@@ -929,6 +983,17 @@ final class OpenClawHooksInstallerTests: XCTestCase {
     /// Runs the installed `handler.js` exactly as the Gateway would: a native
     /// `import()` in Node, one awaited call, no bundler and no package.json.
     private func runHandler(node: URL, home: URL, event: [String: Any], script customScript: String? = nil) throws -> Int32 {
+        // The runtime captures a complete supported installation at module
+        // evaluation. Preserve the installed dynamic-port bytes in a private
+        // isolated HOME; arbitrary temporary module roots are not eligible.
+        let root = home.appendingPathComponent(".openclaw/hooks/dev-island", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        for name in OpenClawPluginStorageLocation.fileNames {
+            let file = root.appendingPathComponent(name)
+            try Data(contentsOf: packDirectory.appendingPathComponent(name)).write(to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
         let script = customScript ?? """
         const handler = (await import(process.env.DEV_ISLAND_TEST_HANDLER)).default
         await handler(JSON.parse(process.env.DEV_ISLAND_TEST_EVENT))
@@ -942,7 +1007,7 @@ final class OpenClawHooksInstallerTests: XCTestCase {
             "HOME": home.path,
             "PATH": "/usr/bin:/bin",
             "TMPDIR": FileManager.default.temporaryDirectory.path,
-            "DEV_ISLAND_TEST_HANDLER": handlerURL.absoluteString,
+            "DEV_ISLAND_TEST_HANDLER": root.appendingPathComponent("handler.js").absoluteString,
             "DEV_ISLAND_TEST_EVENT": String(
                 decoding: try JSONSerialization.data(withJSONObject: event),
                 as: UTF8.self

@@ -30,7 +30,7 @@ final class PreviewConnectorMaintenanceTests: XCTestCase {
         let openClaw = LocalHooksInstaller(.openClaw)
         try openClaw.install(configURL: openClawURL, allowOpenClawConversationAccess: true)
         let packFiles = openClaw.managedHookPackFileURLs(configURL: openClawURL)
-        XCTAssertEqual(packFiles.count, 5)
+        XCTAssertEqual(packFiles.count, 7, "Rollback must cover the observer and both native approval bridge files")
         let first = try XCTUnwrap(packFiles.first)
         let last = try XCTUnwrap(packFiles.last)
         let tracked = [hermesURL, openClawURL] + packFiles

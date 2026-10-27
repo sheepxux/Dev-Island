@@ -21,11 +21,17 @@ enum LocalAgentConfigurationOperation: Equatable, Sendable {
     case update
     case disable
     case activateHermes
+    case restartOpenClaw
+    case moveHermesPlugin
+    case recoverHermesPlugin
+    case moveOpenClawPlugin
+    case recoverOpenClawPlugin
 
-    var expectedState: LocalAgentInstallationState {
+    var expectedState: LocalAgentInstallationState? {
         switch self {
-        case .enable, .update, .activateHermes: return .current
+        case .enable, .update, .activateHermes, .restartOpenClaw: return .current
         case .disable: return .absent
+        case .moveHermesPlugin, .recoverHermesPlugin, .moveOpenClawPlugin, .recoverOpenClawPlugin: return nil
         }
     }
 
@@ -35,6 +41,9 @@ enum LocalAgentConfigurationOperation: Equatable, Sendable {
         case .update: return "Updating…"
         case .disable: return "Disabling…"
         case .activateHermes: return "Activating plugin…"
+        case .restartOpenClaw: return "Requesting safe restart…"
+        case .moveHermesPlugin, .moveOpenClawPlugin: return "Moving plugin files…"
+        case .recoverHermesPlugin, .recoverOpenClawPlugin: return "Recovering plugin files…"
         }
     }
 }
@@ -117,6 +126,7 @@ struct LocalAgentConfigurationMutationOutcome: Equatable, Sendable {
     let succeeded: Bool
     var needsAccessApproval = false
     var nativePluginPolicyBlocked = false
+    var openClawRuntimeUpdateRequired = false
     var hermesActivationFailed = false
     var attemptedHermesActivation = false
     /// A failed file transaction can revoke the previous observer even when
@@ -126,6 +136,7 @@ struct LocalAgentConfigurationMutationOutcome: Equatable, Sendable {
     /// A new receipt, not this command's exit status, proves the live observer.
     var hermesMayNeedRestart = false
     var needsCodexAuthorization = false
+    var openClawRestartResult: OpenClawGatewayRestartResult?
 }
 
 /// One testable hop from the main actor to blocking configuration work.
@@ -170,7 +181,8 @@ enum LocalAgentConfigurationWorker {
             install: { try installer.install(allowOpenClawConversationAccess: $0).runtimeFilesChanged },
             uninstall: { try installer.uninstall() },
             activateHermes: { HermesPluginActivation.enableDefaultProfile() },
-            codexHooksAreAuthorized: { (try? CodexHookAuthorization().review().isAlreadyAuthorized) == true }
+            codexHooksAreAuthorized: { (try? CodexHookAuthorization().review().isAlreadyAuthorized) == true },
+            restartOpenClaw: { OpenClawGatewayRestart.requestDefaultProfile() }
         )
     }
 
@@ -184,11 +196,24 @@ enum LocalAgentConfigurationWorker {
         install: (Bool) throws -> Bool,
         uninstall: () throws -> Void,
         activateHermes: () -> HermesPluginActivationResult,
-        codexHooksAreAuthorized: () -> Bool = { false }
+        codexHooksAreAuthorized: () -> Bool = { false },
+        restartOpenClaw: () -> OpenClawGatewayRestartResult = { .installationUnavailable }
     ) -> LocalAgentConfigurationMutationOutcome {
+        if operation == .restartOpenClaw {
+            guard source == "openclaw", inspect() == .current else {
+                return .init(installationState: inspect(), succeeded: false,
+                             openClawRestartResult: .installationUnavailable)
+            }
+            let result = restartOpenClaw()
+            let state = inspect()
+            return .init(installationState: state,
+                         succeeded: OpenClawRestartPresentation.requestWasAccepted(result) && state == .current,
+                         openClawRestartResult: result)
+        }
         let writeCompleted: Bool
         var needsAccessApproval = false
         var nativePluginPolicyBlocked = false
+        var openClawRuntimeUpdateRequired = false
         var configurationWriteFailed = false
         var runtimeFilesChanged = false
         do {
@@ -197,6 +222,13 @@ enum LocalAgentConfigurationWorker {
                 runtimeFilesChanged = try install(allowOpenClawConversationAccess)
             case .disable:
                 try uninstall()
+            case .moveHermesPlugin, .recoverHermesPlugin, .moveOpenClawPlugin, .recoverOpenClawPlugin:
+                // Storage transactions require a prepared plan and a runtime
+                // lease. They can never fall through to native activation.
+                return .init(installationState: inspect(), succeeded: false)
+            case .restartOpenClaw:
+                return .init(installationState: inspect(), succeeded: false,
+                             openClawRestartResult: .installationUnavailable)
             case .activateHermes:
                 guard source == "hermes" else {
                     return .init(installationState: inspect(), succeeded: false,
@@ -210,6 +242,9 @@ enum LocalAgentConfigurationWorker {
         } catch LocalHooksInstaller.OpenClawAccessError.nativePluginPolicyBlocked {
             writeCompleted = false
             nativePluginPolicyBlocked = true
+        } catch LocalHooksInstaller.OpenClawAccessError.runtimeUpdateRequired {
+            writeCompleted = false
+            openClawRuntimeUpdateRequired = true
         } catch {
             writeCompleted = false
             configurationWriteFailed = true
@@ -239,6 +274,7 @@ enum LocalAgentConfigurationWorker {
             succeeded: succeeded,
             needsAccessApproval: needsAccessApproval,
             nativePluginPolicyBlocked: nativePluginPolicyBlocked,
+            openClawRuntimeUpdateRequired: openClawRuntimeUpdateRequired,
             hermesActivationFailed: hermesActivationFailed,
             attemptedHermesActivation: attemptedHermesActivation,
             configurationWriteFailed: configurationWriteFailed,
@@ -246,5 +282,44 @@ enum LocalAgentConfigurationWorker {
             needsCodexAuthorization: succeeded && source == "codex"
                 && (operation == .enable || operation == .update) && !codexHooksAreAuthorized()
         )
+    }
+}
+
+/// A submitted safe restart is not proof that the plugin has loaded or that
+/// the Gateway has finished draining work. A scoped current-plugin activity
+/// receipt establishes only the implementation path observed at that moment.
+enum OpenClawRestartPresentation {
+    static func requestWasAccepted(_ result: OpenClawGatewayRestartResult) -> Bool {
+        switch result {
+        case .requestAccepted, .deferredUntilIdle, .alreadyPending: return true
+        default: return false
+        }
+    }
+
+    static func waitsForActivity(_ result: OpenClawGatewayRestartResult) -> Bool {
+        requestWasAccepted(result) || result == .timedOut || result == .outputLimitExceeded || result == .commandFailed
+    }
+
+    static func messageKey(_ result: OpenClawGatewayRestartResult) -> String {
+        switch result {
+        case .requestAccepted:
+            return "Safe restart requested. Waiting for activity from the updated plugin."
+        case .deferredUntilIdle:
+            return "Gateway will restart after current work finishes. Waiting for activity from the updated plugin."
+        case .alreadyPending:
+            return "A safe restart is already pending. Waiting for activity from the updated plugin."
+        case .installationUnavailable:
+            return "Repair the OpenClaw connection before requesting a safe restart."
+        case .executableUnavailable:
+            return "OpenClaw could not be found. Check its installation or use the manual command."
+        case .unsupportedVersion:
+            return "This OpenClaw version needs a manual restart. Use the command in connection help."
+        case .authenticationUnavailable:
+            return "Check Gateway authentication in OpenClaw before requesting a safe restart."
+        case .timedOut, .outputLimitExceeded:
+            return "The restart result could not be confirmed. It may already be pending; check OpenClaw before trying again."
+        case .commandFailed:
+            return "The restart result could not be confirmed. Check Gateway status before trying again."
+        }
     }
 }

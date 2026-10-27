@@ -244,11 +244,7 @@ public final class GlobalDecisionShortcutService {
                 ]
             )
         case let .revealIsland(identity):
-            if let identity {
-                IslandCoordinator.shared.expand(highlighting: identity)
-            } else {
-                IslandCoordinator.shared.expand()
-            }
+            IslandCoordinator.shared.revealExplicitly(identity)
         }
     }
 }

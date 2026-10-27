@@ -103,6 +103,14 @@ final class ActionRequestPresentationPolicyTests: XCTestCase {
         XCTAssertEqual(snapshot.orphanedRequests.map(\.id), [orphan.id])
     }
 
+    func testOrphanSessionStillCountsItsQueuedSiblingWithoutAVisibleTaskRow() {
+        let first = request(session: "orphan")
+        let second = request(session: "orphan")
+        let snapshot = ActionRequestPresentationSnapshot(requests: [first, second], tasks: [])
+        XCTAssertEqual(snapshot.additionalCount(for: first.taskIdentity), 1)
+        XCTAssertEqual(snapshot.orphanedRequests.map(\.id), [first.id, second.id])
+    }
+
     func testSessionReferenceIsStableCompactAndDoesNotExposeRawIdentifier() {
         let identifier = "permission-session-4f553cf7-bab2-45b3"
         let reference = ActionRequestPresentationPolicy.sessionReference(

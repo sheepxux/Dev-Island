@@ -54,6 +54,23 @@ final class CodexPermissionHookTests: XCTestCase {
         )
     }
 
+    func testClaudeMCPPresentationDoesNotChangeOtherVendors() throws {
+        let raw = "mcp__github__search"
+        let data = try JSONSerialization.data(withJSONObject: [
+            "hook_event_name": "PermissionRequest", "session_id": "same-session",
+            "tool_name": raw, "tool_input": [:] as [String: String],
+        ])
+        let codex = try XCTUnwrap(CodexPermissionHook.decodeRequest(data))
+        let qwen = try XCTUnwrap(QwenPermissionHook.decodeRequest(data))
+        for request in [codex, qwen] {
+            XCTAssertEqual(request.title, "Approve \(raw)")
+            XCTAssertEqual(request.sessionId, "same-session")
+            XCTAssertEqual(request.kind, .permission)
+        }
+        XCTAssertEqual(codex.message, "Codex wants to use \(raw).")
+        XCTAssertEqual(qwen.message, "Qwen Code wants to use \(raw).")
+    }
+
     func testExactDenyResponse() {
         XCTAssertEqual(
             CodexPermissionHook.response(for: .deny),

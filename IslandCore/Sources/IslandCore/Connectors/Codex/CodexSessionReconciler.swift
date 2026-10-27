@@ -27,6 +27,9 @@ enum CodexSessionReconciler {
                 // logs provide a human label even while a Hook owns status.
                 merged.jumpContext = hook.jumpContext ?? observed.jumpContext
                 merged.title = observed.title
+                // Status ownership can move to a newer Hook without promoting
+                // an observed child into another top-level session.
+                merged.parentIdentity = parentIdentity(of: observed) ?? parentIdentity(of: hook)
                 result[observed.id] = merged
             } else {
                 result[observed.id] = observed
@@ -35,10 +38,22 @@ enum CodexSessionReconciler {
         for task in pendingTasks where task.source == "codex" {
             var protected = task
             if let label = result[task.id]?.title { protected.title = label }
+            protected.parentIdentity = result[task.id].flatMap(parentIdentity(of:))
+                ?? parentIdentity(of: task)
             result[task.id] = protected
         }
         return result.values.sorted {
             $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt < $1.createdAt
         }
+    }
+
+    /// Only the passive parser supplies relationships in production. Recheck
+    /// their structural boundary when carrying them across mutable task values.
+    static func parentIdentity(of task: AgentTask) -> TaskIdentity? {
+        guard task.source == "codex", let parent = task.parentIdentity,
+              parent.source == task.source,
+              let childID = UUID(uuidString: task.id),
+              let parentID = UUID(uuidString: parent.id), childID != parentID else { return nil }
+        return parent
     }
 }

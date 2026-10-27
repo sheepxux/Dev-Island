@@ -30,6 +30,15 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
     /// The SQLite layer deliberately omits it, so it disappears with the live
     /// session and never becomes historical terminal metadata.
     public var jumpContext: SessionJumpContext?
+    /// A source-validated, direct parent for the current observed session.
+    /// This relation is transient: history/exports must not restore ownership
+    /// from an earlier run, so Codable deliberately omits it as well.
+    public var parentIdentity: TaskIdentity? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case id, source, title, status, currentPhase, createdAt, updatedAt
+        case taskURL, waitingMessage, jumpContext
+    }
 
     public init(
         id: String,
@@ -41,7 +50,8 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
         updatedAt: Date,
         taskURL: String,
         waitingMessage: String? = nil,
-        jumpContext: SessionJumpContext? = nil
+        jumpContext: SessionJumpContext? = nil,
+        parentIdentity: TaskIdentity? = nil
     ) {
         self.id = id
         self.source = source
@@ -53,6 +63,13 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
         self.taskURL = taskURL
         self.waitingMessage = waitingMessage
         self.jumpContext = jumpContext
+        if let parentIdentity, parentIdentity.source == source,
+           parentIdentity.id != id,
+           LocalAgentEvent.validSessionId(parentIdentity.id) != nil {
+            if let childUUID = UUID(uuidString: id),
+               let parentUUID = UUID(uuidString: parentIdentity.id), childUUID == parentUUID { return }
+            self.parentIdentity = parentIdentity
+        }
     }
 
     /// Stable cross-agent identity used by lists, notification routing, and

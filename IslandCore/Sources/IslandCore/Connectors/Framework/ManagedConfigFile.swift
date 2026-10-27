@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -41,10 +42,50 @@ enum ManagedConfigFile {
         }
     }
 
-    struct Snapshot {
+    struct Snapshot: Equatable {
         let data: Data
         let permissions: Int
         fileprivate let identity: Identity
+        fileprivate let fileVersion: FileVersion
+
+        /// Keeps no configuration contents across an asynchronous native read.
+        /// Identity and change times also detect identical-byte replacement.
+        var readFingerprint: ReadFingerprint {
+            ReadFingerprint(digest: Data(SHA256.hash(data: data)), permissions: permissions,
+                            device: Int64(identity.device), inode: UInt64(identity.inode),
+                            fileVersion: fileVersion)
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            // Preserve the existing write-transaction snapshot semantics.
+            lhs.data == rhs.data && lhs.permissions == rhs.permissions && lhs.identity == rhs.identity
+        }
+    }
+
+    struct ReadFingerprint: Equatable, Hashable, Sendable, Codable {
+        fileprivate let digest: Data
+        fileprivate let permissions: Int
+        fileprivate let device: Int64
+        fileprivate let inode: UInt64
+        fileprivate let fileVersion: FileVersion
+
+        /// An authorized atomic rename can advance ctime without changing
+        /// the staged inode, contents, mode, size, or modification time.
+        func matchesRenamed(_ other: Self) -> Bool {
+            digest == other.digest && permissions == other.permissions
+                && device == other.device && inode == other.inode
+                && fileVersion.size == other.fileVersion.size
+                && fileVersion.modifiedSeconds == other.fileVersion.modifiedSeconds
+                && fileVersion.modifiedNanoseconds == other.fileVersion.modifiedNanoseconds
+        }
+    }
+
+    fileprivate struct FileVersion: Equatable, Hashable, Sendable, Codable {
+        let size: Int64
+        let modifiedSeconds: Int64
+        let modifiedNanoseconds: Int64
+        let changedSeconds: Int64
+        let changedNanoseconds: Int64
     }
 
     enum ExpectedState {
@@ -94,16 +135,34 @@ enum ManagedConfigFile {
         expecting expected: ExpectedState,
         permissions requestedPermissions: Int? = nil,
         maximumBytes: Int = maximumConfigBytes,
+        stagedForCommit: ((String, Snapshot) throws -> Void)? = nil,
         beforeCommit: (() throws -> Void)? = nil
     ) throws -> Snapshot {
         guard data.count <= maximumBytes else { throw FileError.fileTooLarge(url) }
         let path = try requireValidatedPath(for: url)
         let parentDescriptor = try openParent(path.parent, createIfMissing: true)
         defer { Darwin.close(parentDescriptor) }
+        return try replace(data, in: parentDescriptor, name: path.name, url: url,
+            expecting: expected, permissions: requestedPermissions, maximumBytes: maximumBytes,
+            stagedForCommit: stagedForCommit, beforeCommit: beforeCommit)
+    }
+
+    /// Same file boundary for a connector that has already anchored its directory.
+    /// Names remain single leaves; parent ownership and all existing file checks apply.
+    @discardableResult
+    static func replace(
+        _ data: Data, in parentDescriptor: Int32, name: String, url: URL,
+        expecting expected: ExpectedState, permissions requestedPermissions: Int? = nil,
+        maximumBytes: Int = maximumConfigBytes,
+        stagedForCommit: ((String, Snapshot) throws -> Void)? = nil,
+        beforeCommit: (() throws -> Void)? = nil
+    ) throws -> Snapshot {
+        try validateAnchoredParent(parentDescriptor, name: name, url: url)
+        guard data.count <= maximumBytes else { throw FileError.fileTooLarge(url) }
 
         let current = try snapshotIfExists(
             in: parentDescriptor,
-            name: path.name,
+            name: name,
             url: url,
             maximumBytes: maximumBytes
         )
@@ -112,7 +171,7 @@ enum ManagedConfigFile {
         let permissions = requestedPermissions
             ?? current?.permissions
             ?? privatePermissions
-        let temporaryName = ".\(path.name).dev-island.\(UUID().uuidString).tmp"
+        let temporaryName = ".\(name).dev-island.\(UUID().uuidString).tmp"
         var temporaryExists = false
         defer {
             if temporaryExists {
@@ -153,11 +212,19 @@ enum ManagedConfigFile {
         // link, in-place mutation, or path replacement aborts before rename.
         let currentBeforeCommit = try snapshotIfExists(
             in: parentDescriptor,
-            name: path.name,
+            name: name,
             url: url,
             maximumBytes: maximumBytes
         )
         try require(expected, matches: currentBeforeCommit, at: url)
+        if let stagedForCommit {
+            guard let staged = try snapshotIfExists(in: parentDescriptor, name: temporaryName,
+                url: url, maximumBytes: maximumBytes), staged.identity == stagedIdentity, staged.data == data else {
+                throw FileError.configurationChanged(url)
+            }
+            guard fsync(parentDescriptor) == 0 else { throw FileError.writeFailed(url) }
+            try stagedForCommit(temporaryName, staged)
+        }
         try beforeCommit?()
 
         switch expected {
@@ -165,7 +232,7 @@ enum ManagedConfigFile {
             // Close the final absent-path race: a file created after our
             // second check is never overwritten.
             let renameResult = temporaryName.withCString { temporary in
-                path.name.withCString { destination in
+                name.withCString { destination in
                     renameatx_np(
                         parentDescriptor,
                         temporary,
@@ -187,7 +254,7 @@ enum ManagedConfigFile {
             // the displaced file remains at our private staging name until we
             // prove it is the exact snapshot the editor prepared from.
             let swapResult = temporaryName.withCString { temporary in
-                path.name.withCString { destination in
+                name.withCString { destination in
                     renameatx_np(
                         parentDescriptor,
                         temporary,
@@ -216,7 +283,7 @@ enum ManagedConfigFile {
                 let restored = restoreAfterFailedSwap(
                     parentDescriptor: parentDescriptor,
                     temporaryName: temporaryName,
-                    destinationName: path.name,
+                    destinationName: name,
                     stagedIdentity: stagedIdentity,
                     stagedData: data,
                     url: url,
@@ -237,7 +304,7 @@ enum ManagedConfigFile {
 
         guard let committed = try snapshotIfExists(
             in: parentDescriptor,
-            name: path.name,
+            name: name,
             url: url,
             maximumBytes: maximumBytes
         ), committed.data == data else {
@@ -255,10 +322,19 @@ enum ManagedConfigFile {
         let path = try requireValidatedPath(for: url)
         let parentDescriptor = try openParent(path.parent, createIfMissing: false)
         defer { Darwin.close(parentDescriptor) }
+        try remove(in: parentDescriptor, name: path.name, url: url, expecting: expected,
+            maximumBytes: maximumBytes, beforeCommit: beforeCommit)
+    }
+
+    static func remove(
+        in parentDescriptor: Int32, name: String, url: URL, expecting expected: Snapshot,
+        maximumBytes: Int = maximumConfigBytes, beforeCommit: (() throws -> Void)? = nil
+    ) throws {
+        try validateAnchoredParent(parentDescriptor, name: name, url: url)
 
         let current = try snapshotIfExists(
             in: parentDescriptor,
-            name: path.name,
+            name: name,
             url: url,
             maximumBytes: maximumBytes
         )
@@ -269,8 +345,8 @@ enum ManagedConfigFile {
         // the snapshot check could delete a replacement written in the final
         // race window. The quarantine name is private to this operation and
         // stays on disk if a safe restore cannot be proven.
-        let quarantineName = ".\(path.name).dev-island.\(UUID().uuidString).remove"
-        let moveResult = path.name.withCString { name in
+        let quarantineName = ".\(name).dev-island.\(UUID().uuidString).remove"
+        let moveResult = name.withCString { name in
             quarantineName.withCString { quarantine in
                 renameatx_np(
                     parentDescriptor,
@@ -297,7 +373,7 @@ enum ManagedConfigFile {
             let restored = restoreQuarantinedFile(
                 parentDescriptor: parentDescriptor,
                 quarantineName: quarantineName,
-                destinationName: path.name
+                destinationName: name
             )
             if restored { throw FileError.configurationChanged(url) }
             // Preserve the quarantined bytes when a new destination prevents
@@ -410,12 +486,13 @@ enum ManagedConfigFile {
         return descriptor
     }
 
-    private static func snapshotIfExists(
+    static func snapshotIfExists(
         in parentDescriptor: Int32,
         name: String,
         url: URL,
         maximumBytes: Int
     ) throws -> Snapshot? {
+        try validateAnchoredParent(parentDescriptor, name: name, url: url)
         var pathInformation = stat()
         let status = name.withCString { filename in
             fstatat(parentDescriptor, filename, &pathInformation, AT_SYMLINK_NOFOLLOW)
@@ -457,6 +534,8 @@ enum ManagedConfigFile {
               finalPathStatus == 0,
               identity(of: openedInformation) == identity(of: finalOpenedInformation),
               identity(of: openedInformation) == identity(of: finalPathInformation),
+              fileVersion(of: openedInformation) == fileVersion(of: finalOpenedInformation),
+              fileVersion(of: openedInformation) == fileVersion(of: finalPathInformation),
               finalOpenedInformation.st_size == data.count else {
             throw FileError.configurationChanged(url)
         }
@@ -465,8 +544,20 @@ enum ManagedConfigFile {
         return Snapshot(
             data: data,
             permissions: Int(finalOpenedInformation.st_mode & 0o777),
-            identity: identity(of: finalOpenedInformation)
+            identity: identity(of: finalOpenedInformation),
+            fileVersion: fileVersion(of: finalOpenedInformation)
         )
+    }
+
+    private static func validateAnchoredParent(_ descriptor: Int32, name: String, url: URL) throws {
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\0") else {
+            throw FileError.invalidPath(url)
+        }
+        var information = stat()
+        guard fstat(descriptor, &information) == 0, information.st_mode & S_IFMT == S_IFDIR,
+              information.st_uid == geteuid(), information.st_mode & 0o022 == 0 else {
+            throw FileError.unsafeParent(url.deletingLastPathComponent())
+        }
     }
 
     private static func validate(
@@ -487,6 +578,14 @@ enum ManagedConfigFile {
 
     private static func identity(of information: stat) -> Identity {
         Identity(device: information.st_dev, inode: information.st_ino)
+    }
+
+    private static func fileVersion(of information: stat) -> FileVersion {
+        FileVersion(size: Int64(information.st_size),
+                    modifiedSeconds: Int64(information.st_mtimespec.tv_sec),
+                    modifiedNanoseconds: Int64(information.st_mtimespec.tv_nsec),
+                    changedSeconds: Int64(information.st_ctimespec.tv_sec),
+                    changedNanoseconds: Int64(information.st_ctimespec.tv_nsec))
     }
 
     private static func restoreAfterFailedSwap(

@@ -12,6 +12,8 @@ struct TaskHistoryView: View {
     @Environment(\.devIslandLanguage) private var language
     @State private var query = ""
     @State private var filter: TaskHistoryFilter = .all
+    @State private var navigation = NativeAppHandoffState()
+    @Bindable private var coordinator = IslandCoordinator.shared
 
     init(store: TaskStore, automaticallyRefresh: Bool = true) {
         self.store = store
@@ -37,6 +39,7 @@ struct TaskHistoryView: View {
             guard automaticallyRefresh else { return }
             await store.refreshStoredTaskHistory()
         }
+        .onDisappear { invalidateNavigation() }
     }
 
     private var header: some View {
@@ -56,6 +59,7 @@ struct TaskHistoryView: View {
             Spacer()
 
             Button {
+                invalidateNavigation()
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
@@ -85,7 +89,10 @@ struct TaskHistoryView: View {
                     .foregroundStyle(Palette.Window.textTertiary)
                 TextField(
                     L10n.string("Search title or agent", language: language),
-                    text: $query
+                    text: Binding(get: { query }, set: {
+                        invalidateNavigation()
+                        query = $0
+                    })
                 )
                     .textFieldStyle(.plain)
                     .font(Typo.callout)
@@ -101,7 +108,10 @@ struct TaskHistoryView: View {
                     }
             )
 
-            Picker(L10n.string("Status", language: language), selection: $filter) {
+            Picker(L10n.string("Status", language: language), selection: Binding(get: { filter }, set: {
+                invalidateNavigation()
+                filter = $0
+            })) {
                 ForEach(TaskHistoryFilter.allCases) { value in
                     Text(value.label(language: language)).tag(value)
                 }
@@ -150,7 +160,7 @@ struct TaskHistoryView: View {
                             TaskHistoryRow(
                                 task: task,
                                 isLive: liveIdentities.contains(task.identity),
-                                onOpen: { store.jumpToTask(task) }
+                                onOpen: { openTask(task) }
                             )
                             if index < visibleTasks.count - 1 {
                                 WindowDivider()
@@ -202,6 +212,28 @@ struct TaskHistoryView: View {
             query: query,
             filter: filter
         )
+    }
+
+    private func openTask(_ task: AgentTask) {
+        invalidateNavigation()
+        guard let request = navigation.begin() else { return }
+        let operation = Task { @MainActor in
+            defer { coordinator.clearNavigationCancellation(owner: request.id) }
+            guard navigation.isCurrent(request), !Task.isCancelled else {
+                _ = navigation.finish(request)
+                return
+            }
+            _ = await store.navigateToTaskAwaitingHandoff(task)
+            _ = navigation.finish(request)
+        }
+        navigation.attach(operation, to: request)
+        coordinator.setNavigationCancellation(owner: request.id) { operation.cancel() }
+    }
+
+    private func invalidateNavigation() {
+        if let request = navigation.invalidatePresentation() {
+            coordinator.clearNavigationCancellation(owner: request.id)
+        }
     }
 
     private var liveIdentities: Set<TaskIdentity> {

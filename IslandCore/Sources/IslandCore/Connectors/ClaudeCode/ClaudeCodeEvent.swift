@@ -19,6 +19,8 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
         case stop             = "Stop"
         case stopFailure      = "StopFailure"
         case sessionEnd       = "SessionEnd"
+        case subagentStart    = "SubagentStart"
+        case subagentStop     = "SubagentStop"
     }
 
     public let hookEventName: Kind
@@ -34,6 +36,13 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
     public let notificationType: String?
     /// Tool asking for permission on a `PermissionRequest` event.
     public let toolName: String?
+    /// Vendor-provided child identity. `agent_type` alone also appears for a
+    /// main session launched with `--agent` and never establishes ownership.
+    public let agentId: String?
+    public let agentType: String?
+    /// Optional on older Claude Code versions; used only to reject a child
+    /// stop from a different observed prompt, never to order UUID values.
+    public let promptId: String?
 
     public init(
         hookEventName: Kind,
@@ -41,7 +50,10 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
         cwd: String? = nil,
         message: String? = nil,
         notificationType: String? = nil,
-        toolName: String? = nil
+        toolName: String? = nil,
+        agentId: String? = nil,
+        agentType: String? = nil,
+        promptId: String? = nil
     ) {
         self.hookEventName = hookEventName
         self.sessionId = sessionId
@@ -49,5 +61,8 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
         self.message = message
         self.notificationType = notificationType
         self.toolName = toolName
+        self.agentId = agentId
+        self.agentType = agentType
+        self.promptId = promptId
     }
 }

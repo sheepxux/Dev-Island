@@ -243,6 +243,7 @@ USAGE_MODEL="IslandCore/Sources/IslandCore/Models/AgentUsageSnapshot.swift"
 USAGE_READER="IslandCore/Sources/IslandCore/Usage/CodexLocalUsageReader.swift"
 USAGE_CONTROLLER="IslandAppLib/Usage/AgentUsageController.swift"
 USAGE_SETTINGS="IslandAppLib/Views/Settings/SettingsView.swift"
+USAGE_PREFERENCES="IslandAppLib/Usage/UsagePreferences.swift"
 USAGE_TESTS="IslandCoreTests/Sources/IslandCoreTests/AgentUsageReaderTests.swift"
 QWEN_AGENT="IslandCore/Sources/IslandCore/Connectors/QwenCode/QwenCodeAgent.swift"
 QWEN_PERMISSION="IslandCore/Sources/IslandCore/Connectors/QwenCode/QwenPermissionHook.swift"
@@ -2762,8 +2763,40 @@ for invariant in \
     || fail "Tokenized LocalHookServer lifecycle ownership missing: $invariant"
 done
 
-LOCAL_HOOK_START_BODY="$(
+LOCAL_HOOK_PUBLIC_START_BODY="$(
   extract_braced_region "$LOCAL_HOOK_SERVER" 'public func start('
+)"
+rg -Fq 'startConfigured(agents: agents, actionAdmission: nil, onActionRequest: handler,' \
+  <<<"$LOCAL_HOOK_PUBLIC_START_BODY" \
+  || fail "LocalHookServer public start must delegate to the shared lifecycle implementation"
+LOCAL_HOOK_TICKETED_START_BODY="$(
+  extract_braced_region "$LOCAL_HOOK_SERVER" '    func start('
+)"
+for invariant in \
+  'actionAdmission: LocalHookActionAdmission,' \
+  'AgentActionRequest, LocalHookActionAdmission.Ticket' \
+  'startConfigured(agents: agents, actionAdmission: actionAdmission,' \
+  'guard let ticket, actionAdmission.permits(ticket) else { return nil }' \
+  'return await onActionRequest(request, ticket)'; do
+  printf '%s\n' "$LOCAL_HOOK_TICKETED_START_BODY" | rg -Fq "$invariant" \
+    || fail "LocalHookServer ticketed start delegation invariant missing: $invariant"
+done
+require_fixed_order "$LOCAL_HOOK_TICKETED_START_BODY" \
+  'guard let ticket, actionAdmission.permits(ticket) else { return nil }' \
+  'return await onActionRequest(request, ticket)' \
+  "LocalHookServer must reject a missing or revoked ticket before invoking the typed handler"
+LOCAL_HOOK_PRODUCTION_START_BODY="$(
+  extract_braced_region "$TASK_STORE" 'private func startLocalHookPipeline()'
+)"
+for invariant in \
+  'actionAdmission: self.localActionAdmission,' \
+  'onActionRequest: { [weak self] request, ticket in' \
+  'return await self.awaitActionResponse(for: request, admissionTicket: ticket)'; do
+  printf '%s\n' "$LOCAL_HOOK_PRODUCTION_START_BODY" | rg -Fq "$invariant" \
+    || fail "TaskStore must use ticketed local Hook admission: $invariant"
+done
+LOCAL_HOOK_START_BODY="$(
+  extract_braced_region "$LOCAL_HOOK_SERVER" 'private func startConfigured('
 )"
 for invariant in \
   'retireCurrentServerOperation()' \
@@ -3510,9 +3543,41 @@ for invariant in \
   'committedSnapshot' \
   'expected = \.absent' \
   'preparedUninstall' \
-  'rollback\(written\)'; do
+  'rollback\(written, hermesMutations: hermesMutations, openClawMutations: openClawMutations, afterRollbackWrite: afterRollbackWrite\)'; do
   rg -q "$invariant" "$HOOK_MAINTENANCE" "$HOOK_EDITOR" \
     || fail "Bulk managed-Hook rollback invariant missing: $invariant"
+done
+for invariant in \
+  'HermesPluginStorageRemoval.begin' \
+  'HermesPluginStorageRemoval.validatePending' \
+  'HermesPluginStorageRemoval.restore' \
+  'HermesPluginStorageRemoval.cancel' \
+  'HermesPluginStorageRemoval.complete'; do
+  rg -Fq "$invariant" "$HOOK_MAINTENANCE" \
+    || fail "External Hermes removal transaction missing: $invariant"
+done
+for invariant in \
+  'OpenClawPluginStorageRemoval.begin' \
+  'OpenClawPluginStorageRemoval.validatePending' \
+  'OpenClawPluginStorageRemoval.restore' \
+  'OpenClawPluginStorageRemoval.cancel' \
+  'OpenClawPluginStorageRemoval.complete'; do
+  rg -Fq "$invariant" "$HOOK_MAINTENANCE" \
+    || fail "External OpenClaw removal transaction missing: $invariant"
+done
+for regression in \
+  'testExternalUninstallPreservesPreexistingScannerReferenceAndLocalRuntime' \
+  'testUninstallRejectsAReplacedJournalBeforeAnySourceOrConfigWrite' \
+  'testRecoveryFinishesUninstallAfterLossDuringConfigOrPayloadRollback'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/OpenClawPluginStorageMigrationTests.swift \
+    || fail "External OpenClaw removal regression missing: $regression"
+done
+for regression in \
+  'testCrossAgentUninstallFailureRestoresFilesAndCancelsOnlyItsOwnRemovalIntent' \
+  'testRecoveryFinishesRemovalAfterProcessLossDuringConfigurationOrPayloadRollback' \
+  'testUninstallRejectsAnIdenticalByteForeignJournalBeforeRetiringAnyFile'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/HermesPluginStorageMigrationTests.swift \
+    || fail "External Hermes removal regression missing: $regression"
 done
 for regression in \
   'testMalformedManagedConfigFailsBeforeAnyWrite' \
@@ -3788,7 +3853,7 @@ for invariant in \
   'Non-usage content fields are never modeled' \
   'devIsland\.usage\.localInsightsEnabled' \
   'private var isEnabled = false'; do
-  rg -q "$invariant" "$USAGE_MODEL" "$USAGE_READER" "$USAGE_SETTINGS" \
+  rg -q "$invariant" "$USAGE_MODEL" "$USAGE_READER" "$USAGE_SETTINGS" "$USAGE_PREFERENCES" \
     || fail "Local usage privacy invariant missing: $invariant"
 done
 if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger' \
@@ -3871,12 +3936,61 @@ done
 for invariant in \
   'actor LocalHookEventDelivery' \
   'static let maximumQueuedEventsPerSource = 256' \
-  'state.queue.lastIndex(where:' \
   'state.queue.count < maximumQueuedEventsPerSource' \
   'await eventDelivery.enqueuePassive(' \
   'await eventDelivery.deliverBeforeAction('; do
   rg -Fq "$invariant" "$LOCAL_HOOK_SERVER" \
     || fail "Bounded local lifecycle delivery invariant missing: $invariant"
+done
+LOCAL_PASSIVE_ENQUEUE_BODY="$(
+  extract_braced_region "$LOCAL_HOOK_SERVER" 'func enqueuePassive('
+)"
+for invariant in \
+  'if let previous = state.queue.last,' \
+  'previous.isReplaceableState, entry.isReplaceableState,' \
+  'previous.event?.sessionId == event.sessionId,' \
+  'previous.event?.cwd == event.cwd,' \
+  'previous.event?.jumpContext == event.jumpContext' \
+  'state.queue[state.queue.count - 1] = entry' \
+  'state.queue.count < maximumQueuedEventsPerSource'; do
+  printf '%s\n' "$LOCAL_PASSIVE_ENQUEUE_BODY" | rg -Fq "$invariant" \
+    || fail "Adjacent-only passive lifecycle replacement invariant missing: $invariant"
+done
+if printf '%s\n' "$LOCAL_PASSIVE_ENQUEUE_BODY" | rg -q 'state\.queue\.(firstIndex|lastIndex)'; then
+  fail "Passive coalescing must not search past an action, session or lifecycle boundary"
+fi
+LOCAL_REPLACEABLE_STATE_BODY="$(
+  extract_braced_region "$LOCAL_HOOK_SERVER" 'var isReplaceableState: Bool'
+)"
+rg -Fq 'var isPassive: Bool { completion == nil }' "$LOCAL_HOOK_SERVER" \
+  || fail "Action barrier entries must not be passive coalescing candidates"
+for invariant in \
+  'guard isPassive, receiptPermit == nil, let event,' \
+  'event.generationId == nil,' \
+  '!event.rejectsSupersededGenerationRestart,' \
+  'event.runtimeOrigin == nil,' \
+  'event.runObservation == nil,' \
+  'event.subagentActivity == nil,' \
+  'event.openClawSubagentObservation == nil,' \
+  'event.openClawLoadedStorage == nil,' \
+  'event.openClawPluginBuildLabel == nil,' \
+  'event.openClawPluginBuildStatus == .unversioned else { return false }' \
+  'case .running, .waiting, .completed, .failed: return true' \
+  'case .sessionEnd, .ignored: return false'; do
+  printf '%s\n' "$LOCAL_REPLACEABLE_STATE_BODY" | rg -Fq "$invariant" \
+    || fail "Passive lifecycle/receipt/child coalescing fence missing: $invariant"
+done
+for regression in \
+  'testQueuedParentStartAndMultipleChildrenReachRealConnectorInOrder' \
+  'testQueuedParentEndCannotBeReplacedByChildStop' \
+  'testQueuedChildStartMustArriveBeforeItsStop' \
+  'testIgnoredNotificationCannotEraseQueuedParentStart' \
+  'testPassiveStateCannotOvertakeActionBarrierForSameOwner' \
+  'testQueuedEndBeforeRestartClearsPreviousChildren' \
+  'testPassiveStateCannotOvertakeAnotherSession' \
+  'testVersionedStartsSurviveToRejectSupersededStop'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/ClaudePassiveHookDeliveryTests.swift \
+    || fail "Claude ordered passive-delivery regression missing: $regression"
 done
 for regression in \
   'testActionRequestCannotOvertakeEarlierPassiveLifecycleHTTPEvent' \
@@ -3942,7 +4056,7 @@ for invariant in \
   'static let maximumSessions = 128' \
   'enforceCapacity\(\)' \
   'lhs\.status == \.waiting' \
-  'pruneBookkeeping\(\)'; do
+  'pruneBookkeeping\(now: now\)'; do
   rg -q "$invariant" "$LOCAL_SESSION_TABLE" "$LOCAL_AGENT_CONNECTOR" \
     || fail "Local session-table resource bound missing: $invariant"
 done
@@ -4264,8 +4378,8 @@ for regression in \
 done
 
 # Passive Codex monitoring is event-driven. One FSEvents subscription on the
-# sessions root (directory-level, no per-file paths requested or read) and a
-# single expiry deadline decide when the logs are read; no periodic timer.
+# sessions root (directory-level events), bounded discovered-file watches and
+# one combined expiry deadline decide when logs are read; no periodic timer.
 CODEX_WATCHER="$CODEX_SESSION_DIR/CodexSessionLogWatcher.swift"
 CODEX_SIGNAL="$CODEX_SESSION_DIR/CodexSessionChangeSignal.swift"
 CODEX_SCHEDULE="$CODEX_SESSION_DIR/CodexSessionMonitorSchedule.swift"
@@ -4287,26 +4401,187 @@ for invariant in \
   rg -Fq "$invariant" "$CODEX_WATCHER" \
     || fail "Codex session watcher invariant missing: $invariant"
 done
-if rg -n 'Task\.sleep\(for: \.seconds\(active|Task\.sleep\(for: \.seconds\([13]\)\)' "$TASK_STORE"; then
+# The external OpenClaw source monitor validates a loaded storage permit; it
+# does not poll Codex sessions. Exempt only this complete reviewed declaration,
+# retaining the original prohibition everywhere else in TaskStore.
+OPENCLAW_STORAGE_MONITOR="$(extract_braced_region "$TASK_STORE" 'private func monitorOpenClawStorage(')"
+[[ -n "$OPENCLAW_STORAGE_MONITOR" \
+   && "$(rg -Fc 'private func monitorOpenClawStorage(' "$TASK_STORE")" == "1" ]] \
+  || fail "OpenClaw storage monitor must have exactly one declaration"
+[[ "$(printf '%s\n' "$OPENCLAW_STORAGE_MONITOR" | rg -Fc 'Task.sleep(for: .seconds(1))')" == "1" ]] \
+  || fail "OpenClaw storage validation must use one bounded interval"
+[[ "$(printf '%s\n' "$OPENCLAW_STORAGE_MONITOR" | rg -oF 'Task.sleep' | wc -l | tr -d '[:space:]')" == "1" ]] \
+  || fail "OpenClaw storage monitor must not add another sleep"
+for invariant in \
+  'preceding?.cancel()' \
+  'await preceding?.value' \
+  'while !Task.isCancelled' \
+  '!self.shutdownRequested' \
+  '!self.isSystemSleeping' \
+  'self.openClawPluginStorageMutationID == nil' \
+  'self.openClawHookPipelineGeneration == generation' \
+  'self.openClawActivityStorage === snapshot' \
+  'Task.detached(priority: .utility)' \
+  'try snapshot.validate()' \
+  'self.withdrawOpenClawStorageAuthority()'; do
+  printf '%s\n' "$OPENCLAW_STORAGE_MONITOR" | rg -Fq "$invariant" \
+    || fail "OpenClaw storage monitor invariant missing: $invariant"
+done
+for regression in \
+  'testIdleVolumeCheckRevokesReceiptAndRowsWithoutAnotherEvent' \
+  'testExternalVolumeDriftWithdrawsWithoutCompletionAndPreservesOtherSources' \
+  'testLateOldGenerationCannotWithdrawValidSuccessor' \
+  'testShutdownJoinsLeaseAndSleepingOrCancelledStartCannotAcquireIt'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/TaskStoreOpenClawStorageTests.swift \
+    || fail "OpenClaw storage-monitor regression missing: $regression"
+done
+TASK_STORE_WITHOUT_OPENCLAW_MONITOR="$(/usr/bin/ruby -e '
+  source = File.read(ARGV.fetch(0))
+  declaration = STDIN.read
+  abort "storage monitor declaration missing or duplicated" unless
+    !declaration.empty? && source.scan(Regexp.new(Regexp.escape(declaration))).length == 1
+  print source.sub(declaration, "")
+' "$TASK_STORE" <<<"$OPENCLAW_STORAGE_MONITOR")"
+if printf '%s\n' "$TASK_STORE_WITHOUT_OPENCLAW_MONITOR" | rg -n 'Task\.sleep\(for: \.seconds\(active|Task\.sleep\(for: \.seconds\([13]\)\)'; then
   fail "Codex session monitoring must not poll on a timer"
 fi
+CODEX_MONITOR_LOOP="$(extract_braced_region "$TASK_STORE" 'private func scheduleCodexSessionMonitor(' code)"
+CODEX_MONITOR_PASS="$(extract_braced_region "$TASK_STORE" 'private func readAndPublishCodexSessionMonitor(' code)"
+CODEX_MONITOR_PASS_VALUE="$(extract_braced_region "$TASK_STORE" 'private struct CodexSessionMonitorPass' code)"
+CODEX_MONITOR_PUBLICATION="$(extract_braced_region "$TASK_STORE" 'internal func applyCodexSessionObservations(' code)"
 for invariant in \
+  'await preceding?.value' \
+  'let monitor = CodexSessionLogMonitor(' \
   'let signal = CodexSessionChangeSignal()' \
+  'let nudge: @Sendable () -> Void = { Task { await signal.signal() } }' \
   'CodexSessionLogWatcher(root: CodexSessionLogMonitor.defaultRoot, onChange: nudge)' \
+  'watcher.start()' \
   'watcher.stop()' \
-  'watcher.refresh()' \
-  'if codexSessionMonitorStatus == .notFound { codexSessionMonitorNudge?() }' \
+  'let monitoringStartedAt = Date.now' \
+  'var initial = true' \
+  'while !Task.isCancelled {' \
+  'guard let pass = await self?.readAndPublishCodexSessionMonitor(monitor,' \
+  'generation: generation, now: .now, forceDiscovery: forceDiscovery,' \
+  'isInitialSnapshot: initial, restoringBefore: monitoringStartedAt),' \
+  '!Task.isCancelled, self?.codexMonitorGeneration == generation,' \
+  'self?.shutdownRequested == false' \
+  'var status = pass.status' \
   'if (!watching || !filesWatching), status == .available { status = .unavailable }' \
-  'let filesWatching = watcher.updateFiles(fileTargets)' \
-  'CodexSessionMonitorSchedule.nextDeadline(' \
-  'let wake = await signal.wait(until: deadline)' \
+  'let filesWatching = watcher.updateFiles(pass.fileWatchTargets)' \
+  'let continuityWatching = watching && filesWatching && status == .available' \
+  'self?.updateCodexContinuityFileWatching(continuityWatching)' \
+  'for: self?.codexSessionObservations ?? [],' \
+  'hasDeferredReads: pass.hasDeferredReads, now: .now)' \
+  'nextDeadline = [activity, pass.checklistExpiry].compactMap { $0 }.min()' \
+  'initial = false' \
+  'let wake = await signal.wait(until: nextDeadline)' \
   'if wake == .cancelled { return }' \
   'forceDiscovery = wake == .changed' \
-  'monitor.poll(forceDiscovery: forceDiscovery)' \
   'let watching = watcher.refresh()'; do
-  rg -Fq "$invariant" "$TASK_STORE" \
+  printf '%s\n' "$CODEX_MONITOR_LOOP" | rg -Fq "$invariant" \
     || fail "Event-driven Codex monitoring loop invariant missing: $invariant"
 done
+rg -Fq 'if codexSessionMonitorStatus == .notFound { codexSessionMonitorNudge?() }' "$TASK_STORE" \
+  || fail "Codex Hook discovery must nudge a missing-root monitor"
+require_fixed_order "$CODEX_MONITOR_LOOP" 'let monitor = CodexSessionLogMonitor(' 'while !Task.isCancelled {' \
+  "Codex monitor ownership must outlive individual event-driven passes"
+require_fixed_order "$CODEX_MONITOR_LOOP" 'readAndPublishCodexSessionMonitor(monitor,' 'watcher.updateFiles(pass.fileWatchTargets)' \
+  "Codex file watches must use the completed reader pass"
+require_fixed_order "$CODEX_MONITOR_LOOP" 'watcher.updateFiles(pass.fileWatchTargets)' 'signal.wait(until: nextDeadline)' \
+  "Codex file watches must be refreshed before waiting on the same pass deadline"
+if printf '%s\n' "$CODEX_MONITOR_LOOP" | rg -n 'monitor\.poll\(|Task\.sleep|Timer\('; then
+  fail "The Codex loop must use its shared publication pass and event signal, not another read or timer"
+fi
+for invariant in \
+  'let configuration = codexTaskChecklistConfiguration' \
+  'let runningProof = codexQuestions.desktopRunningProof' \
+  'let observations = await monitor.poll(now: now, forceDiscovery: forceDiscovery,' \
+  'taskChecklistConfiguration: configuration,' \
+  'desktopRunningTurns: isSystemSleeping ? [] : runningProof.turns)' \
+  'let continuousTurns = await monitor.continuousRunningTurns' \
+  'let continuityCandidates = await monitor.continuousRunningCandidates' \
+  'continuousTurns.intersection(sourceTurns).filter(permitsCodexRunningContinuity)' \
+  'let status = await monitor.status' \
+  'let deferred = await monitor.hasDeferredReads' \
+  'let checklistExpiry = await monitor.nextTaskChecklistExpiry' \
+  'let fileTargets = await monitor.fileWatchTargets' \
+  'await applyCodexSessionObservations(publishable,' \
+  'isInitialSnapshot: isInitialSnapshot, restoringBefore: restoringBefore,' \
+  'taskChecklistRevision: configuration.revision, continuityNow: now)' \
+  'let activityDeadline = CodexSessionMonitorSchedule.nextDeadline(' \
+  'for: codexSessionObservations, hasDeferredReads: deferred, now: now,' \
+  'return CodexSessionMonitorPass(status: status, fileWatchTargets: fileTargets,' \
+  'nextDeadline: [activityDeadline, checklistExpiry].compactMap { $0 }.min(),'; do
+  printf '%s\n' "$CODEX_MONITOR_PASS" | rg -Fq "$invariant" \
+    || fail "Codex reader/publication pass invariant missing: $invariant"
+done
+require_fixed_order "$CODEX_MONITOR_PASS" 'let configuration = codexTaskChecklistConfiguration' 'await monitor.poll(' \
+  "Codex checklist configuration must be captured before the reader actor hop"
+require_fixed_order "$CODEX_MONITOR_PASS" 'let fileTargets = await monitor.fileWatchTargets' 'await applyCodexSessionObservations(' \
+  "Codex publication must follow completion of reader actor hops"
+require_fixed_order "$CODEX_MONITOR_PASS" 'taskChecklistRevision: configuration.revision, continuityNow: now)' 'return CodexSessionMonitorPass(' \
+  "Codex publication must carry its captured revision before returning a scheduling-only pass"
+[[ "$(printf '%s\n' "$CODEX_MONITOR_PASS" | rg -Fc 'guard !Task.isCancelled, generation == codexMonitorGeneration,')" == 3 ]] \
+  || fail "Codex reader pass must fence lifecycle before reading, before publication and after publication"
+[[ "$(printf '%s\n' "$CODEX_MONITOR_PASS" | rg -Fc 'codexSessionMonitoringEnabled, !shutdownRequested else { return nil }')" == 3 ]] \
+  || fail "Codex reader pass must reject disabled or shut-down owners at every lifecycle fence"
+for invariant in \
+  'let status: CodexSessionMonitorStatus' \
+  'let fileWatchTargets: [CodexSessionLogWatcher.FileTarget]' \
+  'let nextDeadline: Date?' \
+  'let hasDeferredReads: Bool' \
+  'let checklistExpiry: Date?'; do
+  printf '%s\n' "$CODEX_MONITOR_PASS_VALUE" | rg -Fq "$invariant" \
+    || fail "Codex sleeping-loop pass metadata missing: $invariant"
+done
+if printf '%s\n' "$CODEX_MONITOR_PASS_VALUE" | rg -n 'CodexSessionObservation|CodexCompletionRecap|CodexTaskChecklist|AgentTask|String|Data'; then
+  fail "Codex sleeping-loop pass must not retain task or response bodies"
+fi
+
+for invariant in \
+  'let nonRevertingObservations = observations.filter(followsCodexNeutralWithdrawal)' \
+  'codexContinuousRunningTurns.contains($0) && permitsCodexRunningContinuity($0)' \
+  'let currentObservations = continuityNow.map'; do
+  printf '%s\n' "$CODEX_MONITOR_PUBLICATION" | rg -Fq "$invariant" \
+    || fail "Codex continuous-running publication invariant missing: $invariant"
+done
+
+# A checklist display change is not a monitor/recap lifecycle change. Validate
+# the independent revision through the real helper and the publication body.
+CODEX_CHECKLIST_SETTER="$(extract_braced_region "$TASK_STORE" 'internal func setCodexTaskChecklistsEnabled(' code)"
+for invariant in \
+  'guard !shutdownRequested, enabled != codexTaskChecklistsEnabled else { return }' \
+  'codexChecklistConfigurationRevision &+= 1' \
+  'if enabled { codexEarliestPlanCallAt = now }' \
+  'clearCodexTaskChecklists()' \
+  'codexSessionMonitorNudge?()'; do
+  printf '%s\n' "$CODEX_CHECKLIST_SETTER" | rg -Fq "$invariant" \
+    || fail "Independent Codex checklist configuration invariant missing: $invariant"
+done
+if printf '%s\n' "$CODEX_CHECKLIST_SETTER" | rg -n 'codexMonitorGeneration|codexSessionMonitorTask|scheduleCodexSessionMonitor|CodexSessionLogMonitor\(|clearCodexCompletionRecaps'; then
+  fail "A checklist preference change must not replace the reader or revoke recap eligibility"
+fi
+require_fixed_order "$CODEX_MONITOR_PUBLICATION" \
+  'let observations = taskChecklistRevision.map({ $0 != codexChecklistConfigurationRevision }) == true' \
+  'codexTaskChecklists = Dictionary(' \
+  "Codex checklist publication must reject an old content revision before storing steps"
+CODEX_CHECKLIST_FILTER="$(extract_braced_region "$TASK_STORE" '? currentObservations.map { observation in' code)"
+if ! printf '%s\n' "$CODEX_CHECKLIST_FILTER" | rg -Uq \
+  '^\s*\? currentObservations\.map \{ observation in\s+var filtered = observation\s+filtered\.taskChecklist = nil\s+return filtered\s+\} : currentObservations\s*$'; then
+  fail "A stale checklist revision must strip only taskChecklist while retaining once-only recap and metadata"
+fi
+if printf '%s\n' "$CODEX_MONITOR_PUBLICATION" | awk '/codexTaskChecklists = Dictionary\(/ { exit } { print }' | rg -n 'await '; then
+  fail "Codex checklist revision validation and body storage must not be separated by suspension"
+fi
+CODEX_CHECKLIST_CONFIG="$(extract_braced_region "$TASK_STORE" 'internal var codexTaskChecklistConfiguration:' code)"
+printf '%s\n' "$CODEX_CHECKLIST_CONFIG" | rg -Fq 'earliestPlanCallAt: codexEarliestPlanCallAt)' \
+  || fail "New Codex reader passes must inherit the same-App checklist re-enable floor"
+CODEX_MONITOR_POLL="$(extract_braced_region "$CODEX_SESSION_DIR/CodexSessionLogMonitor.swift" 'func poll(now:' code)"
+require_fixed_order "$CODEX_MONITOR_POLL" 'files[key]?.parser.applyTaskChecklistConfiguration(configuration)' 'let rootFD = ' \
+  "Codex checklist reconfiguration must update existing parsers before file reading on the same actor lane"
+rg -Fq 'guard taskChecklistConfiguration.earliestPlanCallAt.map({ date >= $0 }) ?? true else { return }' \
+  "$CODEX_SESSION_DIR/CodexSessionLogParser.swift" \
+  || fail "Codex plan calls must honor the checklist re-enable time floor"
 rg -Fq 'hasDeferredReads = false' "$CODEX_SESSION_DIR/CodexSessionLogMonitor.swift" \
   || fail "Codex session monitor must reset its deferred-read marker every pass"
 for regression in \
@@ -4557,11 +4832,11 @@ done
 # (2026-09-23): identity comes from the same read-only row input as the
 # state, never from a lookup the row performs itself.
 for invariant in \
-  'LocalAgentHookDiagnostics\.snapshotResolvingVendorActivation\(hookEventSources: hookEventSources\)' \
-  'LocalAgentRowPresentation\.grouped\(LocalAgentRegistry\.all, states: connectionStates\)' \
+  'LocalAgentHookDiagnostics\.snapshotResolvingVendorActivation\(hookEventSources: hookEventSources,[[:space:]]+hasReceivedCurrentOpenClawPluginActivity: hasCurrentPluginActivity\)' \
+  'LocalAgentRowPresentation\.grouped\([[:space:]]+LocalAgentDirectoryPresentation\.ordered\(LocalAgentRegistry\.all\),[[:space:]]+states: connectionStates, detectedSources: detectedSources,[[:space:]]+awaitingActivitySources: awaitingActivitySources,[[:space:]]+desktopQuestionsReady: store\.codexQuestions\.desktopConnectionState == \.connected' \
   'guard connectionSnapshotToken == token else \{ return \}' \
-  'AgentStateTile\(state: connectionState, isBusy: isBusy, source: descriptor\.source\)'; do
-  rg -q "$invariant" "$SETTINGS_VIEW" \
+  'AgentStateTile\(state: desktopQuestionsOnly \? \.connected : connectionState,[[:space:]]+isBusy: isBusy, source: descriptor\.source\)'; do
+  rg -U -q "$invariant" "$SETTINGS_VIEW" \
     || fail "Settings grouped Agent rows invariant missing: $invariant"
 done
 for regression in \

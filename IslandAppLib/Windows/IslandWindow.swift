@@ -39,6 +39,8 @@ public final class IslandWindow: NSWindow {
     /// may make the window key so Tab, VoiceOver navigation, and the visible
     /// action shortcuts reach the real SwiftUI controls.
     private var keyboardInteractionEnabled = false
+    private let textEditingCollapseOwner = UUID()
+    private var holdsCollapseForTextEditing = false
 
     /// Whether the most recent consenting click had to activate the app (see
     /// `sendEvent`), and which app owned activation before it. Collapse
@@ -185,6 +187,7 @@ public final class IslandWindow: NSWindow {
     }
 
     public func releaseKeyboardInteraction() {
+        releaseTextEditingHold()
         let keyWindow = NSApp.keyWindow
         let conventionalSurface = Self.visibleConventionalSurface()
         guard IslandWindowKeyboardFocusPolicy.shouldReleaseActivation(
@@ -225,6 +228,48 @@ public final class IslandWindow: NSWindow {
             }
         }
         NSApp.deactivate()
+    }
+
+    public override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let accepted = super.makeFirstResponder(responder)
+        reconcileTextEditingHold()
+        return accepted
+    }
+
+    public override func becomeKey() {
+        super.becomeKey()
+        reconcileTextEditingHold()
+    }
+
+    public override func resignKey() {
+        super.resignKey()
+        reconcileTextEditingHold()
+    }
+
+    public override func close() {
+        releaseTextEditingHold()
+        super.close()
+    }
+
+    private func releaseTextEditingHold() {
+        holdsCollapseForTextEditing = false
+        IslandCoordinator.shared.setAutomaticCollapseSuppressed(false, owner: textEditingCollapseOwner)
+    }
+
+    private func reconcileTextEditingHold() {
+        // Preserve keyboard editing when only the pointer leaves. Reuse the
+        // receipt hold mechanism; explicit Escape/outside-click still closes.
+        let coordinator = IslandCoordinator.shared
+        let editor = firstResponder as? NSTextView
+        let editing = coordinator.mode == .expanded && isVisible && isKeyWindow
+            && editor?.window === self && editor?.isEditable == true
+            && editor?.isHiddenOrHasHiddenAncestor == false
+        guard editing != holdsCollapseForTextEditing else { return }
+        holdsCollapseForTextEditing = editing
+        coordinator.setAutomaticCollapseSuppressed(editing, owner: textEditingCollapseOwner)
+        if !editing {
+            reconcileAutomaticCollapse(pointerInside: silhouetteScreenRect.contains(NSEvent.mouseLocation))
+        }
     }
 
     private static func isConventionalSurface(_ window: NSWindow?) -> Bool {
@@ -354,6 +399,8 @@ public final class IslandWindow: NSWindow {
     }
 
     private func tickMouseTracking(forceCollapseReconciliation: Bool = false) {
+        // Also notices a removed or newly read-only editor without a new timer.
+        reconcileTextEditingHold()
         // Skip work until we have a real silhouette to compare against.
         guard silhouetteScreenRect.width > 0, silhouetteScreenRect.height > 0 else { return }
         let cursor = NSEvent.mouseLocation  // already screen coords (bottom-left)

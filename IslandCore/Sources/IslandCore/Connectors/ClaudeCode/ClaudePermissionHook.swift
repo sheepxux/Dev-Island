@@ -6,7 +6,8 @@ import Foundation
 enum ClaudePermissionHook {
     private static let codec = PermissionRequestHookCodec(
         source: "claude-code",
-        displayName: "Claude Code"
+        displayName: "Claude Code",
+        toolNamePresentation: { ClaudeToolNamePresentation.displayName($0) }
     )
 
     static func decodeRequest(_ data: Data) -> AgentActionRequest? {

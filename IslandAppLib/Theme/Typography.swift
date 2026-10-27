@@ -49,6 +49,27 @@ enum Typo {
     static let islandCode = Font.system(size: 11.5, design: .monospaced)
     static let islandControl = Font.system(size: 12, weight: .semibold)
 
+    // Expanded reading variants preserve the standard tokens exactly. Only
+    // their reading roles grow; controls, clocks and compact-bar roles do not.
+    static func islandHeadline(_ size: IslandExpandedTextSize) -> Font {
+        .system(size: 13 + size.additionalPoints, weight: .semibold)
+    }
+    static func islandTitle(_ size: IslandExpandedTextSize) -> Font {
+        .system(size: 13 + size.additionalPoints, weight: .medium)
+    }
+    static func islandBody(_ size: IslandExpandedTextSize) -> Font {
+        .system(size: 12 + size.additionalPoints)
+    }
+    static func islandMeta(_ size: IslandExpandedTextSize) -> Font {
+        .system(size: 11 + size.additionalPoints)
+    }
+    static func islandLabel(_ size: IslandExpandedTextSize) -> Font {
+        .system(size: 11 + size.additionalPoints, weight: .semibold)
+    }
+    static func islandCode(_ size: IslandExpandedTextSize) -> Font {
+        .system(size: 11.5 + size.additionalPoints, design: .monospaced)
+    }
+
     /// Current task label in the synthetic-notch compact bar.
     static let barTitle = Font.system(size: 12, weight: .medium)
     /// Session count in the compact bar and notch wings.

@@ -45,6 +45,7 @@ enum HermesNativePlugin {
         # No tools, prompt transforms, vendor patches or shell commands.
         import hashlib
         import json
+        import math
         import os
         import queue
         import socket
@@ -63,6 +64,8 @@ enum HermesNativePlugin {
         _MAX_QUEUE = 64
         _SEND_SECONDS = 1.0
         _runtime = None
+
+        \#(HermesPluginStorageRuntime.source)
 
         def _identity(info):
             return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
@@ -94,11 +97,21 @@ enum HermesNativePlugin {
                 return None
             return value
 
-        def _body(event, session_id, cwd, completed, failed, interrupted, surface):
+        def _body(event, session_id, cwd, completed, failed, interrupted, surface, turn_id=None, origin=None):
             session = _text(session_id, 256)
             if session is None:
                 return None
             packet = {"hook_event_name": event, "session_id": session}
+            if origin is not None:
+                packet["origin"] = origin
+            # Immutable vendor turn identity guards delayed lifecycle/approval
+            # callbacks. Never parse it or replace it with a session key.
+            # The vendor's legacy approval context uses "" when no turn is known.
+            if turn_id is not None and not (type(turn_id) is str and turn_id == ""):
+                turn = _text(turn_id, 256)
+                if turn is None:
+                    return None
+                packet["turn_id"] = turn
             directory = _text(cwd, 4096)
             if directory and directory.startswith("/"):
                 packet["cwd"] = directory
@@ -146,9 +159,23 @@ enum HermesNativePlugin {
                 expected = _MARKER + hashlib.sha256(source[0]).hexdigest().encode("ascii") + b"\n"
                 if active[0] != expected:
                     raise ValueError("inactive")
+                self._storage_identity = _storage_binding()
                 self._source_identity = source[1]
                 self._activation_identity = active[1]
                 self._activation_bytes = expected
+                self._origin = None
+                try:
+                    # This is Hermes' existing process-identity helper. A
+                    # missing dependency only omits provenance; observation
+                    # keeps working and no dependency is installed here.
+                    from hermes_cli.active_sessions import _own_start_time
+                    started = _own_start_time()
+                    pid = os.getpid()
+                    if (type(started) in (int, float) and math.isfinite(started)
+                            and 0 < started < 253402300800 and type(pid) is int and 0 < pid <= 2147483647):
+                        self._origin = {"surface": "desktop", "pid": pid, "process_start_time": started}
+                except Exception:
+                    pass
                 home = os.environ.get("HOME")
                 self._authorization_path = (os.path.join(home, "\#(LocalHookAuthorizationStore.relativeHeaderFilePath)")
                                             if type(home) is str and home.startswith("/") else None)
@@ -158,6 +185,12 @@ enum HermesNativePlugin {
 
             def start(self):
                 self._thread.start()
+
+            def origin(self, platform):
+                if (type(platform) is str and platform == "desktop" and self._origin is not None
+                        and os.getpid() == self._origin["pid"]):
+                    return dict(self._origin)
+                return None
 
             def stop(self):
                 # No joins in Hermes callbacks/unload. The daemon exits on its next bounded poll.
@@ -169,12 +202,15 @@ enum HermesNativePlugin {
                 try:
                     source = os.stat(_SOURCE, follow_symlinks=False)
                     active = _owned_file(_ACTIVATION, 256)
-                    valid = (_identity(source) == self._source_identity
+                    valid = (_storage_binding() == self._storage_identity
+                             and _identity(source) == self._source_identity
                              and active is not None and active[1] == self._activation_identity
                              and active[0] == self._activation_bytes)
                     if valid:
                         return True
-                except (OSError, ValueError):
+                except Exception:
+                    # Any invalid external binding is permanent withdrawal,
+                    # including malformed JSON shapes and unavailable mount APIs.
                     pass
                 # Never revive an old process after disconnect/reinstall, even with identical bytes.
                 self.stop()
@@ -273,11 +309,12 @@ enum HermesNativePlugin {
             # Hermes filters kwargs to narrow callback signatures. Prompt/history/commands
             # are never requested, traversed, encoded or retained by this observer.
             def observe(session_id=None, cwd=None, completed=None, failed=None,
-                        interrupted=None, surface=None, platform=None):
+                        interrupted=None, surface=None, platform=None, turn_id=None):
                 try:
                     if cwd is None:
                         cwd = os.getcwd()  # Same fallback as Hermes' shell-hook envelope.
-                    body = _body(event, session_id, cwd, completed, failed, interrupted, surface)
+                    body = _body(event, session_id, cwd, completed, failed, interrupted, surface, turn_id,
+                                 sender.origin(platform))
                     if body is not None:
                         # Approval surface="cli" is also used by Desktop; it cannot identify a terminal.
                         frontend = "cli" if type(platform) is str and platform in ("cli", "tui") else "other"

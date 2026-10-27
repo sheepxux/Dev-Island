@@ -313,7 +313,7 @@ enum HookPackConfigEditor {
 
     /// Foundation accepts trailing commas and silently collapses duplicate
     /// keys. Validate their absence before any rewrite can lose user data.
-    private static func strictJSONObject(_ data: Data) throws -> Any {
+    static func strictJSONObject(_ data: Data) throws -> Any {
         let object = try JSONSerialization.jsonObject(with: data)
         var scanner = StrictJSONScanner(bytes: Array(data))
         try scanner.value()

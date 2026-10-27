@@ -120,7 +120,7 @@ final class OpenClawNativePluginInstallerTests: XCTestCase {
 
     func testNativeMixedOwnershipAndAlternateEntryDiscoveryFailBeforeAnyWrite() throws {
         try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
-        for name in ["index.js", "openclaw.plugin.json", "observer.mjs", "package.json", "index.ts", "index.mjs", "index.cjs"] {
+        for name in ["index.js", "openclaw.plugin.json", "observer.mjs", "approvals-protocol.mjs", "approvals.mjs", "package.json", "index.ts", "index.mjs", "index.cjs"] {
             let url = packDirectory.appendingPathComponent(name)
             let previous = try? Data(contentsOf: url)
             try Data("foreign plugin content".utf8).write(to: url)

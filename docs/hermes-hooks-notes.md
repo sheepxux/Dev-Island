@@ -99,7 +99,8 @@ full native lifecycle and update/reload verification remain Preview gates.
 
 Callbacks accept narrow metadata parameters and never serialize history, prompts,
 tool input, approval commands or raw errors. The fresh JSON is bounded to 16 KiB:
-fixed event, valid session ID ≤256 UTF-8 bytes, optional absolute cwd ≤4,096 bytes,
+fixed event, valid session ID ≤256 UTF-8 bytes, optional turn ID ≤256 UTF-8 bytes,
+optional absolute cwd ≤4,096 bytes,
 strict Boolean outcome fields and the fixed `smart` category. CLI/TUI terminal
 hints are bounded; Desktop uses its normal App jump target. No exact conversation
 deep link or island-side approval is provided.
@@ -113,12 +114,26 @@ no redirects and retains no response body. Missing/unsafe authorization or a
 revoked marker sends nothing. Raw objects never enter the queue. The listener's
 existing 1 MiB limit is unchanged.
 
-A one-shot Desktop recovery probe at startup, wake or explicit retry requires
+A Desktop recovery probe at startup, wake or explicit retry requires
 an exact enabled default-profile plugin, verified process identity and live
 Desktop leases. It reads only native `session.active_list` and recovers missing
 working/starting cards with fixed labels. Historical SQLite rows, idle/waiting
 rows and recovery itself are not Hook-activation evidence. Revoke or lease change
 during a read invalidates the result.
+
+Only identities recovered by that discovery receive serial 15-second follow-up
+reads. Working/starting refreshes preserve their creation time; idle, waiting or
+absence withdraws the recovered card without creating a completion, failure,
+notification or history entry. An unavailable read hides the card immediately
+and retains only a bounded, invisible recovery scope for retries after 5, 15 and
+30 seconds; a third unavailable retry ends that scope. Hooks retain exact-session
+ownership in every status and cancel the loop when they claim its last candidate.
+An unrelated Hook changing during a read invalidates the whole sample; three such
+superseded samples since the last valid snapshot also withdraw the recovery scope.
+Unavailable reads do not reset that separate conflict budget. Sleep withdraws
+recovered cards and cancels the loop; wake starts fresh discovery. Replacement
+discovery cannot reuse the previous retry scope if its initial sample is
+superseded. Recovery never infers a terminal outcome from elapsed time or absence.
 
 Switching from shell Hooks to native hooks does not repair missing upstream
 terminal events. API failure paths can still leave Running cards. The candidate
@@ -127,6 +142,70 @@ The bounded native Desktop check below establishes initial enablement and first
 activity. Complete native Desktop lifecycle, reload after an update, non-default
 profiles and complete CLI/TUI/Gateway acceptance remain independent work; Preview
 and release gates stay unchanged.
+
+## Repeated-turn callback ordering (2026-10-05)
+
+The native observer now retains the official opaque `turn_id` for bounded,
+in-memory generation bookkeeping. At the same reviewed upstream commit,
+[`agent/turn_context.py`](https://github.com/NousResearch/hermes-agent/blob/8fe53200c7fcb65ef0650d6ede59b28d5cd761e9/agent/turn_context.py#L757)
+emits it on `pre_llm_call`,
+[`agent/turn_finalizer.py`](https://github.com/NousResearch/hermes-agent/blob/8fe53200c7fcb65ef0650d6ede59b28d5cd761e9/agent/turn_finalizer.py#L750)
+on `on_session_end`, and
+[`tools/approval_context.py`](https://github.com/NousResearch/hermes-agent/blob/8fe53200c7fcb65ef0650d6ede59b28d5cd761e9/tools/approval_context.py#L65)
+on approval request/response hooks. The vendor's
+[`plugins_dispatch.py`](https://github.com/NousResearch/hermes-agent/blob/8fe53200c7fcb65ef0650d6ede59b28d5cd761e9/hermes_cli/plugins_dispatch.py#L26)
+can abandon a timed-out turn-hook worker without joining it; a callback can
+therefore arrive after newer turn activity.
+
+A known superseded or finished turn cannot replace the current turn's waiting
+card with a late Running, approval or terminal event. Multiple approvals within
+the current turn still resume normally, and a new turn or finalized/reopened
+session remains usable. This immutable-turn policy is enabled only for Hermes
+events with valid IDs; Cursor and other sources keep their existing behavior.
+Absent IDs and Hermes' empty-string legacy approval context retain best-effort
+behavior. Other malformed nonempty IDs are dropped, never silently downgraded.
+Unknown IDs are not chronologically comparable. The existing bounded generation
+cache can evict old IDs, so this is not a guarantee of total event ordering.
+The turn ID is not added to task/history persistence and no conversation text,
+command or error detail is collected by this change.
+
+The updated transport takes effect only after the ordinary App's managed plugin
+update and the vendor loads that exact source. An already-enabled plugin with
+changed managed files can require Hermes to close and reopen after current work
+finishes; re-running enable alone is not proof of reload. This change neither
+edits vendor code nor bypasses activation or native-approval consent. Existing
+loaded callbacks and missing upstream terminal outcomes remain outside its
+guarantee. Regression fixtures are not real Desktop lifecycle acceptance.
+
+## Remaining state and navigation contracts (2026-09-29)
+
+Stale Running convergence needs a small model change before implementation.
+`TaskStatus` currently has only Running, Waiting, Completed and Failed; none means
+"no longer active, result unconfirmed". `HermesDesktopRuntimeSession` also drops
+the validated backend PID/start time, lease ID and runtime ID before publishing
+its two-field result. Preserve that identity across reads, bind it to the
+observed Hook turn (the vendor's `pre_llm_call` already supplies `turn_id`), and
+add a neutral presentation/status with explicit counting, notification and
+history rules. Only a later explicit Idle for the same live identity, with no
+newer Hook or pending approval, may retire Running. A missing row, unavailable
+probe, replaced lease or changed backend proves no outcome. The current
+one-shot recovery therefore continues to restore missing activity only; it does
+not rewrite existing Hook tasks or invent a terminal result.
+
+The reviewed local Desktop package has an install stamp for commit
+`8fe53200c7fcb65ef0650d6ede59b28d5cd761e9`; its plist version fields are both
+`0.0.0` and cannot alone identify a compatible release. Its generic
+`hermes://open/<stored-session-id>` handler navigates a route but carries no
+connection/profile owner. On an uncached ID, native resume tries the active
+connection/profile and then other profiles; the local default-profile lease
+does not constrain that search. `active-profile.json` is a launch preference,
+not proof of the renderer's current connection. Keep app-level navigation until
+a reviewed route can carry an explicit local/default owner (or equivalent live
+owner evidence is available). Gate any future exact jump on the actual running
+package/renderer identity, a matching default-profile live lease and a validated
+durable ID; navigate only after the user's click. The current generic route also
+does not promise to preserve the current tab. Package hashes and source anchors
+are recorded in T7 QA `vibe-experience-20260929/hermes-navigation-contract-review.md`.
 
 ## Native-plugin isolated verification (2026-09-26)
 
@@ -357,3 +436,43 @@ This validates the bounded candidate Desktop failure path, not rollout to the
 daily Hermes installation, full lifecycle coverage, Desktop long history or
 release readiness. The narrow patch scope, Preview status, reviewed source pin
 and existing release gates remain unchanged.
+
+
+## Explicit external payload storage (October 5, verification pending)
+
+The App now prepares an explicit destination-bound storage plan rather than
+repointing a global plugin directory. Only `plugins/dev-island` may become the
+managed leaf alias. The selected destination must exist on an external disk with
+ownership enabled, and the payload/binding/archive use private directories and
+files. Descriptor-anchored operations do not create mount-point ancestors or
+follow substituted parent components. The remaining Hermes home stays in place.
+
+Relocation and relocation recovery preserve the exact configuration and activation state;
+there is no native enable command or restart. The old marker/source generation
+is retired even when rollback restores equal bytes. Known Python cache entries
+are bounded and archived without loading them or placing them in the active
+payload; foreign files make preparation fail without writes. A bounded external
+journal binds profile, volume, directory and link identities and retains only a
+configuration fingerprint. A single external cleanup receipt preserves the exact
+base-directory identity across the final journal-removal/directory-removal window;
+an unknown empty directory is not adopted. Crash recovery requires explicitly selecting that
+original external destination. Missing or replaced media fail closed. An interrupted uninstall has a distinct
+removal journal: recovery completes only removal and never reinstalls the archived
+plugin or restores its enabled configuration. If the original config still matches
+the recorded removal intent, recovery may finish that already-requested narrow
+configuration removal; a matching planned result is kept, and any other change
+stops recovery. The intent stores fingerprints/digests and permissions only, not
+configuration bytes.
+
+Installer, activation inspection, uninstall and bulk removal resolve the same
+location. The generated sender validates source/marker plus external binding,
+mount and ownership before later delivery. This is a source-location boundary,
+not same-UID process attestation or proof of fresh loading. Settings therefore
+keeps storage/reopening guidance independent of ordinary Hook activity. A
+TaskStore lease retires in-flight old projections/approvals around commit; native
+approval requests additionally keep the original full observer fingerprint.
+
+The actual T7 volume currently uses `noowners`. No ownership setting, actual
+Hermes plugin location or vendor process has been changed in this wave. Hermetic
+volume fixtures do not establish live migration acceptance. OpenClaw requires a
+different scanner/load-path design and is outside this implementation.

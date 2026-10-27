@@ -41,6 +41,7 @@ struct OnboardingView: View {
     @Environment(\.devIslandLanguage) private var language
     @State private var store: TaskStore
     @State private var connectionStates: [String: LocalAgentHookConnectionState]
+    @State private var detectedSources: Set<String> = []
     @State private var hasLoadedConnectionStates: Bool
     @State private var connectionErrors: [String: String] = [:]
     @State private var connectionOperation = OnboardingConnectionOperationState()
@@ -54,6 +55,10 @@ struct OnboardingView: View {
     private var attentionRequired = true
     @AppStorage(TaskNotificationPreferences.completionsKey)
     private var completions = false
+    @AppStorage(TaskNotificationPreferences.followUpRemindersKey)
+    private var followUpReminders = false
+    @AppStorage(TaskNotificationPreferences.codexCompletionRemindersKey)
+    private var codexCompletionReminders = false
 
     /// Fixtures bind to an inert store; the App observes the live store.
     init(
@@ -98,6 +103,7 @@ struct OnboardingView: View {
         .tint(Palette.Window.ink)
         .onAppear(perform: loadInstalledSources)
         .onChange(of: store.localHookEventSources) { _, _ in loadInstalledSources() }
+        .onChange(of: store.hasReceivedCurrentOpenClawPluginActivity) { _, _ in loadInstalledSources() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             loadInstalledSources()
         }
@@ -145,7 +151,20 @@ struct OnboardingView: View {
                 )
             )
 
-            connectionGrid
+            VStack(spacing: 9) {
+                connectionGrid
+                Text(L10n.string("Use a connected tool as usual. Your first activity confirms the connection here.", language: language))
+                    .font(Typo.caption)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(L10n.string("More tools and connection help", language: language)) {
+                    finishTour()
+                    NotificationCenter.default.post(name: .islandOpenSettingsRequested, object: nil)
+                }
+                .buttonStyle(.window(.quiet))
+                .disabled(connectionOperation.isBusy || showsCodexAuthorization)
+            }
 
             optionalPreferences
 
@@ -197,7 +216,9 @@ struct OnboardingView: View {
                     isInteractionDisabled: connectionOperation.isBusy || showsCodexAuthorization,
                     listenerStatus: store.localHookServiceStatus,
                     hasReceivedActivity: store.localHookEventSources.contains(descriptor.source),
+                    hasReceivedCurrentOpenClawPluginActivity: store.hasReceivedCurrentOpenClawPluginActivity,
                     errorMessage: connectionErrors[descriptor.source],
+                    isDetected: detectedSources.contains(descriptor.source),
                     onEnable: { enable(descriptor) },
                     onAuthorize: presentCodexAuthorization
                 )
@@ -207,10 +228,11 @@ struct OnboardingView: View {
 
     /// The Welcome flow stays intentionally bounded even as the connector
     /// registry grows; Settings remains the complete management surface.
-    /// Stable connectors must never disappear merely because a new Preview
-    /// row was inserted earlier in the registry.
+    /// Detected or configured Hermes/OpenClaw appear beside the stable tools;
+    /// their explicit action opens the complete native connection flow.
     private var onboardingAgents: [LocalAgentDescriptor] {
-        OnboardingAgentSelection.descriptors(from: LocalAgentRegistry.all)
+        OnboardingAgentSelection.descriptors(from: LocalAgentRegistry.all,
+                                             detectedSources: detectedSources, states: connectionStates)
     }
 
     private var optionalPreferences: some View {
@@ -220,11 +242,13 @@ struct OnboardingView: View {
                     WelcomeChoice(
                         title: L10n.string("When I'm needed", language: language),
                         detail: L10n.string("Waiting for input, or failed", language: language),
-                        isSelected: attentionRequired && !completions
+                        isSelected: attentionRequired && !completions && !codexCompletionReminders
                     ) {
                         userSelectedNotifications = true
                         attentionRequired = true
                         completions = false
+                        codexCompletionReminders = false
+                        TaskNotifier.shared.refreshCodexCompletionReminders()
                     }
 
                     WelcomeChoice(
@@ -240,11 +264,15 @@ struct OnboardingView: View {
                     WelcomeChoice(
                         title: L10n.string("Island only", language: language),
                         detail: L10n.string("No system notifications", language: language),
-                        isSelected: !attentionRequired && !completions
+                        isSelected: !attentionRequired && !completions && !followUpReminders && !codexCompletionReminders
                     ) {
                         userSelectedNotifications = false
                         attentionRequired = false
                         completions = false
+                        followUpReminders = false
+                        codexCompletionReminders = false
+                        TaskNotifier.shared.refreshFollowUpReminders()
+                        TaskNotifier.shared.refreshCodexCompletionReminders()
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -315,24 +343,50 @@ struct OnboardingView: View {
     private func loadInstalledSources() {
         guard let refreshID = connectionOperation.beginRefresh() else { return }
         let hookEventSources = store.localHookEventSources
+        let pluginActivityRevision = store.openClawPluginActivityRevision
+        let hasCurrentPluginActivity = store.hasReceivedCurrentOpenClawPluginActivity
+        let applications = LocalAgentDiscovery.applicationSources(from: LocalAgentRegistry.all)
 
         Task { @MainActor in
-            let snapshot = await LocalAgentConfigurationExecutor.run(
+            let (snapshot, discovered) = await LocalAgentConfigurationExecutor.run(
                 priority: .userInitiated
             ) {
-                OnboardingConnectionWorker.inspect(hookEventSources: hookEventSources)
+                (OnboardingConnectionWorker.inspect(hookEventSources: hookEventSources,
+                    hasReceivedCurrentOpenClawPluginActivity: hasCurrentPluginActivity),
+                 LocalAgentDiscovery.sources(from: LocalAgentRegistry.all, applicationSources: applications))
             }
             guard connectionOperation.completeRefresh(id: refreshID) else {
                 return
             }
+            guard pluginActivityRevision == store.openClawPluginActivityRevision else {
+                loadInstalledSources()
+                return
+            }
+            if let state = snapshot.agents.first(where: { $0.source == "openclaw" })?.state,
+               state == .updateRequired || state == .disconnected {
+                guard store.invalidateOpenClawPluginActivity(ifRevision: pluginActivityRevision) else {
+                    loadInstalledSources()
+                    return
+                }
+            }
             connectionStates = Dictionary(uniqueKeysWithValues: snapshot.agents.map {
                 ($0.source, $0.state)
             })
+            detectedSources = discovered
             hasLoadedConnectionStates = true
         }
     }
 
     private func enable(_ descriptor: LocalAgentDescriptor) {
+        if OnboardingAgentSelection.opensSettings(for: descriptor) {
+            finishTour()
+            NotificationCenter.default.post(
+                name: .islandOpenSettingsRequested,
+                object: nil,
+                userInfo: ["agentSource": descriptor.source]
+            )
+            return
+        }
         install([descriptor])
     }
 
@@ -353,14 +407,17 @@ struct OnboardingView: View {
 
         for source in sources {
             connectionErrors[source] = nil
+            if source == "openclaw" { store.resetLocalHookActivationEvidence(for: source) }
         }
         let hookEventSources = store.localHookEventSources
+        let hasCurrentPluginActivity = store.hasReceivedCurrentOpenClawPluginActivity
 
         Task { @MainActor in
             let outcome = await LocalAgentConfigurationExecutor.run(
                 priority: .userInitiated
             ) {
-                OnboardingConnectionWorker.install(candidates, hookEventSources: hookEventSources)
+                OnboardingConnectionWorker.install(candidates, hookEventSources: hookEventSources,
+                    hasReceivedCurrentOpenClawPluginActivity: hasCurrentPluginActivity)
             }
             for source in sources.subtracting(outcome.failedSources) {
                 store.resetLocalHookActivationEvidence(for: source)
@@ -477,7 +534,9 @@ private struct WelcomeAgentChip: View {
     let isInteractionDisabled: Bool
     let listenerStatus: LocalHookServiceStatus
     let hasReceivedActivity: Bool
+    let hasReceivedCurrentOpenClawPluginActivity: Bool
     let errorMessage: String?
+    var isDetected = false
     let onEnable: () -> Void
     let onAuthorize: () -> Void
 
@@ -495,7 +554,12 @@ private struct WelcomeAgentChip: View {
                     .allowsTightening(true)
                     .minimumScaleFactor(0.86)
                     .layoutPriority(1)
-                if showsStatusLine {
+                if descriptor.releaseStage == .preview {
+                    Text(L10n.string("Preview release", language: language))
+                        .font(Typo.caption)
+                        .foregroundStyle(Palette.Window.textSecondary)
+                        .help(L10n.string(statusLabel, language: language))
+                } else if showsStatusLine {
                     Text(L10n.string(statusLabel, language: language))
                         .font(Typo.caption)
                         .foregroundStyle(statusColor)
@@ -523,8 +587,16 @@ private struct WelcomeAgentChip: View {
             Button(L10n.string("Retry", language: language), action: onEnable)
                 .buttonStyle(.window(.secondary))
                 .disabled(isInteractionDisabled)
+                .accessibilityLabel(L10n.format("Retry %@ connection", language: language, descriptor.displayName))
+                .accessibilityIdentifier("onboarding-agent-\(descriptor.source)-retry")
+        } else if opensSettings, connectionState != nil {
+            Button(L10n.string(settingsActionLabel, language: language), action: onEnable)
+                .buttonStyle(.window(.secondary))
+                .disabled(isInteractionDisabled)
+                .accessibilityLabel("\(descriptor.displayName), \(L10n.string(settingsActionLabel, language: language))")
         } else if connectionState == .connected {
-            Image(systemName: verification == .listenerUnavailable ? "exclamationmark.circle" : "checkmark")
+            Image(systemName: verification == .activityReceived ? "checkmark"
+                  : verification == .listenerUnavailable ? "exclamationmark.circle" : "clock")
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(statusColor)
                 .frame(width: 28, height: 24)
@@ -569,17 +641,33 @@ private struct WelcomeAgentChip: View {
         }
     }
 
+    private var connectionActivityReceived: Bool {
+        descriptor.source == "openclaw" ? hasReceivedCurrentOpenClawPluginActivity : hasReceivedActivity
+    }
+
     private var statusLabel: String {
-        OnboardingConnectionStatusPresentation.compactLabel(
+        if opensSettings, connectionState == .configured, errorMessage == nil { return "Configured" }
+        if isDetected, connectionState == .disconnected, errorMessage == nil { return "Found on this Mac" }
+        return OnboardingConnectionStatusPresentation.compactLabel(
             state: connectionState,
             hasError: errorMessage != nil,
             listener: listenerStatus,
-            hasReceivedActivity: hasReceivedActivity
+            hasReceivedActivity: connectionActivityReceived
         )
     }
 
     private var verification: OnboardingConnectionVerification {
-        .resolve(state: connectionState, listener: listenerStatus, hasReceivedActivity: hasReceivedActivity)
+        .resolve(state: connectionState, listener: listenerStatus, hasReceivedActivity: connectionActivityReceived)
+    }
+
+    private var opensSettings: Bool { OnboardingAgentSelection.opensSettings(for: descriptor) }
+
+    private var settingsActionLabel: String {
+        switch connectionState {
+        case .configured?, .connected?: return "Check connection"
+        case .updateRequired?: return "Repair connection"
+        case .disconnected?, nil: return "Connect"
+        }
     }
 
     /// A chip with an action button lets the button carry the state ("Connect",
@@ -587,7 +675,8 @@ private struct WelcomeAgentChip: View {
     private var showsStatusLine: Bool {
         if errorMessage != nil { return true }
         switch connectionState {
-        case .disconnected?, .updateRequired?: return isWorking
+        case .disconnected?: return isWorking || isDetected
+        case .updateRequired?: return isWorking
         case .configured?: return descriptor.source != "codex" || isWorking
         case .connected?, nil: return true
         }
@@ -619,7 +708,7 @@ private struct WelcomeAgentChip: View {
 
     private var actionLabel: String {
         if errorMessage != nil { return "Retry" }
-        return connectionState == .updateRequired ? "Update" : "Connect"
+        return connectionState == .updateRequired ? "Repair connection" : "Connect"
     }
 
     private var actionAccessibilityHint: String {
@@ -656,10 +745,20 @@ enum OnboardingAgentSelection {
     static let maximumLocalAgents = 7
 
     static func descriptors(
-        from all: [LocalAgentDescriptor]
+        from all: [LocalAgentDescriptor],
+        detectedSources: Set<String> = [],
+        states: [String: LocalAgentHookConnectionState] = [:]
     ) -> [LocalAgentDescriptor] {
+        let relevant = all.filter { ($0.releaseStage == .stable || opensSettings(for: $0))
+            && (detectedSources.contains($0.source)
+            || (states[$0.source] != nil && states[$0.source] != .disconnected)) }
         let stable = all.filter { $0.releaseStage == .stable }
-        return Array(stable.prefix(maximumLocalAgents))
+        let remaining = stable.filter { descriptor in !relevant.contains { $0.source == descriptor.source } }
+        return Array((relevant + remaining).prefix(maximumLocalAgents))
+    }
+
+    static func opensSettings(for descriptor: LocalAgentDescriptor) -> Bool {
+        descriptor.source == "hermes" || descriptor.source == "openclaw"
     }
 
     static func descriptorsNeedingUpdate(

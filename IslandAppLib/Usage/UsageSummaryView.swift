@@ -1,0 +1,148 @@
+import SwiftUI
+import IslandCore
+
+/// Shared formatting for the settings detail and the compact island summary.
+/// It does not scan files, schedule work or infer a quota reset.
+enum UsageSnapshotPresentation {
+    enum Freshness: Equatable { case fresh, stale, future }
+
+    static func freshness(_ snapshot: AgentUsageSnapshot, at now: Date) -> Freshness {
+        if snapshot.observedAt > now { return .future }
+        return snapshot.isStale(at: now) ? .stale : .fresh
+    }
+
+    /// Displaying 99.6 as 100 would imply exhaustion before the actual limit.
+    static func displayedPercent(_ usedPercent: Double) -> Double {
+        guard usedPercent < 100 else { return 100 }
+        return min(99.9, (usedPercent * 10).rounded(.down) / 10)
+    }
+
+    static func usedLabel(_ usedPercent: Double, language: DevIslandLanguage) -> String {
+        let number = displayedPercent(usedPercent)
+            .formatted(.number.precision(.fractionLength(0...1)).locale(language.locale))
+        return L10n.format("%@%% used", language: language, number)
+    }
+
+    static func windowLabel(_ window: AgentUsageWindow, language: DevIslandLanguage) -> String {
+        switch window.durationMinutes {
+        case 300: return L10n.string("5-hour window", language: language)
+        case 10_080: return L10n.string("Weekly window", language: language)
+        default:
+            if window.durationMinutes.isMultiple(of: 1_440) {
+                return L10n.format("%lld-day window", language: language, Int64(window.durationMinutes / 1_440))
+            }
+            if window.durationMinutes.isMultiple(of: 60) {
+                return L10n.format("%lld-hour window", language: language, Int64(window.durationMinutes / 60))
+            }
+            return L10n.format("%lld-minute window", language: language, Int64(window.durationMinutes))
+        }
+    }
+
+    static func windowSummary(_ window: AgentUsageWindow, snapshot: AgentUsageSnapshot,
+                              at now: Date, language: DevIslandLanguage) -> String {
+        let label = windowLabel(window, language: language)
+        if freshness(snapshot, at: now) == .future {
+            return L10n.format("%@ · Time unavailable", language: language, label)
+        }
+        if let reset = window.resetsAt, reset <= now {
+            return L10n.format("%@ · Awaiting fresh data", language: language, label)
+        }
+        return L10n.format("%@ · %@", language: language, label,
+                           usedLabel(window.usedPercent, language: language))
+    }
+}
+
+/// A non-attention summary: it never changes task counts or opens the island.
+/// Every window observes the same opt-in, in-memory controller.
+struct UsageSummaryView: View {
+    var onOpenUsage: () -> Void
+    @State private var usage = AgentUsageController.shared
+    @Environment(\.devIslandLanguage) private var language
+
+    var body: some View {
+        if usage.isEnabled {
+            Button(action: onOpenUsage) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        Text("Codex")
+                            .font(Typo.islandMeta.weight(.medium))
+                            .foregroundStyle(Palette.warmWhite)
+                        if let statusLabel {
+                            Text(statusLabel)
+                                .font(Typo.islandMeta)
+                                .foregroundStyle(Palette.textTertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(Typo.islandMeta)
+                            .foregroundStyle(Palette.textTertiary)
+                            .accessibilityHidden(true)
+                    }
+                    if let snapshot = displaySnapshot {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12) {
+                                windowLabels(snapshot)
+                            }
+                            VStack(alignment: .leading, spacing: 3) {
+                                windowLabels(snapshot)
+                            }
+                        }
+                    } else {
+                        Text(emptyLabel)
+                            .font(Typo.islandMeta)
+                            .foregroundStyle(Palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Palette.warmWhite.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, 4)
+            .help(L10n.string("Open Usage & Limits", language: language))
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(L10n.string("Opens Usage & Limits in Settings", language: language))
+        }
+    }
+
+    private var displaySnapshot: AgentUsageSnapshot? {
+        switch usage.status {
+        case .available, .loading: return usage.snapshot
+        case .idle, .unavailable, .failed: return nil
+        }
+    }
+
+    private var statusLabel: String? {
+        guard let snapshot = displaySnapshot else { return nil }
+        switch UsageSnapshotPresentation.freshness(snapshot, at: usage.referenceDate) {
+        case .stale: return L10n.string("Old snapshot", language: language)
+        case .future: return L10n.string("Snapshot time unavailable", language: language)
+        case .fresh:
+            return usage.status == .loading ? L10n.string("Refreshing…", language: language) : nil
+        }
+    }
+
+    private var emptyLabel: String {
+        switch usage.status {
+        case .idle, .loading: return L10n.string("Reading local Codex usage", language: language)
+        case .failed: return L10n.string("Usage data unavailable", language: language)
+        case .available, .unavailable: return L10n.string("No recent Codex limit snapshot", language: language)
+        }
+    }
+
+    @ViewBuilder
+    private func windowLabels(_ snapshot: AgentUsageSnapshot) -> some View {
+        ForEach(snapshot.windows) { window in
+            Text(UsageSnapshotPresentation.windowSummary(window, snapshot: snapshot,
+                at: usage.referenceDate, language: language))
+                .font(Typo.islandMeta)
+                .foregroundStyle(UsageSnapshotPresentation.freshness(snapshot, at: usage.referenceDate) == .fresh
+                    ? Palette.textSecondary : Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

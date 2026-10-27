@@ -99,9 +99,9 @@ final class HermesPluginInstallerTests: XCTestCase {
         try write("model: original\n")
         try installLegacy()
         let original = try Data(contentsOf: config)
-        XCTAssertThrowsError(try HermesPluginInstaller.install(configURL: config, port: 7824) { _, index in
+        XCTAssertThrowsError(try HermesPluginInstaller.install(configURL: config, port: 7824, beforeWrite: { _, index in
             if index == 2 { throw POSIXError(.EIO) }
-        })
+        }))
         XCTAssertEqual(try Data(contentsOf: config), original)
         for name in HermesNativePlugin.fileNames { XCTAssertFalse(FileManager.default.fileExists(atPath: file(name).path)) }
     }
@@ -109,9 +109,9 @@ final class HermesPluginInstallerTests: XCTestCase {
     func testConcurrentConfigurationChangeDuringPreparationIsPreserved() throws {
         try write("model: original\n")
         let external = Data("model: external\n".utf8)
-        XCTAssertThrowsError(try HermesPluginInstaller.install(configURL: config, port: 7824) { _, index in
+        XCTAssertThrowsError(try HermesPluginInstaller.install(configURL: config, port: 7824, beforeWrite: { _, index in
             if index == 1 { try external.write(to: self.config) }
-        })
+        }))
         XCTAssertEqual(try Data(contentsOf: config), external)
         for name in HermesNativePlugin.fileNames { XCTAssertFalse(FileManager.default.fileExists(atPath: file(name).path)) }
     }

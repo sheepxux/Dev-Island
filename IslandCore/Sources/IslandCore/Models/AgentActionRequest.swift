@@ -218,18 +218,55 @@ public struct AgentQuestionOption: Identifiable, Hashable, Sendable {
     public var id: String { label }
 }
 
-/// One answer remains an ordered list so multi-select wire values can be
-/// serialized deterministically in the same order as the visible options.
+/// One answer is either selected labels or the user's own text. The two
+/// initializers keep those modes exclusive without treating text as a label.
 public struct AgentQuestionAnswer: Hashable, Sendable {
+    public static let maximumFreeTextCharacters = 4_096
+    public static let maximumFreeTextBytes = 16_384
+
     public let question: String
     public let selectedLabels: [String]
+    public let freeText: String?
 
     public init(question: String, selectedLabels: [String]) {
         self.question = question
         self.selectedLabels = selectedLabels
+        self.freeText = nil
     }
 
-    public var wireValue: String { selectedLabels.joined(separator: ", ") }
+    public init(question: String, freeText: String) {
+        self.question = question
+        self.selectedLabels = []
+        self.freeText = freeText
+    }
+
+    /// Shared by the pending-request boundary and the Hook encoder. Free text
+    /// is never trimmed, split on commas or silently truncated before sending.
+    public func canonicalized(for question: AgentQuestion) -> AgentQuestionAnswer? {
+        guard self.question == question.question else { return nil }
+        if let freeText {
+            guard freeText.utf8.count <= Self.maximumFreeTextBytes,
+                  freeText.count <= Self.maximumFreeTextCharacters,
+                  !freeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return nil
+            }
+            return self
+        }
+
+        let selected = Set(selectedLabels)
+        guard !selected.isEmpty,
+              selected.count == selectedLabels.count,
+              question.allowsMultipleSelection || selected.count == 1,
+              selected.isSubset(of: Set(question.options.map(\.label))) else {
+            return nil
+        }
+        return AgentQuestionAnswer(
+            question: question.question,
+            selectedLabels: question.options.map(\.label).filter(selected.contains)
+        )
+    }
+
+    public var wireValue: String { freeText ?? selectedLabels.joined(separator: ", ") }
 }
 
 public struct AgentQuestionSubmission: Hashable, Sendable {

@@ -22,14 +22,32 @@ public struct HermesEvent: Decodable, Sendable {
 
     public let hookEventName: Kind
     public let sessionId: String
+    public let turnId: String?
     public let cwd: String?
     public let extra: Outcome?
+    public let origin: LocalAgentRuntimeOrigin?
 
     public var normalized: LocalAgentEvent? {
         // Some legacy approval paths have only a session_key. It is not the
         // lifecycle session_id: never invent a session or attach by cwd.
         guard let id = LocalAgentEvent.validSessionId(sessionId) else { return nil }
-        return LocalAgentEvent(sessionId: id, cwd: cwd, action: action)
+        // An absent ID keeps legacy observers usable. A supplied invalid ID
+        // must not silently downgrade a correlated event to unguarded state.
+        let turn: String?
+        // Hermes' legacy approval context uses an empty string for no turn.
+        if let turnId, !turnId.isEmpty {
+            guard turnId.utf8.count <= LocalAgentEvent.maximumGenerationIDBytes,
+                  let valid = LocalAgentEvent.validSessionId(turnId),
+                  !valid.unicodeScalars.contains(where: {
+                      CharacterSet.illegalCharacters.contains($0)
+                          || $0.properties.generalCategory == .format
+                  }) else { return nil }
+            turn = valid
+        } else {
+            turn = nil
+        }
+        return LocalAgentEvent(sessionId: id, cwd: cwd, generationId: turn,
+            rejectsSupersededGenerationRestart: turn != nil, runtimeOrigin: origin, action: action)
     }
 
     private var action: LocalAgentEvent.Action {

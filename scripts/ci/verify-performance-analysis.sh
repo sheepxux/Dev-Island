@@ -272,8 +272,30 @@ for invariant in \
   rg -q "$invariant" "$AGENT_INSTALLATION" \
     || fail "Agent configuration off-main invariant missing: $invariant"
 done
-[[ "$(rg -c 'LocalAgentConfigurationExecutor\.run\(' "$SETTINGS_VIEW")" -eq 4 ]] \
-  || fail "Settings must route all four Agent configuration scan/mutation/maintenance paths off-main"
+[[ "$(rg -c 'LocalAgentConfigurationExecutor\.run\(' "$SETTINGS_VIEW")" -eq 7 ]] \
+  || fail "Settings must route all seven Agent configuration and storage-result inspection paths off-main"
+for storage_agent in Hermes OpenClaw; do
+  STORAGE_PRESENTATION="IslandAppLib/Presentation/${storage_agent}PluginStoragePresentation.swift"
+  [[ "$(rg -c 'LocalAgentConfigurationExecutor\.run\(' "$STORAGE_PRESENTATION")" -eq 2 ]] \
+    || fail "$storage_agent storage preparation and commit must both use the off-main executor"
+  for invariant in \
+    'guard isCurrent(), !Task.isCancelled else { return .cancelled }' \
+    'guard let lease = await begin() else { return .cancelled }' \
+    'defer { finish(lease) }'; do
+    rg -Fq "$invariant" "$STORAGE_PRESENTATION" \
+      || fail "$storage_agent storage transaction ownership invariant missing: $invariant"
+  done
+  if rg -n "${storage_agent}PluginStorageMigration\.(prepare|prepareRecovery|commit)\(" "$SETTINGS_VIEW"; then
+    fail "Settings must not prepare or commit $storage_agent storage directly on the main actor"
+  fi
+  for regression in \
+    'testRowDepartureDuringPreparationPreventsLeaseAndCommit' \
+    'testLostOwnershipWhileWaitingForRuntimeSuspensionReleasesLeaseWithoutWriting' \
+    'testCancellationAfterCommitStartsLetsTransactionFinishAndReleasesLease'; do
+    rg -Fq "$regression" "IslandAppLibTests/Sources/IslandAppLibTests/${storage_agent}PluginStoragePresentationTests.swift" \
+      || fail "$storage_agent storage off-main and cancellation regression missing: $regression"
+  done
+done
 if rg -n 'installer\.(install|uninstall|isInstalled|requiresUpdate|hasManagedEntries)\(' \
     "$SETTINGS_VIEW"; then
   fail "Settings must not perform Agent configuration I/O directly on the main actor"
@@ -369,9 +391,9 @@ for invariant in \
   'activeRefreshID = nil' \
   'guard activeRefreshID == id else \{ return false \}' \
   'guard activeMutationID == id else \{ return false \}' \
-  'snapshot: inspect\(hookEventSources: hookEventSources\.subtracting\(descriptors\.map\(\\\.source\)\)\)' \
+  'snapshot: inspect\(hookEventSources: hookEventSources\.subtracting\(descriptors\.map\(\\\.source\)\),[[:space:]]+hasReceivedCurrentOpenClawPluginActivity: hasReceivedCurrentOpenClawPluginActivity[[:space:]]+&& !descriptors\.contains \{ \$0\.source == "openclaw" \}\)' \
   'case \.connected\?, \.configured\?: return false'; do
-  rg -q "$invariant" "$ONBOARDING_CONNECTION" \
+  rg -U -q "$invariant" "$ONBOARDING_CONNECTION" \
     || fail "Welcome connection operation invariant missing: $invariant"
 done
 [[ "$(rg -c 'LocalAgentConfigurationExecutor\.run\(' "$ONBOARDING_VIEW")" -eq 2 ]] \
@@ -606,7 +628,7 @@ rg -q 'PerformanceFixture\.makeActionRequest\(\)' "$TASK_STORE" \
   || fail "Performance decision request must enter the production TaskStore queue"
 for invariant in \
   'PerformanceFixture\.signalActionQueued\(request\)' \
-  'PerformanceFixture\.signalActionFinished\(request, response: response\)'; do
+  'PerformanceFixture\.signalActionFinished\(request, response: admittedResponse\)'; do
   rg -q "$invariant" "$TASK_STORE" \
     || fail "Performance action marker boundary missing: $invariant"
 done
@@ -749,8 +771,9 @@ done
   || fail "Root-island snapshot must order sessions exactly once"
 for invariant in \
   'IslandPresentationSnapshot' \
-  'TaskStatusSummary\(tasks: orderedTasks\)' \
-  'fromPrimaryStatus: orderedTasks\.first\?\.status'; do
+  'TaskFamilyPresentation\(tasks: orderedTasks\)' \
+  'TaskStatusSummary\(tasks: families\.roots\)' \
+  'fromPrimaryStatus: families\.roots\.first\?\.status'; do
   rg -q "$invariant" "$ISLAND_PRESENTATION" \
     || fail "Root-island single-snapshot invariant missing: $invariant"
 done

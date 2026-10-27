@@ -44,6 +44,37 @@ final class ClaudeCodeConnectorTests: XCTestCase {
         """))
     }
 
+    func testMCPWaitingMessageUsesDisplayNameWhileDecodedToolRemainsOriginal() async throws {
+        for (raw, display) in [
+            ("mcp__github__search", "github: search"),
+            ("mcp__My_server-2.0__read_file", "My_server-2.0: read_file"),
+            ("mcp__server___tool", "mcp__server___tool"),
+            ("mcp__服务__tool", "mcp__服务__tool"),
+        ] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "session_id": "mcp-session", "hook_event_name": "PermissionRequest", "tool_name": raw,
+            ])
+            let decoded = try decode(String(decoding: data, as: UTF8.self))
+            let connector = LocalAgentConnector(descriptor: .claudeCode)
+            let tasks = await connector.apply(decoded)
+            XCTAssertEqual(decoded.toolName, raw)
+            XCTAssertEqual(tasks.first?.id, "mcp-session")
+            XCTAssertEqual(tasks.first?.status, .waiting)
+            XCTAssertEqual(tasks.first?.waitingMessage, "Approval needed: \(display)")
+        }
+    }
+
+    func testLongMCPWaitingMessageKeepsExistingBoundsAndRawName() async {
+        let raw = "mcp__server__" + String(repeating: "x", count: 5_000)
+        let decoded = event(.permissionRequest, toolName: raw)
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        let tasks = await connector.apply(decoded)
+        XCTAssertEqual(decoded.toolName, raw)
+        XCTAssertTrue(tasks.first?.waitingMessage?.hasPrefix("Approval needed: server: ") == true)
+        XCTAssertEqual(tasks.first?.waitingMessage?.count, LocalAgentEvent.maximumMessageCharacters)
+        XCTAssertLessThanOrEqual(tasks.first?.waitingMessage?.utf8.count ?? 0, LocalAgentEvent.maximumMessageBytes)
+    }
+
     // MARK: - Lifecycle mapping
 
     private func event(
@@ -111,6 +142,61 @@ final class ClaudeCodeConnectorTests: XCTestCase {
         _ = await connector.apply(event(.sessionStart))
         let tasks = await connector.apply(event(.notification, message: "Attention"))
         XCTAssertEqual(tasks[0].status, .waiting)
+    }
+
+    func testQuotaAutoResumeFiredRestoresRunningAndClearsPriorAttention() async throws {
+        let resumed = try decode("""
+        {"session_id":"s1","hook_event_name":"Notification","notification_type":"quota_auto_resume_fired","message":"Usage is available again"}
+        """)
+        for prior in [event(.permissionRequest, toolName: "Bash"), event(.stopFailure)] {
+            let connector = LocalAgentConnector(descriptor: .claudeCode)
+            _ = await connector.apply(event(.sessionStart))
+            _ = await connector.apply(prior)
+
+            let tasks = await connector.apply(resumed)
+
+            XCTAssertEqual(tasks.count, 1)
+            XCTAssertEqual(tasks.first?.status, .running)
+            XCTAssertNil(tasks.first?.currentPhase)
+            XCTAssertNil(tasks.first?.waitingMessage)
+        }
+    }
+
+    func testQuotaAutoResumeFiredRecoversSessionFirstObservedAfterPause() async {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+
+        let tasks = await connector.apply(event(.notification, type: "quota_auto_resume_fired"))
+
+        XCTAssertEqual(tasks.count, 1)
+        XCTAssertEqual(tasks.first?.id, "s1")
+        XCTAssertEqual(tasks.first?.status, .running)
+        XCTAssertNil(tasks.first?.waitingMessage)
+    }
+
+    func testQuotaAutoResumeStaleAndDisabledDoNotRestoreRunning() async {
+        for type in ["quota_auto_resume_stale", "quota_auto_resume_disabled"] {
+            let connector = LocalAgentConnector(descriptor: .claudeCode)
+            _ = await connector.apply(event(.sessionStart))
+
+            let tasks = await connector.apply(event(.notification, message: "Resume manually", type: type))
+
+            XCTAssertEqual(tasks.count, 1)
+            XCTAssertEqual(tasks.first?.status, .waiting)
+            XCTAssertEqual(tasks.first?.currentPhase, "Needs input")
+            XCTAssertEqual(tasks.first?.waitingMessage, "Resume manually")
+        }
+    }
+
+    func testChildQuotaAutoResumeCannotResumeWaitingOwner() async {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        let waiting = await connector.apply(event(.permissionRequest, toolName: "Bash"))
+        let childResume = ClaudeCodeEvent(hookEventName: .notification, sessionId: "s1",
+            notificationType: "quota_auto_resume_fired", agentId: "child")
+        XCTAssertEqual(childResume.normalized?.action, .ignored)
+
+        let tasks = await connector.apply(childResume)
+
+        XCTAssertEqual(tasks, waiting)
     }
 
     func testStopOnUnseenSessionCreatesCompletedTask() async {

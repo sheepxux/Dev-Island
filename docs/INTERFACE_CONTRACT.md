@@ -1,9 +1,396 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-09-26 | 版本: v7.2.4
+> 最后更新: 2026-10-25 | 版本: v7.2.10（本地待办在提交边界重新校验有效期；验收状态见本轮交付记录）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## 本地待办提交有效期（v7.2.10 新增）
+
+- 统一的 `finishActionRequest` 在实际消费 continuation 的 MainActor 同步边界重新核对
+  `expiresAt`；无需等待异步 timeout 清理任务先运行。只有当前仍有效的非空响应才可提交。
+- 已过期的 permission allow/deny、question 或 planReview 响应都降为 `nil`，清除当前
+  请求并返回 `false`；不记录批准数、不恢复会话为 running、不产生成功回执。
+  已有面板回执在 false 时撤回，全局快捷键也不会广播成功。
+- `nil` 的主动原生 fallback、取消、超时和停机清理维持原语义：存在时清理一次并返回 true，
+  重复调用返回 false。仅处理指定 request ID；同会话其他有效请求和其他来源不受影响。
+  Codex 的原生 fallback 状态合并保留。公开 API、请求身份、传输协议和超时设置不变。
+- 回归直接持有测试 MainActor 跨过截止时间，并在 timeout 任务尚未执行前同步提交；不操作
+  真实厂商请求。具体复现、测试与普通 App 安装记录见
+  `build/pending-request-validity-20261025/verification.md`。
+
+## Codex / Claude 恢复可靠性（v7.2.9 新增）
+
+- Codex IPC 已连接但本机会话 owner 尚未就绪时，在原有最多 16 个根会话范围内，以
+  2 / 4 / 8 秒间隔追加最多三轮只读发现；与活动驱动的发现共用单一执行者。相同源投影
+  和内部 proof 变化引起的重复发布不得跳过间隔或补充预算；只有新增根会话或源时间推进
+  才属于新的任务活动。scope 变化、连接 epoch 更替和 stop 取消旧等待；成功恢复
+  后停止。快照超时使用同一有限恢复路径，不重试答案、审批或其他用户决定。
+- 优先 socket 存在但无法建立连接时，可继续已有受支持的备用路径；仅连接阶段的
+  endpointUnavailable / deadlineExceeded 可触发。路径不安全、对端身份/签名/版本不符、
+  初始化或 wire 错误仍立即失败；每次失败关闭对应 descriptor，不放宽信任边界。
+- Hook 被动队列只合并队尾相邻、同会话、同 cwd/jump context 且没有代际、观察者、
+  子任务或构建回执信息的普通状态。ignored、sessionEnd、子任务和 action barrier 保留
+  FIFO 顺序；原有每来源 256 容量上限及满队列降级规则不变。
+- 生产同步 Hook 在首次读取 HTTP body 前获取内存 admission ticket，读取和事件屏障后、
+  MainActor 最终登记以及响应前都检查其有效性。sleep / shutdown / listener 替换撤销旧
+  ticket，完整 sleep→wake 后也不可复用；唤醒后的新请求才可进入。缺失或过期请求返回
+  原生 UI fallback，不发送决定。ticket 不来自 JSON、不持久化，不改变请求 Hashable 身份。
+- 公开 LocalHookServer.start 保持兼容；TaskStore 的生产接线使用内部强类型 ticket 入口。
+  本轮回归与普通 App 重启验收记录于 `build/recovery-reliability-20261025/verification.md`；
+  自动化 sleep/wake fixture 不等于真实系统睡眠、厂商升级或 Claude 活跃会话恢复验收。
+
+## Codex 21828 与原生 composer 回答识别（2026-10-25）
+
+- 精确准入新增 `26.1021.31345 / 21828`，保留既有 reviewed pairs；相邻版本、混用 build、
+  fixture peer 不获得额外能力。公开 API 签名、IPC method/version 与发送负载不变。
+- 原生回答投影支持最多 128 段纯 text 的换行拼接，完整输入（包含分隔换行）不超过 1 MiB。
+  上下文仅按最后一个精确 `\n## My request:\n` 标记移除，尾部必须是完整 JSON 回答 envelope；
+  原题 ID、题干、turn/targetTurn 与 accepted steering 校验保留。未知输入/附件不被忽略，
+  后续 turn 与特殊 comment 输入不在本轮完整同步范围内；没有新内容存储或读取来源。
+- 155 项相关回归和生产只读握手通过。普通 blocking/审批仍保留结果未确认语义，禁止自动
+  重发；静态协议和回归不代替真实用户决定验收。详见 `docs/codex-desktop-ipc-notes.md`。
+
+## 外置插件迁移后的重启提示（2026-10-06，已安装并通过限定页面验收）
+
+- T7 所有权与两项实际迁移已在用户明确同意后完成；配置、绑定、原文件归档和私有回退副本
+  已核验。Hermes 审批保持开启，OpenClaw 保持关闭。真实新代际活动和用户决定仍另行验收。
+- OpenClaw 外置位置说明使用同一重启会话的 `hasPendingRequest` 和严格的
+  `hasReceivedCurrentOpenClawPluginActivity`。请求进行中、已受理、结果未知或已有当前插件活动时，
+  只保留外置位置及保持连接说明，抑制重复重启指令；独立旧连接卸载提醒使用相同门槛。
+- 普通 Hook 活动、Gateway 可达和重启已受理都不能改写为当前插件活动。结果/连接检查说明保持
+  原语义；配置变化沿用既有重置流程，使必要的重启指引重新可见。重启、审批与权限行为不变。
+- 新增状态推进回归覆盖已受理/未知、当前活动与配置变更，79 项相关测试及四项源码策略通过。
+  静态 Settings 接线、通用生产签名和精确候选隔离启动通过；生产包 `eb60d7d7…` 已安装，
+  原 `3cb351e3…` 保留为核验备份。安装时间为 2026-10-06T10:01:30.620609Z。
+- root 通过 CUA 重开确切安装路径后，以已有已受理回执核对真实简中设置：OpenClaw 仍显示
+  “等待更新后的插件活动”和“已请求安全重启，等待更新后的插件活动。”；位置只显示
+  “插件文件位于你选择的外置磁盘，请保持磁盘连接。”，无重启按钮或重复指令。
+  OpenClaw 审批仍关闭；Hermes 审批仍开启，并显示“已启用 · 等待 Hermes 审批请求”。
+  本次页面核对未点击重启、修复、检查或发送，也未改偏好。此为已有已受理回执的限定页面
+  验收，不证明新代际活动、真实决定、未知结果页面或完整四工具对齐；后两类状态仍按测试
+  与各自证据边界区分。详情见 [核心体验进展](vibe-core-experience.md) 及 T7 QA 的
+  `vibe-plugin-migration-20261006/restart-guidance/installed-observation.json`。
+
+## Codex 原生问题阅读位置（2026-10-06，重排修复已安装并通过限定原生验收）
+
+- 阅读位置使用与编辑器相同的题目语义身份。切换题目或题干/选项含义变化后，稳定的
+  顶部锚点立即无动画回顶；不通过重建整块 ScrollView 实现，不排队延迟滚动。
+- 同题快照 revision、答案草稿、可用性、语言和阅读字号变化不触发回顶；真实
+  NSTextView、焦点、选区与 marked text 按已有规则保留，输入法组词期间暂缓应用字号。
+- 语言、字号或面板尺寸改变布局时，只有重排前输入区域与各层阅读视口存在可见交集，
+  且编辑器是实际 key window 的 first responder，才可保持其可见。合并的下一次主线程
+  回调重新核对同一编辑器、视图层级、焦点和代际，完成布局后以最小外层滚动位移恢复
+  输入区域；不无条件滚到底部，不重建编辑器，不改草稿、选区、marked text 或内部滚动。
+  已离屏或未聚焦的输入框不获此资格；用户主动滚动、单纯视口原点变化、失焦、层级替换
+  或编辑器拆除取消待执行的恢复，迟到回调不能拉回阅读位置。该保持规则使用布局通知，
+  不增加轮询定时器；输入区域高于外层视口时不强制调整。
+- 状态原因移到固定操作区，与恢复/发送操作保持可见；等待快照仍延迟 800ms 展示，
+  不改发送条件、回执语义、原生读写协议或任何权限。较大字号仍不放大按钮。
+- 修复后的 661 项 AppLib 测试与 21 项定向测试通过；定向测试含 10 项重排保持、
+  4 项阅读布局、7 项编辑器回归。正向几何用例注入焦点资格，默认资格另测非 key window
+  拒绝；原生 setMarkedText 用例不代替真实系统输入法验收。
+- 旧编辑器基线已完成真实 QA 按钮与键盘操作，覆盖分页回顶、草稿保留、发送负载、
+  重复提交抑制及状态刷新等路径，发送使用内存 transport。真实窗口发现：同一编辑器、
+  焦点和选区虽保留，组合刷新、语言、字号与高度变化后，文档高度从 1134 增至 1312，
+  偏移仍为 944，输入框完全移出阅读视口。这是本次保持修复的已记录失败；基线不是全通过。
+- 旧编辑器的离屏矩阵包含 72 张状态图与 4 张回执图，已完成目视与元数据复核，覆盖
+  中英文、两档字号及 400×300/310；固定提示与按钮无重叠截断，阅读区 129–162pt。
+  旧生产候选的隔离启动检查有 8 样本并正常退出；这些结果均不构成新修复的动态验收。
+- 新 `window-menu-v3/candidate-v1` QA 可执行文件 `ed8d6ae8…` 已绑定构建前后相同的
+  433 项生产输入及 52 个链接对象，包含新编辑器 `801b9637…`。系统权限等待解除后，
+  实际 key window 验收确认字号重排所需的 153pt 最小恢复，最终输入区完整可见且距底21pt；
+  同一编辑器、草稿和选区保留。主动滚离后字号变化保持545pt；非 key 重排与重入保持934pt，
+  不抢焦点、不发生迟到恢复。实际翻题/语义替换回顶、键入、快捷发送与检查状态不重发通过。
+  新生产包 `3cb351e3…` 通用构建、严格签名和解锁状态隔离启动通过（8样本、正常退出）；
+  已备份旧版、安装并重新打开；真实中文设置与待处理队列核对完成，未发送真实答案。
+  系统 IME、VoiceOver、精确提示时序和外层回执停留时间仍未验收。
+  QA 的回调计数与内存确认不代表厂商发送、真实导航或外层回执验收。
+  捕获到的导航测试失败发生在滚动/懒布局仍在变化时，测试改为有界等待
+  实际几何稳定后保留原断言，不重发导航。具体证据以 [核心体验进展](vibe-core-experience.md) 为准。
+
+## Agent 连接操作的无障碍名称（2026-10-05，已安装）
+
+- 设置中的重复连接、启用、修复、检查和断开操作包含所属 Agent 名称；欢迎页失败重试
+  也包含 Agent。界面上的短文案、动作和禁用条件保持不变。
+- Codex 行首连接与详情连接的名称及稳定标识区分上下文；活动上报检查与普通连接检查
+  分别命名。互斥位置的修复按钮可共用同一 Agent 标识，不得同屏重复。
+- 631 项 AppLib 回归、独立审阅和四项源码策略校验通过。普通通用 App 已安装；真实简中
+  AX 树确认 Hermes/OpenClaw 操作可辨，并以 AX 索引完成只读检查。未将源码审阅等同
+  全条件状态或 VoiceOver 语音验收；本轮未改变插件、权限或执行真实决定。
+
+## Codex 未读完成后续提醒（2026-10-05，回归通过并已安装）
+
+- 独立默认关闭，只复用现有最多 16 个本机根会话订阅，不增加历史、子任务或第 17 个
+  会话的读取。启用期间，同一 owner/epoch 内明确观察到同一轮次 running → completed，
+  且当前 owner 快照的会话级 `hasUnreadTurn` 为 true，才可成为候选。初始已完成快照
+  不补发；running 状态的未读标记、failed/interrupted/未知状态均不构成完成。
+- 未读字段只来自现有完整 owner 快照，允许同 revision 的新状态。v3
+  `thread-read-state-changed` 不绑定轮次，也不能由 App 校验原生账户 context；只作为
+  已有候选的有界、限频刷新提示，丢弃原始布尔值和 context，不调用标记已读等写接口。
+  连续 patch 可临时保留亲见的 running 前提；stream/history gap 清除该前提。
+- 提醒采用独立 1/2/3/5 分钟设置。发送前通过既有只读 follow 路径重取合格快照，再检查
+  同一候选、owner/epoch、最新轮次、明确 completed、true 未读、当前根任务已完成，
+  且没有已观察到的待回答请求或 pending replacement。未知或失败取消，不自动重试通知。
+  协议没有快照请求关联 ID；只能证明请求之后收到合格观察，不能声称源端为该请求
+  重新采样，或原子保证用户阅读与通知显示的先后。
+- Core 维护唯一有界终态去重表。完成候选被 false/unknown、新轮次、丢失 owner、
+  睡眠、关闭偏好或通知尝试退休后，同 revision 的迟到 true 不能复活；去重身份跨
+  睡眠、重连与启用切换保留，满容量拒绝新身份，不通过淘汰旧身份再次提醒。
+- `TaskStore.onCodexCompletionReminderContextChange: (() -> Void)?` 为不参与观察跟踪的
+  单一通知协调回调；任务（含静默快照）、待处理 Hook 变化和关闭入口同步触发。
+  `TaskStore.permitsCodexCompletionReminder(for: TaskIdentity, turnID: String? = nil, now: Date = .now) -> Bool`
+  只检查当前 awake/monitoring、根任务 completed 与没有当前待处理请求，不能单独
+  建立候选或代替 Core 的轮次证明；传入轮次与已知被动日志轮次不一致时拒绝。
+  明确的新 running Hook／不同轮次日志是正向失效
+  证据；后续状态再次 completed 也不能使旧 native 候选通过此门而复活。
+- 通知层只维护单一最近截止时间、核对操作与不可变投递票据；票据绑定候选及
+  enable/awake/emission 代际，迟到 add 回调只撤回自己的准确通知 ID，不影响新轮次。
+  没有候选时不轮询。启动清理只涉及明确带自有 marker 的提醒命名空间。
+  通知使用固定通用文案，不包含回复、题目、路径或账户内容。打开通知、岛、卡片或
+  Codex 不写入也不推断原生已读；后续合格快照撤回已失效提醒。
+- 静态协议证据与限制：T7 QA `vibe-recovery-20261005/codex-read-state-review.md`；
+  独立设计：同目录 `codex-completion-reminder-design.md`。这些记录不等于真实通知验收。
+  完整回归 1,922 项通过，构建、安装及默认关闭的中文设置已核对；当前系统通知权限
+  关闭，真实未读通知送达仍待验收。包与验证记录见 `vibe-reminders-20261005/verification.md`。
+
+## 返回 Agent 的结果与失败恢复（2026-10-05）
+
+- `TaskNavigationResult` 区分 `handoffRequested`、`fallbackOpened`、`unavailable`、`cancelled`。
+  `TaskStore.navigateToTask(_:)` 保留既有目标验证和选择顺序，但返回真正的本地打开结果。
+  深链接或宿主激活获受理、Finder/浏览器备用入口打开均不证明准确会话已到达。
+  旧 `jumpToTask(_:) -> Bool` 保持仅宿主交接为 true 的兼容语义。
+- 普通任务、Codex 原生问题与 Hermes/OpenClaw 原生回退共用展示代际约束；成功请求后
+  才清高亮并收起，失败保留当前面板与草稿并提供直接打开来源的说明，不发送答案。
+  每次请求独立持有防收起状态，返回/关闭立即释放旧请求；旧回调不能关闭新页面、
+  弹出过时错误或释放新请求的保持状态。错误提示关闭后释放其自己的保持状态。
+- 原生问题选项的 VoiceOver 标签保持标题，提示包含完整选项说明，选择状态单独提供。
+
+### 等待跳转与明确通知定位（2026-10-05，普通 App 已安装）
+
+- 岛面板与历史页使用 `TaskStore.navigateToTaskAwaitingHandoff(_:) async -> TaskNavigationResult`。
+  tmux 查询、选择与实际宿主激活返回前不会提前把请求报告为成功。正常 pane 选择失败仍
+  可以激活原宿主；取消则返回 `cancelled`，不再选择其他目标、激活应用或打开目录。
+  同步 `navigateToTask`／`jumpToTask` 保持立即深链接、App 激活与备用入口语义，
+  不在返回后排入后台 tmux 操作。
+- 新导航、离开请求界面、睡眠与关闭使旧导航失效。进程取消沿用有界 process-group
+  清理，stdout 不保留；失效的返回结果不会清除新请求、关闭新面板或弹出失败提示。
+  取消只能阻止尚未准入的命令及后续 App 操作，不能撤回已提交 tmux compound command
+  内部的动作，也不能撤销已提交给 Launch Services 的打开请求。
+- 通知点击与明确的显示岛快捷键产生独立 UUID 导航意图；相同目标的再次点击也能定位。
+  原生问题编辑器退出时保留 coordinator 中的草稿，不回答、不标记原生已读。
+  自动关注仍走既有展开路径，不因后台事件退出正在输入的编辑器。
+  定位只使用实际显示行：子任务有真实待办行时优先该行，否则可定位已有父会话；
+  已消失或无可显示目标时返回当前列表，不猜另一个会话，也不等待未来同 ID 任务。
+- 完整回归 2,010 项、五项重复生命周期／进程检查、四项源码规则检查和独立复核通过；
+  406 项生产输入从测试到双架构构建保持一致，普通 App 已安装。原生界面确认 Codex
+  问答就绪和面板正常开合；真实通知点击、用户 tmux 会话及原生决定仍未验收。
+  证据记录于 T7 QA `vibe-navigation-20261005/verification.md`，不声明精确 viewer 到达。
+
+## 当前轮次清单与 Claude 子任务（2026-10-05，App 已安装；新 observer 真实验收待补）
+
+- `CodexTaskChecklist` 为非 Codable 内存类型，绑定 session 与 turn，最多 32 步 / 8 KiB。
+  `TaskStore.codexTaskChecklists` 最多 64 项，独立于任务、历史和通知。
+  `codexTaskChecklistsEnabled` 默认 true，`setCodexTaskChecklistsEnabled` 关闭后即时清除，
+  停止提取与保留步骤。只沿用现有 task activity 的目录与读取预算。
+- `update_plan` 参数只是候选；同一显式开始的运行轮次内，精确 `call_id` 的
+  `function_call_output` 为 `Plan updated` 后才更新步骤。无开始、换轮、失败、跳读、
+  未读完的尾部不能沿用旧清单。结束轮次保持原始进度而非自动全勾选，最多保留五分钟。
+  App 重启允许恢复同样满足完整绑定与时效条件的当前清单；不会产生完成提醒。
+- 岛内只读展开清单，显示原生步骤状态和完成数，关闭设置不会改变 Codex 工作。
+- Claude Code 显式 `SubagentStart` / `SubagentStop` 使用 owner `session_id` + `agent_id`。
+  必须先观察到父会话与子任务开始；内部 helper 的孤立 Stop 不生成行。
+  子任务不会改写主会话生命周期、取消主请求、增加根计数或产生额外完成通知。
+  `SubagentStop` 只表示结束回复，不是成功回执。详细边界见 Claude Hook 文档。
+- OpenClaw 初始子运行由 `subagent_spawned`、`sessions_spawn` 的成功
+  `after_tool_call` 结果和已接纳的 `trigger=user` 父运行三方关联。必须保留原生
+  子 session key，不能与独立审批身份脱节。状态只读，不能取消父审批或完成父任务。
+  未关联与已接纳缓存各 128；每父会话 Swift 子行最多 32。未知结束、重置、观察器
+  替换沿各自作用域退役，后台心跳不能占用永久关联额度。丢失早到结束事件必须阻止
+  旧运行重试恢复成 Running。详见 `openclaw-hooks-notes.md` 的 3.1.0 合同。
+
+### 清单设置与最终回复预览隔离（2026-10-05，已安装）
+
+- 仅切换清单不重建 monitor／文件 cursor／parser，不重置 recap cutoff、首次快照标志
+  或观察开始时间。设置独立的内容 revision 通过现有有界读取 pass 生效；不增加
+  reader、读取范围、预算、全文重读或轮询定时器。
+- 已在读取中的旧 revision 返回时只去除 `taskChecklist`，保留仍属于当前监测代际的
+  metadata 与一次性 `completionRecap`。不能丢整份回执后指望再次读取补回正文。
+- 关闭清空步骤及尚未确认的 call/result，保留仍有效、明确观察到的 turn start 元数据。
+  重新开启只接纳此后开始的已确认 plan 更新；缺 start、真实 source gap、换轮或替换
+  文件不能通过开关恢复资格。同 App 中后续新 parser 仍沿用重新开启的 call 时间下界。
+- 共享读取框架的半条逻辑记录跨内容 revision 完成时，只否决该行的清单提取；不得为
+  清空半条 plan 粗暴丢整行，从而漏掉同时使用该框架的 metadata／最终回复。
+- 新 App／monitor 初始就启用清单时，仍可沿现有有界 bootstrap 恢复完整绑定的当前
+  plan。真正关闭再开启 recap、关闭再开启监测及新 App 仍沿各自全新资格边界，
+  不借用旧运行的 recap cutoff。此增量不新增或声称独立的 sleep/recap 语义。
+- 设计及独立审阅：T7 QA `vibe-checklist-preferences-20261005/design.md` 与
+  `design-review.md`。2,020 项完整回归及五组稳定性检查通过；通用 App 已安装。
+  测试后仅更新独立审阅过的安全脚本静态断言，运行时／打包输入未变化。
+  原生设置确认清单开启、最终预览关闭及完整中文说明；未改偏好或进行真实决定。
+  证据：同目录 `verification.md`。历史版本真实收据门槛仍未通过。
+
+## 完成结果回顾与轮次排序（2026-10-05）
+
+- `CodexCompletionRecap` 是独立的非 Codable 内存值，绑定 `TaskIdentity` 与 `turnID`，
+  含 `markdown`、`isTruncated`、`completedAt`、`expiresAt`；不扩展 AgentTask 历史字段。
+- `TaskStore.codexCompletionRecaps` 最多 64 条、五分钟；
+  `codexCompletionRecapsEnabled` 默认 false，通过 `setCodexCompletionRecapsEnabled` 控制。
+  仅接纳开启后完整观察到开始与成功结束的根轮次，不补读历史或子任务正文。
+- 展开回顾是用户主动的只读操作；异步 Markdown 渲染绑定同一会话与轮次，隐藏、
+  替换、过期撤销旧结果。链接只保留文本，跳转只调用既有任务导航。
+- Hermes 官方有效 `turn_id` 进入 `LocalAgentEvent.generationId`（至多 256 字节），
+  专用 `rejectsSupersededGenerationRestart` 默认为 false，仅 Hermes 显式启用。
+  已知被替代的旧轮次不能再启动或覆盖新待办；缺少 ID 的旧上下文沿用原行为。
+  此策略不从 idle/时间猜测成功，也不改变 Cursor 既有重开语义。
+
+## Codex 父子任务活动增量（2026-10-03，App 已安装；真实分组已观察）
+
+- `AgentTask` 新增 `parentIdentity: TaskIdentity? = nil`，初始化参数默认 nil，
+  既有调用兼容。构造时拒绝跨来源、无效及自指父身份；该字段不在 `CodingKeys`
+  中，编码不保存它，历史解码不能恢复或注入父子归属。
+- Codex 被动读取仅接受 UUID 子 ID 与明确的直接父 ID：
+  `session_meta.parent_thread_id`，或旧版
+  `source.subagent.thread_spawn.parent_thread_id` 加正整数 `depth`。
+  子 ID 与父 ID 必须原值通过边界，不能靠 trim 接受带空白/换行的 ID。两处父 ID
+  同时存在必须一致；再次出现的 header 不能更换或移除已知父身份。
+  `session_id` 是整棵会话树的根 ID，不能当直接父；`forked_from_id`、cwd、标题、
+  nickname、role、agent path 不证明父子关系。无明确父身份的 subagent，以及
+  memory/chronicle/compact/review 后台来源继续排除，不晋升成普通任务。
+- 子任务标题仅使用固定 Explorer / Worker / 通用 Subagent 标签。子任务用户消息与
+  委派正文不提取成 title、activity 或历史；任意 role/nickname/path 不用作显示名。
+  原始有界 JSON 仍可能在解析时瞬间包含正文，不能宣称从未进入内存。根会话既有的
+  首条用户消息短标题规则保持不变；不读取结果全文作为子任务预览。
+- `CodexSubagentRelationshipCache` 仅在本次 App 运行内保存至多 4,096 对身份。
+  可见任务过期或关闭被动监控不会把已知 Hook 子任务变成根；live task、Hook 和
+  pending request 保护其记录，满额时淘汰最旧且不受保护的记录，全受保护则不接纳
+  新缓存记录。关系不能由后到快照改写。缓存不保存正文、路径、标题，也不写磁盘。
+- Reconciler 在较新 Hook 状态及 pending 保护路径上保留已验证关系。已识别子任务
+  不参与独立任务历史、派生 progress、基于历史的活动统计或生命周期通知；真实请求仍使用自己的
+  source/session/request 身份、期限与原有决定路径。若 Hook 先产生历史，再识别为
+  子任务，下次成功的 Codex 快照事务按精确 source + ID 清除该派生任务和进度行；
+  失败回滚保留待清理状态，较旧快照 revision 不能重新写入。不得删同 ID 的其他
+  Agent 记录或厂商原始 session 文件。
+- `TaskFamilyPresentation` 去重后仅把 `parentIdentity == nil` 作为根，沿已知同源
+  链最多追溯 16 层。父缺失、环、跨来源或超深链不成为额外根会话。子树按创建时间
+  与 ID 稳定排序，在父卡片下以只读折叠列表显示；根负责胶囊任务计数、主任务选择
+  与整体状态，子任务开始/结束不能推断父任务开始/结束。已有独立请求卡的子身份
+  从只读列表排除，避免重复；真实待处理请求仍保留在 attention 区。
+- `CodexDesktopQuestionService.trackedSessionIDs(in:)` 只选择最近更新的至多
+  16 个 UUID 根会话。父子活动展示不能扩大原生问答订阅或挤占根会话额度；不能
+  从父关系推断存在可回答的子会话问题。只读子活动列表没有决定或精确跳转操作。
+  `SessionDeepLinkPolicy` 拒绝 Codex 子任务精确线程链接；独立 attention 的恢复
+  操作沿既有 host App 激活/本地目录回退，不宣称定位子会话。实际 App 激活与
+  精确会话落点是不同验收项。
+- 官方固定证据：[`SessionMeta` / `SubAgentSource`](https://github.com/openai/codex/blob/06f97622f8529feef0d230fc37519c36c6bb2eeb/codex-rs/protocol/src/protocol.rs#L3121)
+  与 [`Thread` 的 session/parent/fork 区分](https://github.com/openai/codex/blob/06f97622f8529feef0d230fc37519c36c6bb2eeb/codex-rs/app-server-protocol/src/protocol/v2/thread_data.rs#L216)。
+  本增量不宣称 Claude/Hermes/OpenClaw 子任务分组、结果全文预览或四工具完全对齐。
+  源码边界已经落地；新增回归、原生布局、普通 App 打包与真实运行验收结论待补。
+
+## 核心日常体验增量（2026-09-30，集成验收中）
+
+- 单次待办提醒通过 `TaskNotificationPreferences.followUpRemindersKey` 控制，默认关闭；
+  `followUpReminderMinutesKey` 初始 1 分钟，仅允许 1/2/3/5。设置更改调用
+  `TaskNotifier.refreshFollowUpReminders()`；开启按原通知授权入口请求 macOS 权限。
+  该偏好独立于即时通知、自动展开与声音开关，不扩大任何 Agent 读取或写入能力。
+- `PendingRequestReminderSnapshot` 仅投影真实有效 Hook 请求、已连接且仍 editing 的
+  可见 Codex 原生问题，以及独立启用、ready 且 pending 的 Hermes/OpenClaw 审批。
+  tutorial、旧轮次、发送中、等待确认、未知结果、过期、不支持及断线状态不能提醒。
+  不从普通 Waiting 卡推断原生请求仍有效，不延长 Hook 或厂商期限。
+- `PendingRequestReminderPolicy` 使用内存 request identity 计时，不保留问题/命令正文。
+  每个身份每次 App 运行至多提醒一次；OpenClaw 以 kind + nativeID 去重，bridge 重连
+  不重提醒。最多 4,096 个去重身份，满后停止给新身份排提醒，不淘汰旧身份导致重发。
+  同时到期合并一条通用通知，点击只展开岛、不发送答案或决定。到点必须重新读取当前
+  pending 快照；已答/撤回/不可用清掉计时，停用/睡眠/退出取消，唤醒重新等待完整间隔。
+  不使用通知中心未来触发器或后台轮询；启动先完成旧带标记提醒清理，再允许新计时，
+  保留其他即时任务通知。清理使用独立 generation 与 5 秒单调时限，超时关闭提醒门禁
+  并显示暂不可用，不阻塞 App 启动；旧回调不能执行清理。用户重试/修改提醒偏好或启用
+  提醒后的 App 激活可开始一轮新清理，普通待办刷新、超时自身不得自动循环重试。
+  `retryFollowUpReminderSetup()`、`followUpReminderIssue` 与
+  `.islandReminderAvailabilityChanged` 提供设置页的重试与状态接口。
+- 四类来源的回执必须在当前面板视口连续完整可见 1.2 秒后才能移出。滚离视口、
+  隐藏面板或打开 Codex 编辑器时，不得偷偷消耗列表回执时间。Hook 回执按独立 UUID
+  保留，同一来源连续完成不能用 source/session 键覆盖前一条。新待办或其他尚未展示完
+  的回执继续阻止整体收起；发送/未知结果不使用成功回执样式。
+  单条回执超过视口高度时，不推断已完整阅读、不自动到时消失；用户主动收起岛仍能
+  清理它，且不影响其他尚待回答的请求。大字号不能造成永远无法离开的回执面板。
+- `IslandExpandedTextSize` 的本地偏好为 `island.appearance.expandedTextSize`，支持
+  `standard`/`larger`，未知值回退 standard；larger 只为展开阅读正文增加 2pt。
+  收起胶囊、计数与操作按钮保持原尺寸。通过展开面板的 Environment 传递，不修改
+  全局系统字号或 Agent 内容。Hook 命令、长题干和选项使用有界滚动阅读区，决定按钮
+  留在固定区；完整命令不能靠 lineLimit 省略关键参数。
+- 原生答案编辑器换字号必须保留同一 NSTextView、答案草稿、选区与 IME composition；
+  marked text 期间推迟字体变更，提交候选后应用。偏好变化不抢焦点、不提交答案；
+  中英文长文、完整命令末尾、较大字号和固定操作栏由真实挂载视图夹具验收。
+- `SettingsPresentation.requestedAgentSource` 与 `agentRequestID` 表示导航请求；每次
+  同源请求也递增 ID，不能因源相等而忽略。`SettingsWindow.bringToFront(showHistory:agentSource:)`
+  保留具体 Agent，切至 Agents 后展开并滚动到该行。Welcome 中已发现或已配置的
+  Hermes/OpenClaw 入口只发出该导航，复用完整设置行，不执行配置变更、授权或审批。
+- 这批增量的源码与隔离测试不代表普通 App、真实通知中心或四工具同时运行已经验收。
+  当前证据继续记录在 [核心体验进展](vibe-core-experience.md) 和当日 QA 中。
+
+## Codex 原生问答接线（开发中，尚未通过回传验收）
+
+- 用户已确认沿用 Codex 原生问题，通过 Desktop 本地通信层接入岛内回答。
+  [设计稿](design/codex-native-questions.md) 和其中的可操作原型描述目标行为，
+  不代表已发布 App 已支持此能力。
+- 原生问答使用独立 coordinator/adapter；同步阻塞题与异步题分别编码，
+  不复用同步 Hook 的固定超时、Waiting/Running 转换和一次性 continuation。
+- 正式发布前需完成按题型的原生闭环验证；接线 API 已在下文登记。特别核对异步回合
+  绑定、两端竞争与结果未知时不重发。观察到问题不等于已具备安全提交能力。
+- 本次登记 `TaskStore.codexQuestions: CodexQuestionCoordinator`：内存中的独立可观察
+  问题/草稿/回执容器，不改 `tasks` 状态，不写历史，不使用 Hook continuation。
+  `openCodexQuestion(conversationID:) -> Bool` 仅打开校验过的本地会话 UUID 深链接。
+- 桌面连接与现有 Codex 会话监测开关共同启停；只跟随已有本机会话，当前用户 Unix
+  socket 与已签名 OpenAI 桌面 peer 必须匹配。未知版本仅回原生；不启动 router、
+  新模型回合或新的 App，不改权限/信任配置。关闭监测、睡眠与退出取消订阅。
+- 发送只由用户明确操作触发；单次发送与结果确认分开，断线/超时不重发。异步
+  follower 接口没有原子回合参数，不能承诺跨端恰好一次或原子回合绑定。当前开发
+  App 仅为精确 Desktop `26.924.20706` / `11431`、`26.924.22138` / `11645`、
+  `26.928.21956` / `12404`、`26.930.21537` / `12776`、
+  `26.930.51102` / `13100`、`26.930.61225` / `13232`
+  开放异步单次提交供用户实际验收；
+  双端竞争窗口与原生 UI 同样存在，以最近权威快照、原题/owner/epoch/回合校验缩小。
+  阻塞题写入继续关闭。已有真实答案获原生已答确认；发送入口及其余回归未核对前，
+  不标记岛内双向回传发布验收通过。
+  以上精确配对已完成安装签名、协议静态复核及生产 transport 只读连接验收；
+  此证据不等于真实用户岛内发送或两端竞态验收，未知后续版本仍回原生。
+
+- 原生已回答状态触发连续完整可见约 1.2 秒「已回答」回执：表单替换编辑区，列表显示独立回执。
+  新待办不打断回执，只阻止收起；发送/等待确认/回执期间暂停 hover 自动收起。
+  明确离开仍有效，内容淡出完成后再清理选择，且不持久化回答历史。
+- 点击「自行回复」复用原生编辑器的一次性显露/聚焦请求；普通刷新或重开草稿不抢焦点。
+  分页、返回、离开、隐藏与锁定取消旧请求，不改变草稿或发送语义。
+- 历史回收先结算已有问题状态，再回收、再接纳新问题；旧轮次记录不占当前轮次的
+  入场预算。权威快照明确换轮次后，异步旧题可回收，已终态的阻塞题还需从原生请求中
+  消失。未提交草稿、发送中、等待确认、结果未知均保留；没有新增发送或重试路径。
+  首次看到的历史异步题及已经回答的题不重新加入待办。同轮次已撤销阻塞题仍保留身份。
+- `setPresentationRetention(groupIDs:owner:)` 为每个显示窗口分别保护列表、当前编辑页及
+  可见/淡出回执；列表转回执先转交保护，再释放。回执结束、真正隐藏或卸载才释放 owner。
+  此状态只存在内存，不增加定时器或设置。
+- 原生服务继续只跟随最多 16 个根会话。退出订阅时释放完整快照，草稿与未决问题继续
+  使用已有条目保存 owner/revision 下界；同 owner 拒绝旧 revision，新 owner 可重新计数，
+  已退休 owner 不能复活。dirty 集合按当前 scope 清理，即使尚未收到过快照也不残留。
+  已确认已答的异步题不因后续刷新尚未完成而永久占用缓存。每次退出再进入使用新的观察 token，
+  旧 discovery、快照投影、刷新和发送前检查不能恢复新订阅状态。epoch、owner、revision
+  及写入能力校验保持有效。当前轮次 128 组、总条目 128、缓存 32 的限制仍在；真实草稿、
+  未决状态或显示内容占满时不得强制淘汰来腾出空间。
+- 快照先结算已保留问题的确认状态，再发布完成/运行回调；回调导致退出订阅仍保留确认
+  回执。回调后核对完整快照、epoch 与 scope token，再接纳新问题，避免同步回调重入的
+  新快照被旧快照覆盖；同 owner、同 revision 的不同内容也必须核对。
+
+## Claude 额度恢复事件（2026-10-06）
+
+- 官方 `Notification.quota_auto_resume_fired` 明确表示额度暂停后的任务已继续，映射为
+  `running` 并清除旧等待提示；`quota_auto_resume_stale` / `quota_auto_resume_disabled`
+  不证明继续，仍显示等待。带 `agent_id` 的恢复事件不改变主会话或其请求。
+- 复用已安装的 Notification Hook，不新增轮询、配置或授权。事件要求 Claude Code
+  v2.1.234+；依据 [官方 Notification](https://code.claude.com/docs/en/hooks#notification)
+  及 10 月 5 日归档原文。本轮在线重取返回 403，未声称重新获取最新文档或实测真实额度重置。
+- 会话在待关注区和项目区之间移动时使用对应的行锚点，滚动定位也使用同一映射，避免
+  复用旧状态卡片；业务身份不变，普通阶段和时间更新不重建行。
+- 岛内处理后的 Claude 状态按现有 `updatedAt` 合并规则保留，另一会话带来的旧行不能
+  将其恢复为等待；显示和 SQLite 使用同一合并结果。新的原生事件与会话移除仍然生效。
 
 ## Codex 官方安装布局兼容（2026-09-26）
 
@@ -21,23 +408,112 @@
 
 ## 一次连接与快速设置（2026-09-26）
 
+- Welcome 保留缺省的三个稳定连接，并直接显示本机已发现或已配置的 Hermes/OpenClaw
+  Preview 入口。两者的 Connect/Check connection 只导航到完整设置行，复用既有原生
+  同意、启用及安全重启流程；不通过 Welcome 通用 installer 安装，也不自动授权。
+  `.islandOpenSettingsRequested` 可携带 `userInfo["agentSource"]: String`；
+  `SettingsWindow.bringToFront(showHistory:agentSource:)` 的可选源必须属于本地 registry。
+  请求保留至 Welcome 完成退出，再展开该 Agent；同源重复请求也会重新定位。
+
 - 首次启动为一页 Quick setup：连接、活动状态和开始按钮在同一页；可跳过连接，通知与
   登录启动为可选设置。真实岛交互演示通过 Explore the island 自愿进入，演示不产生
   Agent 连接回执，也不作为真实接入验证。
 - Settings 中已添加的 Preview Agent 与其他 Agent 同页展示并保留 Preview badge；
-  其他 Agent 收在 Add an Agent，诊断位于 Connection help。汇总统计配置状态，
+  已发现但未连接的工具直接展示，其他 Agent 收在 Add an Agent，诊断位于 Connection help。汇总统计配置状态，
   不把 Preview 配置成功计作稳定支持或真实厂商验收。
 - 明确 Connect/Repair 负责该连接所需的准备及可自动执行的厂商启用。Hermes 在一次
   操作内准备受管文件再调用官方 enable，已准备的插件直接提供同一个“连接并启用”入口。
   原生授权仍由用户作出：Codex 连接/修复后需要授权时直接进入精确命令审阅，已有授权
   不重复弹窗；不支持的版本保留 Codex CLI `/hooks` 手动路径。只读检查不授予信任。
 - OpenClaw 缺少 conversation-access grant 时仍需明确同意；原生插件策略不被放宽。
-  连接、更新或移除后仍由用户执行 `openclaw gateway restart --safe`，详情仅展示命令，
-  没有新增重启 runner，也不自动重启其他 Agent。
+  已配置的默认本地连接提供明确的“安全重启并连接”动作，使用经审阅 CLI 的
+  `gateway call gateway.restart.request`，以固定 reason 调用与 `gateway restart --safe`
+  相同的原生安全协调器并读取结构化回执，等现有工作排空后再加载；不自动调用或强制停止。
+  请求受理不代表恢复成功，必须等待新作用域内当前插件的活动回执；未知结果不自动重试。
+  未审阅版本或自定义部署保留手动帮助，详情见 [OpenClaw 契约](openclaw-hooks-notes.md)。
+- 安全重启请求现保存安装绑定的小型恢复收据：请求 UUID、时间、accepted/unknown，
+  以及默认 profile 身份、完整配置和七个受管文件的 SHA-256。调用子进程前记录 unknown，
+  仅明确原生受理结果可升级 accepted；返回后再次核对相同安装。重开 App 时在后台以
+  双轮稳定快照和现有 current 检查匹配；accepted 仅显示等待活动，unknown 保持结果未确认。
+  更新/断开/配置不匹配清除收据，当前插件活动只清本次等待，不清安装收据；不自动重启。
+  `OpenClawRestartReceipts.restoreDefaultProfile()` 必须在非 MainActor 工作队列运行；
+  `invalidate()` 只清小型 UserDefaults 记录。不存配置正文、路径、凭据、任务或命令内容。
+  全配置比较采用保守边界：无关设置变化也使收据失效。没有旧版持久收据的历史请求不被推断恢复。
 - 活动验证沿用真实本机回执，不发测试提示词、创建厂商会话或伪造“已收到活动”。本轮
   流程简化不改下述历史验收结论，不代表完整 vendor live 测试或提高 Preview 发布等级。
 
+### OpenClaw 当前插件活动回执（2026-10-05，App 已安装；真实插件加载待验收）
+
+- `localHookEventSources` 仍表示普通认证活动；新增独立的
+  `hasReceivedCurrentOpenClawPluginActivity`，诊断仅在安装仍为 current 且新回执有效时
+  确认 OpenClaw 连接。旧插件活动继续显示任务，但不消除更新／重启等待提示。
+- 构建标签在七文件模板生成时固定；模块常量及每次原生回调资格共同校验。
+  旧保留模块、混用模块、reset-only 和 schema-1 不得借新 token 获得当前构建资格。
+- 每个认证接收在首次 body await 前绑定实际 serve incarnation 与独立 activation
+  generation；队列合并同时替换许可。同步撤销及最终投影阻止旧请求／状态回调恢复证据。
+  配置操作前、已接受的非 current 安装检查、每次 serve/token 替换、退出均撤销相应作用域。
+- 设置、欢迎页、重启请求开始／结束／恢复均显式传递此新事实；不能用 Gateway 可达、
+  restart accepted 或旧 raw event 代替。只显示“已收到当前插件活动”等历史措辞，
+  不声明持续在线、重启完成、所有旧模块卸载或抵抗同 UID 的代码证明。
+- 一个内存回执；不写入任务／历史／日志／偏好，不增心跳、定时轮询或逐事件包文件读取。
+  原有重启请求收据仍只恢复等待。证据保存在 T7 QA `vibe-openclaw-loaded-build-20261005`。
+- 2,044 项测试、五组稳定性检查、20 轮本机 HTTP 回执测试及独立审阅通过；409 项构建
+  输入在最终全量测试至通用包之间完全匹配，签名和隔离启动通过。普通 App 已正常安装重开。
+  尚未更新／重载真实 OpenClaw 插件；没有产生新的真人审批收据。慢 body 和同 epoch
+  强制自动重试竞态未做专门真实 HTTP 验收，不把源码／机制覆盖写成实测。
+
 ## Hermes 与 OpenClaw 观察型预览连接器（v7.2.0）
+
+### 可选 OpenClaw 原生审批（2026-09-29，开发验收）
+
+- `TaskStore.openClawApprovals: OpenClawApprovalCoordinator` 与
+  `openClawNativeApprovalsEnabled` 独立于观察连接。设置另行明确同意，默认关闭；
+  关闭、断开、睡眠及退出撤销 send permit 并等待现有本机通道停止。已交付的决定不能撤回。
+- `setOpenClawNativeApprovalsEnabled(_:)`、`refreshOpenClawNativeApprovals()`、
+  `respondToOpenClawApproval(entryID:revision:choice:)` 只操作该内存容器，不制造任务或改写
+  对话历史；一次响应同时绑定 bridge instance、原生完整 ID、完整请求 revision 和选项。
+  `openOpenClawApproval(sessionKey:) -> Bool` 优先打开真实 session key 对应的受信 Control UI
+  路径，没有 key 时打开默认本机 Control UI 首页，再回退原生 App；不生成虚构会话。
+- 现有受管插件增加 `approvals.mjs`、`approvals-protocol.mjs`，共七个源文件；不增加
+  Launcher。默认只创建私有 Unix socket，不启动审批 helper。App 明确启用并完成
+  同用户 peer/进程/受管源码校验后，Gateway 内公开 SDK helper 才连接审批流。
+  协议 v1 为四字节 BE 长度 + JSON，最大 256 KiB/64 条完整快照；凭据不传给 App。
+- 仅审阅过的 OpenClaw `2026.6.6` / `8c802aa` 默认本机 Gateway 支持 execution/plugin
+  审批，选项为 `allow-once` / `deny`。转发审批、远端 node 或未知原生 schema 回原生处理。
+  原生 ready 和同实例完整快照同时成立才可提交；不完整状态与超时不推断成功。
+- 公开 `registerGatewayMethod` 扩展在单一同步 handler 内以完整 ID 读取原生 manager
+  快照、核对 revision/choice/expiry 后解析同一 ID，无前缀匹配；提交一次性 armed token
+  与 helper 连接身份匹配。保留原生 waiter/tombstone/定向 resolved 广播，不声称支持私有
+  forwarder 或 iOS 回调等价行为。
+- 只有相关 `confirmed` receipt 表示决定已被原生接收。消失/已由别处处理为中性状态，
+  结果未知保留回原生入口、不自动重发。确认回执实际可见 1.2 秒后清理，四来源共用
+  待办、数量及收起策略。详情可选择并滚动，决定按钮固定在可见区。
+- 新增访问与原观察器的 conversation-access grant 分开；现有 grant 不自动开启审批。
+  隔离协议/状态/布局测试与真实用户决定验收分别记录，Preview 等级及发布门禁不变。
+
+### 可选 Hermes 桌面原生审批（2026-09-29）
+
+- 原有观察连接不自动启用审批。设置中另行明确确认，默认关闭；仅启用偏好持久化。
+  审批内容、原生令牌、请求 ID 与变更摘要只在内存，不进入历史、日志或通知。
+- 仅支持已核对安装及默认本机 backend。进程、启动身份、活跃 lease 与 runtime/durable
+  ID 匹配后，仅向原生 waiting 会话读取 pending，不激活/恢复会话、不宣告审批客户端或创建任务。
+- 官方隔离 `-I -c` bootstrap 与已审阅 `-m` 启动分别校验；只有经验证仍存活的 backend
+  没有当前 lease 时才显示等待活动，不能将死进程/无效身份当作空闲。默认空 profile 仅在
+  精确默认 home 且非隔离 profile 的元数据下接受。
+- 岛上显示完整可滚动命令与说明；只提供原生明确支持的 once/deny，不默认选择，不绑定
+  确认快捷键；与 Hook/Codex 共用待办顺序和总数。发送携带所见 revision，发送前重读精确
+  请求及身份，变更则要求重新审阅，不替换为另一个队列请求。
+- 精确 `request_id` 且 `all:false`，`resolved == 1` 才显示确认回执，`0` 或已消失只表示已结束。
+  仅相关确认结果保留本次 once/deny 选择，分别显示「已允许本次执行」或「已拒绝执行」；
+  刷新或重复点击不改变已确认的选择。回执可见 1.2 秒后移出；未知回执保留原生窗口入口，
+  不自动重发或表示执行成功。
+- `session.active_list` 返回后再次核对身份和操作许可，再解释空队列或请求已结束；检查
+  期间 lease 替换或许可撤销不能被当作成功。已发送请求的关联确认回执仍允许原 lease
+  因执行完成而结束，不因此把有效确认降为未知。
+- 启动、唤醒、Hook 活动、打开面板及明确检查触发有界校准，无周期轮询。关闭、断开、
+  睡眠或退出会撤销后续操作、取消传输并隔离旧结果；不能撤回已交付决定。
+- Hermes 裸 URL 不绑定 profile owner，回退只激活 Hermes App，不宣称精确会话落点。
+  当前真实 once/deny、跨客户端竞态及重连验收独立于隔离单测，Preview 等级不提高。
 
 ### Hermes 原生插件与单 App 接入（v7.2.4）
 
@@ -146,12 +622,68 @@
   岛在执行中重启时，可在启动、唤醒或手动连接重试时做一次有界实时读取。
 - `HermesDesktopRuntimeProbe` 在 v7.2.4 验证完整受管原生插件及官方 enabled/disabled（此前为六项 shell 同意），再校验默认 profile
   的进程登记、桌面会话租约、当前用户和进程启动身份。只访问数字 `127.0.0.1`，通过
-  Hermes 原生临时令牌调用只读 `session.active_list`，无定时轮询、对话创建或恢复。
+  Hermes 原生临时令牌调用只读 `session.active_list`，不创建或恢复对话。
 - TaskStore 只为缺失的 `working`/`starting` 会话恢复 Running；Idle、Waiting 与历史
   SQLite 均不用于恢复。窄解码器丢弃标题和 preview，显示固定 Hermes 名称；不新增通知。
   新 Hook 始终优先，读取期间到达 Hook 或发生断开、睡眠、关闭会使旧读取失效。
-  已恢复任务不会被其他会话的 Hook 快照删除；真实完成 Hook 接管其最终状态。
-  关闭时取消并等待探测退出，测试与快照实例不启动探测；每个来源仍受 128 会话上限约束。
+  真实 Hook 接管该会话后将其移出恢复候选，真实完成 Hook 决定其最终状态。
+  关闭时取消并等待探测退出，测试与快照实例默认不启动探测；每个来源仍受 128 会话上限约束。
+- 2026-10-05 起，仅在该恢复周期仍有候选时，每 15 秒串行核对原先恢复的身份；
+  后续快照不能加入新会话，保留原始创建时间，不重复发送开始通知。确认 Idle、Waiting
+  或缺失后中性移除，不制造成功、失败或审批。没有候选时不设置刷新定时器。
+- 不可用的读取立即撤回可见恢复行，只保留有界内存候选，按 5、15、30 秒最多重试三次。
+  读取中被新 Hook 取代与不可用分开处理；自上次有效快照累计三次冲突后中性结束
+  该周期，避免其他活跃会话的 Hook 使旧 Running 永久保留。有效快照重置冲突预算。
+  睡眠清空并取消，唤醒通过原有入口开始新周期；代际与取消检查阻止旧结果发布或重新设时。
+
+### Hermes Hook 运行行的中性收尾（2026-10-05，App 已安装；新 observer 真实验收待补）
+
+- 新 observer 的可选 Desktop origin 仅含自身 PID、进程启动时间和固定 surface，
+  与有效 vendor turnID 一起作为内存范围元数据。旧 observer 和缺元数据的事件
+  保持原有处理，不因 App 更新失去既有恢复／审批能力，也不加入新轮询。
+- 新能力只面向已接受的根 Running Hook；本机重新核对当前用户、审阅过的默认
+  Desktop 后端、进程、租约与 runtime，并对 native 读取前后身份求交集。
+  sessionId 单独匹配不授予收尾资格，CLI／非默认 profile 不加入。
+- 同一 Hook 代际先见证 native working/starting，再相隔至少 15 秒独立收到两次
+  同身份 idle，期间没有新任务事件、审批或失效，才静默滤掉旧 Running 活动行。
+  不生成 Completed／Failed、通知、历史记录或时间戳更新；absence／nil／初始
+  idle 不构成结果。原始 connector 行保留，新接受活动立即解除该行的展示过滤。
+- Connector 返回同次 actor 处理的全量有界任务及逐行已接受 revision／代际／origin；
+  TaskStore 丢弃旧 publication，不能组合新任务数组与旧 metadata。在 await 前的
+  逐任务原始事件序号用于否决在途读取；最终被拒的旧事件不能解除当前过滤或重置预算。
+  过滤条件核对、写入与发布均在同一 MainActor 同步段内完成。
+- 新公开只读 receipt 类型为 `LocalAgentConnectorRow`（`task: AgentTask`、
+  `acceptedRevision: UInt64`、`acceptedContext: UInt64?`、`generationID: String?`、`action: LocalAgentEvent.Action`、
+  `runtimeOrigin: LocalAgentRuntimeOrigin?`）与 `LocalAgentConnectorReceipt`
+  （`publicationRevision: UInt64`、`acceptedMutation: Bool`、`rows: [LocalAgentConnectorRow]`、
+  `tasks: [AgentTask]`）。`LocalAgentConnector.applyWithReceipt(_: LocalAgentEvent?, now: Date = .now, context: UInt64? = nil)`
+  原子返回 receipt；原 `apply` 保留并返回其 tasks。publication 在每次调用时推进，
+  实际接受变更的 row revision 使用 connector 单调计数，不因 TTL 删除后重入而复用。
+  全部 owner rows 的元数据来自同一 actor 快照，仍至多 128 行；TaskStore 桥不新增公开 API。
+  context 仅由本机 TaskStore 指定，原 `apply` 与其他来源默认为 nil；不读取载荷中的
+  同名字段，不持久化。只在实际接受行变更时更新 acceptedContext；拒绝／no-op 不能
+  给旧行补上当前 pipeline 资格，不能把 raw ingress 代际当作 accepted 代际。
+- 与恢复共用单一串行 sampler，读取启动间隔至少 15 秒，无范围时零轮询。
+  最多 16 个 Hook 候选；通常 30 秒复核，首次 idle 后至少 15 秒再确认。
+  每任务／轮次在连续两小时内最多 244 次尝试，4,096 项预算账本只存内存，
+  睡眠、同轮重复事件、重连不重置。预算耗尽只停止观察，不推断状态。
+- 睡眠／断开／授权与运行身份变更使旧观察失效；关闭取消并等待现有 sampler。
+  原生接口没有 turnID 或 queued-work 字段，未送达 Hook 的新工作及采样前已结束的
+  快速失败仍不可准确辨认。本增量不改变原生准确结果与返回会话的已知支持边界。
+- 最新文件判定与兼容读取分开：`isInstalled`／当前 UI 更新判定继续要求最新完整文件；
+  内部 `HermesPluginInstaller.readCompatibleEnabledFingerprint(configURL: URL? = nil) -> ReadCompatibleObserverFingerprint?`
+  仅允许最新或冻结的已审 V1 三文件
+  整套精确匹配，维持目录、权限、标记、启用和撤销检查。V1 不取得新 origin 校验资格。
+  不以删除字段、局部 marker、混搭文件或宽泛语法匹配代替完整已审版本。
+  fingerprint 只包含安全读取所得的各文件 SHA-256、权限和 stat 身份／版本信息，
+  不跨 await 保留配置正文；既有 Snapshot 写事务比较语义不变。
+- 设计与最终实现证据分别位于 T7 QA
+  `vibe-reminders-20261005/next-hermes-reconciliation-design.md` 和
+  `vibe-hermes-running-20261005/verification.md`。完整回归 1,970 项通过，最后阶段预算
+  修复后另有 53 项重叠定向复验；405 项构建输入前后一致，双架构普通 App 已安装。
+  原生设置确认 Codex 问答就绪、Hermes 审批开关保持开启；Hermes 尚需 observer 更新，
+  当时无运行中的 Desktop 可执行程序，审批连接不可用，不作为 V1 实时连接通过证据。
+  未改厂商配置或重启 Hermes，新 origin 的真实重复轮次／漏收尾验收仍待补。
 
 ### 历史 Hermes shell-Hook 桌面本机验收（2026-09-26）
 
@@ -262,16 +794,16 @@
   `hermes hooks list` 只查看；禁止写 allowlist 或 `hooks_auto_accept`。
   移除配置后须重启 Hermes 才能卸载内存中的 callbacks。
 - OpenClaw 的文件、权限与原生 run 语义以本节 v7.2.3 契约为准。
-  用户运行 `openclaw gateway restart --safe` 激活变更，Dev Island 不自动重启 Gateway；
+  用户可从设置明确请求安全重启或运行 `openclaw gateway restart --safe` 激活变更，Dev Island 不自动重启 Gateway；
   不提供终端 fallback、精确会话深链接或岛内审批操作。
 - Settings/Welcome 为两者展示各自激活指引，不得弹 Codex 授权流程。Hermes 的同意状态
   不独立验证；精确配置存在且本进程收到经过认证与解码的 Hermes Hook 后才显示
   **Connected**（已收到活动），否则为 **Configured**（等待首次活动）。桌面恢复、历史与
   其他来源事件均不构成 Hermes 连接证据；收到 smart 忽略事件仍证明传输到达，但不产生
   人工注意力。Settings、Welcome 与 Support 共用此来源证据，已到达时不再重复首次同意
-  指引；CLI 无本进程到达证据，仍保持 Configured。OpenClaw 配置存在但尚无到达事件时为
-  **Configured**。到达仅证明通道有活动，不证明 Hermes 六项全部获准或 Gateway 加载的
-  handler 版本。新增
+  指引；CLI 无本进程到达证据，仍保持 Configured。OpenClaw 的连接确认自 2026-10-05
+  起要求上文独立的当前插件活动回执；通用到达仍只证明通道活动，不能替代构建证据。
+  到达也不证明 Hermes 六项全部获准。新增
   `TaskStore.resetLocalHookActivationEvidence(for: String? = nil)`；成功 install/update/uninstall
   后清除变更前缓存的到达证据，Disconnect All 清除全部。监听器重试/新周期也清除旧
   到达证据；迟到的状态回调只清除其边界之前的事件，`.listening` 不得清除新事件。
@@ -571,9 +1103,12 @@ v6.92 的只读监控以 1 秒 / 3 秒定时轮询驱动，违反“稳态不设
   路由要求先由用户点击岛进入键盘交互，再允许 `⌘↩`、`⌘D`、`⌘O` 到达 SwiftUI 控件；
   自动展开本身不构成用户同意，也不得执行任何决策。
 - progressive AskUserQuestion 使用独立的 `QuestionAnswerDraft` 规则：单选替换旧值，多选逐项
-  toggle，Back 保留全部草稿；Next 仅在当前题已选择时前进，最后一题只有在每一题均有
-  非空答案时才能 Submit。输出必须按问题顺序和可见选项顺序 canonicalize，不能按 Set 的
-  非确定顺序发给 Claude Code。
+  toggle，每题可改用互斥的自由文本答案，Back 保留全部草稿；Next 仅在当前题答案有效时
+  前进，最后一题只有在每一题均有有效答案时才能 Submit。选项输出必须按问题顺序和可见
+  选项顺序 canonicalize，不能按 Set 的非确定顺序发给 Claude Code；自由文本保留原文。
+- 用户点击 AskUserQuestion 的“自行回复”时，才生成一次性输入框聚焦请求；输入框挂载后仅在
+  当前窗口可见、为 key 且仍可编辑时消费，并沿现有滚动容器露出整个输入框。请求不进入草稿
+  缓存，切题、收起、模式切换或失效时取消；普通挂载、草稿恢复与 Agent 更新均不得触发。
 - Reduce Motion 下，决策面只使用短 opacity 过渡，按钮不 scale，问题前进/返回不得使用
   空间移动；任务自动定位与 Settings 回顶必须直接跳转而非动画滚动。Increase Contrast 下，
   决策卡、等待强调线、正文、选项、代码块、边界和主次按钮必须使用明确增强分支。
@@ -670,8 +1205,8 @@ public final class TaskStore {
     public func task(with identity: TaskIdentity) -> AgentTask?
 
     /// 跳回任务所在的会话(v1.4.0 新增,J2 交付；v2.5.0 / v5.9.0 加强)。
-    /// 受管本地 Hook 优先激活实际发出事件的终端；若事件来自 tmux，先选择
-    /// 原始 window + pane，再激活宿主。无可信上下文时仍做来源 app 级激活；
+    /// 受管本地 Hook 优先激活实际发出事件的终端；同步兼容入口立即激活，
+    /// 不排后台 tmux 工作。无可信上下文时仍做来源 app 级激活；
     /// 解析不出或激活失败时回退到 openTaskInBrowser 的行为
     /// (本地任务 → Finder 打开项目目录,Manus → 浏览器)。
     public func jumpToTask(id: String)
@@ -687,6 +1222,12 @@ public final class TaskStore {
     @discardableResult
     public func jumpToTask(_ task: AgentTask) -> Bool
 
+    /// 返回本地实际交接结果；不把 Launch Services 接受等同于目标会话已到达。
+    public func navigateToTask(_ task: AgentTask) -> TaskNavigationResult
+
+    /// 产品界面等待 tmux 查询/选择及宿主激活结果；取消静默返回且不执行备用跳转。
+    public func navigateToTaskAwaitingHandoff(_ task: AgentTask) async -> TaskNavigationResult
+
     /// 通过 Manus API 停止任务。
     public func stopTask(id: String) async throws
 
@@ -695,7 +1236,7 @@ public final class TaskStore {
     @discardableResult
     public func respond(to requestID: UUID, decision: AgentActionDecision) -> Bool
 
-    /// 回答 Claude Code AskUserQuestion；答案必须完整匹配请求中的问题和选项。
+    /// 回答 Claude Code AskUserQuestion；每题答案为合法选项或有界非空自由文本，完整匹配请求。
     @discardableResult
     public func respond(to requestID: UUID, answers: [AgentQuestionAnswer]) -> Bool
 
@@ -788,8 +1329,15 @@ public struct AgentQuestionOption: Identifiable, Hashable, Sendable {
 }
 
 public struct AgentQuestionAnswer: Hashable, Sendable {
+    public static let maximumFreeTextCharacters: Int     // 4,096
+    public static let maximumFreeTextBytes: Int          // 16,384
     public let question: String
     public let selectedLabels: [String]
+    public let freeText: String?
+    public init(question: String, selectedLabels: [String])
+    public init(question: String, freeText: String)
+    public func canonicalized(for question: AgentQuestion) -> AgentQuestionAnswer?
+    public var wireValue: String { get }
 }
 
 public struct AgentQuestionSubmission: Hashable, Sendable {
@@ -1162,7 +1710,7 @@ public enum ManusError: Error, Sendable {
   必须立即 `.terminateNow`，不得调度 cleanup/timeout/reply，也不得因退出路径构造
   `TaskStore.shared`。
 
-### 本地用量快照（v2.6.0 新增）
+### 本地用量快照与共享额度提醒（v2.6.0 新增，v7.2.8 更新）
 
 ```swift
 public struct AgentUsageWindow: Equatable, Hashable, Sendable, Identifiable {
@@ -1185,22 +1733,86 @@ public struct CodexLocalUsageReader: Sendable {
     public init(codexDirectory: URL, maximumTailBytes: Int, maximumCandidateFiles: Int)
     public func latestSnapshot() throws -> AgentUsageSnapshot?
 }
+
+// IslandCore：沿用已有 Codex 文件活动来源，回调不携带正文、路径或会话身份。
+@MainActor public final class TaskStore {
+    public var onCodexUsageActivity: (() -> Void)?
+}
+
+// IslandAppLib：全 App 共享同一观察与刷新拥有者。
+public enum AgentUsageLoadStatus { case idle, loading, available, unavailable, failed }
+@MainActor public final class AgentUsageController {
+    public static let shared: AgentUsageController
+    public var isEnabled: Bool { get }
+    public var status: AgentUsageLoadStatus { get }
+    public var snapshot: AgentUsageSnapshot? { get }
+    public var referenceDate: Date { get }
+    public func start()
+    public func stop()
+    public func refresh()
+    public func refreshPresentationClock() // 只更新显示，不读盘或发通知
+}
 ```
 
 行为约定：
 
-- Settings 必须默认关闭，只有用户显式打开 **Local Usage Insights** 后才能读取。
-- 读取只发生在用户打开或刷新该设置时，不建立后台轮询，也不访问网络或 Keychain。
+- **Local Usage Insights** 默认关闭；岛与 Settings 只能消费同一共享 controller 的本地快照，
+  不能每个视图各自建立读盘、提醒或订阅拥有者。`start()`/`stop()` 对应用生命周期负责，
+  `refresh()` 是明确手动刷新入口；关闭功能必须取消相关工作、丢弃迟到结果并清空摘要。
+- `TaskStore.onCodexUsageActivity` 是已有 Codex 日志变更的无内容提示，由 App 的共享
+  用量 controller 消费；不新增目录 watcher、厂商 RPC 或消息。活动触发的读盘启动间隔
+  至少 60 秒，允许合并已有变化，禁止永久 idle 用量轮询。显式手动刷新可独立执行。
+  没有新的活动或用户操作时，不得为了“额度可能重置”定期读取文件。
+- `referenceDate` 仅用于显示新鲜度与过期提示；显示时钟不得读取文件、修改供应商百分比、
+  触发重置通知或制造新快照。sleep/stop/禁用必须取消相关待处理工作，wake 重新建基线。
 - Reader 每次最多遍历 8,192 个目录项，过程中只保留按 mtime/path 稳定排序的最近 24 个
   rollout 候选，不得先积累完整文件清单。每个候选必须通过 no-follow descriptor 的普通文件、
   当前用户 owner 与 group/other 不可写校验；使用首次 `fstat` 固定 offset/length 后以 `pread`
   精确读取至多 512 KiB，文件并发增长不得越过该边界。只寻找厂商写入的
   `event_msg/token_count/rate_limits`；解码模型没有任何 prompt/response/path/ID 字段，非用量
   内容不建模、不记录、不返回。遍历超限、文件替换/缩短或读取异常均只让该可选摘要失败关闭。
+- `observedAt` 必须来自真实供应商事件时间，绝不能以文件 mtime 替代；mtime 只排序候选。
+  未来、缺失或距今超过 15 分钟的事件不得触发提醒，缺少/过期的 resetAt 不得当作可用窗口。
+  unavailable/stale 必须明确显示，不得由任务数、token 数或定时器推算/归零额度。
 - 公开模型只允许数值窗口与时间戳，禁止路径、account/session ID、prompt、response、
-  credits balance 或凭据穿过该边界。
-- 不存在或异常值必须显示 unavailable/stale，不得由任务数或 token 数推算“剩余额度”。
-- 该摘要不参与灵动岛注意力排序；当前只支持已在真实本机数据中验证的 Codex 来源。
+  credits balance 或凭据穿过该边界。当前没有 account identity，不得宣称多账号隔离或
+  某个具体账号已恢复；只描述当前本地供应商观测。
+- 用量通知是**独立且默认关闭**的选项，依赖用量洞察开启；阈值只允许 50/80/90%，
+  默认 80%，非法偏好归一到默认值。通知沿用 macOS 授权/专注模式，不增加自动授权流程。
+- 内存纯策略以窗口 kind/duration/resetAt 为周期身份，快照时间须严格递增；重复/乱序、
+  未知、过期读数无事件。同周期阈值提醒最多一次，之后可在真实 100% 时升级一次耗尽提醒；
+  99.6% 不因显示四舍五入被判定耗尽，同周期百分比下降不清除已提醒 level。
+- enable/re-enable/wake/restart/threshold-change 均静默建立新鲜 baseline，不补发旧提醒。
+  新周期提醒要求同 kind/duration 的旧周期已达到阈值，并由旧 reset 已过、新供应商事件、
+  新 reset 更晚且使用率下降至低于 100% 的证据说明
+  “检测到新的额度周期”；不能靠时间到点宣称供应商已恢复，更不能把百分比自动设为零。
+- 通知只含固定 provider/window 文案、数字用量/阈值及 Usage Settings 路由，不含 task、title、
+  path、会话、问题、回答或凭据；点击仅打开用量设置。只有偏好与阈值持久化，观测和去重
+  均仅在内存；已投递通知由 macOS 存储，disable/reconfigure/sleep/stop 时请求清理，
+  startup 清理上次运行遗留的额度通知。不新增 SQLite、日志或诊断记录。
+- 用量摘要仍不参与任务注意力排序。当前仅覆盖 Codex；策略测试、读盘/调度验证、普通 App
+  展示与系统通知送达分别记录，不互相替代真实用户决定或完整发布验收。
+
+#### 用量设置的一次性测试通知（v7.2.8 新增）
+
+- 只有用户在 Usage Settings 明确点击才可发送一次测试通知，绝不自动发送；内容明确
+  标为测试，不能制造真实额度事件，也不能修改 Local Usage Insights 或 Usage Alerts 偏好。
+  该能力只增加 AppLib 内部行为，不新增 Core API 或公开授权 API。
+- 系统授权为 `.notDetermined` 或 `.denied` 时，先显示需要权限或打开系统设置的状态，
+  不能由测试发送动作隐式请求权限；只有独立的明确授权按钮可调用授权请求。
+  AppLib 内部 `TaskNotifier.requestUsageTestAuthorization` 承担该显式授权入口。
+- `UNUserNotificationCenter.add` 成功后只显示“已交给 macOS”（handed to macOS），
+  不能声称 delivered/seen；只有实际通知点击回调才能进入 opened 状态，并打开用量设置。
+  测试不能作为真实额度通知、用户已看到通知或完整发布验收的证据。
+- 测试使用独立 `usage-test-` 前缀与布尔测试标记，只保留一个当前 UUID，最多一个测试
+  通知；身份与状态只存内存。sleep/stop/Local Usage Insights OFF 清理测试通知与状态。
+  旧 add 完成回调只能清理自身精确 ID，不能误删新测试；前台展示必须再次检查当前 UUID
+  与生命周期，已失效测试不能重新展示或恢复状态。
+- 测试声音必须经过现有全局声音偏好与声音门控。内容只含固定测试文案与路由/测试标记，
+  不含真实 provider 数据、额度百分比、task/session 详情、prompt、answer、path、account
+  或 credential；不新增数据库、日志、诊断或网络目的地。macOS 管理通知展示和保留。
+- 本节定义实现边界，不声称测试、安装、系统通知送达或真实点击验收已经完成；这些结论
+  必须引用独立的本轮验证记录。
 
 ---
 
@@ -1596,8 +2208,19 @@ public enum CursorHooksInstaller {  // 写 ~/.cursor/hooks.json(扁平 entry + �
 - 所有岛内同步动作共用全局 32 项、单一 `(source,sessionId)` 4 项队列上限；容量溢出
   立即返回 `{}`，不得保留 continuation。队列内展示文字同时按字符与 UTF-8 字节限长
 - Claude Code `PreToolUse` 只用 `AskUserQuestion|ExitPlanMode` matcher 触发，不会拦截
-  其他工具调用；岛内完成 1–4 个单选/多选后返回官方 `permissionDecision: allow` 与
-  `updatedInput.questions/answers`。`ExitPlanMode` 保留并展示注入的完整 Markdown，批准时
+  其他工具调用；岛内完成 1–4 个单选/多选或逐题自由回答后返回官方 `permissionDecision: allow` 与
+  `updatedInput.questions/answers`。`AgentQuestionAnswer` 保留 `selectedLabels` 初始化器，新增
+  互斥的 `freeText` 初始化器；`canonicalized(for:)` 由 TaskStore 和 Hook 输出共用，逐题核对
+  原题，未知/重复选项仍拒绝，多选按原选项顺序以 `", "` 连接。自由文本只检查非空及产品
+  上限（4,096 个 Character / 16,384 UTF-8 bytes），拒绝超限而不静默截断；换行、逗号、
+  前后空白均原样保留，纯空白拒绝。不将文本伪装成选项，不以字面值 Other 代替用户文本，也不设置
+  用于整张问题卡通用回复的 `response` 字段。超时和已解决请求仍不能再次提交。
+  协议依据为官方 [Hooks](https://code.claude.com/docs/en/hooks#allow-with-updatedinput) 与
+  [SDK 自由文本说明](https://code.claude.com/docs/en/agent-sdk/user-input#support-free-text-input)：
+  后者明确每题自定义文本写入 `answers[question]`，并在单选/多选示例中均提供自定义回答。
+  2026-10-06 获取的文档 SHA-256 分别为 `883bebba1486461a6dc62c66647320783d56ddc638a7422509d0123708b43ce4`
+  和 `bdff732e3af50c0c28252d84dd0a82c2496092ff55032a4271a5ecf9e4740341`；此为实现依据，不等于真实厂商发送验收。
+  `ExitPlanMode` 保留并展示注入的完整 Markdown，批准时
   原样返回完整 `updatedInput`，拒绝时返回 `deny`。非法、重复、不完整、超长或不一致
   内容失败关闭；“Continue in Claude”和超时立即返回 `{}`
 
@@ -3537,3 +4160,85 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-09-25 | v7.2.3 | **OpenClaw 原生观察与显式访问确认**：仅原生 user trigger 创建 run，匹配 run 的终态结束任务，模糊状态仅移除观察；普通 key heartbeat 排除，schema 1 只计到达。五文件受管包与 named plugin 配置共同事务；主机 prompt/history 访问需独立确认，默认不扩权，取消不写配置。每个 start 预留终态队列位，run/reset 与乱序保护有界。隔离测试不代替待批准的 schema-2 真机验收 | `[S][contract] fix: observe native OpenClaw runs with explicit access review` |
 
 | 2026-09-26 | v7.2.4 | **Hermes 原生插件**：单 App 准备组件、明确官方 CLI 启用、旧 shell 迁移防双发、区分启用与事件到达、撤销后停止旧发送。默认 profile，保留原生桌面验收与上游缺失终态限制 | `[S][contract] feat: activate bundled Hermes plugin` |
+
+| 2026-10-25 | v7.2.7 | **共享本地用量与独立额度提醒**：新增 TaskStore 无内容 Codex 活动回调与公开共享用量 controller；默认关闭的展示/提醒、50/80/90 阈值、真实事件时间、活动合并至少 60 秒读盘间隔、15 分钟新鲜度、静默基线和内存周期去重；新周期只由新供应商数据确认，通知只到用量设置，不扩大账号或恢复声明 | `[S][contract] feat: shared local usage and quota alerts` |
+| 2026-10-25 | v7.2.8 | **一次性用量测试通知**：仅用户明确触发、独立权限动作、只声明交给 macOS、实际点击才标记打开；单 UUID 与独立测试标记限制通知数量，生命周期清理和旧回调精确移除避免恢复失效测试；无真实额度数据或偏好变更，无新增 Core/公开授权 API，验收证据另行记录 | `[S][contract] feat: explicit usage notification test` |
+
+
+## 2026-10-06 Native request actions
+
+- The exact reviewed Codex Desktop 26.930.61225 / 13232 connection supports
+  explicit blocking replies and ordinary command/file approval decisions.
+- Request models retain typed identity, owner/epoch and complete bounded review
+  details in memory. Complex permissions/network/connector forms stay native.
+- The existing coordinator refreshes and compares the full request before one
+  user-selected Allow once/Deny or blocking answer. No automatic retry or
+  session policy expansion is introduced. Optimistic replies remain unconfirmed;
+  disappearance is withdrawal, never an approval-success receipt.
+- OpenClaw adapts the existing question editor/coordinator to the official
+  question RPCs. Only an exact native resolution ID plus complete answer receipt
+  confirms submission. Its independent host binding cannot confirm Codex requests.
+- Hermes uses its official Desktop frontend plugin and explicit local/default
+  owner route after a bounded ID-lineage read. Accepted navigation remains a
+  requested handoff; it never proves that the destination was displayed.
+- Evidence and remaining acceptance limits: `docs/codex-desktop-ipc-notes.md`
+  and `build/native-completion/`.
+
+### Hermes 插件外置存储（2026-10-05，App 已安装，真机迁移待验证）
+
+- 设置行的“插件文件位置”单独呈现 local/external/unavailable/recoveryRequired，
+  异步检查结果仅在对应 refresh ID 仍有效时提交。普通活动不能清除外置位置的重开说明。
+- “移动插件文件…”打开仅选目录的系统面板；无默认用户目录、自动创建目录或硬编码磁盘名。
+  “恢复文件操作…”也在 local 状态提供，因为迁移早期的外置日志不能从原配置反推。
+- 取消面板、行消失或准备失败均不得开始文件写入。准备成功后，TaskStore 暂停 Hermes
+  审批与活动恢复，再提交单次 plan。文件操作离开主线程；开始提交后完成或失败均释放
+  原 lease。优雅退出在既有 2 秒 AppKit 窗口内等待活动 lease；超时或强退仍依赖磁盘日志恢复。
+  父层 mutation owner 跨设置分组和页面切换保留互斥。
+- 迁移保持配置字节、启用/禁用状态和审批开关；不调用普通 Connect/Repair 的厂商启用。
+  原连接更新、卸载及 Disconnect All 通过同一位置解析器操作。卸载清理中断的恢复仅
+  完成卸载，返回独立 removed 结果并显示移除完成文案，不重新安装归档中的旧插件。
+  若原配置仍匹配卸载 intent 的指纹，可完成该次预定局部移除；已匹配预期结果则保留，
+  其他变化拒绝。intent 仅记录指纹/摘要和权限，不记录配置正文。
+- 磁盘不可用、忽略所有权或绑定改变时显示具体修复指引；不改磁盘所有权或回写内置磁盘。
+  外置文件状态不宣称插件已热加载、进程已重启或已收到新位置的活动。
+- 旧运行时投影静默撤回，不伪造完成/失败或历史。审批请求保存原始配置/源/位置指纹，
+  新的有效安装也不能重新授权旧点击；已尝试请求的 tombstone 不因指纹更新失效。
+
+### OpenClaw 外置插件与运行代次（2026-10-05，App 已安装，真机迁移待验证）
+
+- Settings 移动/恢复在同一连接 mutation owner 下互斥，prepare 只读，commit 由
+  TaskStore lease 隔离审批与活动。面板绑定其行真实 NSView.window，不借用任意 keyWindow。
+  行消失前未开始的操作取消；已开始的提交仍等待并释放匹配 lease，退出遵守既有硬超时。
+- 外置代码为 hooks/dev-island 下七个真实文件，内部仅余原 runtime/socket 壳。
+  迁移会安装当前插件版本；原启用、allow/deny 和 conversation grant 不变；不调用重启。
+  staging 可清理回 local；sourceRetirementStarted 后恢复单调完成已授权移动。更新/卸载
+  使用各自 durable intent；原配置正文不归档，未知并发修改停止操作。
+- loaded_storage / ready v2 绑定 module evaluation 时捕获的 build/profile/generation。
+  接收与 actor 发布后均重新核对 live location，旧 lease、connector、publication、scope
+  不得回写。旧代次的迟到事件不能撤销已验证的新代次，也不能获得其 receipt。
+- 一条共享的一秒本地检查维护已接纳位置；失败在锁内撤销许可，再向 MainActor 静默撤回
+  任务，不生成终态/历史。设置可显式触发重查；UI getter 不读盘。休眠、配置重置和退出
+  撤销作用域。Swift-only noowners 恢复后允许完整重新验证，JS 可见源漂移永久退休。
+- 实际审批写队列及 poll 等待后都验证原 storage/peer/request 许可。已发送决定无法撤回；
+  Node 不独立检查 Darwin ownership。App 离线或检查间隙的短暂卷变化不作证明。
+- 存储 local/external/unavailable/recoveryRequired 与 Gateway reachability/current-plugin
+  activity 分开呈现。文件操作成功不代表 Gateway 已重启、真实任务已运行或人工审批验收。
+
+### Codex 长任务连续展示（2026-10-06，已安装；真实静默长任务待验收）
+
+- 已在正常时间窗口内完整观察、且现有 Desktop 订阅明确确认同一 turn 正在运行的主会话，
+  可越过原 30 分钟日志静默期限。原 createdAt/updatedAt 不变；未取得证明仍使用原期限。
+  该状态表示现有订阅中最近一次明确执行状态，不是定时验证进程仍存活。
+- 资格仅含 identity/turn/owner/epoch 与语义 revision。结构变化立即撤资格，利用已有
+  350ms/3s 刷新窗口暂留原订阅候选；候选不显示任务、不增加新 root 或扩大 16-root 上限。
+  source candidate 缺失、刷新失败、owner 丢失或容量淘汰结束该额外订阅资格。
+- 文件删除/替换/截断、跳过记录、未读或不完整尾部不得用旧源延寿；真实文件监听失败也
+  同步撤过龄资格，并恢复普通截止时间计算，不增加定时轮询。睡眠和关闭监测不保留旧资格。
+- 跨 actor 后仅剔除失效的过龄 running 行，保留独立终态和一次性最终回复。原生消息可能
+  领先日志，旧 T1 日志不能退休新 T2；有明确日志终态时只退休其精确 turn。
+- 无 turn 的 Hook 终态只建立原时间边界，不永久退休推测的 turn。失证的中性撤回同时
+  拒绝更旧 Hook/rollout 终态回流；真实 pending 和同时间或更新的 Hook 仍保留优先级。
+- 运行保留不延长任务清单/最终回复内容期限，不依赖提醒偏好，不创建新的完成或失败回执。
+  尚未观察的过龄冷启动会话、重启恢复和真实长任务跨期限验收不由此自动视为完成。
+
+- 多个来源的最大事件时间相同、但 turn、状态或主/子会话归属冲突时，撤销该会话的连续展示资格；原观察排序和期限不变。时间严格更新且无冲突的来源可重新取得资格。

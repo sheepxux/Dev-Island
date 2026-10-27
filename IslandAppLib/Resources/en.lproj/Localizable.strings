@@ -338,13 +338,13 @@
 "Returns to the previous question" = "Returns to the previous question";
 "Submit answers" = "Submit answers";
 "Next question" = "Next question";
-"Submits all selected answers to Claude Code" = "Submits all selected answers to Claude Code";
+"Submits all answers to Claude Code" = "Submits all answers to Claude Code";
 "Moves to the next question" = "Moves to the next question";
 "Returns this question to Claude Code because it cannot be rendered safely here" = "Returns this question to Claude Code because it cannot be rendered safely here";
 "Use Tab to move through this request. Keyboard shortcuts are reserved for the oldest pending request." = "Use Tab to move through this request. Keyboard shortcuts are reserved for the oldest pending request.";
 "Oldest pending request. Command Return allows once and Command D denies. Escape only closes Dev Island." = "Oldest pending request. Command Return allows once and Command D denies. Escape only closes Dev Island.";
 "Oldest pending request. Command Return approves, Command D rejects, and Command O continues in Claude Code. Escape only closes Dev Island." = "Oldest pending request. Command Return approves, Command D rejects, and Command O continues in Claude Code. Escape only closes Dev Island.";
-"Oldest pending request. Command Return advances or submits after an answer is selected, and Command O continues in Claude Code. Escape only closes Dev Island." = "Oldest pending request. Command Return advances or submits after an answer is selected, and Command O continues in Claude Code. Escape only closes Dev Island.";
+"Oldest pending request. Command Return advances or submits after an answer is ready, and Command O continues in Claude Code. Escape only closes Dev Island." = "Oldest pending request. Command Return advances or submits after an answer is ready, and Command O continues in Claude Code. Escape only closes Dev Island.";
 
 /* Remaining application surfaces */
 "Welcome to Dev Island" = "Welcome to Dev Island";
@@ -381,6 +381,7 @@
 "Opens Agent connection settings" = "Opens Agent connection settings";
 "Opens settings in a separate window" = "Opens settings in a separate window";
 "Opens this session in %@" = "Opens this session in %@";
+"Open %@" = "Open %@";
 ", %@" = ", %@";
 "%@, %@, %@%@, %@" = "%@, %@, %@%@, %@";
 "Couldn't update Login Items. Review Login Items in System Settings." = "Couldn't update Login Items. Review Login Items in System Settings.";
@@ -609,7 +610,7 @@
 "Preview configured · finish setup in the Agent" = "Preview configured · finish setup in the Agent";
 "Preview setup needs an update" = "Preview setup needs an update";
 "Preview configured · real CLI verification pending" = "Preview configured · real CLI verification pending";
-"Restart the OpenClaw Gateway to load this connection, then start a session. This preview only reports activity." = "Restart the OpenClaw Gateway to load this connection, then start a session. This preview only reports activity.";
+"Activity from the current plugin has not been confirmed. Use OpenClaw normally to verify it. If activity does not appear, finish your work, then safely restart the Gateway. In-island approvals are optional below." = "Activity from the current plugin has not been confirmed. Use OpenClaw normally to verify it. If activity does not appear, finish your work, then safely restart the Gateway. In-island approvals are optional below.";
 "These connectors are awaiting real CLI verification. Review their capabilities before connecting. They are not included in your setup count." = "These connectors are awaiting real CLI verification. Review their capabilities before connecting. They are not included in your setup count.";
 "Preview · approval behavior awaits real CLI verification" = "Preview · approval behavior awaits real CLI verification";
 "Preview session lifecycle from the OpenClaw Gateway" = "Preview session lifecycle from the OpenClaw Gateway";
@@ -664,3 +665,305 @@
 "Local listener unavailable" = "Local listener unavailable";
 "Explore the island" = "Explore the island";
 "Quick setup" = "Quick setup";
+
+/* Native Codex questions */
+"Found on this Mac" = "Found on this Mac";
+"Other sessions" = "Other sessions";
+"%lld pending items" = "%lld pending items";
+"%lld items need your attention. %lld sessions total." = "%lld items need your attention. %lld sessions total.";
+"Use a connected tool as usual. Your first activity confirms the connection here." = "Use a connected tool as usual. Your first activity confirms the connection here.";
+"More tools and connection help" = "More tools and connection help";
+"Show a system notification when a task needs input or fails." = "Show a system notification when a task needs input or fails.";
+"Expand when input is needed" = "Expand when input is needed";
+"Keep questions and approvals visible without switching apps." = "Keep questions and approvals visible without switching apps.";
+"Safely restart and connect" = "Safely restart and connect";
+"Check Gateway authentication in OpenClaw before requesting a safe restart." = "Check Gateway authentication in OpenClaw before requesting a safe restart.";
+"Manual connection help" = "Manual connection help";
+"Desktop questions" = "Desktop questions";
+"Connect approvals" = "Connect approvals";
+"Connect approvals to answer permission requests on the island." = "Connect approvals to answer permission requests on the island.";
+"Desktop activity works independently. Connect for approvals." = "Desktop activity works independently. Connect for approvals.";
+"Requesting safe restart…" = "Requesting safe restart…";
+"Current plugin activity has not been confirmed." = "Current plugin activity has not been confirmed.";
+"Safe restart requested. Activity will confirm the connection." = "Safe restart requested. Activity will confirm the connection.";
+"Gateway will restart after current work finishes. Activity will confirm the connection." = "Gateway will restart after current work finishes. Activity will confirm the connection.";
+"A safe restart is already pending. Wait for activity to confirm the connection." = "A safe restart is already pending. Wait for activity to confirm the connection.";
+"Repair the OpenClaw connection before requesting a safe restart." = "Repair the OpenClaw connection before requesting a safe restart.";
+"OpenClaw could not be found. Check its installation or use the manual command." = "OpenClaw could not be found. Check its installation or use the manual command.";
+"This OpenClaw version needs a manual restart. Use the command in connection help." = "This OpenClaw version needs a manual restart. Use the command in connection help.";
+"The restart result could not be confirmed. It may already be pending; check OpenClaw before trying again." = "The restart result could not be confirmed. It may already be pending; check OpenClaw before trying again.";
+"The restart result could not be confirmed. Check Gateway status before trying again." = "The restart result could not be confirmed. Check Gateway status before trying again.";
+"Turn on task activity to show Desktop questions." = "Turn on task activity to show Desktop questions.";
+"Open Codex Desktop to receive questions." = "Open Codex Desktop to receive questions.";
+"Connecting to Codex Desktop…" = "Connecting to Codex Desktop…";
+"Ready for questions from Codex Desktop." = "Ready for questions from Codex Desktop.";
+"Reconnecting to Codex Desktop…" = "Reconnecting to Codex Desktop…";
+"Answer in Codex while this version is being verified." = "Answer in Codex while this version is being verified.";
+"Could not connect to Codex Desktop. You can still answer there." = "Could not connect to Codex Desktop. You can still answer there.";
+"Answered" = "Answered";
+"Codex has confirmed this answer." = "Codex has confirmed this answer.";
+"%lld pending Codex questions" = "%lld pending Codex questions";
+"Back to sessions" = "Back to sessions";
+"Check status" = "Check status";
+"Checking this question…" = "Checking this question…";
+"Codex question" = "Codex question";
+"Connection lost" = "Connection lost";
+"Continue in Codex" = "Continue in Codex";
+"Opens this conversation in Codex without sending your draft." = "Opens this conversation in Codex without sending your draft.";
+"Please answer in Codex" = "Please answer in Codex";
+"Result not yet confirmed" = "Result not yet confirmed";
+"Return adds a new line. Command Return continues or sends." = "Return adds a new line. Command Return continues or sends.";
+"Return for a new line · ⌘Return to continue" = "Return for a new line · ⌘Return to continue";
+"Sending…" = "Sending…";
+"This question is no longer available." = "This question is no longer available.";
+"This question needs to be answered in Codex." = "This question needs to be answered in Codex.";
+"This turn has ended" = "This turn has ended";
+"Unavailable" = "Unavailable";
+"Waiting for confirmation for this question." = "Waiting for confirmation for this question.";
+"Write your own reply" = "Write your own reply";
+"You can prepare a reply here. Continue in Codex to send it." = "You can prepare a reply here. Continue in Codex to send it.";
+"Your draft is kept here. Continue in Codex." = "Your draft is kept here. Continue in Codex.";
+"Your draft is kept while Codex confirms the current state." = "Your draft is kept while Codex confirms the current state.";
+"Your draft is kept. Check the result before sending again." = "Your draft is kept. Check the result before sending again.";
+"Your draft is kept. Continue in Codex to answer." = "Your draft is kept. Continue in Codex to answer.";
+"Your draft is kept. Reconnect before sending." = "Your draft is kept. Reconnect before sending.";
+"Your reply" = "Your reply";
+"Send all answers" = "Send all answers";
+"Send" = "Send";
+"Previous question" = "Previous question";
+"Your reply is too long. Shorten it before sending." = "Your reply is too long. Shorten it before sending.";
+"Handled" = "Handled";
+"Question handled" = "Question handled";
+"This question is no longer waiting for an answer. Your draft is kept." = "This question is no longer waiting for an answer. Your draft is kept.";
+"Checking Gateway…" = "Checking Gateway…";
+"Hermes approval" = "Hermes approval";
+"Open Hermes" = "Open Hermes";
+"This request is no longer available here. Continue in Hermes." = "This request is no longer available here. Continue in Hermes.";
+"The response could not be confirmed. Continue in Hermes before trying again." = "The response could not be confirmed. Continue in Hermes before trying again.";
+"This request must be handled in Hermes." = "This request must be handled in Hermes.";
+"Review the full command before responding." = "Review the full command before responding.";
+"Handle Hermes approvals on the island?" = "Handle Hermes approvals on the island?";
+"Enable approvals" = "Enable approvals";
+"Show Hermes approval commands and descriptions on this Mac. Choosing Allow once or Deny on the island sends that decision to the exact pending request in Hermes. No decision is made automatically." = "Show Hermes approval commands and descriptions on this Mac. Choosing Allow once or Deny on the island sends that decision to the exact pending request in Hermes. No decision is made automatically.";
+"Handle approvals on the island" = "Handle approvals on the island";
+"Off · handle approvals in Hermes" = "Off · handle approvals in Hermes";
+"Enabled · waiting for a Hermes approval" = "Enabled · waiting for a Hermes approval";
+"Checking Hermes approvals…" = "Checking Hermes approvals…";
+"Ready · allow once or deny on the island" = "Ready · allow once or deny on the island";
+"Approval connection unavailable · continue in Hermes" = "Approval connection unavailable · continue in Hermes";
+"This Hermes version needs its native approval window" = "This Hermes version needs its native approval window";
+"Gateway is reachable. Task activity is confirmed separately." = "Gateway is reachable. Task activity is confirmed separately.";
+"Check the OpenClaw connection setup, then try again." = "Check the OpenClaw connection setup, then try again.";
+"OpenClaw could not be found. Open it to check your connection." = "OpenClaw could not be found. Open it to check your connection.";
+"Check this OpenClaw version in its own app." = "Check this OpenClaw version in its own app.";
+"Check authentication in OpenClaw, then try again." = "Check authentication in OpenClaw, then try again.";
+"Could not confirm Gateway availability. Check OpenClaw, then try again." = "Could not confirm Gateway availability. Check OpenClaw, then try again.";
+// Native OpenClaw approvals
+"Approval expired" = "Approval expired";
+"Approval no longer available" = "Approval no longer available";
+"Execution allowed once" = "Execution allowed once";
+"Execution denied" = "Execution denied";
+"Execution host" = "Execution host";
+"Node" = "Node";
+"Not provided by OpenClaw" = "Not provided by OpenClaw";
+"Open OpenClaw" = "Open OpenClaw";
+"OpenClaw confirmed denial of this execution." = "OpenClaw confirmed denial of this execution.";
+"OpenClaw confirmed denial of this plugin action." = "OpenClaw confirmed denial of this plugin action.";
+"OpenClaw confirmed permission for this execution." = "OpenClaw confirmed permission for this execution.";
+"OpenClaw confirmed permission for this plugin action." = "OpenClaw confirmed permission for this plugin action.";
+"OpenClaw execution approval" = "OpenClaw execution approval";
+"OpenClaw plugin approval" = "OpenClaw plugin approval";
+"Plugin action allowed once" = "Plugin action allowed once";
+"Plugin action denied" = "Plugin action denied";
+"Review the complete command and execution target before responding." = "Review the complete command and execution target before responding.";
+"Review this plugin request before responding." = "Review this plugin request before responding.";
+"Severity" = "Severity";
+"The response could not be confirmed. Continue in OpenClaw before trying again." = "The response could not be confirmed. Continue in OpenClaw before trying again.";
+"This approval expired. Continue in OpenClaw." = "This approval expired. Continue in OpenClaw.";
+"This request is no longer available here. Continue in OpenClaw." = "This request is no longer available here. Continue in OpenClaw.";
+"This request must be handled in OpenClaw." = "This request must be handled in OpenClaw.";
+"Tool" = "Tool";
+"Working directory" = "Working directory";
+"Handle OpenClaw approvals on the island?" = "Handle OpenClaw approvals on the island?";
+"Show OpenClaw command and plugin approval details on this Mac. The existing Gateway plugin sends only your explicit Allow once or Deny to the exact pending request. Decisions are never automatic. A safe Gateway restart may be needed to load the updated connection." = "Show OpenClaw command and plugin approval details on this Mac. The existing Gateway plugin sends only your explicit Allow once or Deny to the exact pending request. Decisions are never automatic. A safe Gateway restart may be needed to load the updated connection.";
+"Off · handle approvals in OpenClaw" = "Off · handle approvals in OpenClaw";
+"Connecting OpenClaw approvals…" = "Connecting OpenClaw approvals…";
+"Approval connection unavailable · check the Gateway connection" = "Approval connection unavailable · check the Gateway connection";
+"This OpenClaw setup needs its native approval window" = "This OpenClaw setup needs its native approval window";
+
+/* Core daily experience */
+"Other configured Agents" = "Other configured Agents";
+"Desktop questions are ready · approvals are optional" = "Desktop questions are ready · approvals are optional";
+"Desktop questions are ready" = "Desktop questions are ready";
+"Remind once if still waiting" = "Remind once if still waiting";
+"Send one reminder while a request still needs your answer." = "Send one reminder while a request still needs your answer.";
+"Remind after" = "Remind after";
+"%lld min" = "%lld min";
+"Still waiting for you" = "Still waiting for you";
+"Open the island to review your pending requests." = "Open the island to review your pending requests.";
+
+"Expanded text size" = "Expanded text size";
+"Make questions and commands easier to read on the island." = "Make questions and commands easier to read on the island.";
+"Standard" = "Standard";
+"Larger" = "Larger";
+
+"This version's questions need Codex. Task activity can still sync." = "This version's questions need Codex. Task activity can still sync.";
+"Open Codex" = "Open Codex";
+"Could not open Codex. Open it from Applications." = "Could not open Codex. Open it from Applications.";
+
+"Reminders are temporarily unavailable." = "Reminders are temporarily unavailable.";
+"%lld subagents" = "%lld subagents";
+"Expanded" = "Expanded";
+"Collapsed" = "Collapsed";
+"Explorer" = "Explorer";
+"Worker" = "Worker";
+"Subagent" = "Subagent";
+"Unable to open app" = "Unable to open app";
+"Unable to open session" = "Unable to open session";
+"Open %@ directly, then select this session." = "Open %@ directly, then select this session.";
+"Close" = "Close";
+"Open %@ from Applications, then try again." = "Open %@ from Applications, then try again.";
+"Final reply" = "Final reply";
+"Final reply previews" = "Final reply previews";
+"Shows new final replies from local session logs for five minutes after completion. Kept in memory only; never saved. Requires Task activity." = "Shows new final replies from local session logs for five minutes after completion. Kept in memory only; never saved. Requires Task activity.";
+"Preview shortened. Open Codex for the full reply." = "Preview shortened. Open Codex for the full reply.";
+"Preparing reply…" = "Preparing reply…";
+"Open full reply in Codex" = "Open full reply in Codex";
+
+/* Native Codex request handoff */
+"Command approval" = "Command approval";
+"File change approval" = "File change approval";
+"Permissions request" = "Permissions request";
+"Connector request" = "Connector request";
+"Review and respond to this request in Codex." = "Review and respond to this request in Codex.";
+"Refreshing request status…" = "Refreshing request status…";
+"Review in Codex" = "Review in Codex";
+"Opens the conversation that owns this request." = "Opens the conversation that owns this request.";
+
+// Current-turn progress and compact session context.
+"Session · %@" = "Session · %@";
+"Task checklists" = "Task checklists";
+"Show confirmed steps from the current Codex turn. Turning this off clears them; turning it back on shows subsequent plan updates. Kept in memory only; requires Task activity." = "Show confirmed steps from the current Codex turn. Turning this off clears them; turning it back on shows subsequent plan updates. Kept in memory only; requires Task activity.";
+"Task checklist" = "Task checklist";
+"%d of %d complete" = "%d of %d complete";
+"Pending" = "Pending";
+"In progress" = "In progress";
+"Step %d, %@, %@" = "Step %d, %@, %@";
+"Checklist text shortened" = "Checklist text shortened";
+
+"Unread Codex replies" = "Unread Codex replies";
+
+"Remind once when a new completed reply remains unread in Codex. Requires task activity and a supported Codex Desktop." = "Remind once when a new completed reply remains unread in Codex. Requires task activity and a supported Codex Desktop.";
+
+"Codex reminder delay" = "Codex reminder delay";
+
+"Codex has an unread update" = "Codex has an unread update";
+
+"A session finished. Open the island to return to Codex." = "A session finished. Open the island to return to Codex.";
+
+/* Current OpenClaw plugin activity */
+"Waiting for activity from the updated plugin" = "Waiting for activity from the updated plugin";
+"Activity received from the current plugin" = "Activity received from the current plugin";
+"Activity received. The updated plugin has not been confirmed." = "Activity received. The updated plugin has not been confirmed.";
+"Safe restart requested. Waiting for activity from the updated plugin." = "Safe restart requested. Waiting for activity from the updated plugin.";
+"Gateway will restart after current work finishes. Waiting for activity from the updated plugin." = "Gateway will restart after current work finishes. Waiting for activity from the updated plugin.";
+"A safe restart is already pending. Waiting for activity from the updated plugin." = "A safe restart is already pending. Waiting for activity from the updated plugin.";
+"Gateway is reachable. Activity from the updated plugin is confirmed separately." = "Gateway is reachable. Activity from the updated plugin is confirmed separately.";
+
+/* Agent connection action accessibility */
+"Repair %@ connection" = "Repair %@ connection";
+"Connect and enable %@" = "Connect and enable %@";
+"Connect %@ approvals" = "Connect %@ approvals";
+"Connect %@ approvals from details" = "Connect %@ approvals from details";
+"Check %@ connection" = "Check %@ connection";
+"Check %@ reporting" = "Check %@ reporting";
+"Checking %@ reporting" = "Checking %@ reporting";
+"Disconnect %@" = "Disconnect %@";
+"Retry %@ connection" = "Retry %@ connection";
+
+// Hermes external plugin storage
+"Moving plugin files…" = "Moving plugin files…";
+"Recovering plugin files…" = "Recovering plugin files…";
+"Plugin file location" = "Plugin file location";
+"Plugin files are in the Hermes profile. Move them to a private folder on an external disk without changing whether the plugin is enabled." = "Plugin files are in the Hermes profile. Move them to a private folder on an external disk without changing whether the plugin is enabled.";
+"Plugin files are on your chosen external disk. Keep it connected. After moving or updating files, finish your work, then quit and reopen Hermes." = "Plugin files are on your chosen external disk. Keep it connected. After moving or updating files, finish your work, then quit and reopen Hermes.";
+"The plugin location could not be verified. Connect the original disk and check folder access, then check the connection again." = "The plugin location could not be verified. Connect the original disk and check folder access, then check the connection again.";
+"A plugin file operation was interrupted. Choose its original destination to restore a move or finish a removal already started." = "A plugin file operation was interrupted. Choose its original destination to restore a move or finish a removal already started.";
+"The selected disk is unavailable or changed. Reconnect it and select the folder again." = "The selected disk is unavailable or changed. Reconnect it and select the folder again.";
+"This disk ignores file ownership. In Finder, open Get Info for the disk and turn off “Ignore ownership on this volume”, then try again." = "This disk ignores file ownership. In Finder, open Get Info for the disk and turn off “Ignore ownership on this volume”, then try again.";
+"Choose a private folder on an external disk that only your account can change." = "Choose a private folder on an external disk that only your account can change.";
+"These plugin files cannot be moved safely. Keep them in place and check the Hermes connection." = "These plugin files cannot be moved safely. Keep them in place and check the Hermes connection.";
+"This folder already contains a plugin storage location. Choose another folder, or recover the unfinished file operation." = "This folder already contains a plugin storage location. Choose another folder, or recover the unfinished file operation.";
+"The Hermes configuration or plugin files changed. Check the connection and try again." = "The Hermes configuration or plugin files changed. Check the connection and try again.";
+"The file operation needs recovery. Keep the original disk connected and choose Recover file operation." = "The file operation needs recovery. Keep the original disk connected and choose Recover file operation.";
+"The plugin file operation did not finish. Check its storage status before trying again." = "The plugin file operation did not finish. Check its storage status before trying again.";
+"Original plugin files recovered. Quit and reopen Hermes before using this connection." = "Original plugin files recovered. Quit and reopen Hermes before using this connection.";
+"Move plugin files…" = "Move plugin files…";
+"Recover file operation…" = "Recover file operation…";
+"Move Hermes plugin files to an external disk" = "Move Hermes plugin files to an external disk";
+"Recover an unfinished Hermes plugin file operation" = "Recover an unfinished Hermes plugin file operation";
+"Recover Hermes file operation" = "Recover Hermes file operation";
+"Move Hermes plugin files" = "Move Hermes plugin files";
+"Choose the original destination. Recovery restores an interrupted move or finishes a removal already started. It does not enable Hermes." = "Choose the original destination. Recovery restores an interrupted move or finishes a removal already started. It does not enable Hermes.";
+"Choose an existing private folder on an external disk. The plugin’s enabled state stays unchanged. Reopen Hermes after the move." = "Choose an existing private folder on an external disk. The plugin’s enabled state stays unchanged. Reopen Hermes after the move.";
+"Recover" = "Recover";
+"Move files" = "Move files";
+"No managed plugin files were found here. To recover an unfinished file operation, select its original destination." = "No managed plugin files were found here. To recover an unfinished file operation, select its original destination.";
+"Interrupted plugin removal finished. Your Hermes configuration stays as it was after disconnecting." = "Interrupted plugin removal finished. Your Hermes configuration stays as it was after disconnecting.";
+
+/* OpenClaw external plugin storage */
+"Plugin files are on your chosen external disk. Keep it connected." = "Plugin files are on your chosen external disk. Keep it connected.";
+"Plugin files are stored with your OpenClaw profile on an external disk. Keep it connected. No separate move is needed." = "Plugin files are stored with your OpenClaw profile on an external disk. Keep it connected. No separate move is needed.";
+"Move the connection plugin to a private folder on an external disk. The move installs the current plugin files and keeps your enabled state and permissions." = "Move the connection plugin to a private folder on an external disk. The move installs the current plugin files and keeps your enabled state and permissions.";
+"Plugin files are on your chosen external disk. Keep it connected. After moving or updating files, finish your work, then restart the OpenClaw Gateway." = "Plugin files are on your chosen external disk. Keep it connected. After moving or updating files, finish your work, then restart the OpenClaw Gateway.";
+"A plugin file operation was interrupted. Choose its original destination to finish a move or removal already started." = "A plugin file operation was interrupted. Choose its original destination to finish a move or removal already started.";
+"These plugin files cannot be moved safely. Keep them in place and check the OpenClaw connection." = "These plugin files cannot be moved safely. Keep them in place and check the OpenClaw connection.";
+"The OpenClaw configuration or plugin files changed. Check the connection and try again." = "The OpenClaw configuration or plugin files changed. Check the connection and try again.";
+"Unfinished staging removed. Original plugin files remain in the OpenClaw profile." = "Unfinished staging removed. Original plugin files remain in the OpenClaw profile.";
+"Interrupted plugin removal finished. Your OpenClaw configuration stays as it was after disconnecting." = "Interrupted plugin removal finished. Your OpenClaw configuration stays as it was after disconnecting.";
+"Move OpenClaw plugin files to an external disk" = "Move OpenClaw plugin files to an external disk";
+"Recover an unfinished OpenClaw plugin file operation" = "Recover an unfinished OpenClaw plugin file operation";
+"Recover OpenClaw file operation" = "Recover OpenClaw file operation";
+"Move OpenClaw plugin files" = "Move OpenClaw plugin files";
+"Choose the original destination. Recovery finishes a move or removal already started. It preserves your OpenClaw permissions." = "Choose the original destination. Recovery finishes a move or removal already started. It preserves your OpenClaw permissions.";
+"Choose an existing private folder on an external disk. Your plugin permissions stay unchanged. Restart the Gateway after the move, when your work is finished." = "Choose an existing private folder on an external disk. Your plugin permissions stay unchanged. Restart the Gateway after the move, when your work is finished.";
+"This connection requires OpenClaw 2026.9.8. Your existing connection has been kept." = "This connection requires OpenClaw 2026.9.8. Your existing connection has been kept.";
+
+/* Local usage alerts */
+"Codex usage is nearing its limit" = "Codex usage is nearing its limit";
+"Codex usage limit reached" = "Codex usage limit reached";
+"New Codex quota window detected" = "New Codex quota window detected";
+"%@ · %@. Open Usage & Limits for details." = "%@ · %@. Open Usage & Limits for details.";
+"Usage stays visible in the island. System alerts and sounds need macOS notification permission." = "Usage stays visible in the island. System alerts and sounds need macOS notification permission.";
+"Usage Alerts" = "Usage Alerts";
+"Codex only. Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts." = "Codex only. Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts.";
+"Alert threshold" = "Alert threshold";
+"Alerts are checked when local usage data updates. Sounds follow your notification preferences." = "Alerts are checked when local usage data updates. Sounds follow your notification preferences.";
+"%@, %@, %@" = "%@, %@, %@";
+"Snapshot time is ahead of this Mac. Values cannot be confirmed and will not trigger alerts." = "Snapshot time is ahead of this Mac. Values cannot be confirmed and will not trigger alerts.";
+"%@%% used" = "%@%% used";
+"%@ · Time unavailable" = "%@ · Time unavailable";
+"%@ · Awaiting fresh data" = "%@ · Awaiting fresh data";
+"Open Usage & Limits" = "Open Usage & Limits";
+"Opens Usage & Limits in Settings" = "Opens Usage & Limits in Settings";
+"Old snapshot" = "Old snapshot";
+"Snapshot time unavailable" = "Snapshot time unavailable";
+"Refreshing…" = "Refreshing…";
+"Usage updates with Codex task monitoring; use Refresh when monitoring is off. Sounds follow your notification preferences." = "Usage updates with Codex task monitoring; use Refresh when monitoring is off. Sounds follow your notification preferences.";
+
+/* Explicit notification diagnostics */
+"Dev Island test notification" = "Dev Island test notification";
+"This is a manual notification test. Click to open Usage & Limits." = "This is a manual notification test. Click to open Usage & Limits.";
+"Notification check" = "Notification check";
+"Send one clearly labeled test notification. Your usage-alert preferences stay as they are." = "Send one clearly labeled test notification. Your usage-alert preferences stay as they are.";
+"Send test notification" = "Send test notification";
+"Checking notifications…" = "Checking notifications…";
+"Allow system notifications" = "Allow system notifications";
+"Checking macOS notification permission…" = "Checking macOS notification permission…";
+"Requesting a test notification…" = "Requesting a test notification…";
+"Allow system notifications, then try the test again." = "Allow system notifications, then try the test again.";
+"Notifications are off. Allow Dev Island notifications in System Settings, then try again." = "Notifications are off. Allow Dev Island notifications in System Settings, then try again.";
+"Passed to macOS. Check for a banner or Notification Center, then click the test notification." = "Passed to macOS. Check for a banner or Notification Center, then click the test notification.";
+"Test notification click received." = "Test notification click received.";
+"Couldn't request the test notification. Please try again." = "Couldn't request the test notification. Please try again.";
+"Notification testing is unavailable. Check that local usage is enabled, then try again." = "Notification testing is unavailable. Check that local usage is enabled, then try again.";

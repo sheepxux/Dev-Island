@@ -17,11 +17,14 @@ struct TaskCard: View {
     var now: Date? = nil
     /// Hidden panel rows stop their local status animation completely.
     var isLive: Bool = true
+    /// Set only when a visible project heading already supplies this context.
+    var projectContextTitle: String? = nil
     let onTap: () -> Void
 
     @State private var isHovering = false
     @State private var branchCache = ProjectBranchCache.shared
     @Environment(\.devIslandLanguage) private var language
+    @Environment(\.islandExpandedTextSize) private var textSize
 
     @ViewBuilder
     var body: some View {
@@ -57,42 +60,17 @@ struct TaskCard: View {
                 )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(task.title)
-                        .font(Typo.islandTitle)
+                    Text(TaskCardPresentation.title(for: task, projectContextTitle: projectContextTitle,
+                                                    language: language))
+                        .font(Typo.islandTitle(textSize))
                         .foregroundStyle(Palette.warmWhite)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    HStack(spacing: 5) {
-                        Text(agentDisplayName)
-                            .fixedSize()
-                        separator
-                        if let branch = projectBranch {
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.triangle.branch")
-                                    .font(.system(size: 10, weight: .medium))
-                                    .accessibilityHidden(true)
-                                Text(branch)
-                                    .lineLimit(1)
-                            }
-                            .layoutPriority(1)
-                            separator
-                        }
-                        if let phase = displayedPhase {
-                            Text(phase)
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            separator
-                        }
-                        Text(durationString(at: referenceDate))
-                            .monospacedDigit()
-                            .fixedSize()
-                    }
-                    .font(Typo.islandMeta)
-                    .foregroundStyle(Palette.textSecondary)
+                    metadata(at: referenceDate)
                 }
-
-                Spacer(minLength: 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
@@ -102,6 +80,7 @@ struct TaskCard: View {
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, TaskCardMetrics.horizontalPadding)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: TaskCardMetrics.minHeight, alignment: .leading)
             .background {
                 RoundedRectangle(cornerRadius: NotchMetrics.panelRowRadius, style: .continuous)
@@ -119,12 +98,13 @@ struct TaskCard: View {
         .buttonStyle(PressableButtonStyle())
         .onHover { isHovering = $0 }
         .pointingHandCursor()
+        .help([task.title, projectBranch].compactMap { $0 }.joined(separator: "\n"))
         .animation(Motion.colorTransition, value: isHighlighted)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary(at: referenceDate))
         .accessibilityHint(
             L10n.format(
-                "Opens this session in %@",
+                "Open %@",
                 language: language,
                 agentDisplayName
             )
@@ -132,6 +112,54 @@ struct TaskCard: View {
     }
 
     // MARK: - Pieces
+
+    /// Preserve the phase and clock before a branch name can squeeze them
+    /// away. The full branch remains in the tooltip and VoiceOver summary.
+    private func metadata(at referenceDate: Date) -> some View {
+        ViewThatFits(in: .horizontal) {
+            metadataLine(at: referenceDate, includesBranch: true)
+                .fixedSize(horizontal: true, vertical: false)
+            metadataLine(at: referenceDate, includesBranch: false)
+                .fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: 5) {
+                Text(displayedPhase ?? agentDisplayName)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                timing(at: referenceDate)
+            }
+        }
+        .font(Typo.islandMeta(textSize))
+        .foregroundStyle(Palette.textSecondary)
+    }
+
+    private func metadataLine(at referenceDate: Date, includesBranch: Bool) -> some View {
+        HStack(spacing: 5) {
+            Text(agentDisplayName)
+            separator
+            if includesBranch, let branch = projectBranch {
+                HStack(spacing: 3) {
+                    Image(systemName: "arrow.triangle.branch")
+                        .font(.system(size: 10, weight: .medium))
+                        .accessibilityHidden(true)
+                    Text(branch)
+                }
+                separator
+            }
+            if let phase = displayedPhase {
+                Text(phase)
+                separator
+            }
+            timing(at: referenceDate)
+        }
+    }
+
+    private func timing(at referenceDate: Date) -> some View {
+        Text(durationString(at: referenceDate))
+            .font(Typo.islandMeta)
+            .monospacedDigit()
+            .fixedSize()
+    }
 
     private var separator: some View {
         Text(verbatim: "·")
@@ -178,7 +206,11 @@ struct TaskCard: View {
     }
 
     private func accessibilitySummary(at referenceDate: Date) -> String {
-        let details = [projectBranch, displayedPhase]
+        let visibleTitle = TaskCardPresentation.title(for: task, projectContextTitle: projectContextTitle,
+                                                      language: language)
+        let accessibleTitle = visibleTitle == task.title ? task.title
+            : [visibleTitle, task.title].joined(separator: L10n.string(", ", language: language))
+        let details = [projectBranch, displayedPhase == statusLabel ? nil : displayedPhase]
             .compactMap { $0 }
             .map { L10n.format(", %@", language: language, $0) }
             .joined()
@@ -186,7 +218,7 @@ struct TaskCard: View {
             "%@, %@, %@%@, %@",
             language: language,
             agentDisplayName,
-            task.title,
+            accessibleTitle,
             statusLabel,
             details,
             durationString(at: referenceDate)
@@ -213,6 +245,19 @@ struct TaskCard: View {
     }
 }
 
+enum TaskCardPresentation {
+    /// Folder-only session titles are common with local hooks. When the
+    /// heading already names that folder, a stable short reference makes
+    /// adjacent sessions distinguishable without inventing a task name.
+    static func title(for task: AgentTask, projectContextTitle: String?,
+                      language: DevIslandLanguage = .current) -> String {
+        let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let context = projectContextTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !context.isEmpty, title == context else { return task.title }
+        return L10n.format("Session · %@", language: language, "#" + String(task.id.suffix(8)))
+    }
+}
+
 /// Fixed leading geometry keeps the semantic status mark and the vendor logo
 /// as two distinct signals. The previous bottom-trailing overlay made dense
 /// marks such as Codex read like one malformed composite icon. State is the
@@ -233,7 +278,7 @@ enum TaskCardMetrics {
 
 /// Keeps the continuous opacity loop in Core Animation instead of rebuilding
 /// the row, its text layout, or the surrounding LazyVStack every frame.
-private struct TaskStatusMatrix: View {
+struct TaskStatusMatrix: View {
     let status: TaskStatus
     let size: CGFloat
     let isLive: Bool

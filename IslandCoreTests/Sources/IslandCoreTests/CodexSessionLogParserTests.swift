@@ -92,6 +92,21 @@ final class CodexSessionLogParserTests: XCTestCase {
         XCTAssertFalse(parser.isIgnoredSession)
     }
 
+    func testNativeQuestionReplyRefreshesActivityWithoutBecomingTitle() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: event("task_started", at: 1))
+        let reply = "<send_user_message_question_reply>\n[{\"questionItemId\":\"question-1\",\"question\":\"Preference\",\"answer\":\"Keep open\"}]\n</send_user_message_question_reply>"
+        parser.consume(line: event("user_message", at: 2, extra: ["message": reply]))
+        XCTAssertEqual(parser.observation?.task.title, "Example")
+        XCTAssertEqual(parser.observation?.task.updatedAt, baseDate.addingTimeInterval(2))
+        XCTAssertEqual(parser.observation?.task.status, .running)
+        parser.consume(line: event("user_message", at: 3, extra: ["message": "Improve the island"]))
+        parser.consume(line: event("user_message", at: 4, extra: ["message": reply]))
+        XCTAssertEqual(parser.observation?.task.title, "Improve the island")
+        XCTAssertEqual(parser.observation?.task.updatedAt, baseDate.addingTimeInterval(4))
+    }
+
     func testRunAndResponseCompletionPreserveEventTimeAndIdentity() throws {
         var parser = CodexSessionLogParser()
         parser.consume(line: metadata())
@@ -113,6 +128,45 @@ final class CodexSessionLogParserTests: XCTestCase {
         XCTAssertEqual(finished.task.updatedAt, baseDate.addingTimeInterval(20))
         XCTAssertNil(finished.task.waitingMessage)
         XCTAssertNil(finished.task.jumpContext)
+    }
+
+    func testCompletionWithTerminalErrorFailsWithoutRetainingErrorContents() throws {
+        let privateError = "private-terminal-error-fixture"
+        for completion in ["task_complete", "task_completed"] {
+            var parser = CodexSessionLogParser()
+            parser.consume(line: metadata())
+            parser.consume(line: event("task_started", at: 1))
+            parser.consume(line: event(completion, at: 2, extra: ["error": ["message": privateError]]))
+            let failed = try XCTUnwrap(parser.observation)
+            XCTAssertEqual(failed.task.status, .failed)
+            XCTAssertEqual(failed.task.currentPhase, CodexSessionPhase.responseFailed)
+            XCTAssertEqual(failed.task.updatedAt, baseDate.addingTimeInterval(2))
+            XCTAssertEqual(failed.task.title, "Example")
+            XCTAssertNil(failed.task.waitingMessage)
+            let encoded = try JSONEncoder().encode(failed.task)
+            XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains(privateError))
+
+            parser.consume(line: event(completion, at: 3))
+            XCTAssertEqual(parser.observation, failed, "A generic duplicate must not turn a failed response green")
+            parser.consume(line: event("task_started", turn: "next", at: 4))
+            XCTAssertEqual(parser.observation?.task.status, .running)
+            parser.consume(line: event(completion, turn: "next", at: 5))
+            XCTAssertEqual(parser.observation?.task.status, .completed)
+        }
+    }
+
+    func testCompletionWithMissingOrNullErrorStillSucceeds() {
+        let payloads: [[String: Any]] = [[:], ["error": NSNull()]]
+        for completion in ["task_complete", "task_completed"] {
+            for payload in payloads {
+                var parser = CodexSessionLogParser()
+                parser.consume(line: metadata())
+                parser.consume(line: event(completion, at: 2, extra: payload))
+                XCTAssertEqual(parser.observation?.task.status, .completed)
+                XCTAssertEqual(parser.observation?.task.currentPhase, CodexSessionPhase.responseFinished)
+                XCTAssertEqual(parser.observation?.task.updatedAt, baseDate.addingTimeInterval(2))
+            }
+        }
     }
 
     func testHeaderPlusTerminalTailNeedsNoTurnContextOrStartRecord() {
@@ -268,6 +322,109 @@ final class CodexSessionLogParserTests: XCTestCase {
         ]]))
         XCTAssertEqual(parser.observation?.task.title, "Improve Codex monitoring")
         XCTAssertEqual(parser.observation?.task.status, .running)
+    }
+
+    func testAmbientBrowserContextAloneNeverBecomesTitleOrActivity() {
+        for message in [
+            "<in-app-browser-context source=\"ambient-ui-state\">\nPrivate browser title\n</in-app-browser-context>",
+            "<in-app-browser-context source=\"ambient-ui-state\">\n## My request:\nPrivate browser text",
+            "<in-app-browser-context"
+        ] {
+            var parser = CodexSessionLogParser()
+            parser.consume(line: metadata())
+            parser.consume(line: event("user_message", extra: ["message": message]))
+            XCTAssertNil(parser.observation)
+            parser.consume(line: event("task_started", at: 2))
+            XCTAssertEqual(parser.observation?.task.title, "Example")
+        }
+    }
+
+    func testAmbientContextRequestMarkerDoesNotOverrideActualUserRequest() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: event("user_message", extra: ["message": """
+        <in-app-browser-context source="ambient-ui-state">
+        ## My request:
+        Private browser title
+        </in-app-browser-context>
+        <environment_context>Private environment</environment_context>
+        # Files mentioned by the user:
+        Private attachment path
+        ## My request:
+        Fix the Codex question display
+        More private details
+        """]))
+        XCTAssertEqual(parser.observation?.task.title, "Fix the Codex question display")
+        XCTAssertEqual(parser.observation?.task.status, .running)
+    }
+
+    func testUserTextAfterAmbientWrapperDoesNotRequireRequestHeading() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: event("user_message", extra: ["message": """
+        <in-app-browser-context source="ambient-ui-state">Private tab</in-app-browser-context>
+        Improve the task title
+        """]))
+        XCTAssertEqual(parser.observation?.task.title, "Improve the task title")
+    }
+
+    func testAttachmentOnlyPromptNeverBecomesTitle() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: event("user_message", extra: ["message": "# Files mentioned by the user:\nPrivate attachment path"]))
+        XCTAssertNil(parser.observation)
+    }
+
+    func testExplicitRequestPartTakesPrecedenceOverEarlierContextPart() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: event("item_completed", extra: ["item": [
+            "type": "UserMessage", "content": [
+                ["type": "text", "text": "Attachment context summary"],
+                ["type": "text", "text": "<in-app-browser-context source=\"ambient-ui-state\">Private browser title</in-app-browser-context>"],
+                ["type": "input_text", "text": "## My request:\nKeep the question count stable"]
+            ]
+        ]]))
+        XCTAssertEqual(parser.observation?.task.title, "Keep the question count stable")
+    }
+
+    func testContinuationKeepsFallbackAndAllowsLaterHumanTitle() {
+        for message in ["continue", " CONTINUE ", "继续", "## My request:\ncontinue",
+                        "<in-app-browser-context source=\"ambient-ui-state\">Private tab</in-app-browser-context>\ncontinue"] {
+            var parser = CodexSessionLogParser()
+            parser.consume(line: metadata())
+            parser.consume(line: event("user_message", extra: ["message": message]))
+            XCTAssertEqual(parser.observation?.task.title, "Example")
+            XCTAssertEqual(parser.observation?.task.status, .running)
+            parser.consume(line: event("user_message", at: 2, extra: ["message": "Improve monitoring"]))
+            XCTAssertEqual(parser.observation?.task.title, "Improve monitoring")
+        }
+    }
+
+    func testWrappedContinuationDoesNotReplaceExistingHumanTitle() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: event("user_message", extra: ["message": "Fix the island title"]))
+        parser.consume(line: event("user_message", at: 2, extra: ["message": """
+        <in-app-browser-context source="ambient-ui-state">Private tab</in-app-browser-context>
+        ## My request:
+        continue
+        """]))
+        XCTAssertEqual(parser.observation?.task.title, "Fix the island title")
+    }
+
+    func testUserMessageItemContinuationKeepsFallbackInsteadOfLockingTitle() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: event("item_completed", extra: ["item": [
+            "type": "UserMessage", "content": [
+                ["type": "text", "text": "<in-app-browser-context source=\"ambient-ui-state\">Private tab</in-app-browser-context>"],
+                ["type": "text", "text": "continue"]
+            ]
+        ]]))
+        XCTAssertEqual(parser.observation?.task.title, "Example")
+        parser.consume(line: event("user_message", at: 2, extra: ["message": "Fix the actual issue"]))
+        XCTAssertEqual(parser.observation?.task.title, "Fix the actual issue")
     }
 
     func testToolFailureIsActivityNotResponseFailureOrApproval() {

@@ -74,13 +74,16 @@ struct OnboardingConnectionMutationOutcome: Equatable, Sendable {
 }
 
 enum OnboardingConnectionWorker {
-    static func inspect(hookEventSources: Set<String> = []) -> LocalAgentHookHealthSnapshot {
-        LocalAgentHookDiagnostics.snapshotResolvingVendorActivation(hookEventSources: hookEventSources)
+    static func inspect(hookEventSources: Set<String> = [],
+                        hasReceivedCurrentOpenClawPluginActivity: Bool = false) -> LocalAgentHookHealthSnapshot {
+        LocalAgentHookDiagnostics.snapshotResolvingVendorActivation(hookEventSources: hookEventSources,
+            hasReceivedCurrentOpenClawPluginActivity: hasReceivedCurrentOpenClawPluginActivity)
     }
 
     static func install(
         _ descriptors: [LocalAgentDescriptor],
-        hookEventSources: Set<String> = []
+        hookEventSources: Set<String> = [],
+        hasReceivedCurrentOpenClawPluginActivity: Bool = false
     ) -> OnboardingConnectionMutationOutcome {
         var writeFailedSources: Set<String> = []
 
@@ -95,7 +98,9 @@ enum OnboardingConnectionWorker {
         return classifyMutation(
             targetSources: Set(descriptors.map(\.source)),
             writeFailedSources: writeFailedSources,
-            snapshot: inspect(hookEventSources: hookEventSources.subtracting(descriptors.map(\.source)))
+            snapshot: inspect(hookEventSources: hookEventSources.subtracting(descriptors.map(\.source)),
+                hasReceivedCurrentOpenClawPluginActivity: hasReceivedCurrentOpenClawPluginActivity
+                    && !descriptors.contains { $0.source == "openclaw" })
         )
     }
 

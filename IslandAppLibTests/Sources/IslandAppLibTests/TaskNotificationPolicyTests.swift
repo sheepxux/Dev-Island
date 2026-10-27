@@ -3,6 +3,22 @@ import XCTest
 import IslandCore
 
 final class TaskNotificationPolicyTests: XCTestCase {
+    func testAutomaticExpansionIsIndependentOfNotificationBanners() {
+        let transition = TaskTransition(task: task(.waiting), oldStatus: .running)
+        XCTAssertTrue(IslandAutomaticExpansionPolicy.shouldExpand(for: transition, enabled: true))
+        XCTAssertNil(TaskNotificationKind.decide(for: transition, attentionRequired: false, completions: false))
+        XCTAssertFalse(IslandAutomaticExpansionPolicy.shouldExpand(for: transition, enabled: false))
+        XCTAssertEqual(TaskNotificationKind.decide(for: transition, attentionRequired: true, completions: false), .waiting)
+    }
+
+    func testAutomaticExpansionDoesNotReplayStartupOrCompletion() {
+        XCTAssertFalse(IslandAutomaticExpansionPolicy.shouldExpand(
+            for: TaskTransition(task: task(.waiting), oldStatus: nil), enabled: true))
+        XCTAssertFalse(IslandAutomaticExpansionPolicy.shouldExpand(
+            for: TaskTransition(task: task(.completed), oldStatus: .running), enabled: true))
+        XCTAssertFalse(IslandAutomaticExpansionPolicy.shouldExpand(
+            for: TaskTransition(task: task(.failed), oldStatus: .running), enabled: false))
+    }
     func testCodexNotificationsDescribeAResponseRatherThanAnEntireTask() {
         XCTAssertEqual(TaskNotificationKind.completed.title(source: "codex", language: .english), "Response finished")
         XCTAssertEqual(TaskNotificationKind.failed.title(source: "codex", language: .simplifiedChinese), "本轮回复已中断")
@@ -146,13 +162,15 @@ final class TaskNotificationPolicyTests: XCTestCase {
         let coordinator = IslandCoordinator.shared
         coordinator.collapse()
 
-        coordinator.expand(highlighting: identity)
+        coordinator.revealExplicitly(identity)
 
         XCTAssertEqual(coordinator.mode, .expanded)
         XCTAssertEqual(coordinator.highlightedTask, identity)
+        XCTAssertEqual(coordinator.explicitRevealIntent?.target, identity)
 
         coordinator.collapse()
         XCTAssertNil(coordinator.highlightedTask)
+        XCTAssertNil(coordinator.explicitRevealIntent)
     }
 
     @MainActor

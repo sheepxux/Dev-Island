@@ -9,9 +9,11 @@ import Foundation
 ///   PreToolUse(ExitPlanMode)               → Markdown plan review + decision
 ///   Notification (permission/idle/input/…) → .waiting
 ///   Notification (agent_completed)         → .completed
+///   Notification (quota_auto_resume_fired) → .running
 ///   Stop                                   → .completed
 ///   StopFailure                            → .failed
 ///   SessionEnd                             → session removed
+///   SubagentStart / SubagentStop            → owner-scoped child activity
 extension LocalAgentDescriptor {
     public static let claudeCode = LocalAgentDescriptor(
         source: "claude-code",
@@ -20,7 +22,7 @@ extension LocalAgentDescriptor {
         configPath: "~/.claude/settings.json",
         hookEvents: [
             "SessionStart", "UserPromptSubmit", "PermissionRequest", "PreToolUse", "Notification",
-            "Stop", "StopFailure", "SessionEnd",
+            "Stop", "StopFailure", "SessionEnd", "SubagentStart", "SubagentStop",
         ],
         hookEntryStyle: .nestedWithEmptyMatcher,
         appCandidates: [],
@@ -70,7 +72,35 @@ extension ClaudeCodeEvent {
     /// payload carries no usable session identifier.
     public var normalized: LocalAgentEvent? {
         guard let id = LocalAgentEvent.validSessionId(sessionId) else { return nil }
+        if hookEventName == .subagentStart || hookEventName == .subagentStop {
+            guard let activity = LocalSubagentActivity(
+                agentId: agentId,
+                title: subagentTitle,
+                promptId: promptId,
+                kind: hookEventName == .subagentStart ? .started : .responseFinished
+            ) else { return nil }
+            return LocalAgentEvent(sessionId: id, cwd: cwd, subagentActivity: activity, action: .ignored)
+        }
+        // Inner-agent lifecycle events must not end the main session or
+        // cancel its decision queue. Permission/input requests remain owned
+        // by the documented session_id used by their existing reply codec.
+        if agentId != nil {
+            switch hookEventName {
+            case .permissionRequest: break
+            case .notification where notificationType != "agent_completed"
+                && notificationType != "quota_auto_resume_fired": break
+            default: return LocalAgentEvent(sessionId: id, action: .ignored)
+            }
+        }
         return LocalAgentEvent(sessionId: id, cwd: cwd, action: action)
+    }
+
+    private var subagentTitle: String {
+        switch agentType {
+        case "Explore": return "Explorer"
+        case "general-purpose": return "Worker"
+        default: return agentType ?? "Subagent"
+        }
     }
 
     private var action: LocalAgentEvent.Action {
@@ -80,7 +110,9 @@ extension ClaudeCodeEvent {
         case .permissionRequest:
             return .waiting(
                 phase: "Needs approval",
-                message: toolName.map { "Approval needed: \($0)" } ?? "Approval needed"
+                message: toolName.map {
+                    "Approval needed: \(ClaudeToolNamePresentation.displayName($0))"
+                } ?? "Approval needed"
             )
         case .notification:
             return notificationAction
@@ -90,6 +122,8 @@ extension ClaudeCodeEvent {
             return .failed(phase: "Turn ended with an API error")
         case .sessionEnd:
             return .sessionEnd
+        case .subagentStart, .subagentStop:
+            return .ignored
         }
     }
 
@@ -99,6 +133,11 @@ extension ClaudeCodeEvent {
         }
         if notificationType == "agent_completed" {
             return .completed(phase: nil)
+        }
+        // Claude Code 2.1.234+ reports actual usage-limit continuation here.
+        // The stale/disabled variants do not continue and remain waiting.
+        if notificationType == "quota_auto_resume_fired" {
+            return .running
         }
         // Known waiting subtypes — and, defensively, any unknown/missing
         // subtype: a notification generally means Claude wants attention.

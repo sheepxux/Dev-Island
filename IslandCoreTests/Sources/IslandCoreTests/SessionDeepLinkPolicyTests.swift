@@ -47,6 +47,13 @@ final class SessionDeepLinkPolicyTests: XCTestCase {
         ))
     }
 
+    func testCodexChildDoesNotInventANavigableDesktopConversation() {
+        var child = task(source: "codex", id: "11111111-1111-4111-8111-111111111111")
+        child.parentIdentity = TaskIdentity(source: "codex", id: "22222222-2222-4222-8222-222222222222")
+        XCTAssertNil(SessionDeepLinkPolicy.deepLink(for: child,
+                         hostBundleIdentifier: SessionDeepLinkPolicy.codexDesktopBundleIdentifier))
+    }
+
     func testClaudeLinkComesFromTheDesktopAppsOwnSessionIndex() throws {
         let root = try temporaryDirectory()
         let nested = root.appendingPathComponent("org/project", isDirectory: true)

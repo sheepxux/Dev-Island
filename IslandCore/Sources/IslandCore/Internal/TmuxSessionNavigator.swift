@@ -45,29 +45,39 @@ enum TmuxSessionNavigator {
     static func selectOriginalPane(
         _ context: SessionJumpContext,
         executableOverride: String? = nil,
-        timeout: TimeInterval = defaultTimeout
+        timeout: TimeInterval = defaultTimeout,
+        isCancelled: @Sendable () -> Bool = { false }
     ) -> Bool {
-        guard context.hasPreciseTmuxTarget,
+        guard !isCancelled(), context.hasPreciseTmuxTarget,
               timeout.isFinite,
               0.05...10 ~= timeout,
               let executable = executableOverride.flatMap(validatedExecutable(at:))
-                ?? executableCandidates.lazy.compactMap(validatedExecutable(at:)).first,
+                ?? executableCandidates.lazy.compactMap(validatedExecutable(at:)).first
+        else { return false }
+
+        return selectOriginalPane(context, isCancelled: isCancelled) { arguments in
+            run(executable: executable, arguments: arguments, timeout: timeout, isCancelled: isCancelled)
+        }
+    }
+
+    /// Admission checks cover each complete tmux command. Cancellation cannot
+    /// undo a command already accepted by the tmux server.
+    static func selectOriginalPane(
+        _ context: SessionJumpContext,
+        isCancelled: @Sendable () -> Bool,
+        runCommand: ([String]) -> Data?
+    ) -> Bool {
+        guard !isCancelled(),
               let query = queryArguments(for: context),
-              let windowData = run(
-                  executable: executable,
-                  arguments: query,
-                  timeout: timeout
-              ),
+              let windowData = runCommand(query),
+              !isCancelled(),
               let windowID = String(data: windowData, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
               let selection = selectionArguments(for: context, windowID: windowID)
         else { return false }
 
-        return run(
-            executable: executable,
-            arguments: selection,
-            timeout: timeout
-        ) != nil
+        guard !isCancelled(), runCommand(selection) != nil else { return false }
+        return !isCancelled()
     }
 
     /// Execute one argument-only tmux command through the shared POSIX runner.
@@ -78,14 +88,16 @@ enum TmuxSessionNavigator {
     private static func run(
         executable: URL,
         arguments: [String],
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        isCancelled: @Sendable () -> Bool
     ) -> Data? {
         guard var result = BoundedChildProcess.run(
             executableURL: executable,
             arguments: arguments,
             environment: childEnvironment(),
             outputLimit: maximumOutputBytes,
-            timeout: timeout
+            timeout: timeout,
+            isCancelled: isCancelled
         ) else { return nil }
         guard !result.timedOut,
               !result.exceededOutputLimit,

@@ -35,7 +35,10 @@ enum SessionDeepLinkPolicy {
     ) -> URL? {
         switch (task.source, hostBundleIdentifier) {
         case ("codex", codexDesktopBundleIdentifier):
-            guard let thread = validatedUUIDIdentifier(task.id) else { return nil }
+            // The desktop route is reviewed for main conversations only.
+            // A child request can still activate its host via the caller.
+            guard task.parentIdentity == nil,
+                  let thread = validatedUUIDIdentifier(task.id) else { return nil }
             return URL(string: "codex://threads/\(thread)")
 
         case ("claude-code", claudeDesktopBundleIdentifier):

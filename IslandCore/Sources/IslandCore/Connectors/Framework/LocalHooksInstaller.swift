@@ -38,6 +38,7 @@ public struct LocalHooksInstaller: Sendable {
     public enum OpenClawAccessError: LocalizedError, Equatable, Sendable {
         case conversationAccessApprovalRequired
         case nativePluginPolicyBlocked
+        case runtimeUpdateRequired
 
         public var errorDescription: String? {
             switch self {
@@ -45,6 +46,8 @@ public struct LocalHooksInstaller: Sendable {
                 "OpenClaw conversation access needs approval. Review the native observer access before connecting."
             case .nativePluginPolicyBlocked:
                 "OpenClaw plugin policy blocks Dev Island. Review the plugin settings in OpenClaw before connecting."
+            case .runtimeUpdateRequired:
+                "This connection requires OpenClaw 2026.9.8. Your existing connection has been kept."
             }
         }
     }
@@ -104,6 +107,12 @@ public struct LocalHooksInstaller: Sendable {
             )
         }
         if case .managedHookPack = descriptor.hookEntryStyle {
+            if descriptor.source == "openclaw", OpenClawPluginStorageLocation.hasExternalReference(configURL: url) {
+                guard let location = try? OpenClawPluginStorageLocation.resolve(configURL: url),
+                      let binding = location.binding, location.files.mapValues(\.data) == OpenClawPluginStorageLocation.rendered() else { return false }
+                return HookPackConfigEditor.isInstalled(at: url, hookName: OpenClawHookPack.hookName,
+                    nativePluginPath: binding.paths.nativePlugin)
+            }
             let pack = managedHookPack()
             return managedHookPackFiles(pack, configURL: url).allSatisfy { file in
                 StandalonePluginFileEditor.isInstalled(
@@ -171,6 +180,7 @@ public struct LocalHooksInstaller: Sendable {
     /// never declares "all disconnected" while a managed Hook remains.
     public func hasManagedEntries(configURL: URL? = nil) -> Bool {
         let url = configURL ?? descriptor.configURL
+        if descriptor.source == "openclaw", OpenClawPluginStorageLocation.hasExternalReference(configURL: url) { return true }
         if case .hermesNativePlugin = descriptor.hookEntryStyle {
             return HermesPluginInstaller.hasManagedEntries(configURL: url)
         }
@@ -219,13 +229,25 @@ public struct LocalHooksInstaller: Sendable {
         port: Int = Self.defaultPort,
         allowOpenClawConversationAccess: Bool = false
     ) throws -> InstallationResult {
-        if configURL == nil {
-            try LocalHookLauncher.ensureInstalled()
-        }
         let url = configURL ?? descriptor.configURL
+        if descriptor.source == "openclaw",
+           url.standardizedFileURL == descriptor.configURL.standardizedFileURL
+            || OpenClawGatewayRestart.canonicalURL(url).map({ $0 == OpenClawGatewayRestart.canonicalURL(descriptor.configURL) }) == true {
+            try Self.requireOpenClawRuntime(
+                homeDirectory: FileManager.default.homeDirectoryForCurrentUser,
+                systemBinDirectories: ["/opt/homebrew/bin", "/usr/local/bin"].map { URL(fileURLWithPath: $0) })
+        }
         if case .hermesNativePlugin = descriptor.hookEntryStyle {
             return InstallationResult(runtimeFilesChanged:
                 try HermesPluginInstaller.install(configURL: url, port: port))
+        }
+        if descriptor.source == "openclaw", OpenClawPluginStorageLocation.hasExternalReference(configURL: url) {
+            try installManagedHookPack(configURL: url, port: port,
+                allowOpenClawConversationAccess: allowOpenClawConversationAccess)
+            return InstallationResult(runtimeFilesChanged: true)
+        }
+        if configURL == nil {
+            try LocalHookLauncher.ensureInstalled()
         }
         if case .standaloneJavaScriptPlugin = descriptor.hookEntryStyle {
             try StandalonePluginFileEditor.install(
@@ -276,6 +298,13 @@ public struct LocalHooksInstaller: Sendable {
         return InstallationResult(runtimeFilesChanged: false)
     }
 
+    static func requireOpenClawRuntime(homeDirectory: URL, systemBinDirectories: [URL]) throws {
+        guard case .available = OpenClawGatewayRestart.discoverLauncher(
+            homeDirectory: homeDirectory, systemBinDirectories: systemBinDirectories) else {
+            throw OpenClawAccessError.runtimeUpdateRequired
+        }
+    }
+
     public func uninstall(configURL: URL? = nil) throws {
         let url = configURL ?? descriptor.configURL
         if case .hermesNativePlugin = descriptor.hookEntryStyle {
@@ -324,6 +353,10 @@ public struct LocalHooksInstaller: Sendable {
             ) ? .removeFile : .unchanged
         }
         if case .managedHookPack = descriptor.hookEntryStyle {
+            if descriptor.source == "openclaw", let location = try OpenClawPluginStorageLocation.externalLocation(configURL: url),
+               let binding = location.binding {
+                return .replace(try OpenClawPluginPathEditor.prepareRemoval(from: data, configURL: url, paths: binding.paths))
+            }
             // Only the config edit is prepared here; the owned pack files
             // join the same transaction through `managedHookPackFileURLs`.
             guard try hasRemovableManagedHookPack(configURL: url) else { return .unchanged }
@@ -436,19 +469,21 @@ public struct LocalHooksInstaller: Sendable {
     /// `<config dir>/hooks/<name>/`. Deriving it from the config URL keeps
     /// one injection point for production and temporary-directory tests.
     func managedHookPackDirectoryURL(configURL: URL? = nil) -> URL {
-        managedHookPackDirectory(
+        let config = configURL ?? descriptor.configURL
+        if descriptor.source == "openclaw", let location = try? OpenClawPluginStorageLocation.externalLocation(configURL: config) {
+            return location.payload.url
+        }
+        return managedHookPackDirectory(
             for: managedHookPack(),
-            configURL: configURL ?? descriptor.configURL
+            configURL: config
         )
     }
 
     /// Owned pack files in write order, for Disconnect All's cross-file
     /// transaction.
     func managedHookPackFileURLs(configURL: URL? = nil) -> [URL] {
-        managedHookPackFiles(
-            managedHookPack(),
-            configURL: configURL ?? descriptor.configURL
-        ).map(\.url)
+        let directory = managedHookPackDirectoryURL(configURL: configURL)
+        return managedHookPack().files.map { directory.appendingPathComponent($0.name) }
     }
 
     /// `rmdir` removes only an empty directory and never follows a link, so
@@ -462,6 +497,9 @@ public struct LocalHooksInstaller: Sendable {
     /// file must remain, and every other existing pack file must be ours.
     /// Reject mixed ownership before changing either config or pack bytes.
     func hasRemovableManagedHookPack(configURL: URL) throws -> Bool {
+        if descriptor.source == "openclaw", let location = try OpenClawPluginStorageLocation.externalLocation(configURL: configURL) {
+            try location.validateReady(); return true
+        }
         let files = managedHookPackFileURLs(configURL: configURL)
         guard files.contains(where: {
             StandalonePluginFileEditor.containsManagedEntries(at: $0, marker: managedFileMarker)
@@ -476,8 +514,15 @@ public struct LocalHooksInstaller: Sendable {
         configURL: URL,
         port: Int,
         allowOpenClawConversationAccess: Bool = false,
+        volumeInspector: @escaping ManagedPluginVolumeInspector = ManagedPluginStorageVolume.live,
         beforeWrite: ((_ url: URL, _ index: Int) throws -> Void)? = nil
     ) throws {
+        if descriptor.source == "openclaw", let location = try OpenClawPluginStorageLocation.externalLocation(
+            configURL: configURL, volumeInspector: volumeInspector) {
+            guard port == Self.defaultPort else { throw OpenClawPluginStorageError.unsupportedInstallation }
+            try OpenClawPluginStorageUpdate.install(location, allowConversationAccess: allowOpenClawConversationAccess, beforeWrite: beforeWrite)
+            return
+        }
         let pack = managedHookPack(port: port)
         // The config is validated before any pack file exists, so a
         // non-strict config stops the install with nothing to clean up.

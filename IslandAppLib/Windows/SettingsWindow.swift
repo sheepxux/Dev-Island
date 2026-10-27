@@ -15,6 +15,37 @@ public extension Notification.Name {
 @Observable
 final class SettingsPresentation {
     var showsHistory = false
+    private(set) var requestedAgentSource: String?
+    private(set) var agentRequestID: UInt64 = 0
+    private(set) var usageRequestID: UInt64 = 0
+    private(set) var requestedUsage = false
+
+    /// Repeated requests for the same row still reveal it after the user has
+    /// navigated elsewhere. A destination never performs a connection action.
+    @discardableResult
+    func requestAgent(_ source: String) -> Bool {
+        guard LocalAgentRegistry.descriptor(for: source) != nil else { return false }
+        requestedUsage = false
+        requestedAgentSource = source
+        showsHistory = false
+        agentRequestID &+= 1
+        return true
+    }
+
+    /// A usage destination invalidates any older agent-row reveal. Repeated
+    /// clicks still navigate after the user has selected another pane.
+    func requestUsage() {
+        requestedAgentSource = nil
+        requestedUsage = true
+        showsHistory = false
+        usageRequestID &+= 1
+    }
+
+    func requestHistory() {
+        requestedAgentSource = nil
+        requestedUsage = false
+        showsHistory = true
+    }
 }
 
 /// Standalone titled window hosting `SettingsView` (CLAUDE_CLIENT.md §6
@@ -74,8 +105,10 @@ public final class SettingsWindow: NSWindow {
     /// Bring the window forward and make it the key window. Use this
     /// from gear-tap so a second tap on an already-open settings window
     /// just refocuses it instead of stacking.
-    public func bringToFront(showHistory: Bool = false) {
-        if showHistory { presentation.showsHistory = true }
+    public func bringToFront(showHistory: Bool = false, agentSource: String? = nil, showUsage: Bool = false) {
+        if showHistory { presentation.requestHistory() }
+        if let agentSource { presentation.requestAgent(agentSource) }
+        if showUsage { presentation.requestUsage() }
         // AppDelegate acquires the window's Dock lease before this method,
         // so activation always happens after the app becomes `.regular`.
         hasReportedClose = false

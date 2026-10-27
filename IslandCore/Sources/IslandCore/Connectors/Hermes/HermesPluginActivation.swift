@@ -104,16 +104,18 @@ public enum HermesPluginActivation {
     /// keys replace bundled keys; entry points never replace directory keys.
     /// Its CLI resolves the first matching manifest name OR key, so a nested
     /// same-name plugin can shadow an otherwise valid top-level installation.
-    static func hasUnambiguousPlugin(profile: URL, source: URL) -> Bool {
+    static func hasUnambiguousPlugin(profile: URL, source: URL, volumeInspector: @escaping HermesPluginStorageVolumeInspector = HermesPluginStorageVolume.live) -> Bool {
         let managed = profile.appendingPathComponent("plugins/dev-island").standardizedFileURL
         var remaining = 512
         do {
+            let location = try HermesPluginStorageLocation.resolve(configURL: profile.appendingPathComponent("config.yaml"), volumeInspector: volumeInspector)
             for (root, skips) in [
                 (source.appendingPathComponent("plugins"), Set(["memory", "context_engine", "model-providers"])),
                 (profile.appendingPathComponent("plugins"), Set<String>()),
             ] {
-                guard try scanPlugins(root, managed: managed, skips: skips, depth: 0, remaining: &remaining) else { return false }
+                guard try scanPlugins(root, managed: managed, location: location, skips: skips, depth: 0, remaining: &remaining) else { return false }
             }
+            try location.validateReady()
             return true
         } catch { return false }
     }
@@ -121,7 +123,7 @@ public enum HermesPluginActivation {
     private enum PreflightError: Error { case unsupportedManifest }
 
     private static func scanPlugins(
-        _ root: URL, managed: URL, skips: Set<String>, depth: Int, remaining: inout Int
+        _ root: URL, managed: URL, location: HermesPluginStorageLocation, skips: Set<String>, depth: Int, remaining: inout Int
     ) throws -> Bool {
         guard ManagedConfigFile.pathEntryExists(at: root) else { return true }
         var rootInfo = stat()
@@ -134,13 +136,20 @@ public enum HermesPluginActivation {
             if depth == 0 && skips.contains(directory.lastPathComponent) { continue }
             var information = stat()
             guard Darwin.lstat(directory.path, &information) == 0 else { return false }
-            if (information.st_mode & S_IFMT) == S_IFLNK { return false }
-            guard (information.st_mode & S_IFMT) == S_IFDIR else { continue }
-            if let name = try manifestName(in: directory) {
+            let candidate: URL
+            if (information.st_mode & S_IFMT) == S_IFLNK {
+                guard directory.standardizedFileURL == managed, location.isExternal else { return false }
+                try location.validateReady()
+                candidate = location.payloadURL
+            } else {
+                guard (information.st_mode & S_IFMT) == S_IFDIR else { continue }
+                candidate = directory
+            }
+            if let name = try manifestName(in: candidate) {
                 if name == HermesNativePlugin.pluginID,
                    directory.standardizedFileURL != managed { return false }
             } else if depth == 0 {
-                guard try scanPlugins(directory, managed: managed, skips: [], depth: 1, remaining: &remaining) else { return false }
+                guard try scanPlugins(directory, managed: managed, location: location, skips: [], depth: 1, remaining: &remaining) else { return false }
             }
         }
         return true

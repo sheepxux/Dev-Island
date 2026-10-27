@@ -21,18 +21,18 @@ public struct SettingsView: View {
     @State private var store = TaskStore.shared
     @State private var selectedPane: SettingsPane = .agents
     @State private var presentation = SettingsPresentation()
+    @State private var agentRoute = SettingsAgentRouteState()
+    @State private var agentPresentation = SettingsAgentPresentationSnapshot()
     @State private var diagnosticsRevealID = UUID()
     @State private var localAgentConnectionsOperation =
         LocalAgentConnectionsOperationState()
     private let initialLiveReadinessSnapshot: LocalLiveReadinessSnapshot?
-    private let initialConnectionStates: [String: LocalAgentHookConnectionState]
     private let previewAppVersion: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
 
     public init() {
         initialLiveReadinessSnapshot = nil
-        initialConnectionStates = [:]
         previewAppVersion = nil
     }
 
@@ -52,7 +52,7 @@ public struct SettingsView: View {
         _store = State(initialValue: previewStore)
         _selectedPane = State(initialValue: initialPane)
         self.initialLiveReadinessSnapshot = initialLiveReadinessSnapshot
-        self.initialConnectionStates = previewConnectionStates
+        _agentPresentation = State(initialValue: .init(connectionStates: previewConnectionStates))
         self.previewAppVersion = previewAppVersion
     }
 
@@ -84,10 +84,6 @@ public struct SettingsView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 22) {
-                        Color.clear
-                            .frame(height: 0)
-                            .id("settings-pane-top")
-
                         paneHeader
                         paneContent
                             .id(selectedPane)
@@ -99,29 +95,30 @@ public struct SettingsView: View {
                     }
                     .padding(.leading, 26)
                     .padding(.trailing, 32)
-                    .padding(.top, 44)
+                    .padding(.top, 66)
                     .padding(.bottom, 28)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .id("settings-pane-top")
                 }
                 .onChange(of: diagnosticsRevealID) { _, _ in
                     withAnimation(reduceMotion ? nil : Motion.contentReveal) {
                         proxy.scrollTo("settings-pane-top", anchor: .top)
                     }
                 }
-                .onChange(of: selectedPane) { _, _ in
-                    if reduceMotion {
-                        var transaction = Transaction()
-                        transaction.animation = nil
-                        withTransaction(transaction) {
-                            proxy.scrollTo("settings-pane-top", anchor: .top)
-                        }
-                    } else {
-                        withAnimation(Motion.contentReveal) {
-                            proxy.scrollTo("settings-pane-top", anchor: .top)
-                        }
+                .task(id: agentRoute.ready) {
+                    guard let request = agentRoute.ready else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, selectedPane == .agents,
+                          agentRoute.ready == request else { return }
+                    withAnimation(reduceMotion ? nil : Motion.contentReveal) {
+                        proxy.scrollTo(request.rowID, anchor: .top)
                     }
+                    agentRoute.complete(request)
                 }
             }
+            // A pane owns its native scroll position. Reset the scroll view,
+            // not an inner padded anchor during the outgoing pane's layout.
+            .id(selectedPane)
         }
         .padding(.leading, 10)
         .padding(.vertical, 10)
@@ -130,6 +127,24 @@ public struct SettingsView: View {
         .foregroundStyle(Palette.Window.ink)
         .tint(Palette.Window.ink)
         .preferredColorScheme(.light)
+        .onChange(of: selectedPane) { _, pane in
+            if pane != .agents { agentRoute.cancel() }
+        }
+        .onChange(of: presentation.agentRequestID, initial: true) { _, requestID in
+            if !presentation.requestedUsage,
+               agentRoute.begin(source: presentation.requestedAgentSource, id: requestID) {
+                selectedPane = .agents
+            }
+        }
+        .onChange(of: presentation.usageRequestID, initial: true) { _, requestID in
+            guard requestID > 0, presentation.requestedUsage else { return }
+            agentRoute.cancel()
+            selectedPane = .usage
+            diagnosticsRevealID = UUID()
+        }
+        .onChange(of: presentation.showsHistory) { _, showsHistory in
+            if showsHistory { agentRoute.cancel() }
+        }
         .sheet(isPresented: $presentation.showsHistory) {
             TaskHistoryView(store: store)
         }
@@ -172,6 +187,7 @@ public struct SettingsView: View {
 
                 ForEach(SettingsPane.allCases) { pane in
                     Button {
+                        agentRoute.cancel()
                         withAnimation(reduceMotion ? nil : Motion.contentReveal) {
                             selectedPane = pane
                         }
@@ -269,8 +285,9 @@ public struct SettingsView: View {
                 store: store,
                 showsTitle: false,
                 initialLiveReadinessSnapshot: initialLiveReadinessSnapshot,
-                initialConnectionStates: initialConnectionStates,
+                presentationSnapshot: $agentPresentation,
                 connectionsOperation: $localAgentConnectionsOperation,
+                agentRoute: $agentRoute,
                 onRevealDiagnostics: { diagnosticsRevealID = UUID() }
             )
         case .general:
@@ -499,15 +516,41 @@ private struct SettingsToggleRow: View {
 
 private struct UsageInsightsSection: View {
     var showsTitle = true
-    @AppStorage("devIsland.usage.localInsightsEnabled")
+    @AppStorage(UsagePreferences.localInsightsEnabledKey)
     private var isEnabled = false
+    @AppStorage(UsagePreferences.alertsEnabledKey)
+    private var alertsEnabled = false
+    @AppStorage(UsagePreferences.alertThresholdKey)
+    private var alertThreshold = UsagePreferences.defaultThreshold
 
-    @State private var usage = AgentUsageController()
+    @State private var usage = AgentUsageController.shared
+    @State private var notificationTest = TaskNotifier.shared.usageNotificationTest
+    @State private var requestingTestPermission = false
+    @State private var authorizationIssue: String?
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if showsTitle { sectionTitle("Usage & Limits") }
+
+            if isEnabled, alertsEnabled, let authorizationIssue {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(L10n.string(authorizationIssue, language: language), systemImage: "bell.slash")
+                        .font(Typo.bodyStrong)
+                    Text(L10n.string("Usage stays visible in the island. System alerts and sounds need macOS notification permission.", language: language))
+                        .font(Typo.callout)
+                        .foregroundStyle(Palette.Window.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(L10n.string("Open System Settings", language: language)) {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.window(.secondary))
+                }
+                .padding(16)
+                .windowSurface(radius: Palette.Window.Radius.group, tone: .attention)
+            }
 
             VStack(spacing: 0) {
                 SettingsToggleRow(
@@ -520,79 +563,183 @@ private struct UsageInsightsSection: View {
                     settingsDivider.padding(.leading, 16)
                     usageContent
                         .padding(16)
+                    settingsDivider.padding(.leading, 16)
+                    SettingsToggleRow(
+                        title: "Usage Alerts",
+                        subtitle: "Codex only. Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts.",
+                        isOn: $alertsEnabled
+                    )
+                    if alertsEnabled {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Picker(L10n.string("Alert threshold", language: language), selection: Binding(
+                                get: { UsagePreferences.normalizedThreshold(alertThreshold) },
+                                set: { alertThreshold = $0 }
+                            )) {
+                                ForEach(UsagePreferences.allowedThresholds, id: \.self) { threshold in
+                                    Text(L10n.format("%lld%% used", language: language, Int64(threshold)))
+                                        .tag(threshold)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            Text(L10n.string("Usage updates with Codex task monitoring; use Refresh when monitoring is off. Sounds follow your notification preferences.", language: language))
+                                .font(Typo.caption)
+                                .foregroundStyle(Palette.Window.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(16)
+                    }
+                    settingsDivider.padding(.leading, 16)
+                    notificationTestControls.padding(16)
                 }
             }
             .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
         }
         .onAppear {
-            if isEnabled, usage.status == .idle { usage.refresh() }
+            if isEnabled { usage.refresh() }
+            authorizationIssue = TaskNotifier.shared.authorizationIssue
+            TaskNotifier.shared.refreshAuthorizationState()
         }
         .onChange(of: isEnabled) { _, enabled in
-            if enabled {
-                usage.refresh()
-            } else {
-                usage.disable()
+            if enabled { usage.refresh() }
+        }
+        .onChange(of: alertsEnabled) { _, enabled in
+            if enabled, isEnabled { TaskNotifier.shared.refreshAuthorizationIfNeeded() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .islandNotificationAuthorizationChanged)) { _ in
+            authorizationIssue = TaskNotifier.shared.authorizationIssue
+        }
+    }
+
+    private var notificationTestControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.string("Notification check", language: language))
+                .font(Typo.bodyStrong)
+            Text(L10n.string("Send one clearly labeled test notification. Your usage-alert preferences stay as they are.", language: language))
+                .font(Typo.caption)
+                .foregroundStyle(Palette.Window.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button(L10n.string("Send test notification", language: language)) {
+                    Task { await notificationTest.send() }
+                }
+                .buttonStyle(.window(.secondary))
+                .disabled(notificationTest.isInFlight || requestingTestPermission)
+                if notificationTest.isInFlight || requestingTestPermission {
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel(L10n.string("Checking notifications…", language: language))
+                }
+                if notificationTest.state == .needsPermission {
+                    Button(L10n.string("Allow system notifications", language: language)) {
+                        requestingTestPermission = true
+                        Task {
+                            await TaskNotifier.shared.requestUsageTestAuthorization()
+                            requestingTestPermission = false
+                        }
+                    }
+                    .buttonStyle(.window(.secondary))
+                    .disabled(notificationTest.isInFlight || requestingTestPermission)
+                } else if notificationTest.state == .needsSettings {
+                    Button(L10n.string("Open System Settings", language: language)) {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.window(.secondary))
+                }
             }
+            if let message = notificationTestMessage {
+                Text(L10n.string(message, language: language))
+                    .font(Typo.caption)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("usage-notification-test-result")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var notificationTestMessage: String? {
+        switch notificationTest.state {
+        case .idle: return nil
+        case .checkingPermission: return "Checking macOS notification permission…"
+        case .sending: return "Requesting a test notification…"
+        case .needsPermission: return "Allow system notifications, then try the test again."
+        case .needsSettings: return "Notifications are off. Allow Dev Island notifications in System Settings, then try again."
+        case .accepted: return "Passed to macOS. Check for a banner or Notification Center, then click the test notification."
+        case .opened: return "Test notification click received."
+        case .failed: return "Couldn't request the test notification. Please try again."
+        case .unavailable: return "Notification testing is unavailable. Check that local usage is enabled, then try again."
         }
     }
 
     @ViewBuilder
     private var usageContent: some View {
-        switch usage.status {
-        case .idle, .loading:
-            HStack(spacing: 10) {
-                ProgressView()
-                    .controlSize(.small)
-                Text(L10n.string(
-                    "Reading the latest local Codex usage snapshot…",
-                    language: language
-                ))
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.Window.textSecondary)
-                Spacer()
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(
-                L10n.string("Reading local Codex usage", language: language)
-            )
-
-        case .available:
-            if let snapshot = usage.snapshot {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 8) {
-                        // Freshness and locality are stated once, in the
-                        // footer under the limits.
-                        Text("Codex")
-                            .font(Typo.bodyStrong)
-                        Spacer()
-                        Button(L10n.string("Refresh", language: language)) {
-                            usage.refresh()
-                        }
-                            .buttonStyle(.window(.secondary))
-                    }
-
-                    ForEach(snapshot.windows) { window in
-                        usageWindow(window)
-                    }
-
-                    Text(snapshotFooter(snapshot))
+        if let snapshot = usage.snapshot,
+           usage.status == .available || usage.status == .loading {
+            snapshotContent(snapshot)
+        } else {
+            switch usage.status {
+            case .idle, .loading:
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(L10n.string(
+                        "Reading the latest local Codex usage snapshot…",
+                        language: language
+                    ))
                         .font(Typo.caption)
-                        .foregroundStyle(Palette.Window.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(Palette.Window.textSecondary)
+                    Spacer()
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(
+                    L10n.string("Reading local Codex usage", language: language)
+                )
+
+            case .available, .unavailable:
+                emptyState(
+                    title: "No recent Codex limit snapshot",
+                    detail: "Run Codex once, then refresh. Dev Island does not estimate missing limits."
+                )
+
+            case .failed:
+                emptyState(
+                    title: "Usage data unavailable",
+                    detail: "The local activity file could not be read. Agent monitoring is unaffected."
+                )
+            }
+        }
+    }
+
+    private func snapshotContent(_ snapshot: AgentUsageSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                // Freshness and locality are stated once, in the footer.
+                Text("Codex")
+                    .font(Typo.bodyStrong)
+                Spacer()
+                if usage.status == .loading {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(L10n.string("Refreshing…", language: language))
+                        .font(Typo.caption)
+                        .foregroundStyle(Palette.Window.textSecondary)
+                } else {
+                    Button(L10n.string("Refresh", language: language)) {
+                        usage.refresh()
+                    }
+                    .buttonStyle(.window(.secondary))
                 }
             }
 
-        case .unavailable:
-            emptyState(
-                title: "No recent Codex limit snapshot",
-                detail: "Run Codex once, then refresh. Dev Island does not estimate missing limits."
-            )
+            ForEach(snapshot.windows) { window in
+                usageWindow(window)
+            }
 
-        case .failed:
-            emptyState(
-                title: "Usage data unavailable",
-                detail: "The local activity file could not be read. Agent monitoring is unaffected."
-            )
+            Text(snapshotFooter(snapshot))
+                .font(Typo.caption)
+                .foregroundStyle(Palette.Window.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -602,18 +749,14 @@ private struct UsageInsightsSection: View {
                 Text(windowLabel(window))
                     .font(Typo.caption.weight(.medium))
                 Spacer()
-                Text(L10n.format(
-                    "%lld%% used",
-                    language: language,
-                    Int64(window.usedPercent.rounded())
-                ))
+                Text(UsageSnapshotPresentation.usedLabel(window.usedPercent, language: language))
                     .font(Typo.numeric)
                     .foregroundStyle(Palette.Window.ink.opacity(0.86))
             }
 
             ProgressView(value: window.usedPercent, total: 100)
                 .progressViewStyle(.linear)
-                .tint(usageTint(window.usedPercent))
+                .tint(usageTint(window))
 
             Text(resetLabel(window.resetsAt))
                 .font(Typo.caption)
@@ -622,10 +765,10 @@ private struct UsageInsightsSection: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
             L10n.format(
-                "%@, %lld percent used, %@",
+                "%@, %@, %@",
                 language: language,
                 windowLabel(window),
-                Int64(window.usedPercent.rounded()),
+                UsageSnapshotPresentation.usedLabel(window.usedPercent, language: language),
                 resetLabel(window.resetsAt)
             )
         )
@@ -648,51 +791,32 @@ private struct UsageInsightsSection: View {
     }
 
     private func windowLabel(_ window: AgentUsageWindow) -> String {
-        switch window.durationMinutes {
-        case 300: return L10n.string("5-hour window", language: language)
-        case 10_080: return L10n.string("Weekly window", language: language)
-        default:
-            if window.durationMinutes.isMultiple(of: 1_440) {
-                return L10n.format(
-                    "%lld-day window",
-                    language: language,
-                    Int64(window.durationMinutes / 1_440)
-                )
-            }
-            if window.durationMinutes.isMultiple(of: 60) {
-                return L10n.format(
-                    "%lld-hour window",
-                    language: language,
-                    Int64(window.durationMinutes / 60)
-                )
-            }
-            return L10n.format(
-                "%lld-minute window",
-                language: language,
-                Int64(window.durationMinutes)
-            )
-        }
+        UsageSnapshotPresentation.windowLabel(window, language: language)
     }
 
     private func resetLabel(_ date: Date?) -> String {
+        if let snapshot = usage.snapshot, snapshot.observedAt > usage.referenceDate {
+            return L10n.string("Snapshot time unavailable", language: language)
+        }
         guard let date else {
             return L10n.string("Reset time not provided", language: language)
         }
-        if date <= .now {
+        if date <= usage.referenceDate {
             return L10n.string("Awaiting a fresh provider snapshot", language: language)
         }
         return L10n.format(
             "Resets %@",
             language: language,
-            date.formatted(.relative(presentation: .numeric).locale(language.locale))
+            relativeDateLabel(date)
         )
     }
 
     private func snapshotFooter(_ snapshot: AgentUsageSnapshot) -> String {
-        let age = snapshot.observedAt.formatted(
-            .relative(presentation: .numeric).locale(language.locale)
-        )
-        if snapshot.isStale() {
+        let age = relativeDateLabel(snapshot.observedAt)
+        if snapshot.observedAt > usage.referenceDate {
+            return L10n.string("Snapshot time is ahead of this Mac. Values cannot be confirmed and will not trigger alerts.", language: language)
+        }
+        if snapshot.isStale(at: usage.referenceDate) {
             return L10n.format(
                 "Provider snapshot from %@. Values may be stale; prompts, responses and credentials are never retained.",
                 language: language,
@@ -706,7 +830,20 @@ private struct UsageInsightsSection: View {
         )
     }
 
-    private func usageTint(_ usedPercent: Double) -> Color {
+    private func relativeDateLabel(_ date: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = language.locale
+        formatter.dateTimeStyle = .numeric
+        return formatter.localizedString(for: date, relativeTo: usage.referenceDate)
+    }
+
+    private func usageTint(_ window: AgentUsageWindow) -> Color {
+        guard let snapshot = usage.snapshot,
+              UsageSnapshotPresentation.freshness(snapshot, at: usage.referenceDate) == .fresh,
+              window.resetsAt.map({ $0 > usage.referenceDate }) ?? true else {
+            return Palette.Window.textTertiary
+        }
+        let usedPercent = window.usedPercent
         if usedPercent >= 90 { return Palette.Window.stateFailed }
         if usedPercent >= 75 { return Palette.Window.stateWaiting }
         return Palette.Window.ink.opacity(0.82)
@@ -1080,13 +1217,22 @@ private struct SupportSection: View {
         let tasks = store.tasks
         let listenerStatus = store.localHookServiceStatus
         let hookEventSources = store.localHookEventSources
+        let pluginActivityRevision = store.openClawPluginActivityRevision
+        let hasCurrentPluginActivity = store.hasReceivedCurrentOpenClawPluginActivity
         let previousLaunchState = LaunchHealthTracker.shared.previousLaunchState
         let consecutiveStartupInterruptions =
             LaunchHealthTracker.shared.consecutiveStartupInterruptions
-        let localAgentHooks = await SupportDiagnosticsIOExecutor.run(
+        var localAgentHooks = await SupportDiagnosticsIOExecutor.run(
             priority: .userInitiated
         ) {
-            LocalAgentHookDiagnostics.snapshotResolvingVendorActivation(hookEventSources: hookEventSources)
+            LocalAgentHookDiagnostics.snapshotResolvingVendorActivation(hookEventSources: hookEventSources,
+                hasReceivedCurrentOpenClawPluginActivity: hasCurrentPluginActivity)
+        }
+        if pluginActivityRevision != store.openClawPluginActivityRevision {
+            localAgentHooks = await SupportDiagnosticsIOExecutor.run(priority: .userInitiated) {
+                LocalAgentHookDiagnostics.snapshotResolvingVendorActivation(hookEventSources: hookEventSources,
+                    hasReceivedCurrentOpenClawPluginActivity: false)
+            }
         }
         return SupportDiagnostics.report(
             connectionStatus: connectionStatus,
@@ -1200,10 +1346,26 @@ private struct NotificationsSection: View {
     @AppStorage(TaskNotificationPreferences.completionsKey)
     private var completions = false
 
+    @AppStorage(TaskNotificationPreferences.autoExpandAttentionKey)
+    private var autoExpandAttention = true
+
     @AppStorage(TaskNotificationPreferences.signalSoundsKey)
     private var signalSounds = true
 
+    @AppStorage(TaskNotificationPreferences.followUpRemindersKey)
+    private var followUpReminders = false
+
+    @AppStorage(TaskNotificationPreferences.followUpReminderMinutesKey)
+    private var followUpReminderMinutes = 1
+
+    @AppStorage(TaskNotificationPreferences.codexCompletionRemindersKey)
+    private var codexCompletionReminders = false
+
+    @AppStorage(TaskNotificationPreferences.codexCompletionReminderMinutesKey)
+    private var codexCompletionReminderMinutes = 1
+
     @State private var authorizationIssue: String?
+    @State private var reminderIssue: String?
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
@@ -1231,8 +1393,16 @@ private struct NotificationsSection: View {
             VStack(spacing: 0) {
                 SettingsToggleRow(
                     title: "Attention Required",
-                    subtitle: "Bring the island forward when a task needs input or fails.",
+                    subtitle: "Show a system notification when a task needs input or fails.",
                     isOn: $attentionRequired
+                )
+
+                settingsDivider.padding(.leading, 16)
+
+                SettingsToggleRow(
+                    title: "Expand when input is needed",
+                    subtitle: "Keep questions and approvals visible without switching apps.",
+                    isOn: $autoExpandAttention
                 )
 
                 settingsDivider.padding(.leading, 16)
@@ -1242,6 +1412,75 @@ private struct NotificationsSection: View {
                     subtitle: "Optionally notify when a task finishes.",
                     isOn: $completions
                 )
+
+                settingsDivider.padding(.leading, 16)
+
+                SettingsToggleRow(
+                    title: "Remind once if still waiting",
+                    subtitle: "Send one reminder while a request still needs your answer.",
+                    isOn: $followUpReminders
+                )
+
+                if followUpReminders {
+                    HStack {
+                        Text(L10n.string("Remind after", language: language))
+                            .font(Typo.callout)
+                        Spacer()
+                        Picker(L10n.string("Remind after", language: language), selection: $followUpReminderMinutes) {
+                            ForEach(PendingRequestReminderPolicy.allowedMinutes, id: \.self) { minutes in
+                                Text(L10n.format("%lld min", language: language, Int64(minutes)))
+                                    .tag(minutes)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 110)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+                }
+
+                settingsDivider.padding(.leading, 16)
+
+                SettingsToggleRow(
+                    title: "Unread Codex replies",
+                    subtitle: "Remind once when a new completed reply remains unread in Codex. Requires task activity and a supported Codex Desktop.",
+                    isOn: $codexCompletionReminders
+                )
+
+                if codexCompletionReminders {
+                    HStack {
+                        Text(L10n.string("Remind after", language: language))
+                            .font(Typo.callout)
+                        Spacer()
+                        Picker(L10n.string("Codex reminder delay", language: language), selection: $codexCompletionReminderMinutes) {
+                            ForEach(TaskNotificationPreferences.codexCompletionReminderAllowedMinutes, id: \.self) { minutes in
+                                Text(L10n.format("%lld min", language: language, Int64(minutes)))
+                                    .tag(minutes)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 110)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+                }
+
+                if followUpReminders || codexCompletionReminders {
+                    if let reminderIssue {
+                        HStack(spacing: 12) {
+                            Text(L10n.string(reminderIssue, language: language))
+                                .font(Typo.caption)
+                                .foregroundStyle(Palette.Window.textSecondary)
+                            Spacer(minLength: 8)
+                            Button(L10n.string("Retry", language: language)) {
+                                TaskNotifier.shared.retryFollowUpReminderSetup()
+                            }
+                            .buttonStyle(.window(.secondary))
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
+                    }
+                }
 
                 settingsDivider.padding(.leading, 16)
 
@@ -1291,17 +1530,39 @@ private struct NotificationsSection: View {
         .onChange(of: completions) { _, enabled in
             if enabled { TaskNotifier.shared.refreshAuthorizationIfNeeded() }
         }
+        .onChange(of: followUpReminders) { _, enabled in
+            if enabled { TaskNotifier.shared.refreshAuthorizationIfNeeded() }
+            if enabled { TaskNotifier.shared.retryFollowUpReminderSetup() }
+            else { TaskNotifier.shared.refreshFollowUpReminders() }
+        }
+        .onChange(of: followUpReminderMinutes) { _, _ in
+            TaskNotifier.shared.retryFollowUpReminderSetup()
+        }
+        .onChange(of: codexCompletionReminders) { _, enabled in
+            TaskNotifier.shared.refreshCodexCompletionReminders()
+            if enabled {
+                TaskNotifier.shared.refreshAuthorizationIfNeeded()
+                TaskNotifier.shared.retryFollowUpReminderSetup()
+            }
+        }
+        .onChange(of: codexCompletionReminderMinutes) { _, _ in
+            TaskNotifier.shared.refreshCodexCompletionReminders()
+        }
         .onAppear {
             authorizationIssue = TaskNotifier.shared.authorizationIssue
+            reminderIssue = TaskNotifier.shared.followUpReminderIssue
             TaskNotifier.shared.refreshAuthorizationState()
         }
         .onReceive(NotificationCenter.default.publisher(for: .islandNotificationAuthorizationChanged)) { _ in
             authorizationIssue = TaskNotifier.shared.authorizationIssue
         }
+        .onReceive(NotificationCenter.default.publisher(for: .islandReminderAvailabilityChanged)) { _ in
+            reminderIssue = TaskNotifier.shared.followUpReminderIssue
+        }
     }
 
     private var notificationsEnabled: Bool {
-        attentionRequired || completions
+        attentionRequired || completions || followUpReminders || codexCompletionReminders
     }
 
     private func openNotificationSettings() {
@@ -1336,6 +1597,8 @@ private struct ConnectedServicesSection: View {
     let showsTitle: Bool
     let onRevealDiagnostics: () -> Void
     @Binding private var connectionsOperation: LocalAgentConnectionsOperationState
+    @Binding private var agentRoute: SettingsAgentRouteState
+    @Binding private var presentationSnapshot: SettingsAgentPresentationSnapshot
     @State private var installationRefreshToken = UUID()
     @State private var hasManagedLocalHooks = false
     @State private var isRefreshingManagedHookState = true
@@ -1344,15 +1607,17 @@ private struct ConnectedServicesSection: View {
     @State private var showsGatewayRestartAfterBulkDisconnect = false
     @State private var showsHermesRestartAfterBulkFailure = false
     @State private var liveReadinessCheckState: LocalLiveReadinessCheckState
-    @State private var connectionStates: [String: LocalAgentHookConnectionState]
     @State private var connectionSnapshotToken = UUID()
+    @State private var isRefreshingConnectionStates = true
+    @State private var isVisible = false
     @State private var expandedSource: String?
     @State private var showsAvailableAgents = false
+    @State private var showsOtherConfiguredAgents = false
     @State private var showsCloudConnection = false
     @State private var showsTroubleshooting = false
     @State private var showsCodexAuthorization = false
     @State private var rowInstallationStates: [String: LocalAgentInstallationOperationState] = [:]
-    @State private var rowFeedback: [String: LocalAgentConnectionFeedback] = [:]
+    @State private var openClawRestartSession = OpenClawRestartSessionState.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
 
@@ -1360,17 +1625,21 @@ private struct ConnectedServicesSection: View {
         store: TaskStore,
         showsTitle: Bool = true,
         initialLiveReadinessSnapshot: LocalLiveReadinessSnapshot? = nil,
-        initialConnectionStates: [String: LocalAgentHookConnectionState] = [:],
+        presentationSnapshot: Binding<SettingsAgentPresentationSnapshot>,
         connectionsOperation: Binding<LocalAgentConnectionsOperationState>,
+        agentRoute: Binding<SettingsAgentRouteState> = .constant(.init()),
         onRevealDiagnostics: @escaping () -> Void = {}
     ) {
         self.store = store
         self.showsTitle = showsTitle
         self.onRevealDiagnostics = onRevealDiagnostics
         _connectionsOperation = connectionsOperation
-        _connectionStates = State(initialValue: initialConnectionStates)
-        _showsAvailableAgents = State(initialValue: !initialConnectionStates.isEmpty
-            && initialConnectionStates.values.allSatisfy { $0 == .disconnected })
+        _agentRoute = agentRoute
+        _presentationSnapshot = presentationSnapshot
+        let initialStates = presentationSnapshot.wrappedValue.connectionStates
+        _showsAvailableAgents = State(initialValue: !initialStates.isEmpty
+            && presentationSnapshot.wrappedValue.detectedSources.isEmpty
+            && initialStates.values.allSatisfy { $0 == .disconnected })
         _showsTroubleshooting = State(initialValue: initialLiveReadinessSnapshot != nil)
         _liveReadinessCheckState = State(
             initialValue: LocalLiveReadinessCheckState(
@@ -1427,6 +1696,8 @@ private struct ConnectedServicesSection: View {
                     }
                     .padding(14)
                     .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
+                } else if entry.group == .connected {
+                    connectedAgentSections(entry.descriptors)
                 } else {
                     VStack(alignment: .leading, spacing: 7) {
                         groupLabel(
@@ -1476,16 +1747,36 @@ private struct ConnectedServicesSection: View {
             }
         }
         .onAppear {
+            isVisible = true
             refreshManagedHookState()
             refreshConnectionStates()
+        }
+        .onChange(of: agentRoute.pending, initial: true) { _, _ in
+            revealRequestedAgent()
+        }
+        .onChange(of: connectionStates) { _, _ in
+            revealRequestedAgent()
+        }
+        .onChange(of: showsAvailableAgents) { _, isExpanded in
+            if !isExpanded, let source = agentRoute.pending?.source,
+               connectionStates[source] == .disconnected,
+               !detectedSources.contains(source) { agentRoute.cancel() }
+        }
+        .task(id: readyAgentRoute) {
+            guard let request = readyAgentRoute else { return }
+            await Task.yield()
+            guard !Task.isCancelled, readyAgentRoute == request else { return }
+            agentRoute.markReady(request)
         }
         .sheet(isPresented: $showsCodexAuthorization) {
             CodexHookAuthorizationSheet(onAuthorized: refreshConnectionStates)
         }
         .onDisappear {
+            isVisible = false
             managedHookRefreshID = UUID()
             connectionSnapshotToken = UUID()
             liveReadinessCheckState.invalidate()
+            agentRoute.cancel()
         }
         // Manual CLI authorization can happen outside this window.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -1496,6 +1787,9 @@ private struct ConnectedServicesSection: View {
             liveReadinessCheckState.invalidate()
         }
         .onChange(of: store.localHookEventSources) { _, _ in
+            refreshConnectionStates()
+        }
+        .onChange(of: store.hasReceivedCurrentOpenClawPluginActivity) { _, _ in
             refreshConnectionStates()
         }
         .onChange(of: connectionsOperation.activeOperationID) { _, operationID in
@@ -1530,8 +1824,86 @@ private struct ConnectedServicesSection: View {
 
     // MARK: Grouping
 
+    private var connectionStates: [String: LocalAgentHookConnectionState] {
+        presentationSnapshot.connectionStates
+    }
+
+    private var detectedSources: Set<String> { presentationSnapshot.detectedSources }
+
+    private func presentedInstallationState(for source: String) -> LocalAgentInstallationState {
+        presentationSnapshot.installationState(
+            for: source,
+            current: rowInstallationStates[source]?.installationState ?? .checking
+        )
+    }
+
+    private func revealRequestedAgent() {
+        guard let source = agentRoute.pending?.source else { return }
+        expandedSource = source
+        // Explicitly opened connected rows already move into the primary
+        // section. Only an undetected, disconnected tool needs a drawer.
+        if connectionStates[source] == .disconnected, !detectedSources.contains(source) {
+            showsAvailableAgents = true
+        }
+    }
+
+    private var readyAgentRoute: SettingsAgentRouteRequest? {
+        guard let request = agentRoute.pending,
+              !isRefreshingConnectionStates,
+              LocalAgentRegistry.all.allSatisfy({ connectionStates[$0.source] != nil }),
+              let installation = rowInstallationStates[request.source]?.installationState,
+              installation != .checking else { return nil }
+        return request
+    }
+
+    private var awaitingActivitySources: Set<String> {
+        Set(LocalAgentRegistry.all.compactMap { descriptor in
+            LocalAgentRowPresentation.awaitsActivityWithoutAction(
+                source: descriptor.source,
+                installationState: presentedInstallationState(for: descriptor.source),
+                feedback: presentationSnapshot.feedback[descriptor.source] ?? .init(),
+                openClawRestartResult: openClawRestartSession.result
+            ) ? descriptor.source : nil
+        })
+    }
+
     private var groupedLocalAgents: [(group: LocalAgentConnectionGroup?, descriptors: [LocalAgentDescriptor])] {
-        LocalAgentRowPresentation.grouped(LocalAgentRegistry.all, states: connectionStates)
+        LocalAgentRowPresentation.grouped(
+            LocalAgentDirectoryPresentation.ordered(LocalAgentRegistry.all),
+            states: connectionStates, detectedSources: detectedSources,
+            awaitingActivitySources: awaitingActivitySources,
+            desktopQuestionsReady: store.codexQuestions.desktopConnectionState == .connected
+        )
+    }
+
+    private func connectedAgentSections(_ descriptors: [LocalAgentDescriptor]) -> some View {
+        let sections = LocalAgentDirectoryPresentation.connectedSections(
+            descriptors,
+            activeSources: Set(store.tasks.filter { $0.status == .running || $0.status == .waiting }.map(\.source)),
+            expandedSource: expandedSource
+        )
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 7) {
+                groupLabel(L10n.string("Your Agents", language: language), tone: .raised)
+                agentRows(sections.primary)
+                    .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
+            }
+            if !sections.other.isEmpty {
+                DisclosureGroup(isExpanded: $showsOtherConfiguredAgents) {
+                    agentRows(sections.other).padding(.top, 10)
+                } label: {
+                    HStack {
+                        Text(L10n.string("Other configured Agents", language: language))
+                        Spacer()
+                        Text("\(sections.other.count)").monospacedDigit()
+                    }
+                    .font(Typo.calloutStrong)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                }
+                .padding(14)
+                .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
+            }
+        }
     }
 
     private func agentRows(_ descriptors: [LocalAgentDescriptor]) -> some View {
@@ -1543,25 +1915,35 @@ private struct ConnectedServicesSection: View {
                     store: store,
                     refreshToken: installationRefreshToken,
                     connectionState: connectionStates[descriptor.source],
+                    presentedInstallationState: presentedInstallationState(for: descriptor.source),
                     isExpanded: expandedSource == descriptor.source,
                     onToggleExpanded: { toggleExpanded(descriptor.source) },
                     onConnectionChanged: refreshConnectionStates,
                     onAuthorize: { showsCodexAuthorization = true },
                     configurationState: Binding(
                         get: { rowInstallationStates[descriptor.source] ?? LocalAgentInstallationOperationState() },
-                        set: { rowInstallationStates[descriptor.source] = $0 }
+                        set: {
+                            rowInstallationStates[descriptor.source] = $0
+                            if isVisible {
+                                presentationSnapshot.recordInstallation($0.installationState, for: descriptor.source)
+                            }
+                        }
                     ),
                     feedback: Binding(
-                        get: { rowFeedback[descriptor.source] ?? LocalAgentConnectionFeedback() },
+                        get: { presentationSnapshot.feedback[descriptor.source] ?? LocalAgentConnectionFeedback() },
                         set: {
-                            rowFeedback[descriptor.source] = $0
-                            if $0.error != nil || $0.showsGatewayRestartReminder {
+                            // Mutation outcomes are accepted by the shared
+                            // operation ID before writing recovery feedback.
+                            // Keep that result if the user has left this pane.
+                            presentationSnapshot.feedback[descriptor.source] = $0
+                            if isVisible, $0.error != nil || $0.showsGatewayRestartReminder {
                                 showsAvailableAgents = true
                             }
                         }
                     ),
                     connectionsOperation: $connectionsOperation
                 )
+                .id(SettingsAgentRouteRequest(source: descriptor.source, id: 0).rowID)
             }
         }
     }
@@ -1570,7 +1952,9 @@ private struct ConnectedServicesSection: View {
         Text(LocalAgentRowPresentation.summary(
             descriptors: LocalAgentRegistry.all,
             states: connectionStates,
-            language: language
+            language: language,
+            awaitingActivitySources: awaitingActivitySources,
+            desktopQuestionsReady: store.codexQuestions.desktopConnectionState == .connected
         ))
         .font(Typo.calloutStrong)
         .foregroundStyle(Palette.Window.textSecondary)
@@ -1592,6 +1976,7 @@ private struct ConnectedServicesSection: View {
     }
 
     private func toggleExpanded(_ source: String) {
+        agentRoute.cancel()
         withAnimation(reduceMotion ? nil : Motion.layout) {
             expandedSource = expandedSource == source ? nil : source
         }
@@ -1662,24 +2047,37 @@ private struct ConnectedServicesSection: View {
     private func refreshConnectionStates() {
         let token = UUID()
         connectionSnapshotToken = token
+        isRefreshingConnectionStates = true
+        agentRoute.deferReveal()
         let hookEventSources = store.localHookEventSources
+        let pluginActivityRevision = store.openClawPluginActivityRevision
+        let hasCurrentPluginActivity = store.hasReceivedCurrentOpenClawPluginActivity
+        let applications = LocalAgentDiscovery.applicationSources(from: LocalAgentRegistry.all)
 
         Task { @MainActor in
-            let snapshot = await Task.detached(priority: .utility) {
-                LocalAgentHookDiagnostics.snapshotResolvingVendorActivation(hookEventSources: hookEventSources)
+            let (snapshot, discovered) = await Task.detached(priority: .utility) {
+                (LocalAgentHookDiagnostics.snapshotResolvingVendorActivation(hookEventSources: hookEventSources,
+                hasReceivedCurrentOpenClawPluginActivity: hasCurrentPluginActivity),
+                 LocalAgentDiscovery.sources(from: LocalAgentRegistry.all, applicationSources: applications))
             }.value
             guard connectionSnapshotToken == token else { return }
+            guard pluginActivityRevision == store.openClawPluginActivityRevision else {
+                refreshConnectionStates()
+                return
+            }
+            isRefreshingConnectionStates = false
             let states = Dictionary(
                 snapshot.agents.map { ($0.source, $0.state) },
                 uniquingKeysWith: { first, _ in first }
             )
-            guard states != connectionStates else { return }
+            guard states != connectionStates || discovered != detectedSources else { return }
             if connectionStates.isEmpty, !states.isEmpty,
-               states.values.allSatisfy({ $0 == .disconnected }) {
+               discovered.isEmpty, states.values.allSatisfy({ $0 == .disconnected }) {
                 showsAvailableAgents = true
             }
             withAnimation(reduceMotion ? nil : Motion.layout) {
-                connectionStates = states
+                presentationSnapshot.connectionStates = states
+                presentationSnapshot.detectedSources = discovered
             }
         }
     }
@@ -1719,7 +2117,10 @@ private struct ConnectedServicesSection: View {
     }
 
     private func disconnectAllLocalAgents() {
+        guard !OpenClawRestartSessionState.shared.isBusy else { return }
         guard let operationID = connectionsOperation.beginDisconnectAll() else { return }
+        store.setHermesNativeApprovalsEnabled(false)
+        store.setOpenClawNativeApprovalsEnabled(false)
         let hadOpenClawConnection = connectionStates["openclaw"] != .disconnected
         let hadHermesConnection = connectionStates["hermes"] != .disconnected
         showsHermesRestartAfterBulkFailure = false
@@ -1734,6 +2135,7 @@ private struct ConnectedServicesSection: View {
             ) {
                 LocalAgentMaintenanceWorker.disconnectAll()
             }
+            if outcome != .failed { OpenClawRestartSessionState.shared.configurationChanged() }
             guard connectionsOperation.completeDisconnectAll(outcome, for: operationID) else { return }
             // Rollback restores bytes, not the identity of a revoked runtime marker.
             store.resetLocalHookActivationEvidence()
@@ -1949,6 +2351,12 @@ private struct LocalAgentReportingNoticeView: View {
             Button(L10n.string(isChecking ? "Checking…" : "Check connection", language: language), action: onCheck)
                 .buttonStyle(.window(.secondary))
                 .disabled(isChecking)
+                .accessibilityLabel(L10n.format(
+                    isChecking ? "Checking %@ reporting" : "Check %@ reporting",
+                    language: language,
+                    LocalAgentRegistry.descriptor(for: notice.source)?.displayName ?? notice.source
+                ))
+                .accessibilityIdentifier("settings-agent-\(notice.source)-check-reporting")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -2122,6 +2530,8 @@ private struct ManusServiceRow: View {
                 Text(L10n.string("Disconnect", language: language))
             }
             .buttonStyle(.window(.quiet))
+            .accessibilityLabel(L10n.format("Disconnect %@", language: language, "Manus"))
+            .accessibilityIdentifier("settings-agent-manus-disconnect")
         } else {
             Button {
                 Task { await connect() }
@@ -2131,6 +2541,8 @@ private struct ManusServiceRow: View {
             .buttonStyle(.window(.secondary))
             .disabled(apiKeyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
             .keyboardShortcut(.defaultAction)
+            .accessibilityLabel(L10n.format("Connect %@", language: language, "Manus"))
+            .accessibilityIdentifier("settings-agent-manus-connect")
         }
     }
 
@@ -2220,6 +2632,7 @@ private struct AgentConnectionRow: View {
     let store: TaskStore
     let refreshToken: UUID
     let connectionState: LocalAgentHookConnectionState?
+    var presentedInstallationState: LocalAgentInstallationState = .checking
     let isExpanded: Bool
     let onToggleExpanded: () -> Void
     let onConnectionChanged: () -> Void
@@ -2229,8 +2642,15 @@ private struct AgentConnectionRow: View {
     @Binding var connectionsOperation: LocalAgentConnectionsOperationState
     var inspectsConfiguration = true
 
+    @State private var restartSession = OpenClawRestartSessionState.shared
     @State private var showsOpenClawAccessApproval = false
+    @State private var showsHermesApprovalAccess = false
+    @State private var showsOpenClawApprovalAccess = false
+    @State private var showsManualConnectionHelp = false
+    @State private var codexOpenFailed = false
     @State private var pendingOpenClawAccessApproval: PendingOpenClawAccessApproval?
+    @State private var pluginStoragePanel: NSOpenPanel?
+    @State private var pluginStorageAnchor = PluginStoragePanelAnchorView(frame: .zero)
     @State private var isHovering = false
     @State private var copiedActivationCommand = false
     @State private var isVisible = false
@@ -2241,13 +2661,45 @@ private struct AgentConnectionRow: View {
     private var action: LocalAgentRowAction {
         LocalAgentRowPresentation.action(
             for: connectionState, descriptor: descriptor,
-            hermesPluginEnabled: configurationState.installationState == .checking
-                ? nil : configurationState.installationState == .current
+            hermesPluginEnabled: displayedInstallationState == .checking
+                ? nil : displayedInstallationState == .current,
+            openClawRestartPending: inspectsConfiguration && restartSession.hasPendingRequest,
+            desktopQuestionsReady: store.codexQuestions.desktopConnectionState == .connected
         )
     }
     /// Only a user-initiated change replaces the row's control with progress;
     /// the quiet background re-inspection keeps the section's known state.
-    private var isBusy: Bool { configurationState.activeMutation != nil }
+    private var isBusy: Bool {
+        configurationState.activeMutation != nil || (descriptor.source == "openclaw"
+            && inspectsConfiguration && restartSession.isBusy)
+    }
+
+    private var displayedInstallationState: LocalAgentInstallationState {
+        configurationState.installationState == .checking
+            ? presentedInstallationState : configurationState.installationState
+    }
+
+    /// Cached labels never stand in for the mounted row's current inspection.
+    private var isCheckingConfiguration: Bool {
+        inspectsConfiguration && (configurationState.installationState == .checking
+            || configurationState.isBusy)
+    }
+
+    private var canExpand: Bool {
+        descriptor.source == "codex" || (connectionState != nil && connectionState != .disconnected)
+            || (descriptor.source == "hermes" && feedback.hermesStorageStatus != nil)
+            || (descriptor.source == "openclaw" && feedback.openClawStorageStatus != nil)
+    }
+
+    private var openClawRestartResult: OpenClawGatewayRestartResult? {
+        descriptor.source == "openclaw" && inspectsConfiguration ? restartSession.result : nil
+    }
+
+    private var openClawConnectionCheckMessage: String? {
+        guard descriptor.source == "openclaw", inspectsConfiguration else { return nil }
+        if restartSession.isCheckingConnection { return "Checking Gateway…" }
+        return restartSession.connectionCheckResult.map(OpenClawConnectionCheckPresentation.messageKey)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -2264,6 +2716,30 @@ private struct AgentConnectionRow: View {
                         : ""
                 )
 
+            if descriptor.source == "codex" {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.string("Desktop questions", language: language)).font(Typo.caption.weight(.medium))
+                    Text(L10n.string(CodexDesktopQuestionConnectionPresentation.statusKey(
+                        store.codexQuestions.desktopConnectionState), language: language))
+                        .font(Typo.callout)
+                    if CodexDesktopQuestionConnectionPresentation.offersNativeFallback(
+                        store.codexQuestions.desktopConnectionState) {
+                        Button(L10n.string("Open Codex", language: language)) {
+                            openCodexDesktop()
+                        }
+                        .buttonStyle(.window(.quiet))
+                        if codexOpenFailed {
+                            Text(L10n.string("Could not open Codex. Open it from Applications.", language: language))
+                                .font(Typo.caption)
+                        }
+                    }
+                }
+                .foregroundStyle(Palette.Window.textSecondary)
+                .padding(.horizontal, 14)
+                .padding(.leading, 40)
+                .padding(.bottom, 10)
+            }
+
             if let lastError = feedback.error {
                 Text(lastError)
                     .font(Typo.caption)
@@ -2273,7 +2749,27 @@ private struct AgentConnectionRow: View {
                     .padding(.bottom, 10)
             }
 
-            if feedback.showsGatewayRestartReminder {
+            if let result = openClawRestartResult, !store.hasReceivedCurrentOpenClawPluginActivity {
+                Text(L10n.string(OpenClawRestartPresentation.messageKey(result), language: language))
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .padding(.horizontal, 14)
+                    .padding(.leading, 40)
+                    .padding(.bottom, 10)
+            }
+
+            if let message = openClawConnectionCheckMessage {
+                Text(L10n.string(message, language: language))
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .padding(.horizontal, 14)
+                    .padding(.leading, 40)
+                    .padding(.bottom, 10)
+            }
+
+            if feedback.showsGatewayRestartReminder,
+               !restartSession.hasPendingRequest,
+               !store.hasReceivedCurrentOpenClawPluginActivity {
                 GatewayRestartReminder()
                     .padding(.horizontal, 14)
                     .padding(.leading, 40)
@@ -2289,7 +2785,7 @@ private struct AgentConnectionRow: View {
                     .padding(.bottom, 10)
             }
 
-            if isExpanded, connectionState != nil, connectionState != .disconnected {
+            if isExpanded, canExpand {
                 details
                     .padding(.horizontal, 14)
                     .padding(.leading, 40)
@@ -2297,14 +2793,46 @@ private struct AgentConnectionRow: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
+        .background(PluginStoragePanelAnchor(view: pluginStorageAnchor).allowsHitTesting(false))
         .onAppear {
             isVisible = true
             refreshInstallationState()
         }
         .onChange(of: refreshToken) { _, _ in refreshInstallationState() }
+        .onChange(of: store.hasReceivedCurrentOpenClawPluginActivity, initial: true) { _, _ in
+            guard descriptor.source == "openclaw", inspectsConfiguration else { return }
+            restartSession.observeCurrentPluginActivity(
+                hasCurrentPluginActivityAfterReset: store.hasReceivedCurrentOpenClawPluginActivity)
+        }
         .onDisappear {
             isVisible = false
+            showsHermesApprovalAccess = false
+            showsOpenClawApprovalAccess = false
             cancelOpenClawAccessApproval()
+            pluginStoragePanel?.cancel(nil)
+            pluginStoragePanel = nil
+        }
+        .alert(L10n.string("Handle Hermes approvals on the island?", language: language),
+               isPresented: $showsHermesApprovalAccess) {
+            Button(L10n.string("Cancel", language: language), role: .cancel) {}
+            Button(L10n.string("Enable approvals", language: language)) {
+                guard isVisible, !isCheckingConfiguration, configurationState.installationState == .current,
+                      !connectionsOperation.isMutating else { return }
+                store.setHermesNativeApprovalsEnabled(true)
+            }
+        } message: {
+            Text(L10n.string("Show Hermes approval commands and descriptions on this Mac. Choosing Allow once or Deny on the island sends that decision to the exact pending request in Hermes. No decision is made automatically.", language: language))
+        }
+        .alert(L10n.string("Handle OpenClaw approvals on the island?", language: language),
+               isPresented: $showsOpenClawApprovalAccess) {
+            Button(L10n.string("Cancel", language: language), role: .cancel) {}
+            Button(L10n.string("Enable approvals", language: language)) {
+                guard isVisible, !isCheckingConfiguration, configurationState.installationState == .current,
+                      !connectionsOperation.isMutating else { return }
+                store.setOpenClawNativeApprovalsEnabled(true)
+            }
+        } message: {
+            Text(L10n.string("Show OpenClaw command and plugin approval details on this Mac. The existing Gateway plugin sends only your explicit Allow once or Deny to the exact pending request. Decisions are never automatic. A safe Gateway restart may be needed to load the updated connection.", language: language))
         }
         .alert(
             L10n.string("Allow OpenClaw conversation access?", language: language),
@@ -2334,6 +2862,16 @@ private struct AgentConnectionRow: View {
         }
     }
 
+    private func openCodexDesktop() {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex") else {
+            codexOpenFailed = true
+            return
+        }
+        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
+            Task { @MainActor in codexOpenFailed = error != nil }
+        }
+    }
+
     @ViewBuilder
     private var connectionHeader: some View {
         if action == .expand {
@@ -2349,7 +2887,7 @@ private struct AgentConnectionRow: View {
                 .disabled(isBusy)
         } else {
             HStack(spacing: 12) {
-                if connectionState != nil, connectionState != .disconnected {
+                if canExpand {
                     Button(action: onToggleExpanded) {
                         HStack(spacing: 8) {
                             headline
@@ -2384,7 +2922,8 @@ private struct AgentConnectionRow: View {
 
     private var headline: some View {
         HStack(spacing: 12) {
-            AgentStateTile(state: connectionState, isBusy: isBusy, source: descriptor.source)
+            AgentStateTile(state: desktopQuestionsOnly ? .connected : connectionState,
+                           isBusy: isBusy, source: descriptor.source)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
@@ -2401,7 +2940,7 @@ private struct AgentConnectionRow: View {
                 Text(statusLine)
                     .font(Typo.callout)
                     .foregroundStyle(
-                        action == .authorize || action == .update || action == .activate
+                        action == .authorize || action == .update || action == .activate || action == .restartGateway
                             ? Palette.Window.attentionText
                             : Palette.Window.textSecondary
                     )
@@ -2420,7 +2959,8 @@ private struct AgentConnectionRow: View {
                     .accessibilityHidden(true)
                 Text(L10n.string(
                     configurationState.activeMutation?.progressLocalizationKey
-                        ?? "Checking…",
+                        ?? (descriptor.source == "openclaw" && restartSession.isRequesting
+                            ? "Requesting safe restart…" : "Checking…"),
                     language: language
                 ))
             }
@@ -2445,7 +2985,7 @@ private struct AgentConnectionRow: View {
                     Text(CodexTrustGuidance.actionTitle(language: language))
                 }
                 .buttonStyle(.window(.primary))
-                .disabled(connectionsOperation.isMutating)
+                .disabled(connectionsOperation.isMutating || isBusy || isCheckingConfiguration)
                 .accessibilityHint(L10n.string(
                     "Review the exact commands before authorizing Dev Island hooks",
                     language: language
@@ -2458,16 +2998,33 @@ private struct AgentConnectionRow: View {
                     Text(L10n.string("Repair connection", language: language))
                 }
                 .buttonStyle(.window(.primary))
-                .disabled(connectionsOperation.isMutating)
+                .disabled(connectionsOperation.isMutating || isBusy || isCheckingConfiguration)
+                .accessibilityLabel(L10n.format("Repair %@ connection", language: language, descriptor.displayName))
+                .accessibilityIdentifier("settings-agent-\(descriptor.source)-repair")
 
             case .connect:
                 Button {
                     apply(.enable)
                 } label: {
-                    Text(L10n.string(descriptor.source == "hermes" ? "Connect and enable" : "Connect", language: language))
+                    Text(L10n.string(descriptor.source == "hermes" ? "Connect and enable"
+                         : descriptor.source == "codex" ? "Connect approvals" : "Connect", language: language))
                 }
                 .buttonStyle(.window(.secondary))
                 .disabled(connectionsOperation.isMutating || configurationState.isBusy || connectionState == nil)
+                .accessibilityLabel(L10n.format(
+                    descriptor.source == "hermes" ? "Connect and enable %@"
+                        : descriptor.source == "codex" ? "Connect %@ approvals" : "Connect %@",
+                    language: language,
+                    descriptor.displayName
+                ))
+                .accessibilityIdentifier("settings-agent-\(descriptor.source)-connect")
+
+            case .restartGateway:
+                Button(L10n.string("Safely restart and connect", language: language)) {
+                    apply(.restartOpenClaw)
+                }
+                .buttonStyle(.window(.primary))
+                .disabled(connectionsOperation.isMutating || configurationState.isBusy || isBusy)
 
             case .activate:
                 Button {
@@ -2476,13 +3033,21 @@ private struct AgentConnectionRow: View {
                     Text(L10n.string("Connect and enable", language: language))
                 }
                 .buttonStyle(.window(.primary))
-                .disabled(connectionsOperation.isMutating || configurationState.isBusy)
+                .disabled(connectionsOperation.isMutating || configurationState.isBusy || isBusy)
+                .accessibilityLabel(L10n.format("Connect and enable %@", language: language, descriptor.displayName))
+                .accessibilityIdentifier("settings-agent-\(descriptor.source)-activate")
             }
         }
     }
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if descriptor.source == "hermes", let status = feedback.hermesStorageStatus {
+                hermesStorageDetails(status)
+            }
+            if descriptor.source == "openclaw", let status = feedback.openClawStorageStatus {
+                openClawStorageDetails(status)
+            }
             if descriptor.releaseStage == .preview {
                 Text(L10n.string("Preview connection. Some activity and approval behavior is still being verified.", language: language))
                     .font(Typo.callout)
@@ -2491,27 +3056,34 @@ private struct AgentConnectionRow: View {
             }
             if let guidance = LocalAgentRowPresentation.activationGuidance(
                 for: descriptor, state: connectionState, language: language,
-                hermesPluginEnabled: configurationState.installationState == .current
+                hermesPluginEnabled: displayedInstallationState == .current,
+                openClawRestartResult: openClawRestartResult
             ) {
                 Text(guidance)
                     .font(Typo.callout)
                     .foregroundStyle(Palette.Window.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if descriptor.source != "hermes", let command = descriptor.hookActivationRequirement.reviewCommand {
-                    HStack(alignment: .top, spacing: 12) {
-                        Text(command)
-                            .font(Typo.mono)
-                            .foregroundStyle(Palette.Window.ink)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Button {
-                            NSPasteboard.general.clearContents()
-                            copiedActivationCommand = NSPasteboard.general.setString(command, forType: .string)
-                        } label: {
-                            Text(L10n.string(copiedActivationCommand ? "Copied" : "Copy command", language: language))
+                    DisclosureGroup(isExpanded: $showsManualConnectionHelp) {
+                        HStack(alignment: .top, spacing: 12) {
+                            Text(command)
+                                .font(Typo.mono)
+                                .foregroundStyle(Palette.Window.ink)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            Button {
+                                NSPasteboard.general.clearContents()
+                                copiedActivationCommand = NSPasteboard.general.setString(command, forType: .string)
+                            } label: {
+                                Text(L10n.string(copiedActivationCommand ? "Copied" : "Copy command", language: language))
+                            }
+                            .buttonStyle(.window(.secondary))
                         }
-                        .buttonStyle(.window(.secondary))
+                        .padding(.top, 6)
+                    } label: {
+                        Text(L10n.string("Manual connection help", language: language))
+                            .font(Typo.callout)
                     }
                 }
             }
@@ -2545,13 +3117,47 @@ private struct AgentConnectionRow: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 9)
                     settingsDivider
+                    detailLine(
+                        title: L10n.string("Task checklists", language: language),
+                        subtitle: L10n.string(
+                            "Show confirmed steps from the current Codex turn. Turning this off clears them; turning it back on shows subsequent plan updates. Kept in memory only; requires Task activity.",
+                            language: language)
+                    ) {
+                        Toggle(L10n.string("Task checklists", language: language), isOn: Binding(
+                            get: { store.codexTaskChecklistsEnabled },
+                            set: { store.setCodexTaskChecklistsEnabled($0) }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .tint(Palette.Window.ink)
+                    }
+                    settingsDivider
+                    detailLine(
+                        title: L10n.string("Final reply previews", language: language),
+                        subtitle: L10n.string(
+                            "Shows new final replies from local session logs for five minutes after completion. Kept in memory only; never saved. Requires Task activity.",
+                            language: language)
+                    ) {
+                        Toggle(L10n.string("Final reply previews", language: language), isOn: Binding(
+                            get: { store.codexCompletionRecapsEnabled },
+                            set: { store.setCodexCompletionRecapsEnabled($0) }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .tint(Palette.Window.ink)
+                    }
+                    settingsDivider
                 }
 
                 detailLine(
                     title: L10n.string("Approvals", language: language),
-                    subtitle: approvalsSubtitle
+                    subtitle: connectionState == .disconnected
+                        ? L10n.string("Connect approvals to answer permission requests on the island.", language: language)
+                        : approvalsSubtitle
                 ) {
-                    if descriptor.source == "codex" {
+                    if descriptor.source == "codex", connectionState != .disconnected, connectionState != nil {
                         Button {
                             onAuthorize()
                         } label: {
@@ -2562,10 +3168,44 @@ private struct AgentConnectionRow: View {
                             "Review the exact commands before authorizing Dev Island hooks",
                             language: language
                         ))
+                    } else if descriptor.source == "codex", connectionState == .disconnected {
+                        Button(L10n.string("Connect approvals", language: language)) {
+                            apply(.enable)
+                        }
+                        .buttonStyle(.window(.secondary))
+                        .disabled(connectionsOperation.isMutating || configurationState.isBusy || isBusy)
+                        .accessibilityLabel(L10n.format("Connect %@ approvals from details", language: language, descriptor.displayName))
+                        .accessibilityIdentifier("settings-agent-\(descriptor.source)-details-connect-approvals")
+                    } else if descriptor.source == "hermes" {
+                        Toggle(L10n.string("Handle approvals on the island", language: language),
+                               isOn: Binding(get: { store.hermesNativeApprovalsEnabled }, set: { enabled in
+                            if enabled { showsHermesApprovalAccess = true }
+                            else { store.setHermesNativeApprovalsEnabled(false) }
+                        }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .tint(Palette.Window.ink)
+                        .disabled(connectionsOperation.isMutating || isBusy
+                            || (!store.hermesNativeApprovalsEnabled
+                                && (isCheckingConfiguration || configurationState.installationState != .current)))
+                    } else if descriptor.source == "openclaw" {
+                        Toggle(L10n.string("Handle approvals on the island", language: language),
+                               isOn: Binding(get: { store.openClawNativeApprovalsEnabled }, set: { enabled in
+                            if enabled { showsOpenClawApprovalAccess = true }
+                            else { store.setOpenClawNativeApprovalsEnabled(false) }
+                        }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .tint(Palette.Window.ink)
+                        .disabled(connectionsOperation.isMutating || isBusy
+                            || (!store.openClawNativeApprovalsEnabled
+                                && (isCheckingConfiguration || configurationState.installationState != .current)))
                     }
                 }
                 if descriptor.source == "codex" {
-                    Text(L10n.string("Hooks installed · verify delivery with a real request", language: language))
+                    Text(L10n.string("Use a connected tool as usual. Your first activity confirms the connection here.", language: language))
                         .font(Typo.callout)
                         .foregroundStyle(Palette.Window.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2575,14 +3215,260 @@ private struct AgentConnectionRow: View {
             }
             .windowSurface(radius: Palette.Window.Radius.inset, tone: .inset)
 
-            Button(role: .destructive) {
-                apply(.disable)
-            } label: {
-                Text(L10n.string("Disconnect", language: language))
+            if connectionState != .disconnected, connectionState != nil {
+                HStack(spacing: 12) {
+                    Button(L10n.string("Check connection", language: language)) {
+                        checkConnection()
+                    }
+                    .buttonStyle(.window(.secondary))
+                    .disabled(connectionsOperation.isMutating || configurationState.isBusy || isBusy)
+                    .accessibilityLabel(L10n.format("Check %@ connection", language: language, descriptor.displayName))
+                    .accessibilityIdentifier("settings-agent-\(descriptor.source)-check-connection")
+                    if action != .update {
+                        Button(L10n.string("Repair connection", language: language)) { apply(.update) }
+                            .buttonStyle(.window(.quiet))
+                            .disabled(connectionsOperation.isMutating || configurationState.isBusy || isBusy)
+                            .accessibilityLabel(L10n.format("Repair %@ connection", language: language, descriptor.displayName))
+                            .accessibilityIdentifier("settings-agent-\(descriptor.source)-repair")
+                    }
+                }
+
+                Button(role: .destructive) {
+                    apply(.disable)
+                } label: {
+                    Text(L10n.string("Disconnect", language: language))
+                }
+                .buttonStyle(.window(.quiet))
+                .disabled(connectionsOperation.isMutating || isBusy)
+                .padding(.leading, 2)
+                .accessibilityLabel(L10n.format("Disconnect %@", language: language, descriptor.displayName))
+                .accessibilityIdentifier("settings-agent-\(descriptor.source)-disconnect")
             }
-            .buttonStyle(.window(.quiet))
-            .disabled(connectionsOperation.isMutating)
-            .padding(.leading, 2)
+        }
+    }
+
+    private func hermesStorageDetails(_ status: HermesPluginStorageMigration.Status) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.string("Plugin file location", language: language))
+                .font(Typo.bodyStrong)
+                .foregroundStyle(Palette.Window.ink)
+            Text(L10n.string(status == .local && displayedInstallationState == .absent
+                ? "No managed plugin files were found here. To recover an unfinished file operation, select its original destination."
+                : HermesPluginStoragePresentation.messageKey(status), language: language))
+                .font(Typo.callout)
+                .foregroundStyle(Palette.Window.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if feedback.hermesStorageResult == .recovered {
+                Text(L10n.string("Original plugin files recovered. Quit and reopen Hermes before using this connection.", language: language))
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if feedback.hermesStorageResult == .removed {
+                Text(L10n.string("Interrupted plugin removal finished. Your Hermes configuration stays as it was after disconnecting.", language: language))
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if status == .local, displayedInstallationState != .absent {
+                Button(L10n.string("Move plugin files…", language: language)) { chooseHermesStorage(recovering: false) }
+                    .buttonStyle(.window(.secondary))
+                    .disabled(connectionsOperation.isMutating || isCheckingConfiguration || isBusy || pluginStoragePanel != nil)
+                    .accessibilityLabel(L10n.string("Move Hermes plugin files to an external disk", language: language))
+                    .accessibilityIdentifier("settings-hermes-storage-move")
+            }
+            if status != .external {
+                Button(L10n.string("Recover file operation…", language: language)) { chooseHermesStorage(recovering: true) }
+                    .buttonStyle(.window(.secondary))
+                    .disabled(connectionsOperation.isMutating || isCheckingConfiguration || isBusy || pluginStoragePanel != nil)
+                    .accessibilityLabel(L10n.string("Recover an unfinished Hermes plugin file operation", language: language))
+                    .accessibilityIdentifier("settings-hermes-storage-recover")
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .windowSurface(radius: Palette.Window.Radius.inset, tone: .inset)
+    }
+
+    private func chooseHermesStorage(recovering: Bool) {
+        guard descriptor.source == "hermes", isVisible, pluginStoragePanel == nil,
+              !connectionsOperation.isMutating, !isCheckingConfiguration, !isBusy else { return }
+        let panel = NSOpenPanel()
+        panel.title = L10n.string(recovering ? "Recover Hermes file operation" : "Move Hermes plugin files", language: language)
+        panel.message = L10n.string(recovering
+            ? "Choose the original destination. Recovery restores an interrupted move or finishes a removal already started. It does not enable Hermes."
+            : "Choose an existing private folder on an external disk. The plugin’s enabled state stays unchanged. Reopen Hermes after the move.", language: language)
+        panel.prompt = L10n.string(recovering ? "Recover" : "Move files", language: language)
+        panel.directoryURL = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        pluginStoragePanel = panel
+        let completion: @MainActor (NSApplication.ModalResponse) -> Void = { response in
+            guard pluginStoragePanel === panel else { return }
+            pluginStoragePanel = nil
+            guard response == .OK, isVisible, let destination = panel.url else { return }
+            performHermesStorage(destination: destination, recovering: recovering)
+        }
+        guard let window = pluginStorageAnchor.window, window.isVisible, window.attachedSheet == nil else {
+            completion(.cancel)
+            return
+        }
+        panel.beginSheetModal(for: window, completionHandler: completion)
+    }
+
+    private func performHermesStorage(destination: URL, recovering: Bool) {
+        let operation: LocalAgentConfigurationOperation = recovering ? .recoverHermesPlugin : .moveHermesPlugin
+        guard isVisible, !isCheckingConfiguration, !configurationState.isBusy,
+              let surfaceID = connectionsOperation.beginAgentMutation(source: "hermes", operation: operation) else { return }
+        guard let rowID = configurationState.beginMutation(operation) else {
+            _ = connectionsOperation.cancel(surfaceID)
+            return
+        }
+        feedback.error = nil
+        let installer = installer
+        Task { @MainActor in
+            let outcome = await HermesPluginStorageTransaction.run(
+                prepare: { HermesPluginStorageWorker.prepare(destination: destination, recovering: recovering) },
+                isCurrent: { isVisible && connectionsOperation.activeOperationID == surfaceID
+                    && configurationState.activeOperationID == rowID },
+                begin: { await store.beginHermesPluginStorageMutation() },
+                finish: { store.finishHermesPluginStorageMutation($0) },
+                commit: { HermesPluginStorageWorker.commit($0) }
+            )
+            let (state, storage) = await LocalAgentConfigurationExecutor.run(priority: .utility) {
+                (LocalAgentConfigurationWorker.inspect(installer: installer), HermesPluginStorageMigration.inspect())
+            }
+            // Both operation owners live above pane switching. An in-flight
+            // transaction remains exclusive even after this row disappears.
+            let accepted = connectionsOperation.completeAgentMutation(surfaceID)
+            let rowAccepted = configurationState.accept(state, for: rowID)
+            guard accepted, rowAccepted else { return }
+            feedback.hermesStorageStatus = storage
+            switch outcome {
+            case .cancelled: break
+            case let .failed(error):
+                feedback.error = L10n.string(HermesPluginStoragePresentation.errorKey(error), language: language)
+            case let .succeeded(result):
+                feedback.hermesStorageResult = result
+                feedback.hermesMayNeedRestart = false
+            }
+            onConnectionChanged()
+        }
+    }
+
+    private func openClawStorageDetails(_ status: OpenClawPluginStorageMigration.Status) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.string("Plugin file location", language: language))
+                .font(Typo.bodyStrong)
+                .foregroundStyle(Palette.Window.ink)
+            Text(L10n.string(status == .local && displayedInstallationState == .absent
+                ? "No managed plugin files were found here. To recover an unfinished file operation, select its original destination."
+                : OpenClawPluginStoragePresentation.messageKey(status,
+                    restartPending: restartSession.hasPendingRequest,
+                    hasCurrentScopedActivity: store.hasReceivedCurrentOpenClawPluginActivity), language: language))
+                .font(Typo.callout)
+                .foregroundStyle(Palette.Window.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if feedback.openClawStorageResult == .restoredLocal {
+                Text(L10n.string("Unfinished staging removed. Original plugin files remain in the OpenClaw profile.", language: language))
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if feedback.openClawStorageResult == .removed {
+                Text(L10n.string("Interrupted plugin removal finished. Your OpenClaw configuration stays as it was after disconnecting.", language: language))
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if status == .local, displayedInstallationState != .absent {
+                Button(L10n.string("Move plugin files…", language: language)) { chooseOpenClawStorage(recovering: false) }
+                    .buttonStyle(.window(.secondary))
+                    .disabled(connectionsOperation.isMutating || isCheckingConfiguration || isBusy || pluginStoragePanel != nil)
+                    .accessibilityLabel(L10n.string("Move OpenClaw plugin files to an external disk", language: language))
+                    .accessibilityIdentifier("settings-openclaw-storage-move")
+            }
+            if status != .external {
+                Button(L10n.string("Recover file operation…", language: language)) { chooseOpenClawStorage(recovering: true) }
+                    .buttonStyle(.window(.secondary))
+                    .disabled(connectionsOperation.isMutating || isCheckingConfiguration || isBusy || pluginStoragePanel != nil)
+                    .accessibilityLabel(L10n.string("Recover an unfinished OpenClaw plugin file operation", language: language))
+                    .accessibilityIdentifier("settings-openclaw-storage-recover")
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .windowSurface(radius: Palette.Window.Radius.inset, tone: .inset)
+    }
+
+    private func chooseOpenClawStorage(recovering: Bool) {
+        guard descriptor.source == "openclaw", isVisible, pluginStoragePanel == nil,
+              !connectionsOperation.isMutating, !isCheckingConfiguration, !isBusy else { return }
+        let panel = NSOpenPanel()
+        panel.title = L10n.string(recovering ? "Recover OpenClaw file operation" : "Move OpenClaw plugin files", language: language)
+        panel.message = L10n.string(recovering
+            ? "Choose the original destination. Recovery finishes a move or removal already started. It preserves your OpenClaw permissions."
+            : "Choose an existing private folder on an external disk. Your plugin permissions stay unchanged. Restart the Gateway after the move, when your work is finished.", language: language)
+        panel.prompt = L10n.string(recovering ? "Recover" : "Move files", language: language)
+        panel.directoryURL = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        pluginStoragePanel = panel
+        let completion: @MainActor (NSApplication.ModalResponse) -> Void = { response in
+            guard pluginStoragePanel === panel else { return }
+            pluginStoragePanel = nil
+            guard response == .OK, isVisible, let destination = panel.url else { return }
+            performOpenClawStorage(destination: destination, recovering: recovering)
+        }
+        guard let window = pluginStorageAnchor.window, window.isVisible, window.attachedSheet == nil else {
+            completion(.cancel)
+            return
+        }
+        panel.beginSheetModal(for: window, completionHandler: completion)
+    }
+
+    private func performOpenClawStorage(destination: URL, recovering: Bool) {
+        let operation: LocalAgentConfigurationOperation = recovering ? .recoverOpenClawPlugin : .moveOpenClawPlugin
+        guard isVisible, !isCheckingConfiguration, !configurationState.isBusy,
+              let surfaceID = connectionsOperation.beginAgentMutation(source: "openclaw", operation: operation) else { return }
+        guard let rowID = configurationState.beginMutation(operation) else {
+            _ = connectionsOperation.cancel(surfaceID)
+            return
+        }
+        feedback.error = nil
+        let installer = installer
+        Task { @MainActor in
+            let outcome = await OpenClawPluginStorageTransaction.run(
+                prepare: { OpenClawPluginStorageWorker.prepare(destination: destination, recovering: recovering) },
+                isCurrent: { isVisible && connectionsOperation.activeOperationID == surfaceID
+                    && configurationState.activeOperationID == rowID },
+                begin: { await store.beginOpenClawPluginStorageMutation() },
+                finish: { store.finishOpenClawPluginStorageMutation($0) },
+                commit: { OpenClawPluginStorageWorker.commit($0) }
+            )
+            let (state, storage) = await LocalAgentConfigurationExecutor.run(priority: .utility) {
+                (LocalAgentConfigurationWorker.inspect(installer: installer), OpenClawPluginStorageMigration.inspect())
+            }
+            // Both operation owners live above pane switching. An in-flight
+            // transaction remains exclusive even after this row disappears.
+            let accepted = connectionsOperation.completeAgentMutation(surfaceID)
+            let rowAccepted = configurationState.accept(state, for: rowID)
+            guard accepted, rowAccepted else { return }
+            feedback.openClawStorageStatus = storage
+            switch outcome {
+            case .cancelled: break
+            case let .failed(error):
+                feedback.error = L10n.string(OpenClawPluginStoragePresentation.errorKey(error), language: language)
+            case let .succeeded(result):
+                feedback.openClawStorageResult = result
+                restartSession.configurationChanged()
+                feedback.showsGatewayRestartReminder = result == .moved
+            }
+            onConnectionChanged()
         }
     }
 
@@ -2609,6 +3495,14 @@ private struct AgentConnectionRow: View {
     }
 
     private var approvalsSubtitle: String {
+        if descriptor.source == "openclaw" {
+            return L10n.string(OpenClawApprovalSettingsPresentation.messageKey(
+                store.openClawApprovals.connectionState), language: language)
+        }
+        if descriptor.source == "hermes" {
+            return L10n.string(HermesApprovalSettingsPresentation.messageKey(
+                store.hermesApprovals.connectionState), language: language)
+        }
         if descriptor.source == "codex" {
             guard connectionState == .connected else {
                 return L10n.string("Approval access needs authorization", language: language)
@@ -2643,17 +3537,41 @@ private struct AgentConnectionRow: View {
         if let operation = configurationState.activeMutation {
             return L10n.string(operation.progressLocalizationKey, language: language)
         }
+        if desktopQuestionsOnly {
+            return L10n.string("Desktop questions are ready · approvals are optional", language: language)
+        }
+        if descriptor.source == "codex", connectionState == .connected,
+           store.codexQuestions.desktopConnectionState == .connected,
+           !store.localHookEventSources.contains("codex") {
+            return L10n.string("Desktop questions are ready", language: language)
+        }
+        if descriptor.source == "codex", connectionState == .disconnected {
+            return L10n.string("Desktop activity works independently. Connect for approvals.", language: language)
+        }
+        if connectionState == .configured, let result = openClawRestartResult,
+           OpenClawRestartPresentation.waitsForActivity(result) {
+            return L10n.string(OpenClawRestartPresentation.requestWasAccepted(result)
+                               ? "Waiting for activity from the updated plugin" : "Result not yet confirmed", language: language)
+        }
         return LocalAgentRowPresentation.statusLine(
             state: connectionState,
             descriptor: descriptor,
             language: language,
-            hermesPluginEnabled: configurationState.installationState == .current,
-            hasReceivedActivity: store.localHookEventSources.contains(descriptor.source)
+            hermesPluginEnabled: displayedInstallationState == .current,
+            hasReceivedActivity: store.localHookEventSources.contains(descriptor.source),
+            hasReceivedCurrentOpenClawPluginActivity: store.hasReceivedCurrentOpenClawPluginActivity
         )
     }
 
+    private var desktopQuestionsOnly: Bool {
+        descriptor.source == "codex" && store.codexQuestions.desktopConnectionState == .connected
+            && connectionState != .connected && connectionState != .updateRequired
+    }
+
     private func apply(_ operation: LocalAgentConfigurationOperation) {
-        guard !configurationState.isBusy,
+        if descriptor.source == "openclaw", restartSession.isBusy { return }
+        if operation == .restartOpenClaw, restartSession.hasPendingRequest { return }
+        guard !isCheckingConfiguration, !configurationState.isBusy,
               let surfaceOperationID = connectionsOperation.beginAgentMutation(
                 source: descriptor.source,
                 operation: operation
@@ -2664,11 +3582,24 @@ private struct AgentConnectionRow: View {
             connectionsOperation.cancel(surfaceOperationID)
             return
         }
+        if descriptor.source == "hermes", operation == .disable {
+            store.setHermesNativeApprovalsEnabled(false)
+        }
+        if descriptor.source == "openclaw", operation == .disable {
+            store.setOpenClawNativeApprovalsEnabled(false)
+        }
         feedback = LocalAgentConnectionFeedback()
-        if descriptor.source == "hermes" {
+        if descriptor.source == "hermes" || descriptor.source == "openclaw" {
             // The official enable command may deliver its first callback before
             // returning. Clear old receipts before dispatch, preserving new ones.
             store.resetLocalHookActivationEvidence(for: descriptor.source)
+        }
+        if operation == .restartOpenClaw,
+           !restartSession.begin(id: operationID,
+                hasCurrentPluginActivityAfterReset: store.hasReceivedCurrentOpenClawPluginActivity) {
+            _ = configurationState.accept(configurationState.installationState, for: operationID)
+            _ = connectionsOperation.cancel(surfaceOperationID)
+            return
         }
         perform(
             operation,
@@ -2701,6 +3632,17 @@ private struct AgentConnectionRow: View {
                     installer: installer,
                     allowOpenClawConversationAccess: allowOpenClawConversationAccess
                 )
+            }
+            // The request outlives this row/window. Record it before accepting
+            // view-local bindings, which may have disappeared during the CLI call.
+            if descriptor.source == "openclaw" {
+                if let result = outcome.openClawRestartResult {
+                    restartSession.finish(id: operationID, result: result,
+                        hasCurrentPluginActivityAfterReset: store.hasReceivedCurrentOpenClawPluginActivity)
+                } else if outcome.succeeded || outcome.configurationWriteFailed {
+                    store.resetLocalHookActivationEvidence(for: "openclaw")
+                    restartSession.configurationChanged()
+                }
             }
             if outcome.needsAccessApproval,
                descriptor.source == "openclaw",
@@ -2739,24 +3681,24 @@ private struct AgentConnectionRow: View {
             guard surfaceAccepted, rowAccepted else { return }
             feedback.hermesMayNeedRestart = outcome.hermesMayNeedRestart
             if outcome.succeeded {
-                if descriptor.source != "hermes" {
+                if descriptor.source != "hermes", descriptor.source != "openclaw", operation != .restartOpenClaw {
                     store.resetLocalHookActivationEvidence(for: descriptor.source)
                 }
                 feedback.showsGatewayRestartReminder = descriptor.source == "openclaw" && operation == .disable
             }
 
-            if outcome.succeeded, operation != .disable,
+            if isVisible, outcome.succeeded, operation != .disable,
                descriptor.source == "hermes" || descriptor.source == "openclaw", !isExpanded {
                 onToggleExpanded()
             }
 
-            if outcome.needsCodexAuthorization {
+            if isVisible, outcome.needsCodexAuthorization {
                 // Continue the connection flow with the actual command review.
                 // The sheet still requires the user's own authorization.
                 onAuthorize()
             }
 
-            feedback.error = outcome.succeeded
+            feedback.error = outcome.succeeded || outcome.openClawRestartResult != nil
                 ? nil
                 : L10n.string(
                     outcome.hermesActivationFailed
@@ -2765,6 +3707,8 @@ private struct AgentConnectionRow: View {
                         ? "Could not update the Hermes connection. Reopen these settings to check its state. If files were restored, quit and reopen Hermes Desktop before verifying activity."
                         : outcome.nativePluginPolicyBlocked
                         ? "OpenClaw’s plugin policy blocks this connection. Review its plugin settings before trying again."
+                        : outcome.openClawRuntimeUpdateRequired
+                        ? "This connection requires OpenClaw 2026.9.8. Your existing connection has been kept."
                         : "Could not update this agent’s configuration.",
                     language: language
                 )
@@ -2780,6 +3724,9 @@ private struct AgentConnectionRow: View {
         }
         pendingOpenClawAccessApproval = nil
         showsOpenClawAccessApproval = false
+        // A current-build event could arrive while the access sheet was open.
+        // Revoke that scope immediately before the authorized write begins.
+        store.resetLocalHookActivationEvidence(for: "openclaw")
         perform(
             pending.operation,
             operationID: pending.operationID,
@@ -2796,18 +3743,68 @@ private struct AgentConnectionRow: View {
         _ = connectionsOperation.cancel(pending.surfaceOperationID)
     }
 
+    private func checkConnection() {
+        guard !connectionsOperation.isMutating, !configurationState.isBusy, !isBusy else { return }
+        refreshInstallationState()
+        onConnectionChanged()
+        if descriptor.source == "hermes" { store.refreshHermesNativeApprovals() }
+        if descriptor.source == "openclaw" { store.refreshOpenClawNativeApprovals() }
+        guard descriptor.source == "openclaw", inspectsConfiguration else { return }
+        let id = UUID()
+        guard restartSession.beginConnectionCheck(id: id) else { return }
+        Task { @MainActor in
+            let result = await LocalAgentConfigurationExecutor.run(priority: .userInitiated) {
+                OpenClawGatewayRestart.checkDefaultProfile()
+            }
+            restartSession.finishConnectionCheck(id: id, result: result)
+        }
+    }
+
     private func refreshInstallationState() {
         guard inspectsConfiguration else { return }
         guard let refreshID = configurationState.beginRefresh() else { return }
         let installer = installer
+        let isOpenClaw = descriptor.source == "openclaw"
+        let isHermes = descriptor.source == "hermes"
+        let pluginActivityRevision = store.openClawPluginActivityRevision
+        let receiptRefreshID = isOpenClaw ? restartSession.beginReceiptRefresh() : nil
 
         Task { @MainActor in
-            let state = await LocalAgentConfigurationExecutor.run(
+            if isOpenClaw { await store.revalidateOpenClawPluginActivity() }
+            let (state, receipt, storage, openClawStorage) = await LocalAgentConfigurationExecutor.run(
                 priority: .utility
             ) {
-                LocalAgentConfigurationWorker.inspect(installer: installer)
+                let state = LocalAgentConfigurationWorker.inspect(installer: installer)
+                let receipt = isOpenClaw ? OpenClawRestartReceipts.restoreDefaultProfile() : nil
+                let storage = isHermes ? HermesPluginStorageMigration.inspect() : nil
+                let openClawStorage = isOpenClaw ? OpenClawPluginStorageMigration.inspect() : nil
+                return (state, receipt, storage, openClawStorage)
             }
-            _ = configurationState.accept(state, for: refreshID)
+            guard configurationState.activeOperationID == refreshID else { return }
+            if isOpenClaw {
+                guard pluginActivityRevision == store.openClawPluginActivityRevision else {
+                    refreshInstallationState()
+                    return
+                }
+                if state != .current {
+                    // Compare and revoke under the authority's lock: a newer
+                    // serve cannot be revoked between a comparison and reset.
+                    guard store.invalidateOpenClawPluginActivity(ifRevision: pluginActivityRevision) else {
+                        refreshInstallationState()
+                        return
+                    }
+                }
+            }
+            guard configurationState.accept(state, for: refreshID) else { return }
+            if isHermes { feedback.hermesStorageStatus = storage }
+            if isOpenClaw {
+                feedback.openClawStorageStatus = openClawStorage
+                if state != .current { restartSession.connectionSetupUnavailable() }
+                if let receiptRefreshID {
+                    restartSession.restoreReceipt(receipt, for: receiptRefreshID,
+                        hasCurrentPluginActivity: store.hasReceivedCurrentOpenClawPluginActivity)
+                }
+            }
         }
     }
 }
@@ -2842,6 +3839,8 @@ private struct GeneralSection: View {
     private var storedLanguage = DevIslandLanguage.system.rawValue
     @AppStorage(GlobalDecisionShortcutPreferences.enabledKey)
     private var globalDecisionShortcutsEnabled = true
+    @AppStorage(IslandExpandedTextSize.preferenceKey)
+    private var expandedTextSize = IslandExpandedTextSize.standard.rawValue
     @Environment(\.devIslandLanguage) private var language
 
     private var selectedLanguage: DevIslandLanguage {
@@ -2942,6 +3941,27 @@ private struct GeneralSection: View {
                     subtitle: "Press ⌃⌥⌘Y to allow or ⌃⌥⌘N to deny the request at the front of the island while any app is active. Questions and plan reviews open the island instead.",
                     isOn: $globalDecisionShortcutsEnabled
                 )
+
+                settingsDivider.padding(.leading, 16)
+
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.string("Expanded text size", language: language))
+                            .font(Typo.bodyStrong)
+                        Text(L10n.string("Make questions and commands easier to read on the island.", language: language))
+                            .font(Typo.caption)
+                            .foregroundStyle(Palette.Window.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 12)
+                    Picker(L10n.string("Expanded text size", language: language), selection: $expandedTextSize) {
+                        Text(L10n.string("Standard", language: language)).tag("standard")
+                        Text(L10n.string("Larger", language: language)).tag("larger")
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                }
+                .padding(16)
 
                 if let lastError {
                     Text(lastError)

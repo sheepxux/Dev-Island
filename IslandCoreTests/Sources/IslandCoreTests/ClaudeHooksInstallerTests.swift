@@ -167,4 +167,30 @@ final class ClaudeHooksInstallerTests: XCTestCase {
         XCTAssertFalse(installer.isInstalled(configURL: settingsURL))
         XCTAssertTrue(installer.requiresUpdate(configURL: settingsURL))
     }
+
+    func testSubagentHooksArePassiveAndOlderManagedInstallNeedsUpdate() throws {
+        try ClaudeHooksInstaller.install(settingsURL: settingsURL)
+        var root = try readRoot()
+        var hooks = try XCTUnwrap(root["hooks"] as? [String: Any])
+        for event in ["SubagentStart", "SubagentStop"] {
+            let groups = try XCTUnwrap(hooks[event] as? [[String: Any]])
+            let group = try XCTUnwrap(groups.first)
+            XCTAssertEqual(group["matcher"] as? String, "")
+            let handlers = try XCTUnwrap(group["hooks"] as? [[String: Any]])
+            let handler = try XCTUnwrap(handlers.first)
+            let command = try XCTUnwrap(handler["command"] as? String)
+            XCTAssertTrue(command.contains("--event \(event)"))
+            XCTAssertTrue(command.hasSuffix("|| true"))
+            XCTAssertNil(handler["statusMessage"])
+            XCTAssertFalse(LocalAgentDescriptor.claudeCode.actionHookEvents.contains(event))
+            hooks.removeValue(forKey: event)
+        }
+        root["hooks"] = hooks
+        try JSONSerialization.data(withJSONObject: root).write(to: settingsURL)
+        let installer = LocalHooksInstaller(.claudeCode)
+        XCTAssertFalse(installer.isInstalled(configURL: settingsURL))
+        XCTAssertTrue(installer.requiresUpdate(configURL: settingsURL))
+        try ClaudeHooksInstaller.install(settingsURL: settingsURL)
+        XCTAssertTrue(installer.isInstalled(configURL: settingsURL))
+    }
 }

@@ -46,39 +46,93 @@ public struct LocalAgentEvent: Sendable, Equatable {
     /// agents with synchronous delivery leave it `nil` and every event
     /// applies directly.
     public let generationId: String?
+    /// Some native observers use an immutable turn identity for both starts
+    /// and approval resumes. Such a resume must not restart an older turn
+    /// after a newer turn has superseded it. Other agents retain their
+    /// existing best-effort generation behavior.
+    public let rejectsSupersededGenerationRestart: Bool
+    /// Reviewed observer process identity, used only for in-memory native
+    /// read correlation. Its absence preserves the legacy Hook behavior.
+    public let runtimeOrigin: LocalAgentRuntimeOrigin?
     /// Validated terminal host / tmux metadata attached by LocalHookServer.
     /// Vendor payload decoders never read the process environment directly.
     public let jumpContext: SessionJumpContext?
     /// Strict observer ordering, separate from best-effort generation IDs.
     /// Terminal observations may only change runs whose start was received.
     public let runObservation: LocalRunObservation?
+    /// Explicit vendor child activity, scoped by sessionId to a live owner.
+    /// It never changes the owner's lifecycle or carries a decision reply.
+    public let subagentActivity: LocalSubagentActivity?
+    public let openClawSubagentObservation: OpenClawSubagentObservation?
     public let action: Action
+    var openClawLoadedStorage: OpenClawLoadedStorageIdentity?
+    var openClawPluginBuildLabel: OpenClawPluginBuildLabel?
+    var openClawPluginBuildStatus: OpenClawPluginBuildStatus = .unversioned
 
     public init(
         sessionId: String,
         cwd: String? = nil,
         generationId: String? = nil,
+        rejectsSupersededGenerationRestart: Bool = false,
+        runtimeOrigin: LocalAgentRuntimeOrigin? = nil,
         jumpContext: SessionJumpContext? = nil,
         runObservation: LocalRunObservation? = nil,
+        subagentActivity: LocalSubagentActivity? = nil,
+        openClawSubagentObservation: OpenClawSubagentObservation? = nil,
         action: Action
     ) {
         self.sessionId = sessionId
         self.cwd = Self.validCWD(cwd)
         self.generationId = Self.validGenerationID(generationId)
+        self.rejectsSupersededGenerationRestart = rejectsSupersededGenerationRestart
+        self.runtimeOrigin = runtimeOrigin
         self.jumpContext = jumpContext
         self.runObservation = runObservation
+        self.subagentActivity = subagentActivity
+        self.openClawSubagentObservation = openClawSubagentObservation
         self.action = Self.bounded(action)
     }
 
     func withJumpContext(_ jumpContext: SessionJumpContext?) -> Self {
-        Self(
+        var result = Self(
             sessionId: sessionId,
             cwd: cwd,
             generationId: generationId,
+            rejectsSupersededGenerationRestart: rejectsSupersededGenerationRestart,
+            runtimeOrigin: runtimeOrigin,
             jumpContext: jumpContext,
             runObservation: runObservation,
+            subagentActivity: subagentActivity,
+            openClawSubagentObservation: openClawSubagentObservation,
             action: action
         )
+        result.openClawLoadedStorage = openClawLoadedStorage
+        result.openClawPluginBuildLabel = openClawPluginBuildLabel
+        result.openClawPluginBuildStatus = openClawPluginBuildStatus
+        return result
+    }
+
+    func withOpenClawLoadedStorage(_ identity: OpenClawLoadedStorageIdentity?) -> Self {
+        var result = self
+        result.openClawLoadedStorage = identity
+        return result
+    }
+
+    func withOpenClawPluginBuildLabel(_ label: OpenClawPluginBuildLabel?) -> Self {
+        var result = self
+        result.openClawPluginBuildLabel = label
+        return result
+    }
+
+    func resolvingOpenClawPluginBuild(expected: OpenClawPluginBuildLabel?) -> Self {
+        var result = self
+        if let label = openClawPluginBuildLabel {
+            result.openClawPluginBuildStatus = label.digest != nil && label == expected ? .current : .other
+        } else {
+            result.openClawPluginBuildStatus = .unversioned
+        }
+        result.openClawPluginBuildLabel = nil
+        return result
     }
 
     /// Session-id hygiene for payload mappings: a malformed local request

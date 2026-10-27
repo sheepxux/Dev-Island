@@ -93,7 +93,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// the second gear tap brings the same window forward instead of
     /// stacking a new one.
     private var settingsWindow: SettingsWindow?
+    private var pendingUsageRequest = false
     private var pendingHistoryRequest = false
+    private var pendingAgentSource: String?
     private var onboardingWindow: OnboardingWindow?
 
     /// Welcome can outlive its own window while macOS presents the
@@ -222,9 +224,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] note in
+            let showUsage = note.userInfo?["showUsage"] as? Bool ?? false
             let showHistory = note.userInfo?["showHistory"] as? Bool ?? false
+            let agentSource = note.userInfo?["agentSource"] as? String
             Task { @MainActor [weak self] in
-                self?.openSettings(showHistory: showHistory)
+                self?.openSettings(showHistory: showHistory, agentSource: agentSource, showUsage: showUsage)
             }
         }
 
@@ -259,6 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // loop; we just kick it off once.
         if !isHermeticLaunchSmoke {
             TaskNotifier.shared.start()
+            AgentUsageController.shared.start()
             // System-wide ⌃⌥⌘Y / ⌃⌥⌘N for the front permission request. Carbon
             // hot keys reach a background app without Accessibility access.
             GlobalDecisionShortcutService.shared.start()
@@ -377,6 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // mistaken for an interrupted startup on the next run.
         if !isHermeticLaunchSmoke {
             LaunchHealthTracker.shared.markStartupReady()
+            AgentUsageController.shared.stop()
             GlobalDecisionShortcutService.shared.stop()
         }
         #endif
@@ -576,8 +582,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func openSettings(showHistory: Bool = false) {
-        pendingHistoryRequest = pendingHistoryRequest || showHistory
+    private func openSettings(showHistory: Bool = false, agentSource: String? = nil, showUsage: Bool = false) {
+        if showUsage {
+            pendingUsageRequest = true
+            pendingHistoryRequest = false
+            pendingAgentSource = nil
+        } else if let agentSource, LocalAgentRegistry.descriptor(for: agentSource) != nil {
+            pendingAgentSource = agentSource
+            pendingHistoryRequest = false
+            pendingUsageRequest = false
+        } else if showHistory {
+            pendingHistoryRequest = true
+            pendingAgentSource = nil
+            pendingUsageRequest = false
+        }
         // Keep one visual focal point. If Settings is requested while the
         // Welcome flow is up (including its notification-authorization gap),
         // make Settings the next destination. The finishing flow keeps its
@@ -594,17 +612,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         ensureSettingsDockLease()
 
+        let showUsage = pendingUsageRequest
         let showHistory = pendingHistoryRequest
+        let agentSource = pendingAgentSource
+        pendingUsageRequest = false
         pendingHistoryRequest = false
+        pendingAgentSource = nil
         if let existing = settingsWindow {
-            existing.bringToFront(showHistory: showHistory)
+            existing.bringToFront(showHistory: showHistory, agentSource: agentSource, showUsage: showUsage)
             return
         }
         let window = SettingsWindow { [weak self] in
             self?.releaseSettingsDockLease()
         }
         settingsWindow = window
-        window.bringToFront(showHistory: showHistory)
+        window.bringToFront(showHistory: showHistory, agentSource: agentSource, showUsage: showUsage)
     }
 
     private func openOnboarding() {

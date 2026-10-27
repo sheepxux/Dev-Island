@@ -110,6 +110,63 @@ final class TaskStoreActionRequestTests: XCTestCase {
     }
 
     @MainActor
+    func testFreeTextAnswersRejectInvalidPayloadsThenResumeOnceWithOriginalText() async throws {
+        let store = TaskStore.mock(tasks: [questionTask()])
+        let request = questionRequest(timeout: 10)
+        let result = Task { @MainActor in
+            await store.awaitActionResponse(for: request)
+        }
+        try await waitUntil { store.pendingActionRequests.count == 1 }
+        let firstQuestion = request.questions[0].question
+        let secondQuestion = request.questions[1].question
+        let second = AgentQuestionAnswer(question: secondQuestion, freeText: "自定义检查, 保留逗号\n以及第二行")
+        let invalid = ["", " \n\t",
+                       String(repeating: "a", count: AgentQuestionAnswer.maximumFreeTextCharacters + 1),
+                       "a" + String(repeating: "\u{0301}", count: AgentQuestionAnswer.maximumFreeTextBytes / 2)]
+        for text in invalid {
+            XCTAssertFalse(store.respond(to: request.id, answers: [
+                .init(question: firstQuestion, freeText: text), second,
+            ]))
+            XCTAssertEqual(store.pendingActionRequests.map(\.id), [request.id])
+            XCTAssertEqual(store.tasks.first?.status, .waiting)
+        }
+
+        let first = AgentQuestionAnswer(question: firstQuestion, freeText: "  保留原文\n\"自定义框架\"  ")
+        for answers in [[first], [first, first], [first, .init(question: "Unknown question", freeText: "Answer")]] {
+            XCTAssertFalse(store.respond(to: request.id, answers: answers))
+        }
+        XCTAssertTrue(store.respond(to: request.id, answers: [second, first]))
+        guard case .question(let submission) = await result.value else {
+            return XCTFail("Expected the user's free-text answers")
+        }
+        XCTAssertEqual(submission.questions, request.questions)
+        XCTAssertEqual(submission.answers, [first, second])
+        XCTAssertTrue(store.pendingActionRequests.isEmpty)
+        XCTAssertEqual(store.tasks.first?.status, .running)
+        XCTAssertFalse(store.respond(to: request.id, answers: [first, second]), "A resolved request cannot send again")
+    }
+
+    @MainActor
+    func testFreeTextAndSelectedAnswersCanBeUsedForDifferentQuestions() async throws {
+        let store = TaskStore.mock(tasks: [questionTask()])
+        let request = questionRequest(timeout: 10)
+        let result = Task { @MainActor in
+            await store.awaitActionResponse(for: request)
+        }
+        try await waitUntil { store.pendingActionRequests.count == 1 }
+        let text = AgentQuestionAnswer(question: request.questions[0].question, freeText: "自定义")
+        XCTAssertTrue(store.respond(to: request.id, answers: [text, .init(
+            question: request.questions[1].question, selectedLabels: ["Launch smoke", "Unit tests"]
+        )]))
+        guard case .question(let submission) = await result.value else {
+            return XCTFail("Expected a complete mixed-mode submission")
+        }
+        XCTAssertEqual(submission.answers[0], text)
+        XCTAssertNil(submission.answers[1].freeText)
+        XCTAssertEqual(submission.answers[1].selectedLabels, ["Unit tests", "Launch smoke"])
+    }
+
+    @MainActor
     func testQuestionCanReturnImmediatelyToNativeClaudePrompt() async throws {
         let store = TaskStore.mock(tasks: [questionTask()])
         let request = questionRequest(timeout: 2)
@@ -141,6 +198,79 @@ final class TaskStoreActionRequestTests: XCTestCase {
         XCTAssertTrue(store.pendingActionRequests.isEmpty)
         XCTAssertEqual(store.tasks.first?.status, .running)
         XCTAssertNil(store.tasks.first?.waitingMessage)
+    }
+
+    @MainActor
+    func testResolvedClaudeApprovalSurvivesOtherSessionSnapshotAndNewLifecycleStillApplies() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dev-island-claude-decision-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let sqlite = SQLiteStore(databaseURL: directory.appendingPathComponent("tasks.sqlite"))
+        try await sqlite.open()
+        let unrelated = waitingTask()
+        let store = TaskStore.maintenanceTestStore(sqliteStore: sqlite, tasks: [unrelated])
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        let request = AgentActionRequest(
+            source: "claude-code", sessionId: "claude-a", kind: .permission,
+            title: "Approve Bash", message: "Run a command", timeout: 10
+        )
+        let initial = await connector.apply(LocalAgentEvent(
+            sessionId: request.sessionId,
+            action: .waiting(phase: "Needs approval", message: "Approval needed: Bash")
+        ), now: Date.now.addingTimeInterval(-1))
+        await store.applyLocalSnapshot(source: "claude-code", initial)
+        let result = Task { @MainActor in
+            await store.awaitActionDecision(for: request)
+        }
+        try await waitUntil { store.pendingActionRequests.count == 1 }
+        XCTAssertTrue(store.respond(to: request.id, decision: .allow))
+        let decision = await result.value
+        XCTAssertEqual(decision, .allow)
+        let resumed = try XCTUnwrap(store.tasks.first { $0.identity == request.taskIdentity })
+        XCTAssertEqual(resumed.status, .running)
+        XCTAssertNil(resumed.currentPhase)
+        XCTAssertNil(resumed.waitingMessage)
+
+        // B's full publication still carries A's pre-decision Waiting row.
+        let otherSessionSnapshot = await connector.apply(LocalAgentEvent(
+            sessionId: "claude-b", action: .running
+        ), now: resumed.updatedAt.addingTimeInterval(1))
+        XCTAssertEqual(otherSessionSnapshot.first { $0.identity == request.taskIdentity }?.status, .waiting)
+        await store.applyLocalSnapshot(source: "claude-code", otherSessionSnapshot)
+        XCTAssertEqual(store.tasks.first { $0.identity == request.taskIdentity }, resumed)
+        XCTAssertTrue(store.pendingActionRequests.isEmpty)
+        XCTAssertEqual(store.tasks.first { $0.identity == unrelated.identity }, unrelated)
+        let history = try await sqlite.loadTaskHistory(limit: 200)
+        let persisted = try XCTUnwrap(history.tasks.first { $0.identity == request.taskIdentity })
+        XCTAssertEqual(persisted.status, resumed.status,
+                       "History must persist the reconciled decision, not the connector's older Waiting row")
+        XCTAssertEqual(persisted.currentPhase, resumed.currentPhase)
+        XCTAssertEqual(persisted.waitingMessage, resumed.waitingMessage)
+        XCTAssertEqual(persisted.updatedAt.timeIntervalSince1970,
+                       resumed.updatedAt.timeIntervalSince1970, accuracy: 0.000001)
+
+        let nextWaiting = await connector.apply(LocalAgentEvent(
+            sessionId: request.sessionId,
+            action: .waiting(phase: "Needs input", message: "A new question")
+        ), now: resumed.updatedAt.addingTimeInterval(2))
+        await store.applyLocalSnapshot(source: "claude-code", nextWaiting)
+        XCTAssertEqual(store.tasks.first { $0.identity == request.taskIdentity }?.status, .waiting)
+        XCTAssertEqual(store.tasks.first { $0.identity == request.taskIdentity }?.waitingMessage, "A new question")
+
+        let stopped = await connector.apply(LocalAgentEvent(
+            sessionId: request.sessionId, action: .completed(phase: nil)
+        ), now: resumed.updatedAt.addingTimeInterval(3))
+        await store.applyLocalSnapshot(source: "claude-code", stopped)
+        XCTAssertEqual(store.tasks.first { $0.identity == request.taskIdentity }?.status, .completed)
+        XCTAssertNil(store.tasks.first { $0.identity == request.taskIdentity }?.waitingMessage)
+
+        let ended = await connector.apply(LocalAgentEvent(
+            sessionId: request.sessionId, action: .sessionEnd
+        ), now: resumed.updatedAt.addingTimeInterval(4))
+        await store.applyLocalSnapshot(source: "claude-code", ended)
+        XCTAssertFalse(store.tasks.contains { $0.identity == request.taskIdentity })
+        XCTAssertEqual(store.tasks.first { $0.source == "claude-code" }?.id, "claude-b")
+        XCTAssertEqual(store.tasks.first { $0.identity == unrelated.identity }, unrelated)
     }
 
     @MainActor

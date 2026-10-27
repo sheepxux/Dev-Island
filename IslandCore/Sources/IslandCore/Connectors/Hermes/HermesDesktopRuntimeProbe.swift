@@ -8,6 +8,11 @@ public struct HermesDesktopRuntimeSession: Equatable, Sendable {
 
     public let sessionId: String
     public let status: Status
+
+    public init(sessionId: String, status: Status) {
+        self.sessionId = sessionId
+        self.status = status
+    }
 }
 
 /// One bounded, read-only native runtime snapshot for restart recovery. Neither
@@ -23,10 +28,16 @@ public struct HermesDesktopRuntimeProbe: Sendable {
         let isHermesDesktopBackend: Bool
     }
 
-    struct Backend: Sendable {
+    struct Backend: Equatable, Sendable {
         let pid: Int32
         let startedAt: Double
         let port: Int
+    }
+
+    struct ApprovalRuntime: Sendable {
+        let backend: Backend
+        let candidates: [HermesApprovalIdentity]
+        let observerFingerprint: HermesPluginInstaller.ReadCompatibleObserverFingerprint
     }
 
     struct RuntimeRow: Decodable, Sendable {
@@ -42,10 +53,13 @@ public struct HermesDesktopRuntimeProbe: Sendable {
         let port: Int?
         let purpose: String?
         let registeredAt: Double?
+        let profile: String?
+        let hermesHome: String?
+        let isolated: Bool?
     }
 
-    private struct Lease: Decodable {
-        struct Metadata: Decodable { let liveSessionId: String }
+    private struct Lease: Decodable, Equatable {
+        struct Metadata: Decodable, Equatable { let liveSessionId: String }
         let leaseId: String
         let sessionId: String
         let surface: String
@@ -60,60 +74,195 @@ public struct HermesDesktopRuntimeProbe: Sendable {
     private let homeDirectory: URL
     private let inspectProcess: @Sendable (Int32) -> ProcessIdentity?
     private let fetchRuntime: @Sendable (Backend) async throws -> [RuntimeRow]
+    private let hookReconciliationCompatible: @Sendable (Backend) -> Bool
+    private let volumeInspector: HermesPluginStorageVolumeInspector
 
     public init(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
         self.init(homeDirectory: homeDirectory, inspectProcess: { Self.processIdentity($0) },
-                  fetchRuntime: { try await HermesDesktopRuntimeTransport.fetch($0) })
+                  fetchRuntime: { try await HermesDesktopRuntimeTransport.fetch($0) },
+                  hookReconciliationCompatible: {
+                      HermesNativeApprovalCompatibility.supports($0, home: homeDirectory)
+                  })
     }
 
     init(homeDirectory: URL, inspectProcess: @escaping @Sendable (Int32) -> ProcessIdentity?,
-         fetchRuntime: @escaping @Sendable (Backend) async throws -> [RuntimeRow]) {
+         fetchRuntime: @escaping @Sendable (Backend) async throws -> [RuntimeRow],
+         hookReconciliationCompatible: @escaping @Sendable (Backend) -> Bool = { _ in false },
+         volumeInspector: @escaping HermesPluginStorageVolumeInspector = HermesPluginStorageVolume.live) {
         self.homeDirectory = homeDirectory
         self.inspectProcess = inspectProcess
         self.fetchRuntime = fetchRuntime
+        self.hookReconciliationCompatible = hookReconciliationCompatible
+        self.volumeInspector = volumeInspector
     }
 
     /// nil means unavailable or unconsented; an empty array is a successful
     /// snapshot with no matching sessions. No credential or message is retained.
     public func snapshot() async -> [HermesDesktopRuntimeSession]? {
-        guard !Task.isCancelled, hasEnabledPlugin(),
+        await sample()?.recoverySessions
+    }
+
+    /// A single response supplies the legacy recovery projection and an exact
+    /// stable-lease subset. Compatibility never grants native write consent.
+    public func sample() async -> HermesRuntimeSample? {
+        guard !Task.isCancelled,
+              let consent = observerFingerprint(),
               let ledger: [LedgerEntry] = decodeFile("spawn-ledger.json"),
               ledger.count <= Self.maximumEntries,
-              let leases = readLeases() else { return nil }
+              let leases = readLeases(),
+              let selected = selectedBackend(ledger, leases: leases) else { return nil }
+        let backend = selected.backend
+        guard let microseconds = LocalAgentRuntimeOrigin.microseconds(backend.startedAt) else { return nil }
+        let identity = HermesRuntimeBackendIdentity(pid: backend.pid, processStartMicroseconds: microseconds,
+                                                   port: backend.port)
+        guard let before = leaseIdentities(leases, backend: backend, identity: identity) else { return nil }
+        let strictBefore = strictDefaultOwner(selected.entry) && hookReconciliationCompatible(backend)
+        guard !Task.isCancelled,
+              observerFingerprint() == consent else { return nil }
+        do {
+            let rows = try await fetchRuntime(backend)
+            guard !Task.isCancelled, rows.count <= Self.maximumEntries,
+                  validProcess(pid: backend.pid, startedAt: backend.startedAt),
+                  observerFingerprint() == consent,
+                  let currentLeases = readLeases(),
+                  let after = leaseIdentities(currentLeases, backend: backend, identity: identity),
+                  let currentLedger: [LedgerEntry] = decodeFile("spawn-ledger.json"),
+                  currentLedger.count <= Self.maximumEntries else { return nil }
 
-        // Exactly one backend is contacted. A stale/newly replaced backend
-        // fails closed until a later explicit recovery attempt.
-        let candidates = ledger.compactMap { entry -> (backend: Backend, registeredAt: Double)? in
+            // Keep the known owner eligible for comparison even when its last
+            // lease ended during the RPC. An absent lease never proves idle.
+            let current = selectedBackend(currentLedger, leases: leases + currentLeases)
+            let strictAfter = current.map {
+                $0.backend == backend && strictDefaultOwner($0.entry) && hookReconciliationCompatible(backend)
+            } ?? false
+            let stable = before.intersection(after)
+            let bySession = Dictionary(uniqueKeysWithValues: after.map { ($0.sessionID, $0) })
+            var seenSessions = Set<String>(), seenRuntimes = Set<String>()
+            var recoveredSessions = Set<String>()
+            var strictRowsUnambiguous = true
+            var recovered: [HermesDesktopRuntimeSession] = []
+            var observations: [HermesRuntimeObservation] = []
+            for row in rows {
+                guard row.sessionKey == LocalAgentEvent.validSessionId(row.sessionKey),
+                      row.id == LocalAgentEvent.validSessionId(row.id) else {
+                    strictRowsUnambiguous = false
+                    continue
+                }
+                if !seenSessions.insert(row.sessionKey).inserted || !seenRuntimes.insert(row.id).inserted {
+                    strictRowsUnambiguous = false
+                }
+                guard let rowIdentity = bySession[row.sessionKey], rowIdentity.runtimeID == row.id else { continue }
+                guard recoveredSessions.insert(row.sessionKey).inserted else { return nil }
+                recovered.append(.init(sessionId: row.sessionKey, status: row.status))
+                if stable.contains(rowIdentity) {
+                    observations.append(.init(identity: rowIdentity, status: row.status))
+                }
+            }
+            guard !Task.isCancelled, validProcess(pid: backend.pid, startedAt: backend.startedAt),
+                  readLeases() == currentLeases,
+                  observerFingerprint() == consent else { return nil }
+            return HermesRuntimeSample(backend: identity, rows: observations, stableLeaseIdentities: stable,
+                supportsHookReconciliation: strictBefore && strictAfter && strictRowsUnambiguous,
+                recoverySessions: recovered)
+        } catch { return nil }
+    }
+
+    private func selectedBackend(_ ledger: [LedgerEntry], leases: [Lease]) -> (entry: LedgerEntry, backend: Backend)? {
+        let candidates = ledger.compactMap { entry -> (entry: LedgerEntry, backend: Backend, registeredAt: Double)? in
             guard let pid = entry.pid, let port = entry.port, let startedAt = entry.createTime,
                   let host = entry.host, let purpose = entry.purpose, let registeredAt = entry.registeredAt,
                   pid > 0 && (1...65_535).contains(port)
                 && ["serve", "dashboard"].contains(purpose)
                 && ["", "0.0.0.0", "127.0.0.1", "::", "::1", "localhost"].contains(host.lowercased())
                 && startedAt.isFinite && startedAt > 0 && registeredAt.isFinite
-                && leases.contains(where: { validLease($0, pid: pid, startedAt: startedAt) })
-                && validProcess(pid: pid, startedAt: startedAt) else { return nil }
-            return (Backend(pid: pid, startedAt: startedAt, port: port), registeredAt)
+                && leases.contains(where: { validLease($0, pid: pid, startedAt: startedAt) }),
+                  let process = inspectProcess(pid), process.uid == geteuid(), process.isHermesDesktopBackend,
+                  process.startedAt.isFinite, abs(process.startedAt - startedAt) < 0.001 else { return nil }
+            return (entry, Backend(pid: pid, startedAt: process.startedAt, port: port), registeredAt)
         }
         guard let entry = candidates.max(by: { $0.registeredAt < $1.registeredAt }) else { return nil }
-        let backend = entry.backend
+        return (entry.entry, entry.backend)
+    }
+
+    private func strictDefaultOwner(_ entry: LedgerEntry) -> Bool {
+        let isDefault = entry.profile == "default" || (entry.profile == "" && entry.hermesHome == root.path)
+        return isDefault && entry.isolated != true
+            && (entry.hermesHome == nil || entry.hermesHome == root.path)
+            && entry.host == "127.0.0.1" && entry.purpose == "serve"
+    }
+
+    private func leaseIdentities(_ leases: [Lease], backend: Backend,
+                                 identity: HermesRuntimeBackendIdentity) -> Set<HermesRuntimeIdentity>? {
+        var result: Set<HermesRuntimeIdentity> = []
+        var sessions = Set<String>(), runtimes = Set<String>(), leaseIDs = Set<String>()
+        for lease in leases where validLease(lease, pid: backend.pid, startedAt: backend.startedAt) {
+            guard let runtime = lease.metadata?.liveSessionId,
+                  lease.sessionId == LocalAgentEvent.validSessionId(lease.sessionId),
+                  runtime == LocalAgentEvent.validSessionId(runtime),
+                  sessions.insert(lease.sessionId).inserted, runtimes.insert(runtime).inserted,
+                  leaseIDs.insert(lease.leaseId).inserted else { return nil }
+            result.insert(.init(backend: identity, leaseID: lease.leaseId, runtimeID: runtime,
+                                sessionID: lease.sessionId))
+        }
+        return result
+    }
+
+    /// Narrower than observer recovery: writes require an explicitly named
+    /// default profile and retain the exact runtime lease identity. This read
+    /// never calls RPC and is repeated around every native approval exchange.
+    func approvalCandidates() -> [HermesApprovalIdentity]? {
+        approvalRuntime()?.candidates
+    }
+
+    /// Backend identity does not require an active conversation. A verified
+    /// runtime with no current lease is idle, not a broken approval connection.
+    func approvalRuntime() -> ApprovalRuntime? {
+        guard !Task.isCancelled, let consent = observerFingerprint(),
+              let ledger: [LedgerEntry] = decodeFile("spawn-ledger.json"),
+              ledger.count <= Self.maximumEntries, let leases = readApprovalLeases() else { return nil }
+        let candidates = ledger.filter { entry in
+            // Native web_server registers initial_profile (a UI selector),
+            // which is empty for `--profile default serve`. The recorded home
+            // plus the later exact launch gate establish the default owner.
+            let isDefault = entry.profile == "default"
+                || (entry.profile == "" && entry.hermesHome == root.path)
+            guard isDefault, entry.isolated != true,
+                  entry.hermesHome == nil || entry.hermesHome == root.path,
+                  let pid = entry.pid, let started = entry.createTime,
+                  let port = entry.port, let host = entry.host, let purpose = entry.purpose,
+                  let registered = entry.registeredAt, registered.isFinite,
+                  pid > 0, started.isFinite, started > 0, (1...65_535).contains(port),
+                  host == "127.0.0.1", purpose == "serve",
+                  validProcess(pid: pid, startedAt: started) else { return false }
+            return true
+        }
+        guard let backend = candidates.max(by: { ($0.registeredAt ?? 0) < ($1.registeredAt ?? 0) }),
+              let pid = backend.pid, let start = backend.createTime, let port = backend.port else { return nil }
+        var result: [HermesApprovalIdentity] = []
+        var sessions = Set<String>(), runtimes = Set<String>(), leaseIDs = Set<String>()
+        for lease in leases where validLease(lease, pid: pid, startedAt: start) {
+            guard let runtime = lease.metadata?.liveSessionId,
+                  lease.sessionId == LocalAgentEvent.validSessionId(lease.sessionId),
+                  runtime == LocalAgentEvent.validSessionId(runtime),
+                  sessions.insert(lease.sessionId).inserted, runtimes.insert(runtime).inserted,
+                  leaseIDs.insert(lease.leaseId).inserted else { return nil }
+            result.append(.init(pid: pid, startedAt: start, port: port, leaseID: lease.leaseId,
+                                runtimeID: runtime, sessionID: lease.sessionId, observerFingerprint: consent))
+        }
+        // A valid replacement is still a different authority snapshot. Do not
+        // bind leases read under one installation to another location/payload.
+        guard !Task.isCancelled, observerFingerprint() == consent else { return nil }
+        return ApprovalRuntime(backend: Backend(pid: pid, startedAt: start, port: port), candidates: result,
+                               observerFingerprint: consent)
+    }
+
+    private func readApprovalLeases() -> [Lease]? {
         do {
-            let rows = try await fetchRuntime(backend)
-            guard !Task.isCancelled, rows.count <= Self.maximumEntries,
-                  validProcess(pid: backend.pid, startedAt: backend.startedAt), hasEnabledPlugin(),
-                  let currentLeases = readLeases() else { return nil }
-            var seen = Set<String>()
-            var result: [HermesDesktopRuntimeSession] = []
-            for row in rows {
-                guard let sessionId = LocalAgentEvent.validSessionId(row.sessionKey),
-                      LocalAgentEvent.validSessionId(row.id) != nil,
-                      currentLeases.contains(where: {
-                          validLease($0, pid: backend.pid, startedAt: backend.startedAt)
-                              && $0.sessionId == row.sessionKey && $0.metadata?.liveSessionId == row.id
-                      }) else { continue }
-                guard seen.insert(sessionId).inserted else { return nil }
-                result.append(HermesDesktopRuntimeSession(sessionId: sessionId, status: row.status))
-            }
-            return result
+            guard let snapshot = try ManagedConfigFile.snapshotIfExists(
+                at: root.appendingPathComponent("runtime/active_sessions.json"),
+                maximumBytes: Self.maximumBytes) else { return [] }
+            let document = try Self.decoder().decode(Leases.self, from: snapshot.data)
+            return document.entries.count <= Self.maximumEntries ? document.entries : nil
         } catch { return nil }
     }
 
@@ -137,12 +286,9 @@ public struct HermesDesktopRuntimeProbe: Sendable {
             && process.startedAt.isFinite && abs(process.startedAt - startedAt) < 0.001
     }
 
-    private func hasEnabledPlugin() -> Bool {
-        let configURL = root.appendingPathComponent("config.yaml")
-        guard let before = readFile("config.yaml"),
-              HermesPluginInstaller.isEnabled(configURL: configURL),
-              readFile("config.yaml") == before else { return false }
-        return true
+    private func observerFingerprint() -> HermesPluginInstaller.ReadCompatibleObserverFingerprint? {
+        HermesPluginInstaller.readCompatibleEnabledFingerprint(
+            configURL: root.appendingPathComponent("config.yaml"), volumeInspector: volumeInspector)
     }
 
     private var root: URL { homeDirectory.appendingPathComponent(".hermes", isDirectory: true) }
@@ -202,7 +348,7 @@ enum HermesDesktopRuntimeTransport {
 
     /// Cancellation can race HTTP completion and WebSocket creation. The lock
     /// ensures a socket installed after cancellation is also closed immediately.
-    private final class Lifetime: @unchecked Sendable {
+    final class Lifetime: @unchecked Sendable {
         let session: URLSession
         private let lock = NSLock()
         private var socket: URLSessionWebSocketTask?

@@ -5,7 +5,8 @@ import Foundation
 /// pass had to defer reads because its byte budget ran out. Everything else
 /// waits for an event, so an idle Codex costs no wakeups at all.
 enum CodexSessionMonitorSchedule {
-    /// A running observation is hidden after this long without an event.
+    /// Ordinary running retention; verified desktop continuity can exempt a
+    /// current root turn without modifying its recorded event time.
     static let runningRetention: TimeInterval = 30 * 60
     /// A finished or interrupted response stays visible this long.
     static let endedRetention: TimeInterval = 2 * 60 * 60
@@ -16,12 +17,18 @@ enum CodexSessionMonitorSchedule {
     static func nextDeadline(
         for observations: [CodexSessionObservation],
         hasDeferredReads: Bool,
-        now: Date
+        now: Date,
+        continuousRunningTurns: Set<CodexDesktopRunningTurn> = []
     ) -> Date? {
         let floor = now.addingTimeInterval(minimumDelay)
         if hasDeferredReads { return floor }
-        let expiries = observations.map { observation -> Date in
-            observation.task.updatedAt.addingTimeInterval(retention(for: observation.task.status))
+        let expiries = observations.compactMap { observation -> Date? in
+            if observation.task.status == .running, observation.task.parentIdentity == nil,
+               let turnID = observation.turnID {
+                let turn = CodexDesktopRunningTurn(taskIdentity: observation.task.identity, turnID: turnID)
+                if turn.isValid, continuousRunningTurns.contains(turn) { return nil }
+            }
+            return observation.task.updatedAt.addingTimeInterval(retention(for: observation.task.status))
         }
         guard let earliest = expiries.min() else { return nil }
         return max(earliest, floor)

@@ -55,6 +55,12 @@ struct LocalRunObservationTable {
     }
     private var unseenTerminals: [PendingKey: Int64] = [:]
 
+    func acceptsChildStart(observerId: String, parentSessionId: String, parentRunId: String,
+                           sequence: Int64) -> Bool {
+        guard self.observerId == observerId, let parent = sessions[parentSessionId] else { return false }
+        return sequence > parent.sequence && parent.runs.contains(parentRunId) && !parent.hasUntrackedActivity
+    }
+
     mutating func resolve(_ observation: LocalRunObservation, sessionId: String) -> Resolution {
         var resolution = Resolution()
         if observation.observerId != observerId {

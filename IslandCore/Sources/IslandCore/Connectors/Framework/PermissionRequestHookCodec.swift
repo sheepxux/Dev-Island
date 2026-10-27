@@ -7,6 +7,17 @@ import Foundation
 struct PermissionRequestHookCodec: Sendable {
     let source: String
     let displayName: String
+    private let toolNamePresentation: @Sendable (String) -> String
+
+    init(
+        source: String,
+        displayName: String,
+        toolNamePresentation: @escaping @Sendable (String) -> String = { $0 }
+    ) {
+        self.source = source
+        self.displayName = displayName
+        self.toolNamePresentation = toolNamePresentation
+    }
 
     private struct Payload: Decodable {
         let hookEventName: String
@@ -29,13 +40,14 @@ struct PermissionRequestHookCodec: Sendable {
         let command = object["command"]?.stringValue
         let fallbackDetail = payload.toolInput.rendered
         let detail = command ?? (fallbackDetail == "{}" ? nil : fallbackDetail)
+        let toolDisplayName = toolNamePresentation(payload.toolName)
 
         return AgentActionRequest(
             source: source,
             sessionId: sessionId,
             kind: .permission,
-            title: "Approve \(payload.toolName)",
-            message: reason ?? "\(displayName) wants to use \(payload.toolName).",
+            title: "Approve \(toolDisplayName)",
+            message: reason ?? "\(displayName) wants to use \(toolDisplayName).",
             detail: detail
         )
     }

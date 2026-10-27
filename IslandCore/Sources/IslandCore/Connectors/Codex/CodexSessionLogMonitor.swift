@@ -32,24 +32,41 @@ public actor CodexSessionLogMonitor {
     /// This carries identities, never log contents, and stays within the same
     /// file-count bound as reading.
     private(set) var fileWatchTargets: [CodexSessionLogWatcher.FileTarget] = []
+    /// The loop uses this deadline even when a body is currently withheld or
+    /// rejected by a newer Hook boundary, so cached reader text expires too.
+    private(set) var nextTaskChecklistExpiry: Date?
+    /// Only returned root turns whose verified source and current desktop
+    /// proof permit continuity. The caller uses this set for age scheduling.
+    private(set) var continuousRunningTurns: Set<CodexDesktopRunningTurn> = []
+    /// Source metadata can retain an existing desktop subscription while an
+    /// incomplete tail temporarily withholds continuity from the visible row.
+    private(set) var continuousRunningCandidates: [CodexDesktopRunningCandidate] = []
 
     private let root: URL
     private let limits: Limits
+    private var taskChecklistConfiguration: CodexTaskChecklistConfiguration
+    private let completionRecapsEnabledSince: Date?
     private var files: [String: FileState] = [:]
     private var candidateCache: [String: Candidate] = [:]
     private var lastFullDiscovery: Date?
     private var fullDiscoveryUnavailable = false
 
-    public init(root: URL = CodexSessionLogMonitor.defaultRoot) {
+    public init(root: URL = CodexSessionLogMonitor.defaultRoot,
+                taskChecklistsEnabled: Bool = true,
+                completionRecapsEnabledSince: Date? = nil) {
         self.root = root
         self.limits = Limits()
+        self.taskChecklistConfiguration = CodexTaskChecklistConfiguration(isEnabled: taskChecklistsEnabled)
+        self.completionRecapsEnabledSince = completionRecapsEnabledSince
     }
 
     /// Smaller limits let tests exercise the production bounds without large
     /// fixtures. These controls are intentionally not exposed as app settings.
-    init(root: URL, limits: Limits) {
+    init(root: URL, limits: Limits, taskChecklistsEnabled: Bool = true, completionRecapsEnabledSince: Date? = nil) {
         self.root = root
         self.limits = limits
+        self.taskChecklistConfiguration = CodexTaskChecklistConfiguration(isEnabled: taskChecklistsEnabled)
+        self.completionRecapsEnabledSince = completionRecapsEnabledSince
     }
 
     struct Limits: Sendable {
@@ -65,12 +82,24 @@ public actor CodexSessionLogMonitor {
     }
 
     /// A stable snapshot, not a stream of new events: timestamps always come
-    /// from Codex. Old active tasks expire after 30 minutes without an event;
-    /// ended turns are retained for two hours and never resurrected by mtime.
-    func poll(now: Date = .now, forceDiscovery: Bool = false) -> [CodexSessionObservation] {
+    /// from Codex. Old active tasks ordinarily expire after 30 minutes; a
+    /// previously fresh root turn can continue with exact desktop proof.
+    /// Ended turns retain their two-hour limit and never revive through mtime.
+    func poll(now: Date = .now, forceDiscovery: Bool = false,
+              taskChecklistConfiguration: CodexTaskChecklistConfiguration? = nil,
+              desktopRunningTurns: Set<CodexDesktopRunningTurn> = []) -> [CodexSessionObservation] {
+        continuousRunningTurns = []
+        continuousRunningCandidates = []
         guard !Task.isCancelled else { return [] }
+        if let configuration = taskChecklistConfiguration, configuration != self.taskChecklistConfiguration {
+            self.taskChecklistConfiguration = configuration
+            for key in files.keys {
+                files[key]?.parser.applyTaskChecklistConfiguration(configuration)
+            }
+        }
         hasDeferredReads = false
         fileWatchTargets = []
+        nextTaskChecklistExpiry = nil
         guard root.isFileURL, root.path.hasPrefix("/") else {
             status = .unavailable
             files.removeAll()
@@ -100,6 +129,7 @@ public actor CodexSessionLogMonitor {
         let names = Set(candidates.map(\.key))
         files = files.filter { names.contains($0.key) }
         var remainingBytes = limits.pollBytes
+        var deferredKeys: Set<String> = []
         for candidate in candidates {
             guard !Task.isCancelled else { return [] }
             do {
@@ -109,6 +139,7 @@ public actor CodexSessionLogMonitor {
                     if state.offset < state.metadata.size { hasDeferredReads = true }
                 } else {
                     hasDeferredReads = true
+                    deferredKeys.insert(candidate.key)
                 }
             } catch {
                 // Never preserve a live-looking task after its file becomes
@@ -119,22 +150,104 @@ public actor CodexSessionLogMonitor {
             }
         }
 
-        var observations: [String: CodexSessionObservation] = [:]
+        // A newer duplicate may itself be too old to display. It still owns
+        // source continuity: an older rollout must not inherit its proof or
+        // survive a terminal/new-turn boundary in that newer source.
+        var sourceWinners: [String: String] = [:]
+        var conflictingSources: Set<String> = []
         for key in files.keys.sorted() {
             guard let observation = files[key]?.parser.observation,
                   observation.task.status != .waiting else { continue }
+            if let existingKey = sourceWinners[observation.task.id],
+               let existing = files[existingKey]?.parser.observation {
+                if existing.task.updatedAt > observation.task.updatedAt { continue }
+                if existing.task.updatedAt == observation.task.updatedAt {
+                    // Stable path order still decides ordinary display, but
+                    // cannot resolve contradictory lifecycle/root evidence
+                    // into a permission to extend either source's lifetime.
+                    if existing.turnID != observation.turnID || existing.task.status != observation.task.status
+                        || existing.task.parentIdentity != observation.task.parentIdentity {
+                        conflictingSources.insert(observation.task.id)
+                    }
+                    continue
+                }
+            }
+            conflictingSources.remove(observation.task.id)
+            sourceWinners[observation.task.id] = key
+        }
+
+        var observations: [String: CodexSessionObservation] = [:]
+        var admittedTurns: [String: CodexDesktopRunningTurn] = [:]
+        var continuityCandidates: [CodexDesktopRunningTurn: CodexDesktopRunningCandidate] = [:]
+        for key in files.keys.sorted() {
+            files[key]?.parser.expireTaskChecklist(now: now)
+            if let deadline = files[key]?.parser.nextTaskChecklistExpiry {
+                nextTaskChecklistExpiry = min(nextTaskChecklistExpiry ?? deadline, deadline)
+            }
+            // Transfer only; unchanged files must not retain or replay bodies.
+            defer { files[key]?.parser.clearCompletionRecap() }
+            guard var observation = files[key]?.parser.observation,
+                  observation.task.status != .waiting else {
+                files[key]?.continuityCandidate = nil
+                continue
+            }
+            guard let state = files[key] else { continue }
+            let complete = !deferredKeys.contains(key) && state.offset == state.metadata.size
+                && state.partialLine.isEmpty && !state.droppingLine
+            if !complete {
+                // Unread records can contain a newer turn. Do not expose a
+                // final body until this bounded file pass reaches its end.
+                observation.completionRecap = nil
+                observation.taskChecklist = nil
+            }
             let age = now.timeIntervalSince(observation.task.updatedAt)
             let maximumAge = CodexSessionMonitorSchedule.retention(for: observation.task.status)
+            let turn = Self.runningTurn(for: observation)
+            let ownsContinuity = sourceWinners[observation.task.id] == key
+                && !conflictingSources.contains(observation.task.id)
+            if !ownsContinuity || turn != files[key]?.continuityCandidate?.turn {
+                files[key]?.continuityCandidate = nil
+            }
+            if ownsContinuity, let turn, complete, !state.requiresFreshContinuityRecord,
+               age >= -5 * 60, age <= CodexSessionMonitorSchedule.runningRetention {
+                files[key]?.continuityCandidate = CodexDesktopRunningCandidate(
+                    turn: turn, updatedAt: observation.task.updatedAt)
+            }
+            let candidate = files[key]?.continuityCandidate
+            if let candidate { continuityCandidates[candidate.turn] = candidate }
+            let canContinue: Bool
+            if ownsContinuity, complete, !hasDeferredReads, status == .available,
+               let turn, candidate?.turn == turn {
+                canContinue = desktopRunningTurns.contains(turn)
+            } else {
+                canContinue = false
+            }
             // A malformed far-future timestamp must not create an immortal row.
-            guard age >= -5 * 60, age <= maximumAge else { continue }
+            guard age >= -5 * 60, age <= maximumAge || canContinue else { continue }
             if let existing = observations[observation.task.id],
                existing.task.updatedAt >= observation.task.updatedAt { continue }
             observations[observation.task.id] = observation
+            admittedTurns[observation.task.id] = canContinue ? turn : nil
+        }
+        continuousRunningTurns = Set(admittedTurns.values)
+        continuousRunningCandidates = continuityCandidates.values.sorted {
+            if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
+            if $0.turn.taskIdentity.id != $1.turn.taskIdentity.id {
+                return $0.turn.taskIdentity.id < $1.turn.taskIdentity.id
+            }
+            return $0.turn.turnID < $1.turn.turnID
         }
         return observations.values.sorted {
             if $0.task.updatedAt != $1.task.updatedAt { return $0.task.updatedAt > $1.task.updatedAt }
             return $0.task.id < $1.task.id
         }
+    }
+
+    private static func runningTurn(for observation: CodexSessionObservation) -> CodexDesktopRunningTurn? {
+        guard observation.task.status == .running, observation.task.parentIdentity == nil,
+              let turnID = observation.turnID else { return nil }
+        let turn = CodexDesktopRunningTurn(taskIdentity: observation.task.identity, turnID: turnID)
+        return turn.isValid ? turn : nil
     }
 
     private struct Candidate {
@@ -166,7 +279,14 @@ public actor CodexSessionLogMonitor {
         var offset: off_t = 0
         var prefix = Data()
         var partialLine = Data()
+        /// Shared JSONL framing may contain a recap. Keep its bytes across a
+        /// checklist switch, but never extract a plan from an older revision.
+        var partialLineChecklistRevision: UInt64?
         var droppingLine = false
+        var continuityCandidate: CodexDesktopRunningCandidate?
+        /// Skipped bytes cannot re-enroll the parser's unchanged old snapshot.
+        /// A subsequent complete record must first establish fresh activity.
+        var requiresFreshContinuityRecord = false
     }
 
     /// Filesystem changes force bounded discovery of the whole date tree:
@@ -334,7 +454,9 @@ public actor CodexSessionLogMonitor {
         }
 
         let isNew = previous == nil
-        var state = previous ?? FileState(metadata: metadata)
+        var state = previous ?? FileState(metadata: metadata,
+            parser: CodexSessionLogParser(completionRecapsEnabledSince: completionRecapsEnabledSince,
+                taskChecklistConfiguration: taskChecklistConfiguration))
         if isNew {
             files.removeValue(forKey: candidate.key)
             let headerLength = metadata.size > off_t(limits.tailBytes) ? min(Int(metadata.size), limits.headerBytes) : 0
@@ -361,7 +483,10 @@ public actor CodexSessionLogMonitor {
         if metadata.size - state.offset > off_t(limits.tailBytes) {
             state.offset = metadata.size - off_t(limits.tailBytes)
             state.parser.resetAfterSkippedRecords()
+            state.continuityCandidate = nil
+            state.requiresFreshContinuityRecord = true
             state.partialLine.removeAll(keepingCapacity: false)
+            state.partialLineChecklistRevision = nil
             state.droppingLine = true
         }
         var fileBudget = limits.tailBytes
@@ -401,18 +526,34 @@ public actor CodexSessionLogMonitor {
             let newline = bytes[start...].firstIndex(of: 0x0A)
             let end = newline ?? bytes.endIndex
             if !state.droppingLine {
+                if state.partialLine.isEmpty {
+                    state.partialLineChecklistRevision = taskChecklistConfiguration.revision
+                }
                 if state.partialLine.count + end - start <= limits.lineBytes {
                     state.partialLine.append(contentsOf: bytes[start..<end])
                 } else {
                     state.partialLine.removeAll(keepingCapacity: false)
+                    state.partialLineChecklistRevision = nil
                     state.droppingLine = true
+                    state.parser.invalidateTaskChecklist()
+                    state.continuityCandidate = nil
+                    state.requiresFreshContinuityRecord = true
                 }
             }
             guard let newline else { return }
             if !state.droppingLine && !state.partialLine.isEmpty {
-                state.parser.consume(line: state.partialLine, referenceDate: now)
+                let previousTask = state.parser.observation?.task
+                let previousTurn = state.parser.observation?.turnID
+                state.parser.consume(line: state.partialLine, referenceDate: now,
+                    allowsTaskChecklistExtraction:
+                        state.partialLineChecklistRevision == taskChecklistConfiguration.revision)
+                if state.requiresFreshContinuityRecord,
+                   state.parser.observation?.task != previousTask || state.parser.observation?.turnID != previousTurn {
+                    state.requiresFreshContinuityRecord = false
+                }
             }
             state.partialLine.removeAll(keepingCapacity: true)
+            state.partialLineChecklistRevision = nil
             state.droppingLine = false
             start = newline + 1
         }

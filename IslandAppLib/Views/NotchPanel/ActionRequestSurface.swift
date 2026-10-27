@@ -21,13 +21,18 @@ struct ActionRequestSurface: View {
     let onDecision: (AgentActionDecision) -> Void
     var onAnswer: ([AgentQuestionAnswer]) -> Void = { _ in }
     var onDeferToAgent: () -> Void = {}
+    var onQuestionDraftChange: (QuestionAnswerDraft) -> Void = { _ in }
+    private let initialQuestionDraft: QuestionAnswerDraft?
 
     @State private var questionDraft: QuestionAnswerDraft
     @State private var questionPageOpacity = 1.0
+    @State private var isComposingAnswer = false
+    @State private var answerFocusRequestID: UUID?
     @State private var planRenderingState = PlanMarkdownRenderingOperationState()
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var accessibilityContrast
+    @Environment(\.islandExpandedTextSize) private var textSize
     @Environment(\.devIslandLanguage) private var language
 
     init(
@@ -38,9 +43,11 @@ struct ActionRequestSurface: View {
         isLive: Bool = true,
         isKeyboardPrimary: Bool = false,
         initialPlanDocument: PlanMarkdownDocument? = nil,
+        initialQuestionDraft: QuestionAnswerDraft? = nil,
         onDecision: @escaping (AgentActionDecision) -> Void,
         onAnswer: @escaping ([AgentQuestionAnswer]) -> Void = { _ in },
-        onDeferToAgent: @escaping () -> Void = {}
+        onDeferToAgent: @escaping () -> Void = {},
+        onQuestionDraftChange: @escaping (QuestionAnswerDraft) -> Void = { _ in }
     ) {
         self.request = request
         self.contextTitle = contextTitle
@@ -51,8 +58,10 @@ struct ActionRequestSurface: View {
         self.onDecision = onDecision
         self.onAnswer = onAnswer
         self.onDeferToAgent = onDeferToAgent
+        self.onQuestionDraftChange = onQuestionDraftChange
+        self.initialQuestionDraft = initialQuestionDraft
         _questionDraft = State(
-            initialValue: QuestionAnswerDraft(questions: request.questions)
+            initialValue: QuestionAnswerDraft(questions: request.questions, restoring: initialQuestionDraft)
         )
         _planRenderingState = State(
             initialValue: PlanMarkdownRenderingOperationState(
@@ -99,65 +108,93 @@ struct ActionRequestSurface: View {
         .accessibilityHint(accessibilityHint)
         .accessibilitySortPriority(isKeyboardPrimary ? 100 : 0)
         .onChange(of: request.id) { _, _ in
-            questionDraft = QuestionAnswerDraft(questions: request.questions)
+            answerFocusRequestID = nil
+            questionDraft = QuestionAnswerDraft(questions: request.questions, restoring: initialQuestionDraft)
             questionPageOpacity = 1
+            isComposingAnswer = false
             planRenderingState.invalidate()
         }
+        .onChange(of: request.questions) { _, questions in
+            answerFocusRequestID = nil
+            questionDraft = QuestionAnswerDraft(questions: questions, restoring: questionDraft)
+            questionPageOpacity = 1
+            isComposingAnswer = false
+        }
+        .onChange(of: questionDraft) { _, draft in
+            guard request.kind == .question, draft.questions == request.questions else { return }
+            onQuestionDraftChange(draft)
+        }
+        .onChange(of: currentQuestion) { _, _ in
+            isComposingAnswer = false
+            answerFocusRequestID = nil
+        }
+        .onChange(of: isLive) { _, live in
+            if !live { answerFocusRequestID = nil }
+        }
         .task(id: request.id) { await renderPlanIfNeeded() }
-        .onDisappear { planRenderingState.invalidate() }
+        .onDisappear {
+            answerFocusRequestID = nil
+            planRenderingState.invalidate()
+            // Switching to a Codex form destroys this list row. Flush any
+            // selection made in the same render cycle to its stable owner.
+            if request.kind == .question, questionDraft.questions == request.questions {
+                onQuestionDraftChange(questionDraft)
+            }
+        }
     }
 
     @ViewBuilder
     private var planReviewContent: some View {
         if request.planReview != nil {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(request.title)
-                    .font(Typo.islandHeadline)
-                    .foregroundStyle(Palette.warmWhite)
+            ActionRequestReadingArea {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(request.title)
+                            .font(Typo.islandHeadline(textSize))
+                            .foregroundStyle(Palette.warmWhite)
 
-                Text(request.message)
-                    .font(Typo.islandBody)
-                    .foregroundStyle(Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            ScrollView {
-                if let document = planRenderingState.document {
-                    if document.blocks.isEmpty {
-                        Text(L10n.string(
-                            "This plan cannot be rendered safely.",
-                            language: language
-                        ))
-                            .font(Typo.islandMeta)
+                        Text(request.message)
+                            .font(Typo.islandBody(textSize))
                             .foregroundStyle(Palette.textSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 10)
-                    } else {
-                        PlanMarkdownView(document: document)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 10)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                } else {
-                    HStack(spacing: 7) {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .accessibilityHidden(true)
-                        Text(L10n.string("Preparing plan…", language: language))
-                            .font(Typo.islandMeta)
-                            .foregroundStyle(Palette.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 11)
-                    .padding(.vertical, 10)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(
-                        L10n.string("Preparing Claude Code plan", language: language)
-                    )
+                    .padding(.top, 10)
+                    if let document = planRenderingState.document {
+                        if document.blocks.isEmpty {
+                            Text(L10n.string(
+                                "This plan cannot be rendered safely.",
+                                language: language
+                            ))
+                                .font(Typo.islandMeta(textSize))
+                                .foregroundStyle(Palette.textSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 10)
+                        } else {
+                            PlanMarkdownView(document: document)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 10)
+                        }
+                    } else {
+                        HStack(spacing: 7) {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .accessibilityHidden(true)
+                            Text(L10n.string("Preparing plan…", language: language))
+                                .font(Typo.islandMeta(textSize))
+                                .foregroundStyle(Palette.textSecondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 10)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(
+                            L10n.string("Preparing Claude Code plan", language: language)
+                        )
+                    }
                 }
             }
-            .scrollIndicators(.visible)
-            .frame(minHeight: 96, maxHeight: 210)
             .modifier(IslandWell(increasedContrast: usesIncreasedContrast))
             .accessibilityLabel(
                 L10n.string("Claude Code plan", language: language)
@@ -239,7 +276,7 @@ struct ActionRequestSurface: View {
             }
         } else {
             Text(L10n.string("This plan cannot be rendered safely.", language: language))
-                .font(Typo.islandMeta)
+                .font(Typo.islandMeta(textSize))
                 .foregroundStyle(Palette.textSecondary)
             Button(L10n.string("Continue in Claude", language: language)) {
                 onDeferToAgent()
@@ -290,31 +327,33 @@ struct ActionRequestSurface: View {
 
     @ViewBuilder
     private var permissionContent: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(request.title)
-                .font(Typo.islandHeadline)
-                .foregroundStyle(Palette.warmWhite)
-                .lineLimit(2)
+        ActionRequestReadingArea {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(request.title)
+                        .font(Typo.islandHeadline(textSize))
+                        .foregroundStyle(Palette.warmWhite)
 
-            Text(request.message)
-                .font(Typo.islandBody)
-                .foregroundStyle(Palette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+                    Text(request.message)
+                        .font(Typo.islandBody(textSize))
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
-        // The command is what is being approved, so it is set at full
-        // strength rather than as muted decoration.
-        if let detail = request.detail, !detail.isEmpty {
-            Text(detail)
-                .font(Typo.islandCode)
-                .foregroundStyle(Palette.warmWhite)
-                .lineLimit(4)
-                .truncationMode(.tail)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .modifier(IslandWell(increasedContrast: usesIncreasedContrast))
+                // The command is what is being approved, so it is set at full
+                // strength rather than as muted decoration.
+                if let detail = request.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(Typo.islandCode(textSize))
+                        .foregroundStyle(Palette.warmWhite)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .modifier(IslandWell(increasedContrast: usesIncreasedContrast))
+                }
+            }
         }
 
         queuedLabel
@@ -365,66 +404,102 @@ struct ActionRequestSurface: View {
     @ViewBuilder
     private var questionContent: some View {
         if let question = currentQuestion {
-            VStack(alignment: .leading, spacing: 3) {
-                // Amber already marks the card once, in its header.
-                Text(question.header)
-                    .font(Typo.islandLabel)
-                    .foregroundStyle(Palette.textSecondary)
+            ActionRequestReadingArea(identity: question.id) {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        // Amber already marks the card once, in its header.
+                        Text(question.header)
+                            .font(Typo.islandLabel(textSize))
+                            .foregroundStyle(Palette.textSecondary)
 
-                Text(question.question)
-                    .font(Typo.islandHeadline)
-                    .foregroundStyle(Palette.warmWhite)
-                    .fixedSize(horizontal: false, vertical: true)
+                        Text(question.question)
+                            .font(Typo.islandHeadline(textSize))
+                            .foregroundStyle(Palette.warmWhite)
+                            .fixedSize(horizontal: false, vertical: true)
 
-                if question.allowsMultipleSelection {
-                    Text(L10n.string("Select one or more", language: language))
-                        .font(Typo.islandMeta)
-                        .foregroundStyle(Palette.textTertiary)
-                }
-            }
-
-            VStack(spacing: 5) {
-                ForEach(question.options) { option in
-                    Button {
-                        toggle(option: option, in: question)
-                    } label: {
-                        HStack(alignment: .top, spacing: 9) {
-                            QuestionSelectionMark(
-                                selected: isSelected(option, in: question),
-                                allowsMultipleSelection: question.allowsMultipleSelection
-                            )
-                            .frame(width: 15, height: 16)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(option.label)
-                                    .font(Typo.islandBody.weight(.medium))
-                                    .foregroundStyle(Palette.warmWhite)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                if let description = option.description {
-                                    Text(description)
-                                        .font(Typo.islandMeta)
-                                        .foregroundStyle(Palette.textSecondary)
-                                        .lineLimit(2)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
+                        if question.allowsMultipleSelection {
+                            Text(L10n.string("Select one or more", language: language))
+                                .font(Typo.islandMeta(textSize))
+                                .foregroundStyle(Palette.textTertiary)
                         }
                     }
-                    .buttonStyle(QuestionOptionButtonStyle(
-                        isSelected: isSelected(option, in: question)
-                    ))
-                    .accessibilityLabel(option.label)
-                    .accessibilityValue(
-                        L10n.string(
-                            isSelected(option, in: question) ? "Selected" : "Not selected",
+
+                    VStack(spacing: 5) {
+                        ForEach(question.options) { option in
+                            Button {
+                                toggle(option: option, in: question)
+                            } label: {
+                                HStack(alignment: .top, spacing: 9) {
+                                    QuestionSelectionMark(
+                                        selected: isSelected(option, in: question),
+                                        allowsMultipleSelection: question.allowsMultipleSelection
+                                    )
+                                    .frame(width: 15, height: 16)
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(option.label)
+                                            .font(Typo.islandBody(textSize).weight(.medium))
+                                            .foregroundStyle(Palette.warmWhite)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        if let description = option.description {
+                                            Text(description)
+                                                .font(Typo.islandMeta(textSize))
+                                                .foregroundStyle(Palette.textSecondary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                    }
+                                }
+                            }
+                            .buttonStyle(QuestionOptionButtonStyle(
+                                isSelected: isSelected(option, in: question)
+                            ))
+                            .disabled(!isLive || isComposingAnswer)
+                            .accessibilityLabel(option.label)
+                            .accessibilityValue(
+                                L10n.string(
+                                    isSelected(option, in: question) ? "Selected" : "Not selected",
+                                    language: language
+                                )
+                            )
+                            .accessibilityHint(
+                                option.description
+                                    ?? L10n.string("Select this answer", language: language)
+                            )
+                            .accessibilitySelected(isSelected(option, in: question))
+                        }
+
+                        Button {
+                            guard isLive, !isComposingAnswer, currentQuestion == question else { return }
+                            questionDraft.useFreeText(in: question)
+                            answerFocusRequestID = UUID()
+                        } label: {
+                            HStack(alignment: .top, spacing: 9) {
+                                QuestionSelectionMark(
+                                    selected: questionDraft.isFreeText(for: question),
+                                    allowsMultipleSelection: false
+                                )
+                                .frame(width: 15, height: 16)
+                                Text(L10n.string("Write your own reply", language: language))
+                                    .font(Typo.islandBody(textSize).weight(.medium))
+                                    .foregroundStyle(Palette.warmWhite)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .buttonStyle(QuestionOptionButtonStyle(
+                            isSelected: questionDraft.isFreeText(for: question)
+                        ))
+                        .disabled(!isLive || isComposingAnswer)
+                        .accessibilityValue(L10n.string(
+                            questionDraft.isFreeText(for: question) ? "Selected" : "Not selected",
                             language: language
-                        )
-                    )
-                    .accessibilityHint(
-                        option.description
-                            ?? L10n.string("Select this answer", language: language)
-                    )
-                    .accessibilitySelected(isSelected(option, in: question))
+                        ))
+                        .accessibilitySelected(questionDraft.isFreeText(for: question))
+                    }
+
+                    if questionDraft.isFreeText(for: question) {
+                        freeTextAnswer(for: question)
+                    }
                 }
             }
 
@@ -435,6 +510,7 @@ struct ActionRequestSurface: View {
                     onDeferToAgent()
                 }
                     .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                    .disabled(!isLive || isComposingAnswer)
                     .help(actionHelp(
                         "Continue answering this question in Claude Code",
                         shortcut: "⌘O"
@@ -461,6 +537,7 @@ struct ActionRequestSurface: View {
                         goBackOneQuestion()
                     }
                     .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                    .disabled(!isLive || isComposingAnswer)
                     .accessibilityHint(
                         L10n.string("Returns to the previous question", language: language)
                     )
@@ -479,7 +556,7 @@ struct ActionRequestSurface: View {
                     )
                 }
                 .buttonStyle(ActionDecisionButtonStyle(role: .primary))
-                .disabled(!hasSelection(for: question))
+                .disabled(!isLive || isComposingAnswer || !questionDraft.hasAnswer(for: question))
                 .help(actionHelp(
                     isLastQuestion ? "Submit answers" : "Next question",
                     shortcut: "⌘↩"
@@ -487,7 +564,7 @@ struct ActionRequestSurface: View {
                 .accessibilityHint(
                     L10n.string(
                         isLastQuestion
-                            ? "Submits all selected answers to Claude Code"
+                            ? "Submits all answers to Claude Code"
                             : "Moves to the next question",
                         language: language
                     )
@@ -495,7 +572,7 @@ struct ActionRequestSurface: View {
                 .actionRequestKeyboardShortcut(
                     .return,
                     modifiers: [.command],
-                    enabled: isKeyboardPrimary
+                    enabled: isKeyboardPrimary && !questionDraft.isFreeText(for: question)
                 )
             }
         } else {
@@ -503,7 +580,7 @@ struct ActionRequestSurface: View {
                 "This question cannot be rendered safely.",
                 language: language
             ))
-                .font(Typo.islandMeta)
+                .font(Typo.islandMeta(textSize))
                 .foregroundStyle(Palette.textSecondary)
             Button(L10n.string("Continue in Claude", language: language)) {
                 onDeferToAgent()
@@ -577,7 +654,7 @@ struct ActionRequestSurface: View {
             VStack(alignment: .leading, spacing: 4) {
                 headerLine(context: agentName, expiresIn: expiresIn)
                 Text(sessionContext)
-                    .font(Typo.islandMeta)
+                    .font(Typo.islandMeta(textSize))
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -625,7 +702,7 @@ struct ActionRequestSurface: View {
         case .planReview:
             key = "Oldest pending request. Command Return approves, Command D rejects, and Command O continues in Claude Code. Escape only closes Dev Island."
         case .question:
-            key = "Oldest pending request. Command Return advances or submits after an answer is selected, and Command O continues in Claude Code. Escape only closes Dev Island."
+            key = "Oldest pending request. Command Return advances or submits after an answer is ready, and Command O continues in Claude Code. Escape only closes Dev Island."
         }
         return L10n.string(key, language: language)
     }
@@ -644,16 +721,16 @@ struct ActionRequestSurface: View {
             .padding(.trailing, 3)
 
             Text(headerLabel)
-                .font(Typo.islandLabel)
+                .font(Typo.islandLabel(textSize))
                 .foregroundStyle(Palette.stateWaiting)
                 .fixedSize()
 
             Text(verbatim: "·")
-                .font(Typo.islandMeta)
+                .font(Typo.islandMeta(textSize))
                 .foregroundStyle(Palette.textTertiary)
 
             Text(context)
-                .font(Typo.islandMeta)
+                .font(Typo.islandMeta(textSize))
                 .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -703,8 +780,51 @@ struct ActionRequestSurface: View {
         questionDraft.isLastQuestion
     }
 
-    private func hasSelection(for question: AgentQuestion) -> Bool {
-        questionDraft.hasSelection(for: question)
+    private func freeTextAnswer(for question: AgentQuestion) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(L10n.string("Your reply", language: language))
+                .font(Typo.islandMeta(textSize))
+                .foregroundStyle(Palette.textSecondary)
+            NativeQuestionTextEditor(
+                text: Binding(
+                    get: { questionDraft.text(for: question) },
+                    set: {
+                        guard isLive, currentQuestion == question else { return }
+                        questionDraft.setText($0, in: question)
+                    }
+                ),
+                focusRequestID: $answerFocusRequestID,
+                isEditable: isLive,
+                submissionEnabled: isLive && isKeyboardPrimary && questionDraft.hasAnswer(for: question),
+                // Consume the key even in a non-primary form so it cannot
+                // fall through and decide another session's request.
+                shortcutEnabled: isLive,
+                accessibilityLabel: L10n.string("Your reply", language: language),
+                accessibilityHelp: L10n.string(
+                    "Return adds a new line. Command Return continues or sends.", language: language
+                ),
+                onCompositionChange: {
+                    guard currentQuestion == question else { return }
+                    isComposingAnswer = $0
+                },
+                onSubmit: {
+                    guard currentQuestion == question else { return }
+                    advanceOrSubmit()
+                }
+            )
+            .id(question)
+            .id(request.id)
+            Text(L10n.string("Return for a new line · ⌘Return to continue", language: language))
+                .font(Typo.islandMeta(textSize))
+                .foregroundStyle(Palette.textTertiary)
+            let text = questionDraft.text(for: question)
+            if text.count > AgentQuestionAnswer.maximumFreeTextCharacters
+                || text.utf8.count > AgentQuestionAnswer.maximumFreeTextBytes {
+                Text(L10n.string("Your reply is too long. Shorten it before sending.", language: language))
+                    .font(Typo.islandMeta(textSize))
+                    .foregroundStyle(Palette.stateFailed)
+            }
+        }
     }
 
     private func isSelected(
@@ -715,10 +835,13 @@ struct ActionRequestSurface: View {
     }
 
     private func toggle(option: AgentQuestionOption, in question: AgentQuestion) {
+        answerFocusRequestID = nil
         questionDraft.toggle(option, in: question)
     }
 
     private func advanceOrSubmit() {
+        guard isLive, !isComposingAnswer else { return }
+        answerFocusRequestID = nil
         let outcome: QuestionAnswerDraft.Outcome
         if reduceMotion || isLastQuestion {
             outcome = questionDraft.advanceOrSubmit()
@@ -746,6 +869,7 @@ struct ActionRequestSurface: View {
     }
 
     private func goBackOneQuestion() {
+        answerFocusRequestID = nil
         guard !reduceMotion else {
             _ = questionDraft.goBack()
             return
@@ -816,10 +940,48 @@ private extension View {
     }
 }
 
-private struct PlanMarkdownView: View {
+/// Short requests keep their natural height; long prose, options and commands
+/// scroll together inside the card while its action row remains stationary.
+struct ActionRequestReadingArea<Content: View>: View {
+    var identity: String? = nil
+    @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat?
+
+    var body: some View {
+        ScrollView(.vertical) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: ActionRequestReadingHeightKey.self, value: proxy.size.height)
+                    }
+                }
+        }
+        .scrollIndicators(.visible)
+        .frame(height: min(contentHeight ?? 210, 210))
+        .onPreferenceChange(ActionRequestReadingHeightKey.self) {
+            if $0 > 0 { contentHeight = $0 }
+        }
+        // A question owns its reading position, while its selections live in
+        // the outer draft. Both Next and Back begin with the whole new prompt.
+        .id(identity)
+    }
+}
+
+private struct ActionRequestReadingHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+struct PlanMarkdownView: View {
     let document: PlanMarkdownDocument
+    var showsCodeScrollIndicators = false
 
     @Environment(\.colorSchemeContrast) private var accessibilityContrast
+    @Environment(\.islandExpandedTextSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -842,7 +1004,7 @@ private struct PlanMarkdownView: View {
 
         case .paragraph(let text):
             Text(text)
-                .font(Typo.islandBody)
+                .font(Typo.islandBody(textSize))
                 .foregroundStyle(Palette.warmWhite)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -853,9 +1015,9 @@ private struct PlanMarkdownView: View {
             listRow(marker: marker, text: text)
 
         case .code(let code):
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal, showsIndicators: showsCodeScrollIndicators) {
                 Text(code)
-                    .font(Typo.islandCode)
+                    .font(Typo.islandCode(textSize))
                     .foregroundStyle(Palette.warmWhite)
                     .fixedSize(horizontal: true, vertical: true)
                     .padding(.horizontal, 9)
@@ -876,14 +1038,14 @@ private struct PlanMarkdownView: View {
                 .frame(width: 19, alignment: .trailing)
 
             Text(text)
-                .font(Typo.islandBody)
+                .font(Typo.islandBody(textSize))
                 .foregroundStyle(Palette.warmWhite)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func headingFont(level: Int) -> Font {
-        level <= 2 ? Typo.islandHeadline : Typo.islandControl
+        level <= 2 ? Typo.islandHeadline(textSize) : Typo.islandBody(textSize).weight(.semibold)
     }
 
     private var usesIncreasedContrast: Bool {

@@ -3,7 +3,7 @@
 > Engineering-verified draft for owner and legal review. This file is not a
 > substitute for legal advice and has not been published as a new policy.
 
-Last updated: September 26, 2026
+Last updated: October 25, 2026
 
 Dev Island is a local-first macOS application. The Dev Island maintainers do
 not operate an account system, advertising network, product-analytics service,
@@ -49,8 +49,12 @@ Kimi Preview likewise discards prompt, tool input, permission display/result
 text, and error messages; only an allowlisted error category and fixed approval
 copy can enter normalized state. Kimi's native UI remains the only approval
 surface.
+Hermes turn IDs guard in-memory event ordering and bounded activity checks: delayed callbacks from an
+observed superseded turn cannot replace the newer turn. They are not written to
+task history; session finalization and existing stale cleanup discard the cache.
+Missing turn IDs retain legacy ordering and do not prove a terminal outcome.
 Hermes Preview's bundled native plugin runs inside Hermes and copies only
-allowlisted metadata before loopback transit: fixed event, bounded session ID,
+allowlisted metadata before loopback transit: fixed event, bounded session ID, optional official turn ID (at most 256 UTF-8 bytes),
 optional absolute cwd, strict completion/failure/interruption Booleans and the
 fixed `smart` approval-surface marker. It does not serialize prompts, history,
 tool input, approval commands or raw errors. Each payload is at most 16 KiB;
@@ -59,7 +63,8 @@ and at most 8 KiB of response headers before the next request. No response body
 is retained, no proxies or redirects are followed, and there is no raw-payload fallback.
 Missing or unsafe credentials, malformed metadata and a revoked runtime marker
 send nothing; saturation can lose observation without blocking Hermes. Approval
-stays in Hermes. Automatic smart decisions do not create human attention.
+stays in Hermes unless the separate native approval option below is enabled.
+Automatic smart decisions do not create human attention.
 The app keeps only source and receipt time in memory for connection activity.
 An exact, enabled native plugin and a real authenticated event are required to
 show Connected; configuration disabled by the user overrides earlier receipts.
@@ -73,9 +78,96 @@ checks process identity, and asks the running local Hermes backend for
 Hermes' native session token only in memory. Its response may include titles
 and short message previews; these are discarded. Only matching Desktop
 session IDs and categorical activity are used. Idle sessions, historical
-records, and pending approvals are never restored as running tasks. The probe
-does not send prompts, resume conversations, grant permissions, or poll in the
-background; raw responses and native credentials are not persisted or logged.
+records, and pending approvals are never restored as running tasks. While recovered
+cards remain, the same bounded probe runs serially every 15 seconds to check only
+those recovered identities for display. Confirmed idle or missing sessions are
+removed without a success or failure claim. Unavailable reads hide recovered cards
+and allow at most three retries due after 5, 15 and 30 seconds, subject to the
+shared probe's 15-second minimum start interval; repeated conflicting
+Hook updates also end a stale recovery cycle. Hook ownership, sleep, disconnect
+or shutdown cancels the affected recovery. With no recovery candidates, no refresh
+timer remains. The probe does not send prompts, resume conversations or grant
+permissions; raw responses and native credentials are not persisted or logged.
+
+For a newly loaded compatible Hermes observer, Desktop events may also include
+the sender's process ID and process start time. These fields are generated inside
+the plugin, kept only in memory and matched against the already-validated local
+Desktop backend and session lease. They are not added to task history, diagnostics
+or logs. Older observers and events without a valid turn or Desktop origin keep
+their existing behavior and do not start this additional check.
+
+For at most 16 matching Hook-owned running tasks, Dev Island can reuse the same
+read-only runtime probe to check whether a previously witnessed active runtime
+has become idle. It requires two separate idle observations and unchanged task,
+turn and runtime identities before silently removing the old running card from
+the activity view. This does not create a success, failure, notification or new
+history entry. Absence, an initial idle observation or an unavailable read is not
+an outcome. New accepted activity restores the card; approvals, new turns, sleep,
+identity changes and disconnect invalidate earlier observations.
+
+Recovery and these checks share one serial probe, with read starts at least 15
+seconds apart. Hook checks normally run every 30 seconds while eligible; initial
+witness and unavailable retries are limited, and each task/turn has at most 244
+attempts over two continuous hours. At most 4,096 task/turn budget identities are
+retained in memory for the App run; repeated events, sleep and reconnect do not
+reset them. No eligible candidate means no refresh timer. The native status API
+has no turn identity or queued-work field, so this check cannot recover exact
+results or guarantee visibility of new work whose Hook never arrives.
+
+Hermes Settings also offers an explicit **Move plugin files…** operation. It
+moves only the reviewed Dev Island payload to an existing private folder chosen
+on an external disk and leaves a narrowly validated managed-leaf symbolic link in
+the Hermes profile. File ownership must be enforced by that disk. No volume
+ownership setting is changed automatically; unavailable or replaced storage does
+not create an internal fallback. Normal update, disconnect and bulk removal use
+the same bound location. Relocation and relocation recovery never enable, load, launch or
+restart Hermes and never rewrite its configuration or approval policy. Recovery
+of a removal you already requested may finish that removal’s narrow configuration
+edit, only when the file still matches the recorded original fingerprint or the
+exact planned result. Other changes stop recovery; no enabled configuration is
+restored from an archive.
+
+The chosen external folder holds private payload files, a location binding and a
+bounded migration journal/rollback archive. A single external cleanup receipt
+binds any final directory removal to the same identities after an interruption.
+The records contain the profile path,
+volume and directory/link identity, file metadata and digests; the archive holds
+only reviewed plugin bytes and narrowly recognized Python cache files. Cache
+bytes are never loaded or copied into the active payload. The journal stores only
+a configuration fingerprint, not a configuration-body backup, credentials or
+conversation content. The records stay local and are not included in diagnostics,
+logs, task history or notifications. A recovery action requires selecting the
+original destination; another disk or mismatched record fails closed.
+
+Before commit, the App retires old Hermes activity projections and revokes native
+approval work without changing the feature preference. Requests bind to their
+original full configuration, payload and storage fingerprint, so a later valid
+replacement does not authorize an old click. The observer also checks its original
+source/marker and external location; replacement or loss of the original mount,
+ownership enforcement or binding stops subsequent sends. Already sent activity or
+decisions cannot be recalled. Storage guidance does not treat generic activity or
+Desktop recovery as proof that Hermes has freshly loaded the external plugin.
+
+The optional **Handle Hermes approvals on the island** control is off by default
+and asks for separate confirmation before enabling. The app verifies the
+reviewed Desktop/backend installation and live default-profile process and
+session lease, then reads native `approval.pending` only for already-running
+sessions whose native status is Waiting. Pending request IDs, full commands,
+descriptions, offered choices and policy fields are bounded and kept in memory
+for local display and change detection; they never enter logs, SQLite,
+diagnostics or notifications. Compatibility checks read bounded installation
+metadata and reviewed source hashes, process identity, command-line identity
+and selected runtime environment fields, without retaining unrelated values.
+Only an explicit **Allow once** or **Deny** click sends `approval.respond` with
+the exact native request ID, after rechecking its payload and live identity.
+The request never selects `all`, session-wide or permanent permission. Only an
+exact one-request native acknowledgment produces a confirmation receipt;
+lost responses are not retried. This does not start/resume a conversation or
+modify Hermes trust or approval policy. Native tokens and approval content are
+memory-only. Disable, disconnect and sleep cancel reads/writes and clear the
+display; an already delivered decision cannot be undone. Only the enabled
+preference is saved in application settings. Checks are event-driven, with no
+periodic approval polling or separate launcher.
 Before accepting any state-changing local Hook request, Dev Island requires a
 fixed browser-preflight marker and a separate 256-bit random authorization
 value that rotates whenever the listener starts or retries. The value is kept
@@ -106,11 +198,11 @@ and elapsed time are never used to guess execution state. Old schema-1 packets
 provide receipt evidence only and cannot create or change task state.
 Before loopback transit, the observer copies only schema version, event category,
 session key, observer ID, sequence number and optional run ID, transcript session
-ID and cwd. Session keys may contain provider/conversation identifiers and may
+ID, cwd and an optional fixed-format managed-plugin build identifier. Session keys may contain provider/conversation identifiers and may
 enter local normalized task history. Prompt/history bodies, messages, sender or
 recipient fields, configuration, bootstrap files, tool input and raw errors are
-not inspected or sent. OpenClaw events, prompts, tools, replies and approvals are
-never modified. Delivery goes only to authenticated numeric loopback, is unawaited
+not inspected or sent. The observer never modifies OpenClaw events, prompts,
+tools, replies or approvals. Delivery goes only to authenticated numeric loopback, is unawaited
 and ordered per session, with at most 64 pending events and a one-second HTTP
 abort. Every accepted start reserves a terminal queue slot. The run registry is
 capped at 512 records and pending reset-only events coalesce per session up to
@@ -121,6 +213,63 @@ active runs and stops new observations until a fresh observer is loaded by a
 Gateway restart. Active/reset protection is not evicted to make room. No background
 polling or completion timeout is introduced. The observer reads the same bounded
 private authorization Header file; no credential is embedded in its source or OpenClaw configuration.
+
+A separate memory-only receipt distinguishes activity from the current managed
+plugin from generic authenticated activity. The plugin's build identifier is
+compiled from the seven managed artifacts and carried by coherent native callback
+paths; it is not read from newly updated files during activity. Dev Island retains
+only a bounded category and revocable listener/configuration receipt, not peer
+build strings in tasks, history, logs or preferences. Configuration changes,
+listener replacement and shutdown invalidate the receipt. This historical fact
+proves neither ongoing Gateway availability nor that all old handlers unloaded,
+and is not code attestation against another process running as the same user.
+No new network heartbeat or network destination is added. Storage validation
+below adds bounded local file checks before activity admission and during idle
+monitoring.
+
+OpenClaw Settings offers explicit external plugin migration and recovery. The
+move archives the exact reviewed old plugin and installs the current seven-file
+plugin in a private external directory, atomically edits only its two discovery
+paths, and preserves enabled flags, allow/deny and conversation permissions.
+The internal profile retains only the existing short-path runtime/socket shell;
+no plugin leaf symlink or internal source backup is created. Recovery finishes
+an already requested move, update or removal; it does not restore authorization
+from archived configuration. No configuration body, credential or conversation
+content is archived. External records contain bounded profile/location identity,
+file/configuration fingerprints, discovery-path ownership and transaction state.
+
+The App independently validates live volume ownership, source/location identity
+and the claimed module generation before accepting activity and before sending
+approvals, including inside the socket write queue. After a valid observation,
+one shared local check runs at one-second intervals, stops on sleep/reset/exit,
+and withdraws invalid observations without inventing completion. UI getters do
+no filesystem I/O. The generated plugin captures its loaded identity at module
+evaluation and permanently retires on observed source/binding drift. Standard
+Node APIs do not independently verify Darwin ownership enforcement: a transient
+volume change while the App is offline or between checks is not detectable.
+A later valid event may be admitted after full verification; sent decisions
+cannot be recalled. These checks do not prove Gateway liveness or attest code
+against another process running as the same user.
+
+The separate **Handle OpenClaw approvals on the island** option is off by default
+and requires explicit confirmation. The existing managed Gateway plugin provides
+an owner-only local Unix socket; connecting with this option enabled starts the
+official approvals client inside that Gateway. No new launcher or authentication
+token is passed to the app. This is a same-user boundary, not isolation from other
+programs already running as that user. The app verifies the socket and Gateway
+process and accepts bounded command/plugin details, execution location, request
+identity, choices and expiry. Source payloads and revisions remain in memory;
+only display fields enter the app, not the complete raw source object.
+An explicit once/deny click is bound to the displayed revision. A registered
+official Gateway extension uses exact native records and resolves that record
+without prefix matching; online native clients receive the resolution event.
+Unknown results are not retried. Remote-node and enabled approval-forwarding
+configurations remain in the native application. Commands, descriptions, native
+tokens, decisions and protocol frames are not logged or persisted; only the
+enabled preference is saved. Disable, sleep, shutdown and socket loss stop the
+approval client and clear pending display. Already-delivered decisions cannot
+be undone. Reconnection reads a fresh queue; periodic connection heartbeats do
+not make a decision or start a conversation.
 When an exact Codex configuration is present, Dev Island may start a
 short-lived OpenAI-signed Codex App Server process solely to call `hooks/list`.
 The bounded response can momentarily include metadata for unrelated Hooks, but
@@ -157,13 +306,98 @@ only session ID, project directory, source timestamps, response status, and a
 title of at most 120 characters / 512 UTF-8 bytes are retained. The title may
 come from the first user message and can enter the existing local task history
 and user-enabled notifications. This excerpt can contain whatever the user
-wrote, including sensitive text. The feature does not separately extract or
+wrote, including sensitive text. Apart from the bounded checklist below, monitoring does not separately extract or
 store complete prompts, assistant responses, reasoning, tool arguments, or
-credential fields, and does not transmit session content.
+credential fields, and does not transmit session content. The separately optional
+completed reply recap below is the only final-response extraction path.
 Settings can disable monitoring and clear its live observations; existing task
 history follows its existing retention controls. Logs never create approval
 requests, and pending real Hook decisions always take precedence. Historical
 discovery is silent; archived session files are not restored.
+
+**Codex task checklists.** Enabled with task activity by default and independently
+switchable in Codex settings. The existing reader retains step text and reported
+progress only after matching a current turn's `update_plan` call with its exact
+successful tool result. A complete observed start is required; skipped records or
+an incomplete tail suppress the checklist. Each checklist has at most 32 steps
+and 8 KiB of text; at most 64 checklists remain in memory. Text can contain private
+project information. No new directories are read, and steps never enter SQLite,
+notifications, logs, diagnostics or support exports. New turns, failures, removal,
+disabling checklists/monitoring and quitting clear the text. Turning checklists
+off also discards pending step text and stops extracting it. Re-enabling accepts
+subsequent confirmed plan updates; it does not refill the disclosure with old
+steps or restart an eligible final reply preview. The preference wakes the
+existing bounded reader pass without adding a reader, read root or polling timer.
+After a response ends,
+the reported steps remain for at most five minutes and are never automatically
+marked complete. Current, fully bound plans may be restored from the existing
+bounded read on launch; this does not create a notification or approval.
+
+**Claude Code child activity.** Explicit `SubagentStart` and `SubagentStop` Hooks
+link a bounded agent ID and role to their owner session ID. Child records require
+an observed owner and start, are held only in memory, and are excluded from task
+history, notifications and root session counts. Stop means the child finished
+responding, not that its work succeeded. Transcript paths and response bodies are
+not retained or opened. Parent removal and bounded expiry clear the child records.
+
+**OpenClaw child activity.** The managed observer can additionally join explicit
+native spawn and successful tool-result metadata to an already observed user
+run. It reads parent/child session and run IDs, tool name and categorical outcome,
+without retaining tool parameters, messages, labels or error text. Complete host
+tool events can transiently reach the observer before those fields are discarded.
+Separate bounded staging and child caches stay in memory, with at most 128 entries
+each. Child activity uses the existing authenticated loopback route and never
+enters task history, root counts or lifecycle notifications. Heartbeat/background
+activity cannot establish a parent. Missing events withdraw or omit activity;
+they never imply success. This needs the updated managed plugin and does not
+enable native approval decisions.
+
+**Optional Codex completed reply recap.** Off by default. When enabled in the
+Codex connection settings, the existing bounded local session reader may extract
+only the final `last_agent_message` of a successful root turn whose `task_started`
+was observed after enabling. It does not backfill past replies, import child
+replies or read reasoning/tool results. The displayed excerpt is capped at 8 KiB
+(on complete character boundaries), bound to the exact session and turn, and
+retained only in memory for at most five minutes (at most 64 excerpts). It may
+contain sensitive conversation content. A new turn, failure, disabling recap or
+monitoring, and shutdown clear the corresponding content. The same directories,
+file limits and scan budget apply; expiry does not start a new scan. No reply
+content enters SQLite history, notifications, logs, diagnostics or support export.
+Only the opt-in preference persists. The read-only island view expands only on
+request; Markdown links are rendered as text and no remote image is fetched.
+The explicit Codex navigation action uses the existing verified task identity,
+not URLs supplied in reply content.
+
+**Codex subagent grouping (October 3 engineering increment; integrated tests
+and runtime verification pending).** The same bounded reader can retain a
+validated child-session ID and its explicit direct-parent ID, categorical
+lifecycle status, and a fixed Explorer, Worker, or generic subagent label.
+The shared session-tree ID, fork ancestry, working directory and task names do
+not establish parentage. Raw records can still transiently contain delegation
+or conversation content, but the passive child parser does not extract user
+messages or delegation text into titles, activity text, history, notifications
+or diagnostics. Arbitrary role names, nicknames and agent paths are not used
+as child labels. The first-user-message title behavior above continues to
+apply to ordinary root sessions.
+
+Validated child-to-parent identities are memory-only, omitted from task
+serialization and held in a cache of at most 4,096 entries for the current App
+run. The cache may outlive a visible observation or a monitoring toggle so a
+late Hook cannot turn a known child into an independent session; older entries
+without a live task/request may be evicted when the cache is full. Once
+identified, children are excluded from independent task history, derived
+progress rows, history-based activity totals and lifecycle notifications. If a Hook created a local
+history row before its child identity was known, the next successful source
+snapshot transaction removes only that exact source/session identity and its
+derived progress rows. Original Codex session files are not changed. Real
+pending Hook decisions retain their existing request identity and controls.
+Grouping adds no directory access, network destination, native child-question
+subscription or permission; Desktop question monitoring retains its existing
+limit of 16 root conversations.
+An explicit child-request recovery action follows the existing host-application
+activation/folder fallback; it does not construct a Codex child-thread deep
+link or assert that an exact child conversation was opened.
+
 The explicit `local-live-readiness` engineering command checks only known
 local executables, caps version stdout at 4 KiB, discards stderr, and erases
 the captured bytes after comparing a semantic-version token with the reviewed
@@ -223,7 +457,12 @@ in-memory session and are excluded from SQLite, logs, history, and copied
 diagnostics. When you click a tmux-backed task, Dev Island passes only the
 validated socket and pane to a local trusted tmux executable without a shell,
 HOME, or unrelated inherited environment; stdout is memory-only, capped at
-4 KiB, and the command is forcibly bounded. Normalized task records and Manus
+4 KiB, and the command is forcibly bounded. Navigation cancellation is kept
+only in memory and stops further commands or fallback actions; it cannot undo
+actions already submitted to tmux or macOS. Clicking a task notification can
+leave the current question editor while keeping its existing in-memory draft;
+it does not send an answer or mark the native conversation as read.
+Normalized task records and Manus
 progress events can be stored locally in:
 
 `~/Library/Application Support/island-app/tasks.sqlite`
@@ -246,18 +485,70 @@ prefix reaches the interface. No other project file is opened, and the branch
 is never logged, stored in the database, copied into diagnostics, or sent
 anywhere.
 
-**Local Usage Insights is off by default.** When you enable it, Dev Island
-looks on demand for Codex-authored `token_count` rate-limit events in bounded
-suffixes of recent local Codex rollout files. A refresh examines at most 8,192
-directory entries, retains only the newest 24 candidates, and reads the exact
-initial at-most-512-KiB suffix through a validated no-follow descriptor; a file
-that grows concurrently cannot expand that read. Its decoding model has no fields
-for prompts, responses, paths, account/session IDs, or credentials; that
-content is ignored and is never returned to the interface, logged, copied into
-diagnostics, or stored by Dev Island. The interface receives only percentages,
-window durations, reset timestamps, and the event time. No network request or
-Keychain access is made for this feature. Turning it off clears the in-memory
-snapshot.
+**Local Usage Insights is off by default.** When enabled, one shared local
+snapshot supplies the island and Settings with Codex-authored `token_count`
+rate-limit events. Refreshes can follow existing Codex log-change activity,
+at most once per 60 seconds, or an explicit manual refresh. There is no permanent
+idle polling loop for quota files. A display clock only updates freshness and
+expiry presentation; it does not read files or create quota/reset evidence.
+
+Each refresh examines at most 8,192 directory entries, retains only the newest
+24 candidates, and reads the exact initial at-most-512-KiB suffix through a
+validated no-follow descriptor; concurrent growth cannot expand that read.
+Only a real provider event timestamp, never file modification time, establishes
+when the data was observed. Missing, future or more-than-15-minute-old event
+times cannot trigger alerts. File modification times may order candidates but
+cannot make an old quota event fresh. Expired or unknown windows remain explicitly
+unavailable or stale; the app never resets a percentage to zero on a timer.
+
+The decoding model has no fields for prompts, responses, paths, account/session
+IDs or credentials. The interface receives only percentages, window durations,
+reset timestamps and event time. No network request or Keychain access is made;
+no snapshot or quota deduplication record enters a database, log or diagnostic.
+Turning the feature off cancels its work and clears the in-memory snapshot.
+Because these local records have no account identity, the app cannot establish
+multi-account separation or prove that a particular account has recovered.
+
+**Usage alerts are independently off by default.** If enabled with Local Usage
+Insights, a threshold of 50%, 80% or 90% can notify when a fresh observed window
+crosses that level, reaches 100%, or provides evidence of a new lower-used cycle.
+The default threshold is 80%. Deduplication is memory-only and scoped to the
+window kind, duration and provider reset time. A threshold alert can escalate to
+an exhausted alert once; a decrease within the same cycle does not reset that
+history. Enabling, re-enabling, waking, restarting the app or changing the
+threshold silently establishes a fresh baseline without catch-up notifications.
+A new-cycle message requires a previously threshold-reached window of the same
+kind and duration, then a new provider snapshot after the previous reset with a
+later reset time and lower usage below 100%; clock time alone is insufficient.
+
+Quota notifications use only fixed provider/window labels, numeric usage and
+threshold information, and a Settings routing marker. They contain no task,
+conversation title, path, prompt, answer or credential. They go through macOS
+Notification Center and its permission/Focus controls; clicking one opens Usage
+settings rather than an agent task. macOS stores delivered notifications; the
+app requests removal of its quota notices when disabled, reconfigured, suspended
+or stopped, and removes previous-run quota notices at startup. Only the user's
+display/alert preferences and chosen threshold persist in Dev Island; current
+observations and deduplication state stay in memory.
+
+**A test notification is sent only after an explicit user action in Usage
+settings.** It is clearly labelled as a test, contains no real provider data,
+quota percentage, task/session details, prompt, answer, path, account or
+credential, and does not simulate a quota event or change the Local Usage
+Insights or Usage Alerts preferences. It never runs automatically. If system
+permission is undetermined or denied, the app first shows a permission-required
+or open-settings state; only a separate explicit permission action can request
+authorization. The test uses the existing sound preference and sound gate.
+
+A successful submission means only **handed to macOS**, not delivered or seen;
+only an actual notification click marks it opened and opens Usage settings.
+The app keeps at most one current test UUID in memory, uses a separate
+`usage-test-` notification identifier and Boolean test marker, and clears the
+test notification and state on sleep, stop or turning Local Usage Insights off.
+A late completion may remove only its own notification, never a newer test;
+foreground presentation rechecks the current identity and lifecycle. macOS
+controls notification presentation and retention. These are implementation
+boundaries, not evidence of live notification delivery or user acceptance.
 
 Dev Island does not upload local hook payloads to the Dev Island maintainers.
 You can remove one integration or use **Settings → Agent Connections →
@@ -290,7 +581,8 @@ requests may still arrive. Rollback can restore bytes without reviving an old
 worker, and Settings then asks for a Hermes restart. Restarting fully unloads
 in-memory callbacks. Other plugins and settings remain intact.
 For OpenClaw Preview, Dev Island owns marked `HOOK.md`, `handler.js`,
-`openclaw.plugin.json`, `index.js` and `observer.mjs` in
+`openclaw.plugin.json`, `index.js`, `observer.mjs`, `approvals.mjs` and
+`approvals-protocol.mjs` in
 `~/.openclaw/hooks/dev-island/`. In `~/.openclaw/openclaw.json`, it manages only the
 named internal Hook enabled key, the exact pack path in `plugins.load.paths`,
 `plugins.entries.dev-island.enabled` and the separately approved
@@ -305,7 +597,37 @@ plugin deny rules or restrictive allowlists. Pack files use `0600`; new director
 use `0700`. All pack/config changes share preflight, snapshot comparison and
 rollback; removal preserves unrelated files/options and removes only owned grants
 and exact paths. Dev Island does not automatically restart the Gateway. The user
-must reload it to apply installation, updates or removal of already loaded code.
+may explicitly request a safe restart in Settings to apply prepared changes.
+For the reviewed default local, non-TLS profile, this runs OpenClaw's fixed
+`gateway call gateway.restart.request` command with a fixed safe-restart reason
+and pinned numeric-loopback destination. This invokes the same native safe
+coordinator as `gateway restart --safe`, using the RPC CLI's JSON output channel.
+The matching inline token or password from the same verified configuration is
+used only in that isolated child's environment, because the native CLI requires
+explicit credentials for a pinned destination. It is never placed in command
+arguments, logged, added to diagnostics or persisted by Dev Island. Secret
+references and unsupported authentication remain native-managed. The command
+has bounded output and a deadline; raw results are discarded, and only a
+categorical request outcome is retained. One small local preferences receipt
+stores a random request ID, time, accepted/unknown category and SHA-256 digests
+of the profile identity, full configuration and seven managed files. No raw
+configuration, path, credential or task content is saved in that receipt. The
+app validates the same installation before restoring accepted as Waiting for
+activity or unknown as Result not yet confirmed. Changed configuration,
+managed files, profile identity or disconnect clears it. Fresh scoped activity from the current plugin
+clears the current wait but retains this installation-bound request
+receipt; the receipt never substitutes for current activity after an App restart.
+A request outcome does not prove that the Gateway restarted or loaded the
+observer. No force or automatic
+retry is used. Removal of already loaded code still requires native reload.
+
+The OpenClaw **Check connection** action performs one bounded read-only
+`gateway call gateway.restart.preflight` through the same verified local CLI
+and isolated credential boundary. It does not request a restart. Native output
+can contain task titles; only a categorical reachability result is retained in
+memory, with raw output discarded. Configuration is rechecked on completion.
+Gateway availability does not prove observer activity or resolve a pending
+restart result. There is no background polling from this action.
 
 ## 2. Manus connector
 
@@ -435,6 +757,43 @@ notification, plus the filename of a bundled short signal sound when sounds are
 enabled. This is local operating-system processing; notification content may
 appear on the lock screen according to your macOS settings. Signal sounds can
 be muted in Settings and inherit macOS Focus and notification-sound policy.
+
+The optional **Remind once if still waiting** preference is off by default.
+When enabled, it waits 1, 2, 3, or 5 minutes (initially 1 minute) and checks that
+an existing request is still pending before issuing one generic local reminder.
+The reminder contains no agent command, question, answer, task title or session
+identifier; clicking it opens the island without answering or approving anything.
+Request identities, deadlines and once-only bookkeeping remain in memory, bounded
+to 4,096 identities per App run. Answered, withdrawn, expired or unavailable
+requests cancel their clocks; disabling reminders, sleep and App termination
+cancel scheduling and remove this feature's obsolete notifications. Wake starts
+a fresh wait rather than replaying missed reminders. On App launch, old
+notifications marked as this feature's reminders are cleared before new waits
+start; other task notifications are preserved. macOS owns notification
+display and retention. Only the preference and chosen interval are saved by
+Dev Island; reminders add no conversation-content persistence or new network flow.
+
+The separate **Unread Codex replies** preference is also off by default, with its
+own 1, 2, 3, or 5-minute interval. It uses only the existing local root-session
+subscription, retaining turn identity, explicit running/completed state and an
+optional conversation-unread flag from the already-received owner snapshot.
+It does not read additional conversations or retain reply text. A reminder requires
+an observed running-to-completed turn and another qualifying owner observation
+before emission. Uncertain state cancels the candidate. Native read-state events
+only request a bounded refresh; their account context and raw unread flag are
+discarded. The app never writes native read state or treats opening an app as
+proof that a reply was read.
+
+Current evidence is bounded to 16 roots, with at most 4,096 terminal identities
+kept in memory to prevent repeats across sleep, reconnect and preference changes.
+Historical completions are not replayed, and no refresh polling remains without
+candidates. The notification contains only generic text, the existing optional
+sound and a routing marker; no reply, title, path, account or session identifier
+is sent to Notification Center. Only the preference and selected interval persist
+in Dev Island. Disabling, sleep or lost eligibility cancels pending work and
+removes obsolete reminders by their exact notification IDs. macOS controls
+delivery and retention; a read action concurrent with notification delivery may
+still race the last observed snapshot.
 
 Dev Island writes low-cardinality operational events to Apple's unified
 logging system. These logs do not include API keys, task/session/webhook
@@ -602,6 +961,8 @@ display, and aggregate sample fields already described above.
 Dev Island uses local preferences for onboarding completion, notification
 choices, updater settings, and bounded launch-health state: two Booleans, a
 schema version, and a consecutive startup-interruption count capped at three.
+The explicit OpenClaw safe-restart action also keeps the single request receipt
+described above until its installation changes or the connection is disconnected.
 The "Today" summary shown in the status menu and the idle island adds one
 local-day timestamp and one capped count of how many requests you allowed
 that day; session and agent-time totals are derived on demand from the local
@@ -651,6 +1012,55 @@ Deleting the app bundle alone may not delete Application Support, preferences,
 or Keychain items. Disconnect Manus before uninstalling if you want the app to
 remove its stored API key.
 
+Hermes exact-session navigation uses one small official Desktop frontend plugin.
+An explicit click reads only the bounded session lineage endpoint on the verified
+local default backend, then opens that exact session with an explicit local/default
+route. It sends no prompt or approval. The official loader requires a real plugin
+file under its Desktop plugin directory; this runtime copy is about 4 KiB. Source
+and project artifacts remain on the configured project disk. Accepted handoff is
+not proof of arrival; the plugin exposes native navigation failures.
+
+### Native Codex request visibility
+
+The existing local Codex Desktop connection shows pending command, file-change,
+permissions and connector requests in the root conversations it already follows
+(at most 16). On the reviewed Desktop version, ordinary command and file-change
+requests can be reviewed and answered with **Allow once** or **Deny**. The island
+holds the complete command, working directory, reason, requested directory and
+file changes/diffs in memory only, together with the typed request identity and
+connection binding. Unsupported permissions, network policy and connector forms
+remain in Codex. No credentials or authorization links are retained.
+
+At most 128 requests are retained; none enter SQLite, history, logs, notifications
+or support exports. A user click refreshes the native request, checks its full
+identity and details, then sends one exact-request decision. Blocking question
+answers use the same explicit single-attempt boundary. Desktop acknowledgements
+are optimistic, so the island shows an unconfirmed result rather than claiming
+success; a disappearing request is withdrawn. It never retries automatically or
+grants session-wide permission. Disconnect or disabling monitoring clears request
+notices. Existing reminders use only content-free identities and generic copy.
+The owning conversation remains available for reviewing the native result.
+
+OpenClaw ordinary questions use the reviewed local Gateway's public question RPCs
+through its official SDK with operator.questions scope. Questions, choices and
+drafts stay in memory. Only explicit submission sends answers, after re-reading
+the exact full request. Answers pass through a bounded child process environment,
+never command arguments or files. A matching native resolution ID and complete
+answer receipt are required for confirmation. Secret-store and external-page
+questions stay in OpenClaw. Reads are bounded and serialized while the managed
+connector is available; unsupported runtimes stop background discovery. No new
+Gateway identity, daemon, credential or answer history is created.
+
+The same existing subscriptions can keep a previously observed Codex task visible
+after 30 minutes without a new log event when the current Desktop owner still
+explicitly identifies that exact turn as running. This uses only in-memory task,
+turn, binding and source-time metadata, with bounded retirement and withdrawal
+records. It adds no conversation-body retention, history fields, periodic polling
+or native write. File/watch loss, incomplete reads or lost native qualification
+withdraw this extension without claiming completion. This is continuity of the
+last explicit running state, not a new process-liveness check; it does not restore
+previously unseen stale tasks after launch. Disabling monitoring clears qualification.
+
 ## 6. Website and support
 
 The product website is hosted by third-party infrastructure. Dev Island does
@@ -689,7 +1099,7 @@ data flow before the corresponding feature ships. Questions can be sent to
 > 这是经过工程实现核对的草案，仍需产品负责人及法律专业人士审阅；目前尚未作为
 > 新版线上政策发布，也不构成法律意见。
 
-最后更新：2026 年 9 月 26 日
+最后更新：2026 年 10 月 25 日
 
 Dev Island 是一款本地优先的 macOS 应用。维护者没有为 App 运行账号系统、广告
 网络、产品分析服务或由开发者控制的崩溃上报服务。但当用户主动启用某些功能时，
@@ -719,7 +1129,9 @@ Copilot CLI、预览版 Kimi Code CLI 与预览版 Hermes Agent 的本地 Hook �
 持久化这些内容。标准化终端/tmux 跳回提示只随活跃会话保存在内存中，不会进入
 SQLite、日志、历史页面或复制的诊断。点击 tmux 会话时只把已验证的 socket/pane 交给
 本机可信 tmux executable，不经过 shell，不继承 HOME 或无关环境；stdout 仅在内存中
-处理、上限 4 KiB，命令超时或异常时会被强制结束。
+处理、上限 4 KiB，命令超时或异常时会被强制结束。导航取消状态只保存在内存中，
+阻止后续命令和备用跳转；不能撤销已提交给 tmux 或 macOS 的动作。点击任务通知
+可以离开当前问题编辑器，原有草稿仍留在内存中；不会发送答案或标记原生会话已读。
 
 所有会改变本地会话状态的 Hook 请求还必须同时携带固定的浏览器预检标记，以及每次
 监听启动或重试都会轮换的 256-bit 随机授权值。该值只短暂存在于内存和当前用户私有的
@@ -736,11 +1148,14 @@ schema 版本、七类事件之一、会话 ID、cwd、`busy` / `idle` / `retry`
 OpenCode 的 `permission.ask` output，审批始终回 OpenCode 完成。
 
 Hermes Preview 的内置原生插件在 Hermes 进程内运行，仅拷贝白名单元数据后发送本机
-回环请求：固定事件、有限会话 ID、可选绝对工作目录、严格的完成/失败/中断布尔值及
+回环请求：固定事件、有限会话 ID、可选官方轮次 ID（至多 256 UTF-8 字节）、可选绝对工作目录、严格的完成/失败/中断布尔值及
 固定 smart 标记。不序列化提示词、历史、工具输入、审批命令或原始错误。单个载荷至多
 16 KiB，后台队列至多 64 项；HTTP 总时限一秒，读取至多 8 KiB 响应头后处理下一项，
 不保留响应正文、不走代理或重定向、不回退发送原始正文。凭据不可用、元数据无效或
-运行标记撤销时不发送；队列满时可能丢失观察，不阻塞 Hermes。审批仍在 Hermes 完成。
+运行标记撤销时不发送；队列满时可能丢失观察，不阻塞 Hermes。除非另行启用下述原生
+审批功能，审批仍在 Hermes 完成。
+轮次 ID 用于内存中的事件排序和有界活动核对，防止已被取代的旧轮次回调覆盖新状态；不写入任务
+历史，会话 finalize 或既有过期清理会移除缓存。没有轮次 ID 时保留旧行为，不猜测完成。
 App 仅在内存中保留来源与事件到达时间。插件完整、启用且 App 收到真实认证事件才为
 已连接；配置禁用优先于旧收据，桌面恢复与历史不算证据。配置操作与监听器重启清理
 旧证据，激活期间新到达的事件保留。对完整且已启用的默认 profile，Dev Island 可在
@@ -748,8 +1163,63 @@ App 仅在内存中保留来源与事件到达时间。插件完整、启用且 
 身份后，通过短暂的本机 HTTP/WebSocket 请求查询 Hermes 的 `session.active_list`。
 Hermes 原生会话令牌仅在内存中使用；响应中可能含标题与短消息预览，这些内容会被
 丢弃，只使用匹配桌面会话的 ID 和活动类别。空闲会话、历史记录与待审批状态不会
-被恢复为运行任务。探测不发送消息、不恢复对话、不授予权限、不进行后台轮询，
-原始响应与原生凭据不持久化或记录日志。
+被恢复为运行任务。仅在仍有恢复卡片时，每 15 秒串行重复同一有界探测，显示范围
+限于该轮原先恢复的会话。确认空闲或消失后移除卡片，不推断成功或失败。读取不可用
+时隐藏恢复卡片，并最多按 5、15、30 秒安排重试三次，受共享探测至少 15 秒的启动间隔
+约束；持续冲突的 Hook 更新也会终止
+陈旧恢复周期。Hook 接管、睡眠、断开或关闭会取消对应恢复；没有候选会话时不保留
+刷新定时器。探测不发送消息、不恢复对话、不授予权限，原始响应与原生凭据不持久化
+或记录日志。
+
+新加载的兼容 Hermes observer 可在桌面事件中附带发送进程 ID 与进程启动时间。
+这些字段在插件进程内生成，只在内存中与已校验的本机 Desktop 后端及会话租约匹配，
+不进入任务历史、诊断或日志。旧 observer、缺少有效轮次或 Desktop 来源的事件
+保留既有行为，不启动此项额外检查。
+
+对于最多 16 个匹配的 Hook 运行任务，Dev Island 可复用同一个只读运行状态探针，
+检查曾经正向观察到的活动是否已空闲。只有两次独立的空闲观察，且任务、轮次、运行
+身份保持一致，才从活动视图中静默撤下旧运行卡片；不生成成功、失败、通知或新历史。
+会话缺失、首次观察即空闲或读取不可用都不构成结果。新接受的活动恢复卡片；审批、
+新轮次、睡眠、身份变化和断开会使旧观察失效。
+
+恢复与这些检查共用一个串行探针，读取启动至少间隔 15 秒。Hook 候选有效时通常每
+30 秒检查一次；首次活动见证和不可用重试都有次数限制，每个任务／轮次在连续两小时
+内最多 244 次尝试。每次 App 运行在内存中最多保留 4,096 个轮次预算身份，重复事件、
+睡眠和重连不重置预算；没有有效候选时不保留刷新定时器。原生状态接口不提供轮次
+身份或待启动工作字段，因此本检查不能恢复准确结果，也不能保证发现 Hook 从未
+到达的新工作。
+
+Hermes 设置还提供明确的“移动插件文件…”操作：仅将已核对的 Dev Island 插件文件
+移至用户选择的外置磁盘专用目录，在 Hermes 配置目录保留受严格验证的插件叶级符号链接。
+磁盘必须执行文件所有权检查。App 不自动改变宗卷所有权设置，磁盘不可用或被替换时也
+不创建内置磁盘备用位置。正常更新、断开及批量移除使用同一绑定位置。迁移与迁移恢复不会
+启用、加载、启动或重启 Hermes，也不改写其配置或审批策略。对于用户已经明确发起的
+移除，恢复可完成当次预定的局部配置移除，但仅当文件仍匹配记录的原始指纹或准确的
+预期结果时执行。其他变化会停止恢复，不会从归档恢复已启用的配置。
+
+所选外置目录保存私有插件文件、位置绑定及有上限的迁移日志与回滚归档。外置目录中的单份清理回执将中断后的最终目录移除绑定到同一身份。
+记录含配置目录
+路径、宗卷和目录/链接身份、文件元数据与摘要；归档仅含已核对的插件字节和严格限定的
+Python 缓存文件。缓存不会被加载或复制到活动插件目录。日志仅保存配置指纹，不备份
+配置正文、凭据或对话内容。这些记录仅留本地，不进入诊断、日志、任务历史或通知。
+恢复必须明确选择原来的目标目录；其他磁盘或不匹配记录会被拒绝。
+
+提交前，App 撤回旧 Hermes 活动投影并撤销原生审批操作，保持用户功能开关不变。
+审批请求绑定最初的完整配置、插件文件与位置指纹，之后出现的有效替换也不能授权旧点击。
+观察器还检查原始源文件/运行标记和外置位置；源替换、原磁盘断开、所有权检查失效或
+绑定变化会停止后续发送。已发送的活动与决定不能撤回。界面的存储说明不会把普通活动
+或桌面会话恢复当作 Hermes 已重新加载外置插件的证明。
+
+“在岛上处理 Hermes 审批”默认关闭，启用前单独明确确认。App 校验已核对的桌面端与
+后端安装、本机默认 profile 的进程和活跃会话租约，只对原生状态为等待且已在运行的
+会话读取 `approval.pending`。请求 ID、完整命令、说明、原生选项及策略字段有大小
+上限，仅在内存用于显示和变更比对，不进入日志、SQLite、诊断或通知。兼容性检查有界
+读取安装信息、核对过的源码哈希、进程身份、启动参数身份和必要环境字段，不保留无关值。
+只有用户明确点击“仅允许本次”或“拒绝”后，重新核验请求和会话身份，才针对精确 ID
+发送 `approval.respond`；不使用全部、会话级或永久允许。仅原生确认恰好处理一项后显示
+回执，丢失回执不自动重试。不启动或恢复对话、不修改 Hermes 信任或审批策略。原生令牌
+与审批内容只存内存；关闭、断开和睡眠会取消操作并清空显示，已送达的决定不能撤回。
+仅启用偏好保存在应用设置中，检查由事件触发，无定时轮询或额外启动器。
 
 OpenClaw 预览原生观察器需要单独明确授予对话访问权限。该权限让 OpenClaw 能向其
 Hook 传递提示词和对话历史；Dev Island 忽略这些正文，仅读取运行 ID、会话/transcript
@@ -758,9 +1228,9 @@ Hook 传递提示词和对话历史；Dev Island 忽略这些正文，仅读取�
 报告明确取消；模糊 error/end 只移除该 run，不宣称成功或失败。消息投递与经过时间均
 不能用于猜执行状态。旧 schema-1 包只证明传输到达，不创建或修改任务。
 发送前仅复制 schema 版本、事件类别、session key、observer ID、序号及可选 run ID、
-transcript session ID、cwd。session key 可能含提供方/对话标识，可进入本机标准化
+transcript session ID、cwd 及可选的固定格式受管插件构建标识。session key 可能含提供方/对话标识，可进入本机标准化
 任务历史。提示词/历史正文、消息、收发方字段、配置、bootstrap 文件、工具输入与原始
-错误均不检查或发送；不修改 OpenClaw 的事件、提示词、工具、回复或审批。唯一目的地
+错误均不检查或发送；观察器不修改 OpenClaw 的事件、提示词、工具、回复或审批。唯一目的地
 是认证数字 loopback，发送不被等待，按会话排序，队列最多 64 个事件，HTTP 一秒中止。
 每个已接受 start 预留终态队列位；运行表最多 512 条，待发送 reset 按会话合并，最多
 256 条。容量或待发送 reset 导致观察缺口时，撤回同会话的已活动 run，不宣称完成；
@@ -768,6 +1238,40 @@ transcript session ID、cwd。session key 可能含提供方/对话标识，可�
 时撤回全部已活动 run，暂停新观察，直至 Gateway 重启加载新 observer。不会淘汰活动/
 reset 保护来腾空间，没有后台轮询或完成超时。观察器读取同一个有界私有授权 Header
 文件，凭据不写进源码或 OpenClaw 配置。
+
+另有仅存于内存的回执，区分当前受管插件的活动与普通认证活动。构建标识由七个受管
+文件生成，在原生回调路径加载时固定；活动发送时不读取新更新的文件来改写标识。
+App 仅保留有界类别及可撤销的监听／配置回执，不把对端构建字符串写入任务、历史、
+日志或偏好。配置变化、监听替换及退出使回执失效。它只证明曾收到对应活动，不证明
+Gateway 持续在线或旧处理器全部卸载，也不构成针对同一用户其他进程的代码认证。
+不增加网络心跳或新网络目的地。下述存储校验会在活动接纳前及空闲监测中执行有上限的本地文件检查。
+
+OpenClaw 设置提供显式的外置插件迁移与恢复。迁移归档经过核对的旧插件，并在外置磁盘
+专用目录安装当前版本的七个插件文件，一次原子修改两处发现路径，保留启用状态、允许/
+拒绝设置及对话访问权限。内置配置目录只保留现有短路径运行时与 socket，不创建插件叶级
+符号链接或内置源文件备份。恢复只完成已请求的移动、更新或移除，不从归档恢复授权。
+不归档配置正文、凭据或对话内容；外置记录只含有上限的位置身份、文件/配置指纹、路径
+归属和事务进度。
+
+App 在接纳活动及发送审批前独立验证当前磁盘所有权、源文件/位置身份和模块加载代次，
+实际 socket 写入队列也再次检查。收到有效观察后，同一共享本地检查每秒运行一次，休眠、
+重置或退出时停止；失效后静默撤回观察，不生成完成结果。UI 属性读取不执行文件 I/O。
+插件在模块加载时捕获身份，观察到源文件/绑定变化后永久停止该实例。Node 标准 API 不独立
+校验 Darwin 磁盘所有权，因此 App 离线或检查间隔内的短暂变化无法追溯。后续活动可在完整
+重新验证后接纳；已发送的决定无法撤回。这不证明 Gateway 持续在线，也不对同一用户下的
+其他进程提供代码证明。
+
+单独的“在岛上处理 OpenClaw 审批”默认关闭，启用前明确确认。现有受管 Gateway
+插件提供仅本用户可访问的 Unix socket；App 启用后连接，才在同一 Gateway 内启动
+官方审批客户端，无额外启动器，也不把认证令牌传给 App。这是同一用户边界，不隔离
+本就以同一用户身份运行的其他程序。App 核验 socket 与 Gateway 进程，只接收有界的
+命令或插件说明、执行位置、请求身份、选项与到期时间。完整原生载荷仅在插件内存做
+摘要比对，App 仅接收展示字段。用户明确点击一次允许或拒绝后，官方 Gateway 扩展
+接口按精确记录校验所见版本并解决该请求，不使用前缀匹配；在线原生客户端会收到
+已解决事件。结果未知不重试，远程节点或启用了审批转发的配置仍由原生界面处理。
+命令、说明、原生令牌、决定和协议帧不记录日志或落盘，仅保存启用偏好。关闭、睡眠、
+退出和 socket 断开会停止审批客户端并清空待办显示，已送达的决定不能撤回。重新连接
+会读取新的待审批列表；连接心跳不会作出决定，也不会启动对话。
 
 当 Codex 的精确配置存在时，Dev Island 可能短暂启动由 OpenAI 签名的 Codex App
 Server，仅调用 `hooks/list` 检查自身 Hook 是否已启用并受信任。有界响应可能瞬时包含
@@ -793,10 +1297,42 @@ JSONL（当 `CODEX_HOME` 指向绝对路径时读取 `$CODEX_HOME/sessions`）�
 原始记录可能瞬时包含对话内容，但仅保留会话 ID、项目
 目录、来源时间、回复状态和最多 120 字符 / 512 UTF-8 字节的标题。标题可能取自首条
 用户消息，并进入现有本地历史与用户开启的通知；该摘录可能包含用户写入的敏感内容。
-此功能不会另外提取或保存完整提示词、回复、推理、工具参数或凭据字段，也不传输会话
-内容。设置中关闭监测会清除其实时观察；已有历史沿用原有保留
+除下述有界任务清单外，默认监测不会另外提取或保存完整提示词、回复、推理、工具参数或凭据字段，也不传输会话
+内容；唯一额外提取回复的路径是下述独立可选的完成结果回顾。设置中关闭监测会清除其实时观察；已有历史沿用原有保留
 与删除控制。日志不产生审批请求，真实待处理的 Hook 审批始终优先。历史发现保持静默，
 不从归档目录恢复会话。
+
+**Codex 任务清单**随任务活动默认开启，也可在 Codex 设置中独立关闭。现有读取器只在
+完整观察到当前轮次开始、`update_plan` 调用及其精确匹配的成功结果后保留步骤文字与
+原生进度。跳读、未读完或不完整记录会隐藏清单。每项最多 32 步、8 KiB，内存最多
+保留 64 项；文字可能包含私人项目信息。不会扩大读取目录，也不进入 SQLite、通知、
+日志、诊断或支持导出。换轮、失败、会话移除、关闭清单或监测、退出 App 时清除。
+关闭清单也会清空尚未确认的步骤文字并停止提取；重新开启只接纳后续已确认的清单更新，
+不重新填入旧步骤，也不重启已经符合条件的最终回复预览。设置变化只唤醒现有的有界
+读取流程，不增加读取器、读取目录或轮询定时器。
+回复结束后最多保留五分钟，不会自动把未完成步骤标成完成。启动时可以从现有有界读取
+恢复仍有效、完整绑定的当前清单，不触发通知或审批。
+
+**Claude Code 子任务活动**通过明确的 `SubagentStart` / `SubagentStop` Hook 将有界
+agent ID 与角色归到所属 session ID。只有已经观察到主会话与子任务开始才接纳记录；
+它们仅在内存保留，不进入任务历史、通知或主会话计数。Stop 仅表示子代理结束回复，
+不表示工作成功。不会保留或打开 transcript 路径与回复正文。主会话移除与有界过期会清理子记录。
+
+**OpenClaw 子任务活动**由受管观察器把明确的原生创建事件、成功工具结果和已观察到的
+用户运行关联起来。仅读取父子会话与运行 ID、工具名及分类结果，不保留参数、消息、
+标签或错误正文；完整工具事件在丢弃这些字段前可能瞬时进入观察器。待关联缓存和
+子记录缓存分开限额，各最多 128 项，仅保留在内存中。沿用已认证的本机回环通道，
+不进入任务历史、主会话计数或生命周期通知。心跳与后台活动不能建立父身份；缺少事件
+只会移除或省略活动，不代表成功。此功能需更新受管插件，不会开启原生审批决定能力。
+
+**可选 Codex 完成结果回顾**默认关闭。在 Codex 连接设置中开启后，现有有界日志读取器
+仅提取开启之后观察到 `task_started` 的根会话成功轮次中的最终 `last_agent_message`。
+不补读历史回复、不读取子任务回复、推理或工具结果。摘录按完整字符限制为 8 KiB，绑定
+精确会话与轮次，最多保留 64 项，且仅在内存保留至多五分钟；可能包含敏感对话内容。
+新轮次、失败、关闭回顾或任务监测、退出 App 会清除对应内容。沿用现有目录、文件与
+扫描预算，到期清理不触发额外扫描。回复不进入 SQLite、通知、日志、诊断或支持导出，
+仅开启偏好会保存。岛上只读结果需要主动展开，Markdown 链接只显示文字，不加载远程
+图片；打开 Codex 使用现有已验证任务身份，不采用回复中的 URL。
 
 只有在用户显式运行工程诊断命令 `local-live-readiness` 时，Dev Island 才会对已知
 本地 Claude Code/Codex 可执行文件执行有界的版本检查，并向本机 Hook 监听器发送
@@ -827,12 +1363,48 @@ document；渲染块、request/operation ID 与进度状态只存在于内存，
 晚到结果会被丢弃。完整非空 document 准备好之前 Approve/Reject 不可用；空白或过度复杂的计划
 不能在截断岛内视图中批准，只能选择回到 Claude Code 查看完整内容。
 
-**本地用量洞察默认关闭。** 用户开启后，Dev Island 才会按需查找 Codex 写入的
-`token_count` 限额事件。每次刷新最多检查 8,192 个目录项，仅保留最新 24 个候选，并
-通过 no-follow descriptor 校验文件类型、owner 与权限，再精确读取首次测量的最多
-512 KiB 尾部；文件并发增长不能扩大本次读取。解码模型不包含 Prompt、回复、路径、
-账号/会话 ID 或凭据字段，只把百分比、窗口时长、重置时间与事件时间交给界面；不会
-联网、访问钥匙串、写入数据库、日志或诊断。关闭功能会清除内存摘要。
+**本地用量洞察默认关闭。** 用户开启后，岛和设置页共享同一份本地 Codex
+`token_count` 限额快照。已有 Codex 日志变更事件最多每 60 秒触发一次刷新，用户也可
+手动刷新；没有永久的闲置用量文件轮询。显示时钟只更新新鲜度与过期提示，不读取文件，
+也不产生额度或周期重置证据。
+
+每次刷新最多检查 8,192 个目录项，仅保留最新 24 个候选，并通过 no-follow descriptor
+校验文件类型、owner 与权限，再精确读取首次测量的最多 512 KiB 尾部；文件并发增长
+不能扩大读取。快照必须使用真实供应商事件时间，不使用文件修改时间代替。文件修改时间
+只可用于候选排序，不能让旧事件变新。缺失、未来或超过 15 分钟的事件不能触发提醒；
+过期或未知窗口明确保持不可用/过期，不能靠定时器把百分比归零。
+
+解码模型不包含 Prompt、回复、路径、账号/会话 ID 或凭据，只把百分比、窗口时长、
+重置时间与事件时间交给界面。不会联网、访问钥匙串，快照与去重记录不会进入数据库、
+日志或诊断。关闭功能会取消相关工作并清除内存摘要。由于本地记录不含账号身份，当前
+功能不能保证多账号隔离，也不能证明某个具体账号的额度已完全恢复。
+
+**用量提醒是独立且默认关闭的选项。** 本地用量洞察开启后，可另行启用提醒并选择
+50%、80% 或 90% 阈值，默认 80%。只有新鲜观测跨过阈值、达到 100%，或新供应商
+快照证明进入用量更低的新周期时才会提醒。按窗口种类、时长和供应商重置时间在内存
+去重；同周期接近上限后可再升级一次耗尽提醒，百分比下降不清除去重历史。首次开启、
+重新开启、唤醒、重启或修改阈值都静默建立基线，不补发旧通知。新周期提醒要求同类、
+同时长窗口的旧周期已达到阈值，并由旧重置时间之后的新事件、更晚的重置时间与更低且
+未达 100% 的用量共同证明，单纯时间到点不代表恢复。
+
+额度通知只含固定供应商/窗口标签、数字用量/阈值与设置路由标记，不含任务、会话标题、
+路径、Prompt、回答或凭据。通知遵循 macOS Notification Center 的授权与专注模式，
+点击只打开用量设置；已投递通知由 macOS 存储。关闭、重新配置、休眠或停止时，App
+会请求移除自身的额度通知，并在启动时清理上次运行遗留的额度通知。Dev Island 只持久
+保存显示/提醒偏好和选定阈值，当前观测与去重状态仅留在内存。
+
+**测试通知只在用户于用量设置中主动点击后发送。** 通知明确标为测试，不含真实供应商
+数据、额度百分比、任务/会话详情、Prompt、回答、路径、账号或凭据，不伪造额度事件，
+也不修改本地用量洞察或用量提醒偏好，绝不自动发送。系统授权尚未决定或已拒绝时，先
+显示需要权限或打开系统设置的状态；只有单独、明确的授权操作才可请求权限。测试沿用
+现有声音偏好与声音门控。
+
+提交成功只表示**已交给 macOS**，不代表已送达或已看到；只有实际点击通知才标记为
+已打开，并打开用量设置。App 内存中最多保留一个当前测试 UUID，使用独立的
+`usage-test-` 通知标识前缀与布尔测试标记；休眠、停止或关闭本地用量洞察时清除测试
+通知与状态。迟到的提交回调只能移除自己的通知，不能移除新测试；前台展示会再次检查
+当前身份与生命周期。通知展示和保留由 macOS 控制。以上是实现边界，不代表真实系统
+送达或用户验收已经通过。
 
 **Hook 心跳只读日期，不读会话。** 为了发现已连接的 Agent 正在工作但 Hook 已悄悄停止汇报
 （例如 Codex 中不再受信任的 Hook），Dev Island 会把该 Agent 自己会话文件的最新修改时间
@@ -871,7 +1443,8 @@ Gateway。Hermes 自行管理启用与环境事务，可能下载依赖；观察
 旧 callback 停止发送，已发出的请求无法撤回；回滚恢复文件不保证旧运行对象复活，
 设置会提示重开 Hermes。重启 Hermes 才完全卸载内存代码。
 OpenClaw Preview 拥有 `~/.openclaw/hooks/dev-island/` 下带 marker 的 `HOOK.md`、
-`handler.js`、`openclaw.plugin.json`、`index.js` 与 `observer.mjs`。在
+`handler.js`、`openclaw.plugin.json`、`index.js`、`observer.mjs`、`approvals.mjs` 与
+`approvals-protocol.mjs`。在
 `~/.openclaw/openclaw.json` 中仅管理 named internal Hook enabled、
 `plugins.load.paths` 的精确包路径、`plugins.entries.dev-island.enabled` 及单独批准的
 `plugins.entries.dev-island.hooks.allowConversationAccess`。旧 Hook marker 不足以
@@ -880,7 +1453,24 @@ OpenClaw Preview 拥有 `~/.openclaw/hooks/dev-island/` 下带 marker 的 `HOOK.
 扩权。严格 JSON 编辑保留无关设置及条目其他选项，拒绝 JSON5/重复键，不绕过全局
 Hook/plugin 禁用、deny 或限制性 allowlist。受管文件 `0600`，新建目录 `0700`，配置与
 包文件共同预检、比较和回滚；移除保留无关文件/选项，只移除受管 grant 与精确路径。
-Dev Island 不自动重启 Gateway，用户须自行重载才能使安装、更新或移除的代码生效。
+Dev Island 不自动重启 Gateway；用户可在设置中明确请求安全重启，使已准备的变更生效。
+仅针对已核对的默认本地、非 TLS 配置，通过固定的 `gateway call gateway.restart.request`
+及安全重启 reason，调用与 `gateway restart --safe` 相同的原生协调器，读取 RPC CLI 的 JSON 回执；
+目标固定为数字回环地址。原生 CLI 对固定目标要求显式凭据，因此从同一份已验证配置
+取得相应的内联 token 或密码，仅用于该隔离子进程的环境变量；不写入命令参数、日志、
+诊断或任何新的持久文件。Secret 引用及暂不支持的认证方式仍由 OpenClaw 自行管理。
+命令有输出大小和运行时间限制，原始结果丢弃。本地偏好只保存一条小型恢复收据：随机请求
+ID、时间、已受理/未知类别，以及 profile 身份、完整配置和七个受管文件的 SHA-256；不保存
+配置正文、路径、凭据或任务内容。重开后重新核对同一安装，已受理仅恢复“等待活动”，
+未知仅恢复“结果尚未确认”；配置、受管文件、profile 身份变化或断开会清除收据。当前插件在新作用域内的活动
+只清除当前等待，保留与安装绑定的请求收据；重开 App 后，收据不能代替当前活动证据。
+请求结果不证明 Gateway 已重启或已加载观察器。不强制重启、不自动重试；移除已加载的代码
+仍须原生重载。
+
+OpenClaw 的“检查连接”通过相同的已验证本地 CLI 和隔离凭据边界，执行一次有时限的
+只读 `gateway call gateway.restart.preflight`，不会请求重启。原生输出可能包含任务标题，
+但仅在内存保留可访问性结果类别，原始输出丢弃，完成时重新检查配置。Gateway 可访问
+不证明观察器已收到活动，也不消除待确认的重启结果。此操作不启动后台轮询。
 
 ## 2. Manus 连接器
 
@@ -954,6 +1544,29 @@ revision，以及构建前后的 Swift/Xcode/SDK 指纹；只记录哈希与 rev
 获得通知权限后，macOS 通知中心会接收显示通知所需的 Agent 名称、任务标题、阶段或
 等待消息；开启状态音时还会收到一段 App 内置短音效的文件名。是否在锁屏显示由系统
 设置决定。状态音可以在设置中关闭，并遵循 macOS 的专注模式与通知声音策略。
+
+可选的「仍待处理时提醒一次」默认关闭。开启后，可选择等待 1、2、3 或 5 分钟（初始为
+1 分钟），到点重新确认现有请求仍待处理，才发送一条通用本地提醒。提醒不包含 Agent
+命令、问题、答案、任务标题或会话 ID；点击只打开岛，不会回答问题或批准请求。请求身份、
+期限与单次提醒记录只存在内存，每次 App 运行最多记住 4,096 个身份。已答、撤回、过期
+或不可用请求取消计时；关闭提醒、睡眠及 App 退出取消调度，并清理本功能已失效的通知。
+唤醒后重新等待完整间隔，不补发错过的提醒。通知的显示及保留由 macOS 管理。Dev Island
+重开时先清理带本功能标记的旧提醒，再开始新计时，保留其他任务通知。Dev Island 只保存
+此偏好和所选间隔，不新增对话内容持久化或网络流量。
+
+独立的「Codex 未读回复」同样默认关闭，可单独选择 1、2、3 或 5 分钟间隔。它只复用
+现有本机根会话订阅，从已接收的 owner 快照保留轮次身份、明确的运行／完成状态及
+可选的会话级未读标记，不读取额外会话，也不保留回复正文。必须观察到同一轮次从
+运行到完成，并在通知前再次收到合格的 owner 观察，才可提醒；状态不明则取消。
+原生已读事件只用于请求有界刷新，账户 context 与事件中的原始未读值立即丢弃。
+App 不写入原生已读状态，也不把打开应用当成已阅读的证明。
+
+当前证据最多覆盖 16 个根会话；每次 App 运行在内存中最多保留 4,096 个终态身份，
+避免睡眠、重连和偏好切换导致重复提醒。不会补发历史完成；没有候选时不轮询刷新。
+通知只包含通用文字、已有的可选声音及路由标记，不向通知中心发送回复、标题、路径、
+账户或会话 ID。Dev Island 只持久保存开关与所选间隔。关闭、睡眠或资格失效时取消
+待处理工作，按准确通知 ID 清理旧提醒。通知投递与保留由 macOS 控制，恰好在通知
+投递时发生的阅读行为仍可能晚于最后一次已观察的快照。
 
 Dev Island 使用 Apple 统一日志记录运行事件，并设计为不写入 API Key 或原始响应
 正文。**Copy / Save Diagnostics** 只在用户主动点击时，把同一份版本、系统、架构、
@@ -1059,6 +1672,9 @@ GitHub output、环境、cache、诊断或 artifact，并随 step 结束销毁�
 
 ## 5. 本地保留与删除
 
+用户明确请求 OpenClaw 安全重启后，本地偏好保留上文说明的单条请求收据，直到其对应的
+安装发生变化或用户断开连接；收据不保存配置正文、凭据或任务内容。
+
 任务与进度历史在本机 SQLite 数据库中采用自动有限保留：Dev Island 最多保留最新
 5,000 个任务与 20,000 条进度。数据库每次打开及每次写入后都会进行确定性修剪，
 任务被淘汰时也会删除对应的孤立进度。用户仍可通过 **设置 → Support → Clear
@@ -1079,6 +1695,38 @@ SQLite Connection 保持同寿命，并在每次历史读取、写入、保留�
 灵动岛，也不会触发通知。清除入口会在同一个事务中清空两张历史表，且不会让当前
 仍在运行或等待的会话从灵动岛消失。只删除 App 本体不一定会删除 Application
 Support、偏好或钥匙串项目。卸载前可先断开 Manus，让 App 删除其保存的 API Key。
+
+Hermes 精准会话跳转使用一个约 4 KiB 的官方 Desktop 前端插件。用户点击时，只向已核验
+的本地 default backend 读取有界会话 ID 关系，并显式指定 local/default 路由打开会话，
+不发送消息或审批。官方加载器要求在其 Desktop 插件目录保留一个真实运行时文件；源码
+及项目交付仍保留在指定项目盘。链接受理不等于已到达；插件会显示原生跳转失败。
+
+### Codex 原生请求提示
+
+已有的本地 Codex Desktop 连接显示命令、文件修改、权限和连接器请求，范围仍限于已跟踪的
+最多 16 个主对话。经过核验的版本支持在岛内审阅普通命令和完整文件差异，并明确选择
+“允许一次”或“拒绝”。命令、工作目录、原因、请求目录、文件差异、精确请求身份和连接
+绑定仅保留在内存。复杂权限、网络策略和连接器表单仍在 Codex 处理，不保留凭据或授权链接。
+最多保留 128 条请求，不写入 SQLite、历史、日志、通知或诊断导出。
+
+用户点击后重新读取请求，核对完整身份和内容，再发送一次决定。阻塞问题也遵循同样的
+主动单次提交规则。Desktop 回执会提前乐观更新，因此岛内显示“结果未确认”，不会把请求
+消失当作成功，也不会自动重发或授予整个会话的权限。断线、关闭监测会清除审批卡片；
+原会话入口保留，方便核对原生结果。可选提醒仅使用不含正文的身份和通用文案。
+
+OpenClaw 普通问题通过经过核验的本地 Gateway 官方 SDK 与 question RPC 处理，使用
+operator.questions 范围。问题、选项和草稿仅在内存保留；用户主动提交前重新核对完整
+请求。答案通过有时限子进程的环境传递，不进入命令参数或文件。只有原生回执的本次
+resolution ID 和完整答案一致才显示已确认。秘密存储及外部页面问题仍在 OpenClaw
+处理。读取有界且串行，仅在受管连接可用时进行；不支持的运行时停止后台发现。不新增
+Gateway 身份、常驻服务、凭据或答案历史。
+
+同一组已有订阅还可让先前已观察到的 Codex 任务在日志静默超过 30 分钟后继续显示，
+前提是当前 Desktop owner 明确指出同一 turn 仍为运行状态。这里只在内存保留任务、
+turn、连接绑定、原事件时间及有界退休/撤回记录；不增加对话正文保留、历史字段、定时
+轮询或原生写入。文件或监听失效、读取不完整、原生资格丢失会撤回延长展示，不解释为
+完成。这是最近一次明确运行状态的延续，不是新的进程存活检查，也不会在启动后恢复
+此前未观察到的过龄任务。关闭监测会清除资格。
 
 ## 6. 官网、支持与用户选择
 

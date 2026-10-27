@@ -52,6 +52,7 @@ struct IslandRootView: View {
     /// being visibly squeezed through the 28pt bar during the first frames
     /// of the expand animation.
     @State private var panelContentVisible = false
+    @State private var panelContentHidden = true
     /// Continuous point-matrix loops and row/header clocks start only after
     /// the silhouette morph settles. Keeping this distinct from visibility
     /// avoids installing up to 189 keyframe animations in the critical first
@@ -77,6 +78,18 @@ struct IslandRootView: View {
     /// older builds repeatedly aborted inside Swift Concurrency task teardown
     /// after sleeping from this root animation view.
     @State private var presentationRefreshID = UUID()
+    @State private var nativeQuestionAttention = NativeQuestionAttentionTracker()
+    @State private var openClawQuestionAttention = NativeQuestionAttentionTracker()
+    @State private var codexApprovalAttention = CodexNativeApprovalAttentionTracker()
+    @State private var hermesApprovalAttention = HermesApprovalAttentionTracker()
+    @State private var openClawApprovalAttention = OpenClawApprovalPresentationAttentionTracker()
+    @State private var observedHookRequestIDs: Set<UUID> = []
+    @State private var nativeQuestionReceiptOwner = UUID()
+    @State private var nativeAppHandoff = NativeAppHandoffState()
+    @State private var navigationFailure: IslandNavigationFailure?
+    @State private var navigationFailureOwner: UUID?
+    @AppStorage(TaskNotificationPreferences.autoExpandAttentionKey)
+    private var autoExpandAttention = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var accessibilityContrast
@@ -127,6 +140,7 @@ struct IslandRootView: View {
         // contract the user wants: hover affordance only fires for an
         // actual mouse-over after collapse, not as a leftover from before.
         .onChange(of: mode, initial: true) { _, newMode in
+            invalidateNavigationPresentation()
             synchronizeVisualPhase(with: newMode)
             synchronizePanelContent(with: newMode)
 
@@ -149,6 +163,88 @@ struct IslandRootView: View {
         .onChange(of: nextRecentResultExpiry, initial: true) { _, expiry in
             schedulePresentationRefresh(at: expiry)
         }
+        .onChange(of: PendingRequestReminderSnapshot.current(), initial: true) { _, _ in
+            TaskNotifier.shared.refreshFollowUpReminders()
+        }
+        .onChange(of: attentionPresentation.currentIDs) { _, _ in
+            invalidateNavigationPresentation()
+        }
+        .onChange(of: coordinator.explicitRevealIntent?.id) { _, newID in
+            if newID != nil { invalidateNavigationPresentation() }
+        }
+        .onDisappear {
+            invalidateNavigationPresentation()
+            coordinator.setAutomaticCollapseSuppressed(false, owner: nativeQuestionReceiptOwner)
+        }
+        .alert(navigationFailure?.title(language: language)
+            ?? L10n.string("Unable to open app", language: language), isPresented: Binding(
+            get: { navigationFailure != nil },
+            set: { if !$0 { dismissNavigationFailure() } }
+        )) {
+            Button(L10n.string("Close", language: language), role: .cancel) { dismissNavigationFailure() }
+        } message: {
+            Text(navigationFailure?.message(language: language) ?? "")
+        }
+    }
+
+    @MainActor
+    private func openApprovalApp(named name: String, operation: @escaping @MainActor () async -> Bool) {
+        openDestination(failure: .nativeApp(name)) {
+            await operation() ? .handoffRequested : .unavailable
+        }
+    }
+
+    @MainActor
+    private func openDestination(failure: IslandNavigationFailure,
+                                 operation: @escaping @MainActor () async -> TaskNavigationResult) {
+        guard let request = nativeAppHandoff.begin() else { return }
+        dismissNavigationFailure()
+        coordinator.setAutomaticCollapseSuppressed(true, owner: request.id)
+        let operationTask = Task { @MainActor in
+            defer { coordinator.clearNavigationCancellation(owner: request.id) }
+            guard !Task.isCancelled, nativeAppHandoff.isCurrent(request), coordinator.mode == .expanded else {
+                _ = nativeAppHandoff.finish(request)
+                coordinator.setAutomaticCollapseSuppressed(false, owner: request.id)
+                return
+            }
+            let result = await operation()
+            let outcome = nativeAppHandoff.finish(request, result: Task.isCancelled ? .cancelled : result)
+            guard outcome != .ignore, coordinator.mode == .expanded else {
+                coordinator.setAutomaticCollapseSuppressed(false, owner: request.id)
+                return
+            }
+            switch outcome {
+            case .handOff:
+                coordinator.setAutomaticCollapseSuppressed(false, owner: request.id)
+                coordinator.clearHighlight()
+                NotificationCenter.default.post(name: .islandActivationHandedOff, object: nil)
+                coordinator.collapse()
+            case .showFailure:
+                // Keep the current editor/draft and its island available;
+                // dismissing the alert releases this separate collapse hold.
+                navigationFailureOwner = request.id
+                navigationFailure = failure
+            case .ignore: break
+            }
+        }
+        nativeAppHandoff.attach(operationTask, to: request)
+        coordinator.setNavigationCancellation(owner: request.id) { operationTask.cancel() }
+    }
+
+    private func dismissNavigationFailure() {
+        navigationFailure = nil
+        if let owner = navigationFailureOwner {
+            coordinator.setAutomaticCollapseSuppressed(false, owner: owner)
+            navigationFailureOwner = nil
+        }
+    }
+
+    private func invalidateNavigationPresentation() {
+        if let request = nativeAppHandoff.invalidatePresentation() {
+            coordinator.clearNavigationCancellation(owner: request.id)
+            coordinator.setAutomaticCollapseSuppressed(false, owner: request.id)
+        }
+        dismissNavigationFailure()
     }
 
     /// Bounding rect of the visible silhouette in the host's contentView
@@ -208,6 +304,52 @@ struct IslandRootView: View {
                 layout: baseLayout,
                 highlightedTask: coordinator.highlightedTask,
                 pendingActionRequests: visibleRequests,
+                nativeQuestions: coordinator.tutorialDemo == nil ? store.codexQuestions : nil,
+                openClawQuestions: coordinator.tutorialDemo == nil ? store.openClawQuestions : nil,
+                onOpenOpenClawQuestion: { groupID in
+                    openApprovalApp(named: "OpenClaw") {
+                        await store.openOpenClawApproval(sessionKey: store.openClawQuestionService.sessionKey(groupID: groupID))
+                    }
+                },
+                onOpenNativeQuestion: { conversationID in
+                    openApprovalApp(named: "Codex") {
+                        store.openCodexQuestion(conversationID: conversationID)
+                    }
+                },
+                hermesApprovals: coordinator.tutorialDemo == nil ? store.hermesApprovals : nil,
+                onOpenHermesApproval: { sessionID in
+                    openApprovalApp(named: "Hermes") {
+                        await store.openHermesApproval(sessionID: sessionID)
+                    }
+                },
+                onHermesApprovalResponse: { entryID, revision, choice in
+                    await store.respondToHermesApproval(entryID: entryID, revision: revision, choice: choice)
+                },
+                openClawApprovals: coordinator.tutorialDemo == nil ? store.openClawApprovals : nil,
+                onOpenOpenClawApproval: { sessionKey in
+                    openApprovalApp(named: "OpenClaw") {
+                        await store.openOpenClawApproval(sessionKey: sessionKey)
+                    }
+                },
+                onOpenClawApprovalResponse: { entryID, revision, choice in
+                    await store.respondToOpenClawApproval(entryID: entryID, revision: revision, choice: choice)
+                },
+                onNavigation: invalidateNavigationPresentation,
+                onRequestsHandled: {
+                    guard coordinator.mode == .expanded, coordinator.tutorialDemo == nil,
+                          nativeQuestionPresentation.pendingCount == 0,
+                          openClawQuestionPresentation.pendingCount == 0,
+                          codexApprovalEntries.isEmpty,
+                          !hermesApprovalEntries.contains(where: { !HermesApprovalPresentation.isReceipt($0) }),
+                          !openClawApprovalEntries.contains(where: { !OpenClawApprovalPresentation.isReceipt($0) }),
+                          visibleRequests.isEmpty,
+                          !visibleTasks.contains(where: { $0.status == .waiting }) else { return false }
+                    coordinator.collapse()
+                    return true
+                },
+                onAutomaticCollapseSuppressionChanged: { isVisible in
+                    coordinator.setAutomaticCollapseSuppressed(isVisible, owner: nativeQuestionReceiptOwner)
+                },
                 onTaskTap: handleTaskTap,
                 onActionDecision: decide,
                 onQuestionAnswer: answer,
@@ -218,11 +360,18 @@ struct IslandRootView: View {
                 drawsBackdrop: false,
                 presentationState: presentation.state,
                 presentationSummary: presentation.summary,
+                presentationFamilies: presentation.families,
+                codexCompletionRecaps: coordinator.tutorialDemo == nil && store.codexCompletionRecapsEnabled
+                    ? store.codexCompletionRecaps : [:],
+                codexTaskChecklists: coordinator.tutorialDemo == nil && store.codexTaskChecklistsEnabled
+                    ? store.codexTaskChecklists : [:],
                 // The panel stays in the tree while collapsed so it can keep
                 // reporting the height the silhouette morphs to. Continuous
                 // effects remain paused until the surface has settled.
                 isLive: panelEffectsLive,
+                isPanelHidden: panelContentHidden,
                 todaySummary: panelTodaySummary,
+                showsUsageInsights: coordinator.tutorialDemo == nil,
                 reportingNotice: panelReportingNotice
             )
             .opacity(panelContentVisible ? 1 : 0)
@@ -269,11 +418,35 @@ struct IslandRootView: View {
             of: store.pendingActionRequests.map(\.id),
             initial: true
         ) { _, requestIDs in
-            guard !requestIDs.isEmpty,
-                  let identity = ActionRequestPresentationPolicy.attentionTarget(
-                    in: store.pendingActionRequests
-                  ) else { return }
+            let currentIDs = Set(requestIDs)
+            let newIDs = currentIDs.subtracting(observedHookRequestIDs)
+            observedHookRequestIDs = currentIDs
+            guard autoExpandAttention,
+                  let request = store.pendingActionRequests.first(where: { newIDs.contains($0.id) }) else { return }
+            coordinator.expand(highlighting: request.taskIdentity)
+        }
+        .onChange(of: nativeQuestionPresentation, initial: true) { _, snapshot in
+            guard let conversationID = nativeQuestionAttention.consume(snapshot) else { return }
+            guard autoExpandAttention else { return }
+            coordinator.expand(highlighting: TaskIdentity(source: "codex", id: conversationID))
+        }
+        .onChange(of: openClawQuestionPresentation, initial: true) { _, snapshot in
+            guard let session = openClawQuestionAttention.consume(snapshot), autoExpandAttention else { return }
+            coordinator.expand(highlighting: TaskIdentity(source: "openclaw", id: session))
+        }
+        .onChange(of: codexApprovalEntries, initial: true) { _, entries in
+            guard let identity = codexApprovalAttention.consume(entries), autoExpandAttention else { return }
             coordinator.expand(highlighting: identity)
+        }
+        .onChange(of: HermesApprovalAttentionSnapshot(entries: hermesApprovalEntries), initial: true) { _, snapshot in
+            guard let identity = hermesApprovalAttention.consume(snapshot), autoExpandAttention else { return }
+            coordinator.expand(highlighting: identity)
+        }
+        .onChange(of: OpenClawApprovalPresentationAttentionSnapshot(entries: openClawApprovalEntries,
+            isConnectionReady: store.openClawApprovals.connectionState == .ready), initial: true) { _, snapshot in
+            guard let candidate = openClawApprovalAttention.consume(snapshot), autoExpandAttention else { return }
+            if let identity = candidate.taskIdentity { coordinator.expand(highlighting: identity) }
+            else { coordinator.expand() }
         }
     }
 
@@ -380,9 +553,10 @@ struct IslandRootView: View {
         _ presentation: IslandPresentationSnapshot
     ) -> some View {
         NotchBarView(
-            state: presentation.state,
+            state: attentionPresentation.count == 0 ? presentation.state : .waiting,
             summary: presentation.summary,
             title: barTitle(for: presentation),
+            attentionCount: attentionPresentation.count,
             layout: barLayoutForContent,
             showsContent: true,
             drawsBackdrop: false
@@ -392,16 +566,49 @@ struct IslandRootView: View {
     private func barTitle(
         for presentation: IslandPresentationSnapshot
     ) -> String {
+        if attentionPresentation.count > 0 {
+            return L10n.string("Needs you", language: language)
+        }
         guard let task = presentation.primaryTask else {
             return L10n.string("No sessions")
         }
         return CodexSessionMonitoringPresentation.displayPhase(for: task) ?? task.title
     }
 
+    private var nativeQuestionPresentation: NativeQuestionPresentationSnapshot {
+        NativeQuestionPresentationSnapshot(
+            entries: coordinator.tutorialDemo == nil ? store.codexQuestions.entries : []
+        )
+    }
+
+    private var openClawQuestionPresentation: NativeQuestionPresentationSnapshot {
+        .init(entries: coordinator.tutorialDemo == nil ? store.openClawQuestions.entries : [])
+    }
+
+    private var attentionPresentation: IslandAttentionPresentation {
+        IslandAttentionPresentation(tasks: visibleTasks, requests: visibleRequests,
+            nativeEntries: coordinator.tutorialDemo == nil
+                ? store.codexQuestions.entries + store.openClawQuestions.entries : [],
+            hermesEntries: hermesApprovalEntries, openClawEntries: openClawApprovalEntries,
+            codexApprovals: codexApprovalEntries, queue: .init())
+    }
+
+    private var codexApprovalEntries: [CodexNativeApproval] {
+        coordinator.tutorialDemo == nil ? store.codexQuestions.nativeApprovals : []
+    }
+
+    private var hermesApprovalEntries: [HermesNativeApprovalEntry] {
+        coordinator.tutorialDemo == nil && store.hermesApprovals.isEnabled ? store.hermesApprovals.entries : []
+    }
+
+    private var openClawApprovalEntries: [OpenClawApprovalEntry] {
+        coordinator.tutorialDemo == nil && store.openClawApprovals.isEnabled ? store.openClawApprovals.entries : []
+    }
+
     private var nextRecentResultExpiry: Date? {
         let now = Date.now
         return store.tasks.compactMap { task -> Date? in
-            guard task.status == .completed else { return nil }
+            guard task.parentIdentity == nil, task.status == .completed else { return nil }
             let expiry = task.updatedAt.addingTimeInterval(
                 TaskPresentationPolicy.recentResultDuration
             )
@@ -438,11 +645,17 @@ struct IslandRootView: View {
         switch newMode {
         case .collapsed:
             panelEffectsLive = false
-            withAnimation(.easeOut(duration: reduceMotion ? 0.07 : 0.09)) {
+            let fadeDuration = reduceMotion ? 0.07 : 0.09
+            withAnimation(.easeOut(duration: fadeDuration)) {
                 panelContentVisible = false
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + fadeDuration) {
+                guard panelRevealID == revealID, mode == .collapsed else { return }
+                panelContentHidden = true
             }
 
         case .expanded:
+            panelContentHidden = false
             if reduceMotion {
                 panelEffectsLive = true
                 withAnimation(.easeOut(duration: 0.12)) {
@@ -626,13 +839,10 @@ struct IslandRootView: View {
         if coordinator.recordTutorialDemoResponse(.taskTapped(task.identity)) {
             return
         }
-        coordinator.clearHighlight()
-        if store.jumpToTask(task) {
-            // The host app now owns activation; the collapse below must not
-            // hand it back to whatever was frontmost before the click.
-            NotificationCenter.default.post(name: .islandActivationHandedOff, object: nil)
+        invalidateNavigationPresentation()
+        openDestination(failure: .session(source: task.source)) {
+            await store.navigateToTaskAwaitingHandoff(task)
         }
-        coordinator.collapse()
     }
 
     private func handleSettingsTap() {

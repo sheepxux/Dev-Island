@@ -25,7 +25,21 @@ struct NotchPanelView: View {
     /// reserve space for the hardware notch at the top.
     let layout: NotchMetrics.Layout
     let highlightedTask: TaskIdentity?
+    var revealCoordinator: IslandCoordinator = .shared
     var pendingActionRequests: [AgentActionRequest] = []
+    var nativeQuestions: CodexQuestionCoordinator? = nil
+    var openClawQuestions: CodexQuestionCoordinator? = nil
+    var onOpenOpenClawQuestion: (String) -> Void = { _ in }
+    var onOpenNativeQuestion: (String) -> Void = { _ in }
+    var hermesApprovals: HermesNativeApprovalCoordinator? = nil
+    var onOpenHermesApproval: (String) -> Void = { _ in }
+    var onHermesApprovalResponse: (String, String, HermesNativeApprovalChoice) async -> Void = { _, _, _ in }
+    var openClawApprovals: OpenClawApprovalCoordinator? = nil
+    var onOpenOpenClawApproval: (String?) -> Void = { _ in }
+    var onOpenClawApprovalResponse: (String, String, OpenClawApprovalChoice) async -> Void = { _, _, _ in }
+    var onNavigation: () -> Void = {}
+    var onRequestsHandled: () -> Bool = { false }
+    var onAutomaticCollapseSuppressionChanged: (Bool) -> Void = { _ in }
     let onTaskTap: (AgentTask) -> Void
     var onActionDecision: (UUID, AgentActionDecision) -> Bool = { _, _ in false }
     var onQuestionAnswer: (UUID, [AgentQuestionAnswer]) -> Bool = { _, _ in false }
@@ -45,6 +59,9 @@ struct NotchPanelView: View {
     /// it for the header count and accessibility summary instead of scanning
     /// the same task rows again inside the expanded panel.
     var presentationSummary: TaskStatusSummary? = nil
+    var presentationFamilies: TaskFamilyPresentation? = nil
+    var codexCompletionRecaps: [TaskIdentity: CodexCompletionRecap] = [:]
+    var codexTaskChecklists: [TaskIdentity: CodexTaskChecklist] = [:]
     /// Deterministic final-state input for DEBUG/QA snapshot hosts, which do
     /// not advance the run loop long enough for the asynchronous renderer.
     /// Production leaves this empty and always uses the off-main path.
@@ -53,14 +70,72 @@ struct NotchPanelView: View {
     /// (the parent measures it to size the silhouette) but stops the clock
     /// below and every per-card animation.
     var isLive: Bool = true
+    /// True after the parent has finished hiding the panel content.
+    var isPanelHidden: Bool = false
     /// Pre-rendered "Today: …" line for the idle state; nil hides the row.
     var todaySummary: String? = nil
+    /// Tutorial and isolated preview hosts must not show real usage data.
+    var showsUsageInsights: Bool = false
     /// "X is running but not reporting" notice for the idle state.
     var reportingNotice: LocalAgentReportingNotice? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
-    @State private var responseReceipts: [TaskIdentity: ActionResponseReceipt] = [:]
+    @State private var responseReceipts: [UUID: ActionResponseReceipt] = [:]
+    // Internal initial state also lets hidden hosts mount an already-open
+    // editor; production starts at the list and exposes no selection setter.
+    @State var navigation = IslandPanelNavigationState()
+    @State private var nativeReceiptTracker = NativeQuestionReceiptTracker()
+    @State private var nativeRetentionOwner = UUID()
+    @State private var hermesReceiptState = HermesApprovalReceiptState()
+    @State private var openClawReceiptState = OpenClawApprovalPresentationReceiptState()
+    @State private var currentNativeReceiptObservation: NativeQuestionReceiptObservation?
+    @State private var attentionQueue = IslandAttentionQueue()
+    @State private var questionDrafts = QuestionAnswerDraftCache()
+    @State private var receiptContentHeight: CGFloat = 0
+    @State private var currentAttentionCount = 0
+    @Namespace private var receiptViewport
+    @Namespace private var sessionViewport
+    @State private var sessionViewportSize: CGSize = .zero
+    @State private var expandedRecapFrames: [CodexCompletionRecapIdentity: CGRect] = [:]
+    @AppStorage(IslandExpandedTextSize.preferenceKey)
+    private var storedTextSize = IslandExpandedTextSize.standard.rawValue
+
+    private var textSize: IslandExpandedTextSize { .init(storedValue: storedTextSize) }
+
+    private var allNativeQuestionEntries: [CodexQuestionEntry] {
+        (nativeQuestions?.entries ?? []) + (openClawQuestions?.entries ?? [])
+    }
+
+    private func questionCoordinator(for groupID: String) -> CodexQuestionCoordinator? {
+        openClawQuestions?.entry(id: groupID) != nil ? openClawQuestions : nativeQuestions
+    }
+
+    private var selectedNativeQuestionID: String? {
+        get { navigation.selectedNativeQuestionID }
+        nonmutating set { navigation.selectedNativeQuestionID = newValue }
+    }
+
+    private var revealTrigger: IslandPanelNavigationState.Trigger {
+        .init(id: navigation.pendingReveal?.id, isLive: isLive)
+    }
+
+    private var retainedNativeQuestionIDs: Set<String> {
+        guard !isPanelHidden else { return [] }
+        var ids = Set(nativeReceiptTracker.receipts.map { $0.identity.groupID })
+        if let selectedNativeQuestionID { ids.insert(selectedNativeQuestionID) }
+        if isLive, selectedNativeQuestionID == nil {
+            // Retain the displayed rows through their transition to receipts.
+            // A different display may still be reading one of these groups.
+            ids.formUnion(NativeQuestionListPresentation(entries: allNativeQuestionEntries).entries.map(\.id))
+        }
+        return ids
+    }
+
+    private func updateNativeQuestionRetention() {
+        nativeQuestions?.setPresentationRetention(groupIDs: retainedNativeQuestionIDs, owner: nativeRetentionOwner)
+        openClawQuestions?.setPresentationRetention(groupIDs: retainedNativeQuestionIDs, owner: nativeRetentionOwner)
+    }
 
     var body: some View {
         let requestPresentation = ActionRequestPresentationSnapshot(
@@ -79,6 +154,15 @@ struct NotchPanelView: View {
 
             VStack(spacing: 0) {
                 topRow
+                if showsUsageInsights {
+                    UsageSummaryView {
+                        cancelPendingNavigation()
+                        revealCoordinator.collapse()
+                        NotificationCenter.default.post(name: .islandOpenSettingsRequested,
+                            object: nil, userInfo: ["showUsage": true])
+                    }
+                    .padding(.horizontal, NotchMetrics.panelInset)
+                }
                 panelBody(requestPresentation: requestPresentation)
                     .padding(.top, layout.hasNotch ? 8 : 0)
             }
@@ -94,6 +178,7 @@ struct NotchPanelView: View {
                 }
             }
         }
+        .environment(\.islandExpandedTextSize, textSize)
         .frame(width: panelWidth)
         .fixedSize(horizontal: false, vertical: true)
         // A decision made with the system-wide shortcut never passes through
@@ -104,7 +189,7 @@ struct NotchPanelView: View {
                     as? AgentActionRequest,
                   let decision = note.userInfo?[GlobalDecisionShortcutService.decisionUserInfoKey]
                     as? AgentActionDecision else { return }
-            let shortcutReceipt = stageResponseReceipt(
+            _ = stageResponseReceipt(
                 ActionResponseReceiptPresentation.decision(
                     for: request,
                     decision: decision,
@@ -112,8 +197,161 @@ struct NotchPanelView: View {
                 ),
                 for: request.taskIdentity
             )
-            scheduleResponseReceiptDismissal(shortcutReceipt, for: request.taskIdentity)
         }
+        .onChange(of: revealCoordinator.explicitRevealIntent, initial: true) { _, intent in
+            if navigation.observe(intent) { onNavigation() }
+        }
+        .onChange(of: selectedNativeQuestionID) { _, _ in onNavigation() }
+        .onChange(of: nativeReceiptObservation, initial: true) { _, observation in
+            currentNativeReceiptObservation = observation
+            if nativeReceiptTracker.observe(observation) {
+                selectedNativeQuestionID = nil
+            }
+            // Transfer row ownership to a new receipt before releasing it.
+            updateNativeQuestionRetention()
+        }
+        .onChange(of: suppressesAutomaticCollapse, initial: true) { _, suppressed in
+            onAutomaticCollapseSuppressionChanged(suppressed)
+        }
+        .onChange(of: attentionPresentation.currentIDs, initial: true) { _, ids in
+            attentionQueue.reconcile(ids)
+        }
+        .onChange(of: hermesReceiptEntries.map(HermesApprovalIdentity.init), initial: true) { _, _ in
+            hermesReceiptState.reconcile(hermesApprovalEntries)
+        }
+        .onChange(of: openClawReceiptEntries.map { OpenClawApprovalPresentationEntry($0).identity }, initial: true) { _, _ in
+            openClawReceiptState.reconcile(openClawPresentationEntries)
+        }
+        .onChange(of: pendingActionRequests, initial: true) { _, requests in
+            questionDrafts.reconcile(requests)
+        }
+        .onChange(of: attentionPresentation.count, initial: true) { _, count in
+            currentAttentionCount = count
+        }
+        .onChange(of: isLive) { _, live in
+            if live {
+                if showsUsageInsights { AgentUsageController.shared.refreshPresentationClock() }
+                responseReceipts = responseReceipts.filter { !$0.value.isCompleting }
+                dismissCompletingHermesReceipts()
+                dismissCompletingOpenClawReceipts()
+            } else {
+                expandedRecapFrames.removeAll()
+                // Keep the receipt during fade-out, but retire its timer.
+                // A quick reopen may cancel the parent's hidden callback.
+                for receiptID in Array(responseReceipts.keys) {
+                    responseReceipts[receiptID]?.isCompleting = true
+                }
+                for entry in hermesReceiptEntries {
+                    _ = hermesReceiptState.beginCompletion(HermesApprovalIdentity(entry),
+                        entries: hermesApprovalEntries, isLive: true)
+                }
+                for entry in openClawPresentationEntries where OpenClawApprovalPresentation.isReceipt(entry) {
+                    _ = openClawReceiptState.beginCompletion(entry.identity,
+                        entries: openClawPresentationEntries, isVisible: true)
+                }
+            }
+        }
+        .onDisappear {
+            navigation.cancelPendingReveal()
+            onAutomaticCollapseSuppressionChanged(false)
+            nativeQuestions?.setPresentationRetention(groupIDs: [], owner: nativeRetentionOwner)
+            openClawQuestions?.setPresentationRetention(groupIDs: [], owner: nativeRetentionOwner)
+        }
+        .onChange(of: isPanelHidden) { _, hidden in
+            guard hidden else { return }
+            navigation.selectQuestion(nil)
+            nativeReceiptTracker.panelDidHide()
+            responseReceipts.removeAll()
+            dismissCompletingHermesReceipts()
+            dismissCompletingOpenClawReceipts()
+            updateNativeQuestionRetention()
+        }
+    }
+
+    @MainActor
+    private func finishNativeReceipt(id: UUID) {
+        defer { updateNativeQuestionRetention() }
+        guard isLive,
+              let observation = currentNativeReceiptObservation,
+              let completion = nativeReceiptTracker.complete(id: id,
+                  current: observation, selectedEntry: selectedNativeQuestion) else { return }
+        switch completion {
+        case .nextQuestion(let groupID, let pageIndex):
+            questionCoordinator(for: groupID)?.setPage(groupID: groupID, index: pageIndex)
+            if questionCoordinator(for: groupID)?.entry(id: groupID)?.pageIndex != pageIndex {
+                // A native confirmation can precede the sender's return.
+                // If navigation is still locked, keep the other questions visible.
+                selectedNativeQuestionID = nil
+            }
+        case .questionList:
+            selectedNativeQuestionID = nil
+        case .keepVisible:
+            break
+        case .collapse:
+            // A later Hook answer owns its full receipt duration too. Its
+            // timer will close the panel when no other receipt is active.
+            if !receiptCompletionPolicy().canCollapse {
+                nativeReceiptTracker.discard(id: id)
+                selectedNativeQuestionID = nil
+                return
+            }
+            // Keep the answered content through the fade-out. Clearing selection
+            // here would briefly replace it with the sessions list.
+            if !onRequestsHandled() {
+                nativeReceiptTracker.discard(id: id)
+                selectedNativeQuestionID = nil
+            }
+        }
+    }
+
+    @MainActor
+    private func finishHermesReceipt(_ identity: HermesApprovalIdentity) {
+        guard hermesReceiptState.beginCompletion(identity, entries: hermesApprovalEntries,
+                                                  isLive: areHermesReceiptsVisible) else { return }
+        if receiptCompletionPolicy().canCollapse, onRequestsHandled() {
+            // Retain the same native receipt while the panel fades away.
+            return
+        }
+        dismissHermesReceipt(identity)
+    }
+
+    private func dismissHermesReceipt(_ identity: HermesApprovalIdentity) {
+        guard let entry = hermesApprovalEntries.first(where: { HermesApprovalIdentity($0) == identity }),
+              HermesApprovalPresentation.isReceipt(entry) else { return }
+        hermesApprovals?.dismiss(entryID: identity.entryID)
+    }
+
+    private func dismissCompletingHermesReceipts() {
+        for identity in hermesReceiptState.completingIDs { dismissHermesReceipt(identity) }
+        hermesReceiptState.reconcile(hermesApprovalEntries)
+    }
+
+    @MainActor
+    private func finishOpenClawReceipt(_ identity: OpenClawApprovalPresentationIdentity) {
+        guard openClawReceiptState.beginCompletion(identity, entries: openClawPresentationEntries,
+                                                    isVisible: areOpenClawReceiptsVisible) else { return }
+        if receiptCompletionPolicy().canCollapse, onRequestsHandled() { return }
+        dismissOpenClawReceipt(identity)
+    }
+
+    private func dismissOpenClawReceipt(_ identity: OpenClawApprovalPresentationIdentity) {
+        guard let entry = openClawApprovalEntries.first(where: {
+            OpenClawApprovalPresentationEntry($0).identity == identity
+        }), OpenClawApprovalPresentation.isReceipt(entry) else { return }
+        openClawApprovals?.dismiss(entryID: identity.entryID)
+    }
+
+    private func dismissCompletingOpenClawReceipts() {
+        for identity in openClawReceiptState.completingIDs { dismissOpenClawReceipt(identity) }
+        openClawReceiptState.reconcile(openClawPresentationEntries)
+    }
+
+    private func receiptCompletionPolicy(excludingHookID: UUID? = nil) -> IslandReceiptCompletionPolicy {
+        .init(pendingAttentionCount: currentAttentionCount,
+              hasHookReceipt: responseReceipts.values.contains { $0.id != excludingHookID && !$0.isCompleting },
+              hasCodexReceipt: nativeReceiptTracker.hasActiveReceipts,
+              hasHermesReceipt: hasActiveHermesReceipts, hasOpenClawReceipt: hasActiveOpenClawReceipts,
+              hasVisibleExpandedRecap: hasVisibleExpandedRecap)
     }
 
     // MARK: - Top row (header)
@@ -206,7 +444,7 @@ struct NotchPanelView: View {
     }
 
     private var headerState: BarState {
-        presentationState ?? BarState.derive(from: tasks)
+        attentionPresentation.count > 0 ? .waiting : (presentationState ?? BarState.derive(from: familyPresentation.roots))
     }
 
     /// Names the state the header count refers to, in the words the rows
@@ -223,7 +461,7 @@ struct NotchPanelView: View {
 
     private var headerCount: Int {
         switch headerState {
-        case .waiting:   return headerSummary.waiting
+        case .waiting:   return attentionPresentation.count
         case .failed:    return headerSummary.failed
         case .completed: return headerSummary.completed
         case .running:   return headerSummary.running
@@ -232,7 +470,7 @@ struct NotchPanelView: View {
     }
 
     private var headerSummary: TaskStatusSummary {
-        presentationSummary ?? TaskStatusSummary(tasks: tasks)
+        presentationSummary ?? TaskStatusSummary(tasks: familyPresentation.roots)
     }
 
     private var sessionCountLabel: String {
@@ -240,6 +478,10 @@ struct NotchPanelView: View {
     }
 
     private var headerAccessibilityLabel: String {
+        if attentionPresentation.count > 0 {
+            return L10n.format("%lld items need your attention. %lld sessions total.", language: language,
+                               Int64(attentionPresentation.count), Int64(headerSummary.total))
+        }
         guard headerSummary.total > 0 else {
             return L10n.string("No sessions", language: language)
         }
@@ -257,7 +499,7 @@ struct NotchPanelView: View {
     private var trailingCluster: some View {
         HStack(spacing: 2) {
             connectionDot
-            Button(action: onHistoryTap) {
+            Button(action: { cancelPendingNavigation(); onHistoryTap() }) {
                 Image(systemName: "clock.arrow.circlepath")
             }
             .buttonStyle(IslandIconButtonStyle())
@@ -269,7 +511,7 @@ struct NotchPanelView: View {
                 L10n.string("View recent tasks and results", language: language)
             )
 
-            Button(action: onSettingsTap) {
+            Button(action: { cancelPendingNavigation(); onSettingsTap() }) {
                 Image(systemName: "gearshape")
             }
             .buttonStyle(IslandIconButtonStyle())
@@ -372,8 +614,49 @@ struct NotchPanelView: View {
         // action countdowns own tiny row/header-local clocks, so a second tick
         // cannot reconstruct ScrollViewReader, LazyVStack, Plan Review, hover
         // state, or the decision buttons around the changing text.
-        if tasks.isEmpty && pendingActionRequests.isEmpty {
-            emptyState
+        if let selectedNativeQuestionID,
+           let nativeQuestions = questionCoordinator(for: selectedNativeQuestionID),
+           let entry = nativeQuestions.entry(id: selectedNativeQuestionID) {
+            let selectedReceiptID = nativeReceiptTracker.receipt.flatMap { $0.isCompleting ? nil : $0.id }
+            let editorRevealID = revealCoordinator.explicitRevealIntent?.id
+            NativeQuestionSurface(
+                coordinator: nativeQuestions, groupID: entry.id,
+                contextTitle: tasks.first { $0.identity == entry.group.islandTaskIdentity }?.title,
+                isLive: isLive, isKeyboardPrimary: navigation.pendingReveal == nil,
+                height: NotchMetrics.panelTaskListMaxHeight - NotchMetrics.panelInset,
+                onSend: {
+                    Task {
+                        guard navigation.selectedNativeQuestionID == entry.id,
+                              revealCoordinator.explicitRevealIntent?.id == editorRevealID,
+                              nativeQuestions.entry(id: entry.id)?.currentQuestion == entry.currentQuestion else { return }
+                        await nativeQuestions.submit(groupID: entry.id)
+                    }
+                },
+                onOpenCodex: {
+                    cancelPendingNavigation()
+                    if entry.group.islandSource == "openclaw" { onOpenOpenClawQuestion(entry.id) }
+                    else { onOpenNativeQuestion(entry.group.conversationID) }
+                },
+                onBack: {
+                    onNavigation()
+                    navigation.selectQuestion(nil)
+                }
+            )
+            .modifier(IslandReceiptDisplayTimer(
+                identity: selectedReceiptID,
+                isLive: isLive, onElapsed: {
+                    if let selectedReceiptID { finishNativeReceipt(id: selectedReceiptID) }
+                }))
+            .padding(.horizontal, NotchMetrics.panelInset)
+            .padding(.bottom, NotchMetrics.panelInset)
+        } else if familyPresentation.roots.isEmpty && !tasks.contains(where: { $0.status == .waiting })
+                    && pendingActionRequests.isEmpty && nativeQuestionList.entries.isEmpty
+                    && (nativeQuestions?.nativeApprovals.isEmpty ?? true)
+                    && hermesApprovalEntries.isEmpty && openClawApprovalEntries.isEmpty
+                    && nativeReceiptTracker.listReceipts.isEmpty && responseReceipts.isEmpty {
+            emptyState.task(id: revealTrigger) {
+                await finishExplicitReveal(using: nil)
+            }
         } else {
             taskList(requestPresentation: requestPresentation)
         }
@@ -382,107 +665,439 @@ struct NotchPanelView: View {
     private func taskList(
         requestPresentation: ActionRequestPresentationSnapshot
     ) -> some View {
-        ScrollViewReader { proxy in
+        VStack(spacing: 0) {
+            if !nativeReceiptTracker.listReceipts.isEmpty || !responseReceipts.isEmpty
+                || !hermesReceiptEntries.isEmpty || !openClawReceiptEntries.isEmpty {
+                // Receipts stay visible even when attention scrolls the sessions
+                // list to a newly arrived question. Their area shares the same
+                // height budget, with scrolling only for simultaneous answers.
+                ScrollView(.vertical) {
+                    VStack(spacing: 6) {
+                        ForEach(responseReceipts.values.sorted { $0.createdAt < $1.createdAt }) { receipt in
+                            ActionResponseReceiptRow(snapshot: receipt.snapshot, isLive: isLive)
+                                .modifier(IslandReceiptDisplayTimer(identity: receipt.isCompleting ? nil : receipt.id,
+                                    isLive: isLive, viewport: receiptViewport, viewportHeight: receiptTrayHeight,
+                                    onElapsed: { finishResponseReceipt(receipt) }))
+                        }
+                        ForEach(nativeReceiptTracker.listReceipts) { receipt in
+                            NativeQuestionAnsweredReceipt(question: receipt.question, compact: true)
+                                .padding(10)
+                                .background(Palette.islandRaised,
+                                    in: RoundedRectangle(cornerRadius: NotchMetrics.panelRowRadius))
+                                .modifier(IslandReceiptDisplayTimer(identity: receipt.isCompleting ? nil : receipt.id,
+                                    isLive: isLive, viewport: receiptViewport, viewportHeight: receiptTrayHeight,
+                                    onElapsed: { finishNativeReceipt(id: receipt.id) }))
+                        }
+                        ForEach(hermesReceiptEntries) { entry in
+                            let identity = HermesApprovalIdentity(entry)
+                            HermesApprovalReceiptView(entry: entry)
+                                .modifier(IslandReceiptDisplayTimer(
+                                    identity: hermesReceiptState.completingIDs.contains(identity) ? nil : identity,
+                                    isLive: isLive, viewport: receiptViewport, viewportHeight: receiptTrayHeight,
+                                    onElapsed: { finishHermesReceipt(identity) }))
+                        }
+                        ForEach(openClawReceiptEntries) { entry in
+                            let identity = OpenClawApprovalPresentationEntry(entry).identity
+                            OpenClawApprovalReceiptView(entry: OpenClawApprovalPresentationEntry(entry))
+                                .modifier(IslandReceiptDisplayTimer(
+                                    identity: openClawReceiptState.completingIDs.contains(identity) ? nil : identity,
+                                    isLive: isLive, viewport: receiptViewport, viewportHeight: receiptTrayHeight,
+                                    onElapsed: { finishOpenClawReceipt(identity) }))
+                        }
+                    }
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: IslandReceiptTrayHeightKey.self, value: proxy.size.height)
+                        }
+                    }
+                }
+                .onPreferenceChange(IslandReceiptTrayHeightKey.self) { receiptContentHeight = $0 }
+                .scrollIndicators(.visible)
+                .frame(height: receiptTrayHeight)
+                .coordinateSpace(name: receiptViewport)
+                .padding(.horizontal, NotchMetrics.panelInset)
+                .padding(.bottom, 6)
+            }
+            sessionList(requestPresentation: requestPresentation)
+        }
+        .frame(maxHeight: NotchMetrics.panelTaskListMaxHeight)
+    }
+
+    private var receiptTrayHeight: CGFloat {
+        let estimate = CGFloat(nativeReceiptTracker.listReceipts.count) * 72
+            + CGFloat(responseReceipts.count) * TaskCardMetrics.minHeight
+            + CGFloat(hermesReceiptEntries.count + openClawReceiptEntries.count) * 72
+        return min(receiptContentHeight > 0 ? receiptContentHeight : estimate, 144)
+    }
+
+    private func sessionList(
+        requestPresentation: ActionRequestPresentationSnapshot
+    ) -> some View {
+        let attention = attentionPresentation
+        let nativeList = nativeQuestionList
+        let fallbackQuestions = nativeList.fallbackEntries
+        let represented = attention.representedTaskIDs.union(nativeList.representedTaskIDs)
+            .union(hermesReceiptEntries.map(\.taskIdentity))
+            .union(openClawReceiptEntries.compactMap(\.taskIdentity))
+        let receiptTaskIDs = Set(responseReceipts.values.map(\.taskIdentity))
+        let remaining = tasks.filter { !represented.contains($0.identity) && !receiptTaskIDs.contains($0.identity) }
+        let waiting = remaining.filter { $0.status == .waiting }
+        let grouped = IslandProjectGroup.groups(for: remaining.filter {
+            $0.parentIdentity == nil && $0.status != .waiting
+        })
+        let separateRows = represented.union(receiptTaskIDs).union(waiting.map(\.identity))
+        let firstAttention = Dictionary(attention.items.compactMap { item in
+            item.taskIdentity.map { ($0, item.id) }
+        }, uniquingKeysWith: { first, _ in first })
+        let firstFallback = Dictionary(fallbackQuestions.map { entry in
+            (TaskIdentity(source: "codex", id: entry.group.conversationID), entry.id)
+        }, uniquingKeysWith: { first, _ in first })
+        let revealTargets = IslandSessionRevealTargets(attention: attention.items,
+            fallbackQuestions: fallbackQuestions, visibleTasks: waiting + grouped.flatMap(\.tasks),
+            families: familyPresentation)
+        return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 2) {
-                    ForEach(tasks, id: \.identity) { task in
-                        VStack(spacing: 2) {
-                            if let request = requestPresentation.primary(
-                                for: task.identity
-                            ) {
-                                ActionRequestSurface(
-                                    request: request,
-                                    contextTitle: task.title,
-                                    additionalQueuedCount: requestPresentation.additionalCount(
-                                        for: task.identity
-                                    ),
-                                    isLive: isLive,
-                                    isKeyboardPrimary: requestPresentation
-                                        .isKeyboardPrimary(request),
-                                    initialPlanDocument: initialPlanDocuments[request.id],
+                    Color.clear.frame(height: 0).id(IslandSessionRevealTargets.ListAnchor.start)
+                    ForEach(attention.items) { item in
+                        VStack(spacing: 0) {
+                            switch item {
+                            case .action(let request):
+                                actionRow(request, requestPresentation: requestPresentation,
+                                          isKeyboardPrimary: attention.isKeyboardPrimary(request))
+                            case .nativeQuestion(let entry):
+                                nativeQuestionRow(entry)
+                            case .codexApproval(let entry):
+                                CodexNativeApprovalRow(entry: entry,
+                                    sessionTitle: tasks.first { $0.identity == entry.taskIdentity }?.title,
+                                    isKeyboardPrimary: isLive && attention.items.first?.id == item.id,
+                                    canRespond: isLive && nativeQuestions?.canSubmitNativeApproval(id: entry.id) == true,
                                     onDecision: { decision in
-                                        resolveDecision(
-                                            request,
-                                            decision: decision,
-                                            for: task.identity
-                                        )
-                                    },
-                                    onAnswer: { answers in
-                                        resolveAnswers(
-                                            request,
-                                            answers: answers,
-                                            for: task.identity
-                                        )
-                                    },
-                                    onDeferToAgent: {
-                                        onActionDefer(request.id)
-                                    }
-                                )
-                            } else if let receipt = responseReceipts[task.identity] {
-                                ActionResponseReceiptRow(
-                                    snapshot: receipt.snapshot,
-                                    isLive: isLive
-                                )
-                            } else {
-                                TaskCard(
-                                    task: task,
-                                    isHighlighted: task.identity == highlightedTask,
-                                    isLive: isLive,
-                                    onTap: { onTaskTap(task) }
-                                )
-                                .transition(.opacity)
+                                        Task { await nativeQuestions?.submitNativeApproval(id: entry.id, decision: decision) }
+                                    }) {
+                                    guard nativeQuestions?.nativeApprovals.contains(where: { $0.id == entry.id }) == true else { return }
+                                    cancelPendingNavigation()
+                                    onOpenNativeQuestion(entry.conversationID)
+                                }
+                            case .hermesApproval(let entry):
+                                hermesApprovalRow(entry)
+                            case .openClawApproval(let entry):
+                                openClawApprovalRow(entry)
+                            }
+                            if let owner = item.taskIdentity, firstAttention[owner] == item.id {
+                                subagentActivity(for: owner, excluding: separateRows)
                             }
                         }
-                        .id(task.identity)
-                        .animation(
-                            Motion.respectingReducedMotion(
-                                reduceMotion,
-                                preferred: Motion.layout
-                            ),
-                            value: requestPresentation.primary(for: task.identity)?.id
-                        )
+                        .id(item.id)
                     }
-
-                    ForEach(requestPresentation.orphanedRequests) { request in
-                        ActionRequestSurface(
-                            request: request,
-                            isLive: isLive,
-                            isKeyboardPrimary: requestPresentation
-                                .isKeyboardPrimary(request),
-                            initialPlanDocument: initialPlanDocuments[request.id],
-                            onDecision: { decision in
-                                _ = onActionDecision(request.id, decision)
-                            },
-                            onAnswer: { answers in
-                                _ = onQuestionAnswer(request.id, answers)
-                            },
-                            onDeferToAgent: {
-                                onActionDefer(request.id)
+                    ForEach(waiting, id: \.identity) { task in
+                        taskRow(task, excludingChildren: separateRows)
+                            .id(IslandSessionRevealTargets.TaskAnchor(task))
+                    }
+                    ForEach(fallbackQuestions) { entry in
+                        let owner = TaskIdentity(source: "codex", id: entry.group.conversationID)
+                        VStack(spacing: 0) {
+                            nativeQuestionRow(entry)
+                            if firstAttention[owner] == nil, firstFallback[owner] == entry.id {
+                                subagentActivity(for: owner, excluding: separateRows)
                             }
-                        )
-                        .id(request.id)
+                        }
+                        .id(IslandAttentionItem.ID.nativeQuestion(entry.id))
+                    }
+                    ForEach(grouped) { group in
+                        let showsHeading = group.title.map {
+                            grouped.count > 1 || group.tasks.count > 1 || group.tasks.first?.title != $0
+                        } ?? (grouped.count > 1)
+                        if let title = group.title,
+                           showsHeading {
+                            projectHeading(title, path: group.path)
+                        } else if grouped.count > 1 {
+                            projectHeading(L10n.string("Other sessions", language: language), path: nil)
+                        }
+                        ForEach(group.tasks, id: \.identity) { task in
+                            taskRow(task, excludingChildren: separateRows,
+                                    projectContextTitle: showsHeading ? group.title : nil)
+                                .id(IslandSessionRevealTargets.TaskAnchor(task))
+                        }
                     }
                 }
                 .padding(.horizontal, NotchMetrics.panelInset)
                 .padding(.bottom, NotchMetrics.panelInset)
             }
+            .coordinateSpace(name: sessionViewport)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.onChange(of: geometry.size, initial: true) { _, size in
+                        sessionViewportSize = size
+                    }
+                }
+            }
+            .onPreferenceChange(CodexCompletionRecapVisibilityKey.self) { expandedRecapFrames = $0 }
+            .task(id: revealTrigger) {
+                await finishExplicitReveal(using: proxy, targets: revealTargets)
+            }
             .onChange(of: highlightedTask, initial: true) { _, identity in
-                guard let identity,
-                      tasks.contains(where: { $0.identity == identity }) else { return }
+                guard navigation.pendingReveal == nil, let identity,
+                      let target = revealTargets.anchor(for: identity) else { return }
                 if isLive && !reduceMotion {
                     withAnimation(Motion.contentReveal) {
-                        proxy.scrollTo(identity, anchor: .center)
+                        proxy.scrollTo(target, anchor: .center)
                     }
                 } else {
                     var transaction = Transaction()
                     transaction.animation = nil
                     withTransaction(transaction) {
-                        proxy.scrollTo(identity, anchor: .center)
+                        proxy.scrollTo(target, anchor: .center)
                     }
                 }
             }
         }
         .frame(maxHeight: NotchMetrics.panelTaskListMaxHeight)
+    }
+
+    @MainActor
+    private func finishExplicitReveal(using proxy: ScrollViewProxy?, targets: IslandSessionRevealTargets? = nil) async {
+        guard isLive, let id = navigation.pendingReveal?.id else { return }
+        // The editor and list are mutually exclusive. Let the destination
+        // mount first, then make one bounded attempt against its actual rows.
+        await Task.yield()
+        guard !Task.isCancelled, revealCoordinator.explicitRevealIntent?.id == id,
+              let intent = navigation.consume(id, isLive: isLive) else { return }
+        let target = intent.target.flatMap { targets?.anchor(for: $0) }
+        if target == nil, revealCoordinator.highlightedTask == intent.target {
+            revealCoordinator.clearHighlight()
+        }
+        guard let proxy else { return }
+        let anchor = target ?? AnyHashable(IslandSessionRevealTargets.ListAnchor.start)
+        if reduceMotion {
+            var transaction = Transaction()
+            transaction.animation = nil
+            withTransaction(transaction) { proxy.scrollTo(anchor, anchor: .top) }
+        } else {
+            withAnimation(Motion.contentReveal) { proxy.scrollTo(anchor, anchor: .top) }
+        }
+    }
+
+    private func cancelPendingNavigation() {
+        navigation.cancelPendingReveal()
+        onNavigation()
+    }
+
+    private func actionRow(_ request: AgentActionRequest,
+                           requestPresentation: ActionRequestPresentationSnapshot,
+                           isKeyboardPrimary: Bool) -> some View {
+        ActionRequestSurface(
+            request: request,
+            contextTitle: tasks.first { $0.identity == request.taskIdentity }?.title,
+            additionalQueuedCount: requestPresentation.additionalCount(for: request.taskIdentity),
+            isLive: isLive,
+            isKeyboardPrimary: isLive && isKeyboardPrimary,
+            initialPlanDocument: initialPlanDocuments[request.id],
+            initialQuestionDraft: questionDrafts[request.id],
+            onDecision: { resolveDecision(request, decision: $0, for: request.taskIdentity) },
+            onAnswer: { resolveAnswers(request, answers: $0, for: request.taskIdentity) },
+            onDeferToAgent: { cancelPendingNavigation(); onActionDefer(request.id) },
+            onQuestionDraftChange: { draft in
+                questionDrafts.save(draft, for: request.id)
+            }
+        )
+    }
+
+    private var familyPresentation: TaskFamilyPresentation {
+        presentationFamilies ?? TaskFamilyPresentation(tasks: tasks)
+    }
+
+    private func taskRow(_ task: AgentTask, excludingChildren: Set<TaskIdentity> = [],
+                         projectContextTitle: String? = nil) -> some View {
+        VStack(spacing: 0) {
+            TaskCard(task: task, isHighlighted: task.identity == highlightedTask,
+                     isLive: isLive, projectContextTitle: projectContextTitle,
+                     onTap: { cancelPendingNavigation(); onTaskTap(task) })
+            if let checklist = codexTaskChecklists[task.identity] {
+                TaskChecklistView(task: task, checklist: checklist, isLive: isLive)
+            }
+            if let recap = codexCompletionRecaps[task.identity] {
+                CodexCompletionRecapSurface(task: task, recap: recap,
+                    isLive: isLive && selectedNativeQuestion == nil,
+                    viewport: AnyHashable(sessionViewport), onOpen: { cancelPendingNavigation(); onTaskTap(task) })
+            }
+            subagentActivity(for: task.identity, excluding: excludingChildren)
+        }
+        .transition(.opacity)
+    }
+
+    @ViewBuilder
+    private func subagentActivity(for identity: TaskIdentity, excluding: Set<TaskIdentity>) -> some View {
+        let children = familyPresentation.children(of: identity, excluding: excluding)
+        if !children.isEmpty {
+            SubagentActivityView(children: children, isLive: isLive)
+        }
+    }
+
+    private func projectHeading(_ title: String, path: String?) -> some View {
+        Text(title)
+            .font(Typo.islandMeta(textSize))
+            .foregroundStyle(Palette.textSecondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, TaskCardMetrics.horizontalPadding)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
+            .help(path ?? title)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var attentionPresentation: IslandAttentionPresentation {
+        IslandAttentionPresentation(tasks: tasks, requests: pendingActionRequests,
+                                    nativeEntries: allNativeQuestionEntries,
+                                    hermesEntries: hermesApprovalEntries,
+                                    openClawEntries: openClawApprovalEntries,
+                                    codexApprovals: nativeQuestions?.nativeApprovals ?? [], queue: attentionQueue)
+    }
+
+    private var suppressesAutomaticCollapse: Bool {
+        isLive && (responseReceipts.values.contains(where: { !$0.isCompleting }) || nativeReceiptTracker.hasActiveReceipts
+            || hasActiveHermesReceipts || hermesApprovalEntries.contains(where: { $0.state == .sending })
+            || hasActiveOpenClawReceipts || openClawApprovalEntries.contains(where: { $0.state == .sending })
+            || selectedNativeQuestion?.currentState == .submitting
+            || selectedNativeQuestion?.currentState == .awaitingConfirmation
+            || hasVisibleExpandedRecap)
+    }
+
+    private var hasVisibleExpandedRecap: Bool {
+        guard isLive, selectedNativeQuestion == nil else { return false }
+        return expandedRecapFrames.contains { identity, frame in
+            guard CodexCompletionRecapPresentation.isVisible(frame, in: sessionViewportSize),
+                  let task = tasks.first(where: { $0.identity == identity.taskIdentity }) else { return false }
+            return CodexCompletionRecapPresentation.identity(task: task,
+                recap: codexCompletionRecaps[identity.taskIdentity], now: .now) == identity
+        }
+    }
+
+    private var hermesApprovalEntries: [HermesNativeApprovalEntry] {
+        hermesApprovals?.isEnabled == true ? hermesApprovals?.entries ?? [] : []
+    }
+
+    private var hermesReceiptEntries: [HermesNativeApprovalEntry] {
+        hermesApprovalEntries.filter(HermesApprovalPresentation.isReceipt)
+    }
+
+    private var hasActiveHermesReceipts: Bool {
+        !hermesReceiptState.activeReceipts(in: hermesApprovalEntries).isEmpty
+    }
+
+    private var areHermesReceiptsVisible: Bool { isLive && selectedNativeQuestion == nil }
+
+    private func hermesApprovalRow(_ entry: HermesNativeApprovalEntry) -> some View {
+        HermesApprovalSurface(
+            entry: entry, contextTitle: tasks.first { $0.identity == entry.taskIdentity }?.title,
+            isLive: isLive,
+            onRespond: { choice in
+                guard isLive, HermesApprovalPresentation.canRespond(entry, choice: choice) else { return }
+                Task {
+                    await onHermesApprovalResponse(entry.id, entry.revision, choice)
+                }
+            },
+            onOpenHermes: { cancelPendingNavigation(); onOpenHermesApproval(entry.taskIdentity.id) }
+        )
+    }
+
+    private var openClawApprovalEntries: [OpenClawApprovalEntry] {
+        openClawApprovals?.isEnabled == true ? openClawApprovals?.entries ?? [] : []
+    }
+
+    private var openClawPresentationEntries: [OpenClawApprovalPresentationEntry] {
+        openClawApprovalEntries.map(openClawDisplay)
+    }
+
+    private func openClawDisplay(_ entry: OpenClawApprovalEntry) -> OpenClawApprovalPresentationEntry {
+        .init(entry, isConnectionReady: openClawApprovals?.connectionState == .ready)
+    }
+
+    private var openClawReceiptEntries: [OpenClawApprovalEntry] {
+        openClawApprovalEntries.filter(OpenClawApprovalPresentation.isReceipt)
+    }
+
+    private var hasActiveOpenClawReceipts: Bool {
+        !openClawReceiptState.activeReceipts(in: openClawPresentationEntries).isEmpty
+    }
+
+    private var areOpenClawReceiptsVisible: Bool { isLive && selectedNativeQuestion == nil }
+
+    private func openClawApprovalRow(_ entry: OpenClawApprovalEntry) -> some View {
+        let display = openClawDisplay(entry)
+        return OpenClawApprovalSurface(
+            entry: display,
+            contextTitle: entry.taskIdentity.flatMap { identity in tasks.first { $0.identity == identity }?.title },
+            isLive: isLive,
+            onRespond: { identity, choice in
+                guard isLive, identity == display.identity,
+                      OpenClawApprovalPresentation.canRespond(display, choice: choice, at: Date()) else { return }
+                Task {
+                    await onOpenClawApprovalResponse(identity.entryID, identity.revision, choice.nativeChoice)
+                }
+            },
+            onOpenOpenClaw: { cancelPendingNavigation(); onOpenOpenClawApproval(entry.sessionKey) }
+        )
+    }
+
+    private var nativeQuestionList: NativeQuestionListPresentation {
+        NativeQuestionListPresentation(entries: allNativeQuestionEntries)
+    }
+
+    private var selectedNativeQuestion: CodexQuestionEntry? {
+        selectedNativeQuestionID.flatMap { questionCoordinator(for: $0)?.entry(id: $0) }
+    }
+
+    private var nativeReceiptObservation: NativeQuestionReceiptObservation {
+        NativeQuestionReceiptObservation(selectedEntry: selectedNativeQuestion,
+            entries: allNativeQuestionEntries, isLive: isLive,
+            hookIDs: Set(pendingActionRequests.map(\.id)))
+    }
+
+    private func nativeQuestionRow(_ entry: CodexQuestionEntry) -> some View {
+        let rowQuestion = NativeQuestionListPresentation.displayedQuestion(for: entry)
+        let rowLabel = NativeQuestionListPresentation.label(for: entry)
+        let sessionTitle = tasks.first { $0.identity == entry.group.islandTaskIdentity }?.title
+        return Button {
+            // Navigation belongs to this explicit click. A question arriving
+            // in the background never replaces the user's current editor.
+            cancelPendingNavigation()
+            if entry.currentState.isTerminal,
+               let index = entry.group.questions.firstIndex(where: { entry.states[$0.id]?.isTerminal == false }) {
+                questionCoordinator(for: entry.id)?.setPage(groupID: entry.id, index: index)
+            }
+            navigation.selectQuestion(entry.id)
+        } label: {
+            HStack(alignment: .top, spacing: 9) {
+                AgentLogoBadge(source: entry.group.islandSource, size: 24)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.string(rowLabel.rawValue, language: language)
+                        .replacingOccurrences(of: "Codex", with: entry.group.islandSourceName))
+                        .font(Typo.islandLabel(textSize))
+                        .foregroundStyle(rowLabel == .nativeFallback
+                            ? Palette.textSecondary : Palette.stateWaiting)
+                    if let sessionTitle, !sessionTitle.isEmpty {
+                        Text(sessionTitle)
+                            .font(Typo.islandMeta(textSize)).foregroundStyle(Palette.textSecondary)
+                            .lineLimit(1)
+                    }
+                    Text(rowQuestion?.prompt ?? L10n.string("Please answer in Codex", language: language)
+                        .replacingOccurrences(of: "Codex", with: entry.group.islandSourceName))
+                        .font(Typo.islandBody(textSize)).foregroundStyle(Palette.warmWhite)
+                        .lineLimit(2).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(Palette.textSecondary)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(Palette.islandRaised, in: RoundedRectangle(cornerRadius: NotchMetrics.panelRowRadius))
+        .pointingHandCursor()
     }
 
     private func resolveDecision(
@@ -499,10 +1114,9 @@ struct NotchPanelView: View {
             for: identity
         )
         guard onActionDecision(request.id, decision) else {
-            discardResponseReceipt(receipt, for: identity)
+            discardResponseReceipt(receipt)
             return
         }
-        scheduleResponseReceiptDismissal(receipt, for: identity)
     }
 
     private func resolveAnswers(
@@ -518,10 +1132,9 @@ struct NotchPanelView: View {
             for: identity
         )
         guard onQuestionAnswer(request.id, answers) else {
-            discardResponseReceipt(receipt, for: identity)
+            discardResponseReceipt(receipt)
             return
         }
-        scheduleResponseReceiptDismissal(receipt, for: identity)
     }
 
     /// Reserve the post-response row before mutating `TaskStore`. Observation
@@ -536,42 +1149,33 @@ struct NotchPanelView: View {
         _ snapshot: ActionResponseReceiptSnapshot,
         for identity: TaskIdentity
     ) -> ActionResponseReceipt {
-        let receipt = ActionResponseReceipt(snapshot: snapshot)
+        let receipt = ActionResponseReceipt(taskIdentity: identity, snapshot: snapshot)
         let transaction = Transaction(animation: nil)
         withTransaction(transaction) {
-            responseReceipts[identity] = receipt
+            responseReceipts[receipt.id] = receipt
         }
         return receipt
     }
 
-    private func discardResponseReceipt(
-        _ receipt: ActionResponseReceipt,
-        for identity: TaskIdentity
-    ) {
-        guard responseReceipts[identity]?.id == receipt.id else { return }
+    private func discardResponseReceipt(_ receipt: ActionResponseReceipt) {
+        guard responseReceipts[receipt.id] != nil else { return }
         let transaction = Transaction(animation: nil)
         withTransaction(transaction) {
-            _ = responseReceipts.removeValue(forKey: identity)
+            _ = responseReceipts.removeValue(forKey: receipt.id)
         }
     }
 
-    private func scheduleResponseReceiptDismissal(
-        _ receipt: ActionResponseReceipt,
-        for identity: TaskIdentity
-    ) {
-        let animation = Motion.respectingReducedMotion(
-            reduceMotion,
-            preferred: Motion.contentReveal
-        )
-
-        // The Hook response has already been delivered. This short UI-only
-        // receipt bridges the decision surface back into the task row without
-        // claiming a resume before the next lifecycle event actually arrives.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-            guard responseReceipts[identity]?.id == receipt.id else { return }
-            withAnimation(animation) {
-                _ = responseReceipts.removeValue(forKey: identity)
-            }
+    private func finishResponseReceipt(_ receipt: ActionResponseReceipt) {
+        guard isLive, selectedNativeQuestion == nil,
+              responseReceipts[receipt.id]?.isCompleting == false else { return }
+        // The row has now been visible for the same full reading interval as
+        // native receipts. Use current State, not the pre-response requests.
+        if receiptCompletionPolicy(excludingHookID: receipt.id).canCollapse {
+            responseReceipts[receipt.id]?.isCompleting = true
+            if onRequestsHandled() { return }
+        }
+        withAnimation(Motion.respectingReducedMotion(reduceMotion, preferred: Motion.contentReveal)) {
+            _ = responseReceipts.removeValue(forKey: receipt.id)
         }
     }
 
@@ -611,7 +1215,7 @@ struct NotchPanelView: View {
                         .lineLimit(1)
                 }
 
-                Button(action: onConnectTap) {
+                Button(action: { cancelPendingNavigation(); onConnectTap() }) {
                     HStack(spacing: 5) {
                         Text(L10n.string("Connect an agent", language: language))
                         Image(systemName: "arrow.up.right")
@@ -646,6 +1250,9 @@ struct NotchPanelView: View {
 
 private struct ActionResponseReceipt: Identifiable, Equatable {
     let id = UUID()
+    let createdAt = Date.now
+    let taskIdentity: TaskIdentity
+    var isCompleting = false
     let snapshot: ActionResponseReceiptSnapshot
 }
 
@@ -657,17 +1264,14 @@ private struct ActionResponseReceiptRow: View {
     let isLive: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.islandExpandedTextSize) private var textSize
 
     var body: some View {
         HStack(spacing: TaskCardLeadingIdentityMetrics.spacing) {
-            AnimatedDotMatrixMark(
-                color: Palette.stateRunning,
-                size: TaskCardLeadingIdentityMetrics.statusSize,
-                motion: .orbiting,
-                pattern: .orbit,
-                intensity: 0.96,
-                isAnimated: isLive && !reduceMotion
-            )
+            Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: TaskCardLeadingIdentityMetrics.statusSize, weight: .medium))
+            .foregroundStyle(Palette.stateCompleted)
+            .accessibilityHidden(true)
             .frame(
                 width: TaskCardLeadingIdentityMetrics.statusSize,
                 height: TaskCardLeadingIdentityMetrics.statusSize
@@ -675,11 +1279,11 @@ private struct ActionResponseReceiptRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(snapshot.title)
-                    .font(Typo.islandTitle)
+                    .font(Typo.islandTitle(textSize))
                     .foregroundStyle(Palette.warmWhite)
 
                 Text(snapshot.detail)
-                    .font(Typo.islandMeta)
+                    .font(Typo.islandMeta(textSize))
                     .foregroundStyle(Palette.textSecondary)
             }
 

@@ -78,16 +78,14 @@ public enum LocalAgentHookDiagnostics {
     /// `hookEventSources` are the sources that already delivered a Hook
     /// event to this process. Hermes also requires its owned native plugin to
     /// remain enabled; a receipt cannot override a later vendor-side revoke. Desktop
-    /// recovery and historical tasks are not Hook receipts. OpenClaw registers
-    /// its handler only when the
-    /// Gateway starts and offers no read-only surface that says which
-    /// handlers the running Gateway loaded, so the first loopback event is
-    /// evidence that the lifecycle channel reported. This does not attest
-    /// to the handler version loaded in an existing Gateway; an operator
-    /// restart is still required after updates. The CLI passes no observed
-    /// sources and stays at `configured`.
+    /// recovery and historical tasks are not Hook receipts. OpenClaw uses the
+    /// separate, scoped current-plugin activity fact: generic old-handler
+    /// activity cannot confirm an update. Neither fact attests code against
+    /// same-UID callers or claims continuing Gateway liveness. The CLI has no
+    /// in-process current receipt and stays at `configured`.
     public static func snapshotResolvingVendorActivation(
-        hookEventSources: Set<String> = []
+        hookEventSources: Set<String> = [],
+        hasReceivedCurrentOpenClawPluginActivity: Bool = false
     ) -> LocalAgentHookHealthSnapshot {
         var verified: Set<String> = []
         let codexInstaller = LocalHooksInstaller(.codex)
@@ -98,7 +96,8 @@ public enum LocalAgentHookDiagnostics {
             descriptors: LocalAgentRegistry.all,
             configURLsBySource: [:],
             verifiedActivatedSources: verified,
-            hookEventSources: hookEventSources
+            hookEventSources: hookEventSources,
+            hasReceivedCurrentOpenClawPluginActivity: hasReceivedCurrentOpenClawPluginActivity
         )
     }
 
@@ -108,11 +107,12 @@ public enum LocalAgentHookDiagnostics {
         descriptors: [LocalAgentDescriptor],
         configURLsBySource: [String: URL],
         verifiedActivatedSources: Set<String> = [],
-        hookEventSources: Set<String> = []
+        hookEventSources: Set<String> = [],
+        hasReceivedCurrentOpenClawPluginActivity: Bool = false
     ) -> LocalAgentHookHealthSnapshot {
         // Receipt-based activation is limited to these observer integrations.
         // Codex still requires its independent read-only trust verification.
-        let observedSources = hookEventSources.intersection(["hermes", "openclaw"])
+        let observedSources = hookEventSources.intersection(["hermes"])
         let agents = descriptors.map { descriptor in
             let installer = LocalHooksInstaller(descriptor)
             let configURL = configURLsBySource[descriptor.source]
@@ -125,8 +125,10 @@ public enum LocalAgentHookDiagnostics {
                 case .reviewInAgent:
                     let activationAllowed = descriptor.source != "hermes"
                         || HermesPluginInstaller.isEnabled(configURL: configURL)
-                    state = activationAllowed && (verifiedActivatedSources.contains(descriptor.source)
-                        || observedSources.contains(descriptor.source))
+                    let activated = descriptor.source == "openclaw"
+                        ? hasReceivedCurrentOpenClawPluginActivity
+                        : verifiedActivatedSources.contains(descriptor.source) || observedSources.contains(descriptor.source)
+                    state = activationAllowed && activated
                         ? .connected
                         : .configured
                 }

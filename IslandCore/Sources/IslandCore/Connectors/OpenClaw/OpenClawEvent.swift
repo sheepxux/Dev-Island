@@ -20,6 +20,10 @@ public struct OpenClawEvent: Decodable, Sendable {
         case runEnd = "run:end"
         case runCancelled = "run:cancelled"
         case runUnobserved = "run:unobserved"
+        case subagentStart = "subagent:start"
+        case subagentEnd = "subagent:end"
+        case subagentFailed = "subagent:failed"
+        case subagentUnobserved = "subagent:unobserved"
     }
 
     public let schemaVersion: Int
@@ -41,6 +45,10 @@ public struct OpenClawEvent: Decodable, Sendable {
     public let observerId: String?
     public let eventSequence: Int64?
     public let runId: String?
+    public let parentSessionKey: String?
+    public let parentRunId: String?
+    let pluginBuild: OpenClawPluginBuildLabel?
+    public let loadedStorage: OpenClawLoadedStorageIdentity?
 
     public init(
         schemaVersion: Int = Self.currentSchemaVersion,
@@ -53,7 +61,11 @@ public struct OpenClawEvent: Decodable, Sendable {
         success: Bool? = nil,
         observerId: String? = nil,
         eventSequence: Int64? = nil,
-        runId: String? = nil
+        runId: String? = nil,
+        parentSessionKey: String? = nil,
+        parentRunId: String? = nil,
+        pluginBuild: String? = nil,
+        loadedStorage: OpenClawLoadedStorageIdentity? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.event = event
@@ -66,5 +78,9 @@ public struct OpenClawEvent: Decodable, Sendable {
         self.observerId = observerId
         self.eventSequence = eventSequence
         self.runId = runId
+        self.parentSessionKey = parentSessionKey
+        self.parentRunId = parentRunId
+        self.pluginBuild = pluginBuild.map(OpenClawPluginBuildLabel.init)
+        self.loadedStorage = loadedStorage
     }
 }

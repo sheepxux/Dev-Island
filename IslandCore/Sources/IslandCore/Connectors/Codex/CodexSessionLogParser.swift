@@ -1,13 +1,18 @@
 import Foundation
+import CoreFoundation
 
 /// A read-only observation, never an approval request. The timestamp belongs
 /// to the recorded event, so replaying a file cannot make old work look live.
 struct CodexSessionObservation: Equatable, Sendable {
     let task: AgentTask
     let turnID: String?
+    var completionRecap: CodexCompletionRecap? = nil
+    var taskChecklist: CodexTaskChecklist? = nil
 }
 
-/// Consumes complete JSONL records while retaining only bounded task metadata.
+/// Consumes complete JSONL records into bounded task metadata. A separate,
+/// default-off choice can transfer a bounded current root-turn final response;
+/// the monitor clears that text after each pass instead of caching its body.
 /// The file monitor owns framing, file limits, and stale filtering, and supplies
 /// a reference date so future records are rejected before they change state.
 struct CodexSessionLogParser {
@@ -21,51 +26,165 @@ struct CodexSessionLogParser {
     private var cwd: String?
     private var sessionCreatedAt: Date?
     private var humanTitle: String?
+    private var parentIdentity: TaskIdentity?
+    private var subagentTitle: String?
     private var retiredTurnIDs: [String] = []
 
-    init() {}
+    private let completionRecapsEnabledSince: Date?
+    private var recapTurnID: String?
+    private var taskChecklistConfiguration: CodexTaskChecklistConfiguration
+    private var checklistTurnID: String?
+    private var pendingChecklist: PendingChecklist?
+
+    private struct PendingChecklist {
+        let callID: String
+        let turnID: String
+        let steps: [CodexTaskChecklist.Step]
+        let calledAt: Date
+    }
+
+    init(taskChecklistsEnabled: Bool = true, completionRecapsEnabledSince: Date? = nil,
+         taskChecklistConfiguration: CodexTaskChecklistConfiguration? = nil) {
+        self.taskChecklistConfiguration = taskChecklistConfiguration
+            ?? CodexTaskChecklistConfiguration(isEnabled: taskChecklistsEnabled)
+        self.completionRecapsEnabledSince = completionRecapsEnabledSince
+    }
+
+    /// The monitor transfers final text once, then drops its own copy.
+    mutating func clearCompletionRecap() { observation?.completionRecap = nil }
+
+    /// Display reconfiguration clears bodies, not the explicit current-turn
+    /// witness. Source uncertainty still uses invalidateTaskChecklist below.
+    mutating func applyTaskChecklistConfiguration(_ configuration: CodexTaskChecklistConfiguration) {
+        guard configuration != taskChecklistConfiguration else { return }
+        taskChecklistConfiguration = configuration
+        observation?.taskChecklist = nil
+        pendingChecklist = nil
+    }
+
+    /// A skipped or malformed record may have crossed a turn boundary.
+    mutating func invalidateTaskChecklist() {
+        observation?.taskChecklist = nil
+        checklistTurnID = nil
+        pendingChecklist = nil
+    }
+
+    /// Also release the reader's copy; expiring only the visible store would
+    /// leave completed step text in a cached, unchanged file parser.
+    mutating func expireTaskChecklist(now: Date) {
+        if let current = observation, let checklist = current.taskChecklist,
+           !checklist.isCurrent(for: current.task, turnID: current.turnID, now: now) {
+            observation?.taskChecklist = nil
+        }
+        if let pending = pendingChecklist, now.timeIntervalSince(pending.calledAt) >= 30 * 60 {
+            pendingChecklist = nil
+        }
+    }
+
+    var nextTaskChecklistExpiry: Date? {
+        var deadlines: [Date] = []
+        if let current = observation, current.taskChecklist != nil {
+            let retention = current.task.status == .completed ? CodexTaskChecklist.completionRetention : 30 * 60
+            deadlines.append(current.task.updatedAt.addingTimeInterval(retention))
+        }
+        if let pending = pendingChecklist { deadlines.append(pending.calledAt.addingTimeInterval(30 * 60)) }
+        return deadlines.min()
+    }
 
     /// The monitor deliberately skipped a span of records to stay within its
     /// read budget. A new turn may have begun in that gap: retain the session
     /// label, but do not apply the previous turn's ordering guard to its tail.
     mutating func resetAfterSkippedRecords() {
         observation = nil
+        recapTurnID = nil
+        checklistTurnID = nil
+        pendingChecklist = nil
         retiredTurnIDs.removeAll(keepingCapacity: true)
     }
 
-    mutating func consume(line: Data, referenceDate: Date? = nil) {
-        guard !isIgnoredSession,
-              !line.isEmpty, line.count <= Self.maximumLineBytes,
+    mutating func consume(line: Data, referenceDate: Date? = nil,
+                          allowsTaskChecklistExtraction: Bool = true) {
+        guard !isIgnoredSession else { return }
+        guard !line.isEmpty, line.count <= Self.maximumLineBytes,
               let record = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               let type = record["type"] as? String,
-              let payload = record["payload"] as? [String: Any] else { return }
+              let payload = record["payload"] as? [String: Any] else {
+            invalidateTaskChecklist()
+            return
+        }
 
         if type == "session_meta" {
             consumeMetadata(payload, timestamp: Self.date(record["timestamp"]))
             return
         }
-        guard type == "event_msg", let sessionID,
-              let date = Self.date(record["timestamp"]),
-              let event = payload["type"] as? String else { return }
+        guard let sessionID else { return }
+        guard let date = Self.date(record["timestamp"]) else {
+            if type == "event_msg" { invalidateTaskChecklist() }
+            return
+        }
         // Reject before mutation: filtering only the resulting snapshot would
         // leave a far-future updatedAt that rejects every subsequent real event.
         if let referenceDate, date.timeIntervalSince(referenceDate) > 5 * 60 { return }
-        if let rawThreadID = payload["thread_id"] as? String,
-           LocalAgentEvent.validSessionId(rawThreadID) != sessionID { return }
+        if let rawThreadID = payload["thread_id"], !(rawThreadID is NSNull) {
+            guard let threadID = rawThreadID as? String,
+                  LocalAgentEvent.validSessionId(threadID) == threadID else {
+                invalidateTaskChecklist()
+                return
+            }
+            if threadID != sessionID { return }
+        }
         if let previous = observation, date < previous.task.updatedAt { return }
+
+        if type == "response_item" {
+            if allowsTaskChecklistExtraction { consumeChecklistResponse(payload, at: date) }
+            return
+        }
+        guard type == "event_msg" else { return }
+        guard let event = payload["type"] as? String else {
+            invalidateTaskChecklist()
+            return
+        }
 
         let turnID = LocalAgentEvent.validSessionId(payload["turn_id"] as? String)
         // A present but malformed ID must not become an unscoped event.
-        if payload["turn_id"] != nil, turnID == nil { return }
+        if payload["turn_id"] != nil, turnID == nil {
+            invalidateTaskChecklist()
+            return
+        }
         if let turnID, retiredTurnIDs.contains(turnID) { return }
 
         switch event {
         case "task_started":
             beginTurn(turnID, at: date)
+            if observation?.task.status == .running,
+               observation?.turnID == turnID, let turnID {
+                checklistTurnID = turnID
+            }
+            if let since = completionRecapsEnabledSince, date >= since,
+               observation?.task.status == .running, observation?.turnID == turnID,
+               let turnID, parentIdentity == nil {
+                recapTurnID = turnID
+            }
         case "user_message":
+            guard parentIdentity == nil else { return }
             consumeUserMessage(payload["message"] as? String, turnID: turnID, at: date)
-        case "task_complete", "task_completed":
-            finishTurn(turnID, at: date, status: .completed, phase: CodexSessionPhase.responseFinished)
+        case "task_complete", "task_completed", "turn_complete":
+            // TurnCompleteEvent can carry a terminal error. Retain only its
+            // presence, never the error message or its diagnostic details.
+            let failed = payload["error"] != nil && !(payload["error"] is NSNull)
+            finishTurn(turnID, at: date, status: failed ? .failed : .completed,
+                       phase: failed ? CodexSessionPhase.responseFailed : CodexSessionPhase.responseFinished)
+            if !failed, let turnID, turnID == recapTurnID, parentIdentity == nil,
+               observation?.turnID == turnID, observation?.task.status == .completed,
+               observation?.task.updatedAt == date,
+               let text = payload["last_agent_message"] as? String,
+               let referenceDate, date <= referenceDate,
+               referenceDate.timeIntervalSince(date) < CodexCompletionRecap.retention {
+                observation?.completionRecap = CodexCompletionRecap(
+                    taskIdentity: TaskIdentity(source: "codex", id: sessionID),
+                    turnID: turnID, markdown: text, completedAt: date)
+            }
+            recapTurnID = nil
         case "turn_aborted":
             finishTurn(turnID, at: date, status: .failed, phase: CodexSessionPhase.interrupted)
         case "task_failed", "turn_failed":
@@ -78,19 +197,46 @@ struct CodexSessionLogParser {
     }
 
     private mutating func consumeMetadata(_ payload: [String: Any], timestamp: Date?) {
-        if Self.isHelperSource(payload["source"])
-            || Self.isHelperSource(payload["thread_source"])
-            || Self.isHelperSource(payload["originator"]) {
-            isIgnoredSession = true
-            observation = nil
-            return
-        }
         let id = LocalAgentEvent.validSessionId(payload["id"] as? String)
         let alternateID = LocalAgentEvent.validSessionId(payload["session_id"] as? String)
         guard let validID = id ?? alternateID else { return }
-        if let id, let alternateID, id != alternateID { return }
+        let relationship = Self.relationship(in: payload, childID: id)
+        if case .ignored = relationship {
+            isIgnoredSession = true
+            observation = nil
+            pendingChecklist = nil
+            return
+        }
+        let parent: TaskIdentity?
+        let childTitle: String?
+        switch relationship {
+        case .root:
+            if let id, let alternateID, id != alternateID { return }
+            parent = nil
+            childTitle = nil
+        case .child(let parentID, let title):
+            // Modern session_id identifies the root of a session tree. It is
+            // neither this child's id nor necessarily its immediate parent.
+            if let rawSessionID = payload["session_id"], !(rawSessionID is NSNull) {
+                guard let alternateID, UUID(uuidString: alternateID) != nil else { return }
+            }
+            parent = TaskIdentity(source: "codex", id: parentID)
+            childTitle = title
+        case .ignored:
+            return
+        }
         if let sessionID, sessionID != validID { return }
+        if sessionID != nil, parentIdentity != parent {
+            // A second header cannot move an already observed task into
+            // another family or promote a child back into a main session.
+            isIgnoredSession = true
+            observation = nil
+            pendingChecklist = nil
+            return
+        }
         sessionID = validID
+        parentIdentity = parent
+        subagentTitle = subagentTitle ?? childTitle
         // Reuse the hook boundary's absolute-path and control-character checks.
         cwd = LocalAgentEvent(
             sessionId: validID, cwd: payload["cwd"] as? String, action: .ignored
@@ -105,10 +251,66 @@ struct CodexSessionLogParser {
         update(at: date, turnID: turnID, status: .running, phase: nil)
     }
 
+    /// PlanUpdate is transient in Codex's rollout policy. The durable pair is
+    /// update_plan's function call and its exact successful output. A proposed
+    /// argument list alone is not progress, and no Markdown is interpreted.
+    private mutating func consumeChecklistResponse(_ payload: [String: Any], at date: Date) {
+        guard taskChecklistConfiguration.isEnabled, let current = observation,
+              current.task.status == .running, let turnID = current.turnID,
+              checklistTurnID == turnID else { return }
+        // Newer rollouts stamp the owning turn in passthrough metadata. Older
+        // rollouts use ordered records under task_started; both need a start
+        // observed without a skipped span in this parser.
+        if let metadata = payload["internal_chat_message_metadata_passthrough"], !(metadata is NSNull) {
+            guard let metadata = metadata as? [String: Any] else { return }
+            if let rawTurn = metadata["turn_id"], !(rawTurn is NSNull) {
+                guard let scoped = rawTurn as? String, scoped == turnID else { return }
+            }
+        }
+        if let rawTurn = payload["turn_id"], !(rawTurn is NSNull) {
+            guard let scoped = rawTurn as? String, scoped == turnID else { return }
+        }
+        let kind = payload["type"] as? String
+        if kind == "function_call", payload["name"] as? String == "update_plan" {
+            // A different tool namespace cannot impersonate the built-in.
+            if let namespace = payload["namespace"], !(namespace is NSNull),
+               namespace as? String != "functions" { return }
+            pendingChecklist = nil
+            guard taskChecklistConfiguration.earliestPlanCallAt.map({ date >= $0 }) ?? true else { return }
+            guard let callID = LocalAgentEvent.validSessionId(payload["call_id"] as? String),
+                  let raw = payload["arguments"] as? String,
+                  raw.utf8.count <= 16 * 1_024,
+                  let arguments = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+                  Set(arguments.keys).isSubset(of: ["plan", "explanation"]),
+                  let plan = arguments["plan"] as? [[String: Any]],
+                  plan.count <= CodexTaskChecklist.maximumSteps else { return }
+            if let explanation = arguments["explanation"], !(explanation is NSNull), !(explanation is String) { return }
+            var steps: [CodexTaskChecklist.Step] = []
+            for row in plan {
+                guard Set(row.keys) == ["step", "status"],
+                      let text = row["step"] as? String,
+                      let rawStatus = row["status"] as? String,
+                      let status = CodexTaskChecklist.Status(rawValue: rawStatus),
+                      let step = CodexTaskChecklist.Step(text: text, status: status) else { return }
+                steps.append(step)
+            }
+            guard steps.reduce(0, { $0 + $1.text.utf8.count }) <= CodexTaskChecklist.maximumUTF8Bytes else { return }
+            pendingChecklist = PendingChecklist(callID: callID, turnID: turnID, steps: steps, calledAt: date)
+        } else if kind == "function_call_output", let pending = pendingChecklist,
+                  payload["call_id"] as? String == pending.callID,
+                  pending.turnID == turnID, date >= pending.calledAt {
+            pendingChecklist = nil
+            guard payload["output"] as? String == "Plan updated" else { return }
+            update(at: date, turnID: turnID, status: .running, phase: nil)
+            observation?.taskChecklist = CodexTaskChecklist(taskIdentity: current.task.identity,
+                turnID: turnID, steps: pending.steps, updatedAt: date)
+        }
+    }
+
     private mutating func consumeUserMessage(_ text: String?, turnID: String?, at date: Date) {
-        guard let title = Self.safeHumanTitle(text) else { return }
+        guard let message = Self.humanMessage(text) else { return }
         if let current = observation?.turnID, let turnID, current != turnID { return }
-        humanTitle = humanTitle ?? title
+        humanTitle = humanTitle ?? Self.safeHumanTitle(message.text)
         if let previous = observation, previous.task.status != .running,
            turnID != nil, previous.turnID == turnID { return }
         retirePreviousTurn(replacingWith: turnID ?? activeTurnID)
@@ -118,14 +320,16 @@ struct CodexSessionLogParser {
     private mutating func consumeItem(_ item: [String: Any]?, turnID: String?, at date: Date) {
         guard let item, let type = item["type"] as? String else { return }
         if type == "UserMessage" || type == "user_message" {
+            guard parentIdentity == nil else { return }
             let content = item["content"] as? [[String: Any]] ?? []
             // Metadata can be a separate text part; never use it as a title.
-            let title = content.prefix(32).lazy.compactMap { part -> String? in
+            let messages = content.prefix(32).compactMap { part -> HumanMessage? in
                 guard let kind = part["type"] as? String,
                       kind == "text" || kind == "input_text" else { return nil }
-                return Self.safeHumanTitle(part["text"] as? String)
-            }.first
-            consumeUserMessage(title, turnID: turnID, at: date)
+                return Self.humanMessage(part["text"] as? String)
+            }
+            let message = messages.first(where: \.hasExplicitRequest) ?? messages.first
+            consumeUserMessage(message?.text, turnID: turnID, at: date)
             return
         }
         let activityTypes: Set<String> = [
@@ -149,6 +353,7 @@ struct CodexSessionLogParser {
         // turn that response green. A subsequent task_started opens a new turn.
         if observation?.task.status == .failed, status == .completed { return }
         update(at: date, turnID: turnID ?? activeTurnID, status: status, phase: phase)
+        if status == .failed { recapTurnID = nil }
     }
 
     private var activeTurnID: String? {
@@ -170,9 +375,14 @@ struct CodexSessionLogParser {
 
     private mutating func update(at date: Date, turnID: String?, status: TaskStatus, phase: String?) {
         guard let sessionID else { return }
+        let checklist = observation?.turnID == turnID && status != .failed ? observation?.taskChecklist : nil
+        if observation?.turnID != turnID || status != .running {
+            pendingChecklist = nil
+            checklistTurnID = nil
+        }
         let url = cwd.map { URL(fileURLWithPath: $0, isDirectory: true) }
         let fallback = url?.lastPathComponent ?? "Codex session"
-        let title = humanTitle ?? AgentActionTextPolicy.boundedNonempty(
+        let title = subagentTitle ?? humanTitle ?? AgentActionTextPolicy.boundedNonempty(
             fallback, maximumCharacters: Self.maximumTitleCharacters,
             maximumUTF8Bytes: Self.maximumTitleBytes
         ) ?? "Codex session"
@@ -181,24 +391,71 @@ struct CodexSessionLogParser {
                 id: sessionID, source: "codex", title: title,
                 status: status, currentPhase: phase,
                 createdAt: observation?.task.createdAt ?? min(sessionCreatedAt ?? date, date),
-                updatedAt: date, taskURL: url?.absoluteString ?? ""
+                updatedAt: date, taskURL: url?.absoluteString ?? "",
+                parentIdentity: parentIdentity
             ),
-            turnID: turnID
+            turnID: turnID,
+            taskChecklist: checklist
         )
     }
 
-    private static func safeHumanTitle(_ raw: String?) -> String? {
+    private struct HumanMessage {
+        let text: String
+        let hasExplicitRequest: Bool
+    }
+
+    private static func humanMessage(_ raw: String?) -> HumanMessage? {
         guard let raw else { return nil }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lower = trimmed.prefix(128).lowercased()
-        let metadataPrefixes = [
-            "# agents.md", "<instructions", "<environment_context", "<permissions",
-            "<collaboration_mode", "<app-context", "<app_context", "<user_instructions",
-            "<system", "<developer", "<recommended_plugins", "<skills_instructions",
-            "<turn_aborted", "you are codex", "you are an ai assistant"
-        ]
+        guard var text = withoutLeadingContext(raw) else { return nil }
+        let metadataPrefixes = ["# agents.md", "you are codex", "you are an ai assistant"]
+        guard !metadataPrefixes.contains(where: text.prefix(128).lowercased().hasPrefix) else { return nil }
+
+        // Desktop attachment/browser context may precede the actual user request
+        // in the same text item. A marker inside a stripped context block cannot win.
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let requestMarkers: Set<String> = ["## my request:", "# my request:", "my request:"]
+        let requestIndex = lines.firstIndex {
+            requestMarkers.contains($0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        }
+        if let requestIndex {
+            guard let request = withoutLeadingContext(lines.dropFirst(requestIndex + 1).joined(separator: "\n")) else { return nil }
+            text = request
+        }
+        let lower = text.prefix(128).lowercased()
         guard !metadataPrefixes.contains(where: lower.hasPrefix),
-              let firstLine = trimmed.split(whereSeparator: \.isNewline).first else { return nil }
+              !lower.hasPrefix("# files mentioned by the user:") else { return nil }
+        return HumanMessage(text: text, hasExplicitRequest: requestIndex != nil)
+    }
+
+    private static func withoutLeadingContext(_ raw: String) -> String? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tags = [
+            "in-app-browser-context", "instructions", "environment_context", "permissions",
+            "collaboration_mode", "app-context", "app_context", "user_instructions",
+            "system", "developer", "recommended_plugins", "skills_instructions", "turn_aborted"
+        ]
+        for _ in 0..<16 {
+            guard !text.isEmpty else { return nil }
+            let lower = text.prefix(128).lowercased()
+            guard let tag = tags.first(where: { tag in
+                let prefix = "<" + tag
+                guard lower.hasPrefix(prefix) else { return false }
+                let suffix = lower.dropFirst(prefix.count)
+                return suffix.isEmpty || suffix.first == ">" || suffix.first?.isWhitespace == true
+            }) else { return text }
+            // A partial wrapper is metadata too; do not expose its inner lines.
+            guard let end = text.range(of: "</\(tag)>", options: .caseInsensitive) else { return nil }
+            text = String(text[end.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return nil
+    }
+
+    private static func safeHumanTitle(_ text: String) -> String? {
+        // A continuation is activity, but should keep the existing title or cwd fallback.
+        // Native question replies are also activity, not session titles.
+        guard !text.lowercased().hasPrefix("<send_user_message_question_reply>"),
+              !["continue", "continue.", "继续", "继续。"].contains(text.lowercased()),
+              let firstLine = text.split(whereSeparator: \.isNewline).first else { return nil }
         let safe = String(String.UnicodeScalarView(firstLine.unicodeScalars.filter {
             !CharacterSet.controlCharacters.contains($0)
         }))
@@ -207,15 +464,79 @@ struct CodexSessionLogParser {
         )
     }
 
-    private static func isHelperSource(_ value: Any?, depth: Int = 0) -> Bool {
+    private enum SessionRelationship {
+        case root
+        case child(parentID: String, title: String)
+        case ignored
+    }
+
+    /// Only the official direct-parent fields establish a delegated child.
+    /// Fork ancestry, a shared root session id, paths and titles never do.
+    private static func relationship(in payload: [String: Any], childID: String?) -> SessionRelationship {
+        let sources = [payload["source"], payload["thread_source"], payload["originator"]]
+        guard !sources.contains(where: { isHelperSource($0, includeSubagents: false) }) else {
+            return .ignored
+        }
+        let source = payload["source"] as? [String: Any]
+        let subagent = source?["subagent"] as? [String: Any]
+        let spawn = subagent?["thread_spawn"] as? [String: Any]
+        if let kind = source?["subagent"] as? String,
+           ["review", "compact"].contains(kind) { return .ignored }
+
+        let rawParent = payload["parent_thread_id"]
+        let rawSpawnParent = spawn?["parent_thread_id"]
+        let hasParent = rawParent != nil && !(rawParent is NSNull)
+        let hasSpawnParent = rawSpawnParent != nil && !(rawSpawnParent is NSNull)
+        guard hasParent || hasSpawnParent else {
+            return sources.contains(where: { isHelperSource($0) }) ? .ignored : .root
+        }
+        guard let childID, payload["id"] as? String == childID,
+              let childUUID = UUID(uuidString: childID) else { return .ignored }
+        func exactThreadID(_ raw: Any?) -> String? {
+            guard let value = raw as? String,
+                  LocalAgentEvent.validSessionId(value) == value,
+                  UUID(uuidString: value) != nil else { return nil }
+            return value
+        }
+        let parent = exactThreadID(rawParent)
+        let spawnParent = exactThreadID(rawSpawnParent)
+        if hasParent, parent == nil { return .ignored }
+        if hasSpawnParent, spawnParent == nil { return .ignored }
+        if let parent, let spawnParent, parent != spawnParent { return .ignored }
+        guard let parentID = parent ?? spawnParent, let parentUUID = UUID(uuidString: parentID),
+              parentUUID != childUUID else { return .ignored }
+        if !hasParent {
+            // The legacy nested form is accepted only in its documented
+            // thread_spawn shape, including a positive integral depth.
+            guard let number = spawn?["depth"] as? NSNumber,
+                  CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  let depth = spawn?["depth"] as? Int, depth > 0,
+                  depth <= Int(Int32.max) else { return .ignored }
+        }
+        let role = (payload["agent_role"] as? String) ?? (spawn?["agent_role"] as? String)
+        let title: String
+        switch role {
+        case "explorer": title = "Explorer"
+        case "worker": title = "Worker"
+        default: title = "Codex subagent"
+        }
+        return .child(parentID: parentID, title: title)
+    }
+
+    private static func isHelperSource(_ value: Any?, depth: Int = 0, includeSubagents: Bool = true) -> Bool {
         guard depth < 5 else { return false }
         if let text = value as? String {
             let lower = text.lowercased()
-            return lower.contains("subagent") || lower.contains("memory") || lower.contains("chronicle")
+            return (includeSubagents && lower.contains("subagent"))
+                || lower.contains("memory") || lower.contains("chronicle")
         }
         if let dictionary = value as? [String: Any] {
             return dictionary.contains { key, value in
-                isHelperSource(key, depth: depth + 1) || isHelperSource(value, depth: depth + 1)
+                // A real delegated role/nickname is not a source classifier.
+                // Its known parent structure is validated separately above.
+                if !includeSubagents, key == "thread_spawn" { return false }
+                return isHelperSource(key, depth: depth + 1, includeSubagents: includeSubagents)
+                    || isHelperSource(value, depth: depth + 1, includeSubagents: includeSubagents)
             }
         }
         return false

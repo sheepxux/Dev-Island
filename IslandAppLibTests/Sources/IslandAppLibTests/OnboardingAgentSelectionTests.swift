@@ -3,7 +3,7 @@ import XCTest
 import IslandCore
 
 final class OnboardingAgentSelectionTests: XCTestCase {
-    func testWelcomeOffersStableConnectorsAndLeavesPreviewInSettings() {
+    func testWelcomeDefaultsToStableConnectorsWithoutPromotingUndetectedPreviewTools() {
         let selection = OnboardingAgentSelection.descriptors(
             from: LocalAgentRegistry.all
         )
@@ -27,6 +27,45 @@ final class OnboardingAgentSelectionTests: XCTestCase {
             selectedSources.contains("opencode"),
             "OpenCode remains discoverable in complete Settings while Preview"
         )
+    }
+
+    func testWelcomeShowsDetectedCorePreviewToolsWithoutInstallingThem() {
+        let selection = OnboardingAgentSelection.descriptors(
+            from: LocalAgentRegistry.all,
+            detectedSources: ["hermes", "openclaw", "opencode"]
+        )
+        XCTAssertEqual(selection.map(\.source), ["hermes", "openclaw", "claude-code", "codex", "cursor"])
+        XCTAssertTrue(selection.prefix(2).allSatisfy { $0.releaseStage == .preview })
+        XCTAssertTrue(OnboardingAgentSelection.opensSettings(for: .hermes))
+        XCTAssertTrue(OnboardingAgentSelection.opensSettings(for: .openClaw))
+        XCTAssertFalse(OnboardingAgentSelection.opensSettings(for: .claudeCode))
+        XCTAssertFalse(OnboardingAgentSelection.opensSettings(for: .codex))
+    }
+
+    func testWelcomeRetainsConfiguredCorePreviewToolsWithoutDiscovery() {
+        let selection = OnboardingAgentSelection.descriptors(
+            from: LocalAgentRegistry.all,
+            states: ["hermes": .configured, "openclaw": .updateRequired, "opencode": .connected]
+        )
+        XCTAssertEqual(selection.map(\.source), ["hermes", "openclaw", "claude-code", "codex", "cursor"])
+        XCTAssertLessThanOrEqual(selection.count, OnboardingAgentSelection.maximumLocalAgents)
+    }
+
+    func testExactAgentSettingsRequestCanRevealTheSameRowAgain() {
+        let presentation = SettingsPresentation()
+        presentation.showsHistory = true
+        XCTAssertTrue(presentation.requestAgent("hermes"))
+        XCTAssertEqual(presentation.requestedAgentSource, "hermes")
+        XCTAssertEqual(presentation.agentRequestID, 1)
+        XCTAssertFalse(presentation.showsHistory)
+        XCTAssertTrue(presentation.requestAgent("hermes"))
+        XCTAssertEqual(presentation.agentRequestID, 2)
+        XCTAssertTrue(presentation.requestAgent("openclaw"))
+        XCTAssertEqual(presentation.requestedAgentSource, "openclaw")
+        XCTAssertEqual(presentation.agentRequestID, 3)
+        XCTAssertFalse(presentation.requestAgent("not-an-agent"))
+        XCTAssertEqual(presentation.requestedAgentSource, "openclaw")
+        XCTAssertEqual(presentation.agentRequestID, 3)
     }
 
     func testBulkUpdatePlanIncludesOnlyShownAgentsThatNeedRefresh() {

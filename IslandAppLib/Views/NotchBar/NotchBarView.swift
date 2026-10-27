@@ -14,6 +14,8 @@ struct NotchBarView: View {
     let state: BarState
     let summary: TaskStatusSummary
     var title: String = "No sessions"
+    /// Shared pending-item count, including questions and approvals from all Agents.
+    var attentionCount: Int = 0
     let layout: NotchMetrics.Layout
     /// Whether to show the status dot + count inside the bar. Normal
     /// collapsed state keeps this on for both hardware-notch and
@@ -24,6 +26,7 @@ struct NotchBarView: View {
     /// a single morphing shape that spans both bar and panel modes; the
     /// content is laid on top of that shared shape.
     var drawsBackdrop: Bool = true
+    @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
         if drawsBackdrop {
@@ -103,7 +106,7 @@ struct NotchBarView: View {
                     .frame(width: layout.notchWidth, height: layout.menuBarHeight)
 
                 HStack(spacing: 6) {
-                    CompactTaskStatusSummary(summary: summary)
+                    compactCount
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, NotchMetrics.sideInset)
@@ -126,13 +129,27 @@ struct NotchBarView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .animation(Motion.colorTransition, value: state)
 
-                CompactTaskStatusSummary(summary: summary)
+                compactCount
             }
             .frame(maxWidth: .infinity)
             .frame(height: min(28, layout.barHeight), alignment: .center)
             .frame(maxHeight: .infinity, alignment: .center)
             .padding(.leading, 16)
             .padding(.trailing, 16)
+        }
+    }
+
+    @ViewBuilder
+    private var compactCount: some View {
+        if attentionCount > 0 {
+            Text("\(attentionCount)")
+                .foregroundStyle(Palette.textTertiary)
+                .font(Typo.barCount)
+                .fixedSize()
+                .monospacedDigit()
+                .accessibilityLabel(L10n.format("%lld pending items", language: language, Int64(attentionCount)))
+        } else {
+            CompactTaskStatusSummary(summary: summary)
         }
     }
 }

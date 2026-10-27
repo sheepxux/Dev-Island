@@ -3,6 +3,52 @@ import IslandCore
 @testable import IslandAppLib
 
 final class LocalAgentInstallationPresentationTests: XCTestCase {
+    func testMissingGatewayAuthenticationDoesNotPretendARequestWasSent() {
+        XCTAssertFalse(OpenClawRestartPresentation.requestWasAccepted(.authenticationUnavailable))
+        XCTAssertFalse(OpenClawRestartPresentation.waitsForActivity(.authenticationUnavailable))
+        XCTAssertEqual(OpenClawRestartPresentation.messageKey(.authenticationUnavailable),
+                       "Check Gateway authentication in OpenClaw before requesting a safe restart.")
+    }
+
+    func testSafeRestartUsesNoConfigurationWriteOrConsentAndDoesNotClaimActivity() {
+        var actions: [String] = []
+        let outcome = LocalAgentConfigurationWorker.perform(
+            .restartOpenClaw, source: "openclaw", inspect: { .current },
+            install: { _ in actions.append("install"); return false },
+            uninstall: { actions.append("uninstall") },
+            activateHermes: { actions.append("hermes"); return .commandSucceeded },
+            restartOpenClaw: { actions.append("restart"); return .deferredUntilIdle })
+        XCTAssertEqual(actions, ["restart"])
+        XCTAssertTrue(outcome.succeeded)
+        XCTAssertEqual(outcome.openClawRestartResult, .deferredUntilIdle)
+        XCTAssertFalse(outcome.needsAccessApproval)
+        XCTAssertTrue(OpenClawRestartPresentation.messageKey(.deferredUntilIdle).contains("Waiting for activity from the updated plugin"))
+    }
+
+    func testSafeRestartRequiresCurrentOpenClawInstallationAndNeverRunsForOtherAgent() {
+        for (source, state) in [("openclaw", LocalAgentInstallationState.absent),
+                                ("openclaw", .updateRequired), ("hermes", .current)] {
+            var invoked = false
+            let outcome = LocalAgentConfigurationWorker.perform(
+                .restartOpenClaw, source: source, inspect: { state },
+                install: { _ in XCTFail("must not install"); return false },
+                uninstall: { XCTFail("must not uninstall") },
+                activateHermes: { XCTFail("must not activate"); return .commandSucceeded },
+                restartOpenClaw: { invoked = true; return .requestAccepted })
+            XCTAssertFalse(invoked)
+            XCTAssertFalse(outcome.succeeded)
+            XCTAssertEqual(outcome.openClawRestartResult, .installationUnavailable)
+        }
+    }
+
+    func testUnknownRestartResultCannotClaimSuccessOrOfferAutomaticRetry() {
+        for result in [OpenClawGatewayRestartResult.timedOut, .outputLimitExceeded, .commandFailed] {
+            XCTAssertFalse(OpenClawRestartPresentation.requestWasAccepted(result))
+            XCTAssertTrue(OpenClawRestartPresentation.waitsForActivity(result))
+            XCTAssertTrue(OpenClawRestartPresentation.messageKey(result).contains("could not be confirmed"))
+        }
+    }
+
     func testInitialRefreshResolvesCheckingState() {
         var state = LocalAgentInstallationOperationState()
         let id = UUID()
@@ -123,6 +169,23 @@ final class LocalAgentInstallationPresentationTests: XCTestCase {
         )
         XCTAssertFalse(outcome.needsAccessApproval)
         XCTAssertFalse(outcome.nativePluginPolicyBlocked)
+    }
+
+    func testIncompatibleOpenClawRuntimeKeepsExistingConnectionWithoutRequestingAccessOrRestart() {
+        let outcome = LocalAgentConfigurationWorker.perform(
+            .update, source: "openclaw", inspect: { .updateRequired },
+            install: { _ in throw LocalHooksInstaller.OpenClawAccessError.runtimeUpdateRequired },
+            uninstall: { XCTFail("Must keep the existing connection") },
+            activateHermes: { XCTFail("Must not activate another vendor"); return .commandFailed },
+            restartOpenClaw: { XCTFail("Must not restart the runtime"); return .installationUnavailable })
+        XCTAssertFalse(outcome.succeeded)
+        XCTAssertTrue(outcome.openClawRuntimeUpdateRequired)
+        XCTAssertFalse(outcome.configurationWriteFailed)
+        XCTAssertFalse(outcome.needsAccessApproval)
+        XCTAssertEqual(outcome.installationState, .updateRequired)
+        let key = "This connection requires OpenClaw 2026.9.8. Your existing connection has been kept."
+        XCTAssertEqual(L10n.string(key, language: .english), key)
+        XCTAssertTrue(L10n.string(key, language: .simplifiedChinese).contains("已保留"))
     }
 
     func testOpenClawAccessReviewHasEnglishAndChineseDisclosure() {

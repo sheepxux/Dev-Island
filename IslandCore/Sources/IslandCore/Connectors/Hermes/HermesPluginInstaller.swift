@@ -16,28 +16,81 @@ public enum HermesPluginInstaller {
     }
 
     public static func isInstalled(configURL: URL? = nil) -> Bool {
-        let url = configURL ?? LocalAgentDescriptor.hermes.configURL
+        isInstalled(configURL: configURL ?? LocalAgentDescriptor.hermes.configURL, volumeInspector: HermesPluginStorageVolume.live)
+    }
+
+    static func isInstalled(configURL url: URL, volumeInspector: @escaping HermesPluginStorageVolumeInspector) -> Bool {
         do {
-            try requireSafeDirectories(configURL: url)
+            let location = try HermesPluginStorageLocation.resolve(configURL: url, volumeInspector: volumeInspector)
+            guard let directory = location.directory else { return false }
             let expected = HermesNativePlugin.render(port: LocalHooksInstaller.defaultPort)
             for name in HermesNativePlugin.fileNames {
                 guard let bytes = expected[name],
-                      let snapshot = try ManagedConfigFile.snapshotIfExists(at: fileURL(name, configURL: url), maximumBytes: maximumFileBytes),
+                      let snapshot = try directory.snapshot(name),
                       snapshot.data == bytes, snapshot.permissions == 0o600 else { return false }
             }
             if let config = try ManagedConfigFile.snapshotIfExists(at: url) {
                 try HermesPluginConfigEditor.validate(config.data)
                 guard try YamlHookConfigEditor.preparedUninstall(from: config.data, at: url, marker: legacyMarker) == nil else { return false }
             }
+            try location.validateReady()
             return true
         } catch { return false }
     }
 
     public static func isEnabled(configURL: URL? = nil) -> Bool {
-        let url = configURL ?? LocalAgentDescriptor.hermes.configURL
-        guard isInstalled(configURL: url),
+        isEnabled(configURL: configURL ?? LocalAgentDescriptor.hermes.configURL, volumeInspector: HermesPluginStorageVolume.live)
+    }
+
+    static func isEnabled(configURL url: URL, volumeInspector: @escaping HermesPluginStorageVolumeInspector) -> Bool {
+        guard isInstalled(configURL: url, volumeInspector: volumeInspector),
               let bytes = try? ManagedConfigFile.snapshotIfExists(at: url)?.data else { return false }
         return (try? HermesPluginConfigEditor.isEnabled(bytes)) == true
+    }
+
+    struct ReadCompatibleObserverFingerprint: Equatable, Hashable, Codable, Sendable {
+        let location: HermesPluginStorageLocation.Fingerprint
+        let configuration: ManagedConfigFile.ReadFingerprint
+        let files: [ManagedConfigFile.ReadFingerprint]
+    }
+
+    /// Read compatibility is separate from the latest-source installation UI.
+    /// Each admitted version is a complete exact three-file set, never a
+    /// marker-prefix or a mixture of old code and a current activation file.
+    static func readCompatibleEnabledFingerprint(configURL: URL? = nil, volumeInspector: @escaping HermesPluginStorageVolumeInspector = HermesPluginStorageVolume.live) -> ReadCompatibleObserverFingerprint? {
+        let url = configURL ?? LocalAgentDescriptor.hermes.configURL
+        do {
+            let location = try HermesPluginStorageLocation.resolve(configURL: url, volumeInspector: volumeInspector)
+            guard let directory = location.directory else { return nil }
+            guard let config = try ManagedConfigFile.snapshotIfExists(at: url),
+                  try HermesPluginConfigEditor.isEnabled(config.data),
+                  try YamlHookConfigEditor.preparedUninstall(from: config.data, at: url, marker: legacyMarker) == nil
+            else { return nil }
+            var snapshots: [ManagedConfigFile.Snapshot] = []
+            for name in HermesNativePlugin.fileNames {
+                guard let snapshot = try directory.snapshot(name),
+                      snapshot.permissions == 0o600 else { return nil }
+                snapshots.append(snapshot)
+            }
+            let versions = [HermesNativePlugin.render(port: LocalHooksInstaller.defaultPort),
+                            HermesNativePluginReviewedObserverV1.render(port: LocalHooksInstaller.defaultPort),
+                            HermesNativePluginReviewedObserverV2.render(port: LocalHooksInstaller.defaultPort)]
+            guard versions.contains(where: { expected in
+                zip(HermesNativePlugin.fileNames, snapshots).allSatisfy { expected[$0.0] == $0.1.data }
+            }) else { return nil }
+            let fingerprint = ReadCompatibleObserverFingerprint(location: location.fingerprint, configuration: config.readFingerprint,
+                                                                files: snapshots.map(\.readFingerprint))
+            // A version/config change during the multi-file read must not
+            // produce a synthetic, mixed installation fingerprint.
+            try location.validateReady()
+            guard try ManagedConfigFile.snapshotIfExists(at: url)?.readFingerprint == fingerprint.configuration
+            else { return nil }
+            for (index, name) in HermesNativePlugin.fileNames.enumerated() {
+                guard try directory.snapshot(name)?.readFingerprint == fingerprint.files[index] else { return nil }
+            }
+            try location.validateReady()
+            return fingerprint
+        } catch { return nil }
     }
 
     static let maximumFileBytes = StandalonePluginFileEditor.maximumPluginBytes
@@ -55,8 +108,18 @@ public enum HermesPluginInstaller {
 
     static func hasManagedEntries(configURL: URL) -> Bool {
         if YamlHookConfigEditor.containsManagedEntries(at: configURL, marker: legacyMarker) { return true }
-        return HermesNativePlugin.fileNames.contains {
-            StandalonePluginFileEditor.containsManagedEntries(at: fileURL($0, configURL: configURL), marker: HermesNativePlugin.managedMarker)
+        let discovery = HermesPluginStorageLocation.profileURL(configURL).appendingPathComponent("plugins/dev-island")
+        var info = stat()
+        // Presence is conservative, never mutation authority. A broken or
+        // replaced locator must not offer a fresh internal installation.
+        if lstat(discovery.path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK { return true }
+        if ManagedConfigFile.pathEntryExists(at: discovery.deletingLastPathComponent()
+            .appendingPathComponent(HermesPluginStorageLocation.temporaryName)) { return true }
+        guard let location = try? HermesPluginStorageLocation.resolve(configURL: configURL),
+              let directory = location.directory else { return false }
+        return HermesNativePlugin.fileNames.contains { name in
+            guard let snapshot = try? directory.snapshot(name) else { return false }
+            return isOwned(snapshot.data, name: name)
         }
     }
 
@@ -66,11 +129,20 @@ public enum HermesPluginInstaller {
     static func install(
         configURL: URL,
         port: Int,
+        volumeInspector: @escaping HermesPluginStorageVolumeInspector = HermesPluginStorageVolume.live,
         beforeWrite: ((_ url: URL, _ index: Int) throws -> Void)? = nil
     ) throws -> Bool {
-        try requireSafeDirectories(configURL: configURL)
+        var location = try HermesPluginStorageLocation.resolve(configURL: configURL, volumeInspector: volumeInspector)
+        if location.directory == nil {
+            // A missing local installation may be prepared as before. An
+            // external/missing-volume link never resolves to this branch.
+            try FileManager.default.createDirectory(at: location.discoveryURL, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+            location = try HermesPluginStorageLocation.resolve(configURL: configURL, volumeInspector: volumeInspector)
+        }
+        guard let directory = location.directory else { throw InstallError.ownershipConflict }
         let config = try ManagedConfigFile.snapshotIfExists(at: configURL)
-        let originals = try ownedSnapshots(configURL: configURL)
+        let originals = try ownedSnapshots(configURL: configURL, location: location)
         let ownsNative = !originals.isEmpty
         if let config, !ownsNative, try HermesPluginConfigEditor.containsPluginID(config.data) {
             throw InstallError.ownershipConflict
@@ -93,16 +165,21 @@ public enum HermesPluginInstaller {
             guard let bytes = rendered[name], isOwned(bytes, name: name), bytes.count <= maximumFileBytes else { throw InstallError.ownershipConflict }
             let original = originals[name]
             if original?.data == bytes && original?.permissions == 0o600 { continue } // Preserve live marker inode on no-op updates.
-            plans.append(Change(url: fileURL(name, configURL: configURL), original: original, data: bytes, maximumBytes: maximumFileBytes, permissions: 0o600))
+            plans.append(Change(url: directory.url.appendingPathComponent(name), original: original, data: bytes, maximumBytes: maximumFileBytes, permissions: 0o600))
         }
         var written: [(Change, ManagedConfigFile.Snapshot)] = []
         do {
             for (index, plan) in plans.enumerated() {
                 try beforeWrite?(plan.url, index)
-                try requireSafeDirectories(configURL: configURL)
-                let snapshot = try HookConfigEditor.writeData(plan.data, to: plan.url,
-                    expecting: plan.original.map(ManagedConfigFile.ExpectedState.snapshot) ?? .absent,
-                    permissions: plan.permissions, maximumBytes: plan.maximumBytes)
+                try location.validateReady()
+                let snapshot: ManagedConfigFile.Snapshot
+                if plan.url.deletingLastPathComponent() == directory.url {
+                    snapshot = try directory.write(plan.data, name: plan.url.lastPathComponent, expecting: plan.original)
+                } else {
+                    snapshot = try HookConfigEditor.writeData(plan.data, to: plan.url,
+                        expecting: plan.original.map(ManagedConfigFile.ExpectedState.snapshot) ?? .absent,
+                        permissions: plan.permissions, maximumBytes: plan.maximumBytes)
+                }
                 written.append((plan, snapshot))
             }
             // Even a files-only repair must not race a vendor enable/revoke
@@ -112,17 +189,25 @@ public enum HermesPluginInstaller {
                 throw ManagedConfigFile.FileError.configurationChanged(configURL)
             }
             for name in HermesNativePlugin.fileNames {
-                let url = fileURL(name, configURL: configURL)
-                guard let current = try ManagedConfigFile.snapshotIfExists(at: url, maximumBytes: maximumFileBytes),
+                let url = directory.url.appendingPathComponent(name)
+                guard let current = try directory.snapshot(name),
                       current.data == rendered[name], current.permissions == 0o600 else {
                     throw ManagedConfigFile.FileError.configurationChanged(url)
                 }
             }
+            try location.validateReady()
         } catch {
             var conflict = false
             for (plan, committed) in written.reversed() {
                 do {
-                    if let original = plan.original {
+                    try location.validateReady()
+                    if plan.url.deletingLastPathComponent() == directory.url {
+                        if let original = plan.original {
+                            _ = try directory.write(original.data, name: plan.url.lastPathComponent, expecting: committed)
+                        } else {
+                            try directory.remove(plan.url.lastPathComponent, expecting: committed)
+                        }
+                    } else if let original = plan.original {
                         try HookConfigEditor.writeData(original.data, to: plan.url, expecting: .snapshot(committed),
                             permissions: original.permissions, maximumBytes: plan.maximumBytes)
                     } else {
@@ -134,13 +219,13 @@ public enum HermesPluginInstaller {
             throw error
         }
         return plans.contains {
-            $0.url == fileURL("__init__.py", configURL: configURL)
-                || $0.url == fileURL(activeFile, configURL: configURL)
+            $0.url == directory.url.appendingPathComponent("__init__.py")
+                || $0.url == directory.url.appendingPathComponent(activeFile)
         }
     }
 
-    static func preparedConfigurationRemoval(from data: Data, at url: URL) throws -> Data? {
-        let snapshots = try ownedSnapshots(configURL: url)
+    static func preparedConfigurationRemoval(from data: Data, at url: URL, volumeInspector: @escaping HermesPluginStorageVolumeInspector = HermesPluginStorageVolume.live) throws -> Data? {
+        let snapshots = try ownedSnapshots(configURL: url, location: HermesPluginStorageLocation.resolve(configURL: url, volumeInspector: volumeInspector))
         let legacyRemoved = try YamlHookConfigEditor.preparedUninstall(from: data, at: url, marker: legacyMarker) ?? data
         let result: Data
         if snapshots.isEmpty {
@@ -155,10 +240,11 @@ public enum HermesPluginInstaller {
 
     /// All files are preflighted together before returning any removal work.
     /// The active marker is removed first, before config or Python code.
-    static func removalFiles(configURL: URL) throws -> [(URL, ManagedConfigFile.Snapshot)] {
-        let snapshots = try ownedSnapshots(configURL: configURL)
+    static func removalFiles(configURL: URL, volumeInspector: @escaping HermesPluginStorageVolumeInspector = HermesPluginStorageVolume.live) throws -> [(URL, ManagedConfigFile.Snapshot)] {
+        let location = try HermesPluginStorageLocation.resolve(configURL: configURL, volumeInspector: volumeInspector)
+        let snapshots = try ownedSnapshots(configURL: configURL, location: location)
         return ([activeFile] + HermesNativePlugin.fileNames.filter { $0 != activeFile }).compactMap { name in
-            snapshots[name].map { (fileURL(name, configURL: configURL), $0) }
+            snapshots[name].map { (location.payloadURL.appendingPathComponent(name), $0) }
         }
     }
 
@@ -170,20 +256,20 @@ public enum HermesPluginInstaller {
         let permissions: Int
     }
 
-    private static func ownedSnapshots(configURL: URL) throws -> [String: ManagedConfigFile.Snapshot] {
-        try requireSafeDirectories(configURL: configURL)
+    private static func ownedSnapshots(configURL: URL, location: HermesPluginStorageLocation) throws -> [String: ManagedConfigFile.Snapshot] {
+        try location.validateReady()
+        guard let directory = location.directory else { return [:] }
         var snapshots: [String: ManagedConfigFile.Snapshot] = [:]
         for name in HermesNativePlugin.fileNames {
-            if let snapshot = try ManagedConfigFile.snapshotIfExists(at: fileURL(name, configURL: configURL), maximumBytes: maximumFileBytes) {
+            if let snapshot = try directory.snapshot(name) {
                 guard isOwned(snapshot.data, name: name) else { throw InstallError.ownershipConflict }
                 snapshots[name] = snapshot
             }
         }
-        let directory = directoryURL(configURL: configURL)
-        if snapshots.isEmpty, ManagedConfigFile.pathEntryExists(at: directory),
-           !(try FileManager.default.contentsOfDirectory(atPath: directory.path)).isEmpty {
+        if snapshots.isEmpty, !(try directory.names()).isEmpty {
             throw InstallError.ownershipConflict
         }
+        try location.validateReady()
         return snapshots
     }
 
@@ -192,17 +278,4 @@ public enum HermesPluginInstaller {
         return data.starts(with: Data(prefix.utf8))
     }
 
-    private static func requireSafeDirectories(configURL: URL) throws {
-        let directory = directoryURL(configURL: configURL)
-        for url in [directory.deletingLastPathComponent(), directory] {
-            var info = stat()
-            if lstat(url.path, &info) != 0 {
-                guard errno == ENOENT else { throw InstallError.ownershipConflict }
-                continue
-            }
-            guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid(), info.st_mode & 0o022 == 0 else {
-                throw InstallError.ownershipConflict
-            }
-        }
-    }
 }

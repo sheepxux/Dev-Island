@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dev Island · Codex 原生问答原型</title>
+<style>
+  :root { color-scheme: light; --paper: oklch(.963 .011 86); --ink: #292825; --muted: #67655f;
+    --island: oklch(.180 .004 86); --raised: oklch(.222 .005 86); --well: oklch(.150 .003 86);
+    --white: oklch(.963 .011 86); --secondary: oklch(.790 .016 86); --tertiary: oklch(.690 .014 86);
+    --line: rgb(248 244 233 / .13); --amber: oklch(.80 .097 72); --focus: #f0c87e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+  button,input,textarea,select { font: inherit; }
+  input,textarea,select { font-size: 16px; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+  button:active:not(:disabled) { transform: scale(.98); }
+  :focus-visible { outline: 2px solid #8f6326; outline-offset: 3px; }
+  [hidden] { display: none !important; }
+  main { max-width: 840px; margin: 0 auto; padding: 42px 24px 54px; }
+  .eyebrow { font-size: 11px; font-weight: 650; letter-spacing: .07em; color: var(--muted); }
+  h1 { font-size: 25px; letter-spacing: -.035em; margin: 7px 0 8px; font-weight: 620; }
+  .intro { color: var(--muted); max-width: 610px; margin: 0; }
+  .stage { margin-top: 29px; min-height: 460px; border-top: 1px solid #cfcbc2; position: relative; padding: 0 12px 30px; }
+  .stage-caption { display: flex; justify-content: space-between; color: #727068; font-size: 11px; padding: 8px 0 11px; }
+  .island { width: min(420px,100%); max-height: 392px; display: flex; flex-direction: column; margin: 0 auto; color: var(--white); color-scheme: dark; background: var(--island);
+    padding: 10px; border-radius: 22px; border: 1px solid #252520; box-shadow: 0 14px 30px rgb(25 24 20 / .14); }
+  .island :focus-visible { outline-color: var(--focus); }
+  .island-bar { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px 7px; }
+  .brand { font-size: 12px; font-weight: 650; }
+  .bar-status { color: var(--secondary); font-size: 11px; flex: 1; }
+  .dots { display: inline-grid; grid-template-columns: repeat(3,3px); gap: 2px; width: 13px; flex: none; }
+  .dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+  .dots i:nth-child(5) { opacity: .27; }
+  .collapse { border: 0; color: var(--secondary); background: transparent; padding: 4px 7px; font-size: 11px; border-radius: 5px; }
+  .collapse:hover { background: var(--line); }
+  #panel-content { min-height: 0; display: flex; }
+  .card { width: 100%; max-height: 320px; min-height: 0; display: flex; flex-direction: column; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .island-bar,.card-header,.card-footer { flex-shrink: 0; }
+  .card-header { padding: 10px 12px 0; }
+  .identity { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--secondary); }
+  .identity .attention { color: var(--amber); font-weight: 650; }
+  .demo-tag { margin-left: auto; color: var(--tertiary); font-size: 10px; border: 1px solid var(--line); padding: 0 5px; border-radius: 3px; }
+  .session-title { font-size: 11px; color: var(--secondary); margin: 5px 0 0; overflow-wrap: anywhere; }
+  .question-body { padding: 9px 12px 10px; flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-width: thin; }
+  h2 { margin: 0 0 10px; font-size: 14px; line-height: 1.5; font-weight: 600; }
+  .options { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 5px; }
+  .option { display: flex; gap: 9px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; align-items: flex-start; }
+  .option:hover { background: rgb(255 255 255 / .035); }
+  .option:has(input:checked) { background: rgb(255 255 255 / .07); border-color: rgb(248 244 233 / .53); }
+  .option:has(input:disabled) { cursor: default; }
+  .option input { width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--white); flex: none; }
+  .option strong { display: block; font-size: 12px; line-height: 1.45; font-weight: 550; }
+  .option small { display: block; color: var(--secondary); font-size: 11px; margin-top: 2px; }
+  .custom-option { padding-block: 7px; }
+  .text-wrap { margin-top: 7px; }
+  .text-label { display: block; font-size: 11px; color: var(--secondary); margin-bottom: 5px; }
+  textarea { width: 100%; display: block; resize: vertical; min-height: 62px; max-height: 112px; padding: 7px 9px; border-radius: 8px;
+    border: 1px solid rgb(248 244 233 / .24); background: var(--well); color: var(--white); line-height: 1.45; }
+  textarea::placeholder { color: var(--tertiary); }
+  textarea:disabled { color: var(--secondary); opacity: 1; }
+  .text-meta { display: flex; justify-content: space-between; color: var(--tertiary); font-size: 10px; margin-top: 4px; gap: 8px; }
+  .field-error { color: #e6a594; font-size: 11px; margin: 6px 0 0; }
+  .status-note { display: flex; gap: 7px; font-size: 11px; color: var(--secondary); padding: 8px 0 0; }
+  .status-note strong { display: block; color: var(--white); font-weight: 550; margin-bottom: 2px; }
+  .status-mark { flex: none; color: var(--secondary); margin-top: 1px; }
+  .status-note.uncertain .status-mark { color: var(--amber); }
+  .card-footer { padding: 8px 12px 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-top: 1px solid var(--line); }
+  .card-footer .spacer { flex: 1; }
+  .island button.action { border: 1px solid var(--line); background: transparent; color: var(--white); padding: 7px 9px; font-size: 11px;
+    line-height: 1.1; font-weight: 550; border-radius: 6px; white-space: nowrap; }
+  .island button.action:hover:not(:disabled) { background: rgb(255 255 255 / .07); }
+  .island button.primary { background: var(--white); color: #24231f; border-color: transparent; }
+  .island button.primary:hover:not(:disabled) { background: #fffefa; }
+  .island button.action:disabled { opacity: .42; }
+  .shortcut { font-size: 10px; margin-left: 8px; opacity: .64; font-weight: 450; }
+  .collapsed-text { color: var(--secondary); font-size: 11px; padding: 0 4px 3px; }
+  .demo-controls { border-top: 1px solid #cfcbc2; padding-top: 19px; }
+  .control-heading { font-size: 13px; font-weight: 600; margin: 0; }
+  .control-note { font-size: 12px; color: var(--muted); margin: 4px 0 15px; }
+  .scenario-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .scenario-row label { font-size: 12px; }
+  select { border: 1px solid #bab6ae; border-radius: 6px; padding: 7px 30px 7px 9px; color: var(--ink); background: transparent; max-width: 100%; }
+  .events { display: flex; flex-wrap: wrap; gap: 7px; }
+  .events button { border: 1px solid #c6c1b8; border-radius: 5px; padding: 6px 9px; background: transparent; font-size: 12px; color: #48463f; }
+  .events button:hover:not(:disabled) { background: rgb(255 255 255 / .45); }
+  .events button:disabled { opacity: .4; }
+  .demo-log { margin: 14px 0 0; padding-left: 10px; border-left: 2px solid #b4aa99; color: #625e56; font-size: 12px; min-height: 20px; }
+  .principles { margin-top: 23px; display: grid; grid-template-columns: repeat(3,1fr); gap: 20px; font-size: 12px; color: var(--muted); }
+  .principles strong { display: block; color: var(--ink); font-weight: 600; margin-bottom: 3px; }
+  .footnote { color: var(--muted); font-size: 11px; margin-top: 25px; }
+  .footnote a { color: inherit; text-underline-offset: 3px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  @media (max-width:560px) { main { padding: 24px 12px 36px; } .stage { padding-inline: 0; } h1 { font-size: 23px; }
+    .principles { grid-template-columns: 1fr; gap: 10px; } .stage-caption { font-size: 10px; } }
+  @media (prefers-reduced-motion:reduce) { button:active:not(:disabled) { transform: none; } }
+  @media (prefers-contrast:more) { :root { --line: rgb(248 244 233 / .4); --secondary: #e6e1d7; --tertiary: #c7c1b6; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">DEV ISLAND / 交互原型</div>
+    <h1>问题留在岛上，回答回到 Codex。</h1>
+    <p class="intro">选一个答案，或写下自己的想法。你明确发送后，才进入提交流程。</p>
+  </header>
+  <section class="stage" aria-label="Dev Island 问答设计演示">
+    <div class="stage-caption"><span>420 pt 岛宽 · 示例会话</span><span>仅原型 · 未连接真实 Codex</span></div>
+    <div class="island" id="island">
+      <div class="island-bar">
+        <span class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="brand">Codex</span><span class="bar-status" id="task-status">正在工作</span>
+        <button class="collapse" id="toggle-panel" aria-expanded="true" aria-controls="panel-content">收起</button>
+      </div>
+      <div id="panel-content"></div>
+      <div id="collapsed-text" class="collapsed-text" hidden>有问题等待回答 · 草稿已保留</div>
+    </div>
+  </section>
+  <section class="demo-controls" aria-labelledby="demo-title">
+    <h2 id="demo-title" class="control-heading">演示控制 · 不属于产品界面</h2>
+    <p class="control-note">所有反馈均为模拟。点击卡片中的发送只会进入“发送中”，请在这里模拟后续事件。</p>
+    <div class="scenario-row"><label for="scenario">问题场景</label><select id="scenario">
+      <option value="async">单题 · Codex 边做边问</option><option value="blocking">两题 · 完整答复</option>
+    </select></div>
+    <div class="events" aria-label="模拟原生事件">
+      <button type="button" data-event="ack">模拟确认已发送</button>
+      <button type="button" data-event="native">模拟在 Codex 已答</button>
+      <button type="button" data-event="connection" id="connection-button">模拟断开连接</button>
+      <button type="button" data-event="unknown">模拟结果未知</button>
+      <button type="button" data-event="rejected">模拟明确未应用</button>
+      <button type="button" data-event="turn">模拟本轮结束</button>
+      <button type="button" data-event="revision">模拟题目更新</button>
+    </div>
+    <p class="demo-log" id="demo-log" role="status">选择不会发送。这里没有网络连接，也不会向真实会话回传答案。</p>
+  </section>
+  <div class="principles">
+    <div><strong>草稿跟着问题走</strong>收起、切换场景与重连保留输入。题目更新建立新版本，不把旧答案带入新题。</div>
+    <div><strong>不确定，就先核实</strong>回执丢失时不重发。只有明确的原生结果，才结束这道问题。</div>
+    <div><strong>键盘留给你</strong>Enter 换行，⌘Enter 发送或下一题。输入法组合中不提交，也不自动抢焦点。</div>
+  </div>
+  <p class="footnote">草稿只存在于此页面内存，刷新即清除。<a href="../design/codex-native-questions.md">查看设计说明</a></p>
+  <div class="sr-only" id="announcer" role="status" aria-live="polite" aria-atomic="true"></div>
+</main>
+<script>
+/* Design-only state machine. There are no network calls, native links, storage writes,
+   or automatic success transitions. IDs below are invented fixtures, never wire IDs. */
+(function () {
+  'use strict';
+  const MAX_TEXT = 2000;
+  const definitions = {
+    async: { id: 'demo-thread-a/item-q-41', revision: 1, turnEnded: false, title: 'Dev Island · 原生问答接入', questions: [
+      { id: 'question-ui-41', title: '这次先完善哪个部分？', options: [
+        { id: 'interaction', label: '问题卡交互', detail: '选择、自行回复和键盘操作。' },
+        { id: 'sync', label: '原生状态同步', detail: '处理已回答、断线和重连。' }
+      ] }
+    ] },
+    blocking: { id: 'demo-thread-b/request-17', revision: 1, turnEnded: false, title: 'Dev Island · 完整答复示例', questions: [
+      { id: 'question-scope-17', title: '这次验证覆盖哪些场景？', options: [
+        { id: 'critical', label: '关键流程', detail: '选择、输入、提交与回执。' },
+        { id: 'full', label: '完整流程', detail: '再覆盖断线、重连与两端同时回答。' }
+      ] },
+      { id: 'question-platform-18', title: '先在哪种环境验证？', options: [
+        { id: 'desktop', label: 'Codex 桌面端', detail: '验证原生问题与岛内交互。' },
+        { id: 'fixture', label: '隔离测试环境', detail: '先检查事件和异常状态。' }
+      ] }
+    ] }
+  };
+  const drafts = new Map();
+  let scene = 'async', connected = true, collapsed = false, composing = false, compositionEndedAt = -Infinity;
+  let sequence = 0, lastAttempt = null;
+  const $ = function (id) { return document.getElementById(id); };
+  const escapeHTML = function (value) { return String(value).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); };
+  function request() { return definitions[scene]; }
+  function key() { return request().id + '@' + request().revision; }
+  function currentDraft() {
+    if (!drafts.has(key())) drafts.set(key(), { index: 0, phase: 'editing', answers: {}, attempt: null, changed: request().revision > 1 });
+    return drafts.get(key());
+  }
+  function answerFor(q) { const d = currentDraft(); if (!d.answers[q.id]) d.answers[q.id] = { choice: '', text: '', touched: false }; return d.answers[q.id]; }
+  function currentQuestion() { return request().questions[currentDraft().index]; }
+  function simulatedReceiptTarget() { const d = currentDraft(); return ['submitting','unknown'].includes(d.phase) && d.attempt ? d.attempt : lastAttempt; }
+  function isTerminal(d) { return d.phase === 'sent' || d.phase === 'native'; }
+  function locked(d) { return ['submitting','unknown','sent','native'].includes(d.phase); }
+  function valid(a) { return a.choice !== '' && (a.choice !== 'custom' || (a.text.trim().length > 0 && a.text.length <= MAX_TEXT)); }
+  function canSend() { const d = currentDraft(); return connected && !request().turnEnded && !locked(d) && request().questions.every(function (q) { return valid(answerFor(q)); }); }
+  function announce(text) { $('announcer').textContent = text; }
+  function log(text) { $('demo-log').textContent = text; }
+  function stateCopy() {
+    const d = currentDraft();
+    if (d.phase === 'sent') return { title:'已发送', detail:'本题的回答已确认送达。', mark:'✓' };
+    if (d.phase === 'native') return { title:'已在 Codex 回答', detail:'此处不会再发送。你的文字草稿仍保留。', mark:'✓' };
+    if (d.phase === 'unknown') return { title:'结果待确认', detail:'正在确认是否已发送。保留草稿，暂不再次提交。', mark:'·', uncertain:true };
+    if (d.phase === 'submitting') return { title:'正在发送', detail:'等待这道问题的确认，请勿重复提交。', mark:'·' };
+    if (!connected) return { title:'连接已断开', detail:'草稿已保留。重新核对原生状态后才能发送。', mark:'·', uncertain:true };
+    if (request().turnEnded) return { title:'本轮已结束，请在 Codex 继续', detail:'问题与草稿保留；岛内暂时无法发送。', mark:'·' };
+    if (d.phase === 'failed') return { title:'本次回答未应用', detail:'已确认未发送，草稿保留。你可以重新发送。', mark:'·', uncertain:true };
+    if (d.changed) return { title:'题目已更新', detail:'请重新选择或填写。上一版本的草稿未发送。', mark:'·' };
+    return null;
+  }
+  function render() {
+    composing = false;
+    const r = request(), d = currentDraft(), q = currentQuestion(), a = answerFor(q), frozen = locked(d), multi = scene === 'blocking';
+    $('task-status').textContent = r.turnEnded ? '本轮已结束' : (multi ? '等待完整答复' : '正在工作');
+    let options = q.options.map(function (o, i) {
+      return '<label class="option"><input type="radio" name="answer" value="' + o.id + '"' + (a.choice === o.id ? ' checked' : '') + (frozen ? ' disabled' : '') + '><span><strong>' + escapeHTML(o.label) + '</strong><small>' + escapeHTML(o.detail) + '</small></span></label>';
+    }).join('');
+    options += '<label class="option custom-option"><input type="radio" name="answer" value="custom"' + (a.choice === 'custom' ? ' checked' : '') + (frozen ? ' disabled' : '') + '><span><strong>自行回复</strong></span></label>';
+    $('panel-content').innerHTML = '<form id="question-form" class="card" novalidate aria-labelledby="question-title" aria-busy="' + (d.phase === 'submitting') + '">' +
+      '<div class="card-header"><div class="identity"><span class="attention">' + (multi ? '问题 ' + (d.index + 1) + ' / ' + r.questions.length : '问题') + '</span><span>· Codex</span><span class="demo-tag">演示</span></div><p class="session-title">' + escapeHTML(r.title) + '</p></div>' +
+      '<div class="question-body"><h2 id="question-title" tabindex="-1">' + escapeHTML(q.title + (r.revision > 1 ? '（已更新）' : '')) + '</h2><fieldset class="options" role="radiogroup" aria-labelledby="question-title"><legend class="sr-only">选择一个答案，或自行回复</legend>' + options + '</fieldset>' +
+      '<div class="text-wrap" id="text-wrap"' + (a.choice === 'custom' ? '' : ' hidden') + '><label for="free-answer" class="text-label">你的回复</label><textarea id="free-answer" name="freeAnswer" rows="2" placeholder="写下你的想法…" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore aria-describedby="text-help text-error"' + (frozen ? ' disabled' : '') + '>' + escapeHTML(a.text) + '</textarea><div class="text-meta" id="text-help"><span>Enter 换行 · ⌘Enter ' + (multi && d.index < r.questions.length - 1 ? '下一题' : '发送') + '</span><span id="text-count"></span></div><p class="field-error" id="text-error" hidden></p></div>' +
+      '<div class="status-note" id="status-note" hidden></div></div>' +
+      '<div class="card-footer"><button type="button" class="action" data-action="native">在 Codex 中继续</button><span class="spacer"></span>' +
+      (multi && d.index > 0 ? '<button type="button" class="action" data-action="back"' + (d.phase === 'submitting' ? ' disabled' : '') + '>上一题</button>' : '') +
+      '<button type="submit" class="action primary" id="submit-answer" title="' + (multi && d.index < r.questions.length - 1 ? '下一题' : '发送') + '（⌘Enter）"></button></div></form>';
+    $('panel-content').hidden = collapsed;
+    $('collapsed-text').hidden = !collapsed;
+    $('collapsed-text').textContent = isTerminal(d) ? '本题已回答' : '有问题等待回答 · 草稿已保留';
+    $('toggle-panel').textContent = collapsed ? '展开' : '收起';
+    $('toggle-panel').setAttribute('aria-expanded', String(!collapsed));
+    updateForm(); updateControls();
+  }
+  function updateForm() {
+    const d = currentDraft(), a = answerFor(currentQuestion()), next = scene === 'blocking' && d.index < request().questions.length - 1;
+    const text = $('free-answer');
+    $('text-wrap').hidden = a.choice !== 'custom';
+    $('text-count').textContent = a.text.length + ' / ' + MAX_TEXT;
+    const problem = a.touched && a.choice === 'custom' && (!a.text.trim() ? '请填写回复后再发送。' : (a.text.length > MAX_TEXT ? '回复超过演示上限，请缩短文字后再发送。' : ''));
+    $('text-error').hidden = !problem; $('text-error').textContent = problem || ''; text.setAttribute('aria-invalid', String(Boolean(problem)));
+    const button = $('submit-answer');
+    if (next && !locked(d)) { button.innerHTML = '下一题<span class="shortcut" aria-hidden="true">⌘↩</span>'; button.disabled = !valid(a); }
+    else if (d.phase === 'submitting') { button.textContent = '发送中…'; button.disabled = true; }
+    else if (d.phase === 'unknown') { button.textContent = '检查状态'; button.disabled = !connected; }
+    else if (isTerminal(d)) { button.textContent = d.phase === 'sent' ? '已发送' : '已回答'; button.disabled = true; }
+    else { button.innerHTML = (scene === 'blocking' ? '发送全部' : '发送') + '<span class="shortcut" aria-hidden="true">⌘↩</span>'; button.disabled = !canSend(); }
+    const s = stateCopy(), note = $('status-note'); note.hidden = !s;
+    if (s) { note.className = 'status-note' + (s.uncertain ? ' uncertain' : ''); note.innerHTML = '<span class="status-mark" aria-hidden="true">' + s.mark + '</span><div><strong>' + s.title + '</strong>' + s.detail + '</div>'; }
+  }
+  function updateControls() {
+    const d = currentDraft();
+    document.querySelector('[data-event="ack"]').disabled = !simulatedReceiptTarget();
+    document.querySelector('[data-event="native"]').disabled = isTerminal(d);
+    document.querySelector('[data-event="unknown"]').disabled = d.phase !== 'submitting';
+    document.querySelector('[data-event="rejected"]').disabled = !['submitting','unknown'].includes(d.phase);
+    document.querySelector('[data-event="turn"]').disabled = scene !== 'async' || request().turnEnded;
+    $('connection-button').textContent = connected ? '模拟断开连接' : '模拟重连并核对';
+  }
+  function activatePrimary(event) {
+    if (event) event.preventDefault();
+    if (composing || performance.now() - compositionEndedAt < 80 || collapsed) return;
+    const d = currentDraft();
+    if (d.phase === 'unknown') { if (connected) { log('模拟只读检查：结果仍待确认。没有重新发送，也没有把草稿改成成功。'); announce('结果仍待确认，未重复发送。'); } return; }
+    if (locked(d)) return;
+    const a = answerFor(currentQuestion()); a.touched = true;
+    if (!valid(a)) { updateForm(); return; }
+    if (scene === 'blocking' && d.index < request().questions.length - 1) { d.index++; render(); $('question-title').focus({preventScroll:true}); announce('下一题，之前的答案已保留。'); return; }
+    if (!canSend()) { updateForm(); return; }
+    d.phase = 'submitting';
+    const frozenAnswers = request().questions.map(function (q) { const value = answerFor(q); return { questionID:q.id, mode:value.choice === 'custom' ? 'text' : 'selection', value:value.choice === 'custom' ? value.text : value.choice }; });
+    d.attempt = { key:key(), token:++sequence, revision:request().revision, answers:frozenAnswers };
+    lastAttempt = d.attempt;
+    render(); announce('正在发送，等待确认。'); log('模拟提交已冻结本次答案；没有真实发送。使用“模拟确认已发送”或异常事件继续演示。');
+  }
+  $('panel-content').addEventListener('submit', activatePrimary);
+  $('panel-content').addEventListener('change', function (e) {
+    if (e.target.name !== 'answer' || locked(currentDraft())) return;
+    answerFor(currentQuestion()).choice = e.target.value; updateForm();
+  });
+  $('panel-content').addEventListener('input', function (e) {
+    if (e.target.id !== 'free-answer' || locked(currentDraft())) return;
+    answerFor(currentQuestion()).text = e.target.value; updateForm();
+  });
+  $('panel-content').addEventListener('focusout', function (e) {
+    if (e.target.id === 'free-answer') { answerFor(currentQuestion()).touched = true; updateForm(); }
+  });
+  $('panel-content').addEventListener('compositionstart', function () { composing = true; });
+  $('panel-content').addEventListener('compositionend', function () { composing = false; compositionEndedAt = performance.now(); });
+  $('panel-content').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
+    e.preventDefault();
+    if (e.isComposing || composing || e.keyCode === 229 || e.repeat) return;
+    activatePrimary();
+  });
+  $('panel-content').addEventListener('click', function (e) {
+    const button = e.target.closest('button[data-action]'); if (!button) return;
+    if (button.dataset.action === 'back' && currentDraft().phase !== 'submitting') { currentDraft().index = Math.max(0,currentDraft().index - 1); render(); $('question-title').focus({preventScroll:true}); announce('上一题，草稿已保留。'); }
+    if (button.dataset.action === 'native') { log('导航演示：正式产品会打开这个问题所属的 Codex 会话。此原型不会打开应用或补发答案，草稿保持原样。'); announce('这是导航演示，没有发送答案。'); }
+  });
+  $('toggle-panel').addEventListener('click', function () { collapsed = !collapsed; render(); });
+  $('scenario').addEventListener('change', function (e) { scene = e.target.value; render(); log('已切换示例会话。每个问题版本分别保存草稿，切回即可继续。'); });
+  document.querySelector('.events').addEventListener('click', function (e) {
+    const b = e.target.closest('button[data-event]'); if (!b || b.disabled) return;
+    const action = b.dataset.event, d = currentDraft();
+    if (action === 'ack') {
+      const receipt = simulatedReceiptTarget(), target = receipt && drafts.get(receipt.key);
+      if (target && target.attempt && target.attempt.token === receipt.token && ['submitting','unknown'].includes(target.phase)) {
+        target.phase = 'sent'; log(receipt.key === key() ? '模拟收到针对本题的有效确认，显示示例“已发送”。没有发生真实回传。' : '模拟迟到确认只更新旧问题版本；当前题目和新草稿不受影响。');
+      } else log('该模拟回执已过时，忽略；没有覆盖当前问题状态。');
+      if (lastAttempt === receipt) lastAttempt = null;
+    } else if (action === 'native') { d.phase = 'native'; d.attempt = null; log('模拟原生已答事件。锁定此题，保留本地草稿，不再发出本地回答。');
+    } else if (action === 'connection') { connected = !connected; if (!connected && d.phase === 'submitting') d.phase = 'unknown'; log(connected ? '模拟连接恢复并只读核对。未解决的结果未知仍保持待确认，不自动重试。' : '模拟连接中断。已编辑内容保留；已经提交的答案进入结果待确认。');
+    } else if (action === 'unknown') { d.phase = 'unknown'; log('模拟写出后未获得可靠回执：结果待确认。检查只读取状态，不会重新发送。');
+    } else if (action === 'rejected') { d.phase = 'failed'; d.attempt = null; if (lastAttempt && lastAttempt.key === key()) lastAttempt = null; log('模拟原生明确确认未应用，并已重新验证本题。现在允许用户主动重试。');
+    } else if (action === 'turn') { request().turnEnded = true; if (d.phase === 'submitting') d.phase = 'unknown'; log('模拟本轮已结束：问题不被当作已回答，草稿保留；没有已验证的发送条件，暂停岛内发送。');
+    } else if (action === 'revision') { request().revision++; request().turnEnded = false; log('模拟题目版本变化：新版本为空白，需重新确认。旧版本草稿仍在内存；迟到回执不会改写新版本。'); }
+    render(); const s = stateCopy(); announce(s ? s.title : '问题可以继续编辑。');
+  });
+  render();
+  // Inspection hook for prototype QA only; does not expose any real application data.
+  window.codexQuestionPrototype = Object.freeze({ snapshot:function () { const d = currentDraft(); return { scene:scene, revision:request().revision, questionID:currentQuestion().id, index:d.index, phase:d.phase, connected:connected, collapsed:collapsed, turnEnded:request().turnEnded, canSend:canSend(), draftsCount:drafts.size }; } });
+}());
+</script>
+</body>
+</html>

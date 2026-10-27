@@ -62,8 +62,8 @@ enum SourceAppResolver {
         )
     }
 
-    /// Activate the resolved app. Returns false when nothing suitable is
-    /// running (caller falls back to `openTaskInBrowser` behavior).
+    /// Synchronous compatibility path: activate only, without scheduling a
+    /// delayed tmux selection or activation. Product views use the awaited path.
     @MainActor
     static func activateApp(for task: AgentTask) -> Bool {
         let apps = NSWorkspace.shared.runningApplications
@@ -77,20 +77,126 @@ enum SourceAppResolver {
               let app = apps.first(where: { $0.bundleIdentifier == bundleId })
         else { return false }
 
-        if bundleId == preferred,
-           let context = task.jumpContext,
-           context.hasPreciseTmuxTarget {
-            Task.detached(priority: .userInitiated) {
-                _ = TmuxSessionNavigator.selectOriginalPane(context)
-                _ = await MainActor.run {
-                    NSWorkspace.shared.runningApplications
-                        .first(where: { $0.bundleIdentifier == bundleId })
-                        .map(activate)
+        return activate(app)
+    }
+
+    struct HostApplication: Equatable, Sendable {
+        let bundleIdentifier: String
+        let processIdentifier: Int32
+    }
+
+    @MainActor
+    static func activateAppAwaitingHandoff(
+        for task: AgentTask,
+        cancellation: TaskNavigationCancellation
+    ) async -> Bool {
+        let hosts = NSWorkspace.shared.runningApplications.compactMap { app in
+            app.bundleIdentifier.map { HostApplication(bundleIdentifier: $0, processIdentifier: app.processIdentifier) }
+        }
+        return await activateAppAwaitingHandoff(
+            for: task, cancellation: cancellation, runningApplications: hosts,
+            selectPane: { context, cancellation in
+                // The owning navigation retains and awaits this worker. Its
+                // shared cancellation flag reaches the POSIX cleanup loop.
+                await Task.detached(priority: .userInitiated) {
+                    TmuxSessionNavigator.selectOriginalPane(context, isCancelled: { cancellation.isCancelled })
+                }.value
+            },
+            activateHost: { host in
+                guard let app = NSWorkspace.shared.runningApplications.first(where: {
+                    $0.bundleIdentifier == host.bundleIdentifier
+                        && $0.processIdentifier == host.processIdentifier && !$0.isTerminated
+                }) else { return false }
+                return activate(app)
+            }
+        )
+    }
+
+    /// Inert seam for completion, cancellation and fallback checks. Selecting
+    /// a pane does not prove which terminal viewer is visible. Even when the
+    /// selection fails, the unchanged live request may still activate its host.
+    @MainActor
+    static func activateAppAwaitingHandoff(
+        for task: AgentTask,
+        cancellation: TaskNavigationCancellation,
+        runningApplications: [HostApplication],
+        selectPane: @Sendable (SessionJumpContext, TaskNavigationCancellation) async -> Bool,
+        activateHost: @MainActor (HostApplication) -> Bool
+    ) async -> Bool {
+        guard !cancellation.isCancelled, !Task.isCancelled,
+              let bundleID = resolveBundleId(
+                source: task.source,
+                running: Set(runningApplications.map(\.bundleIdentifier)),
+                preferredTerminalBundleIdentifier: task.jumpContext?.terminalBundleIdentifier
+              ),
+              let host = runningApplications.first(where: { $0.bundleIdentifier == bundleID })
+        else { return false }
+        if bundleID == task.jumpContext?.terminalBundleIdentifier,
+           let context = task.jumpContext, context.hasPreciseTmuxTarget {
+            _ = await selectPane(context, cancellation)
+        }
+        guard !cancellation.isCancelled, !Task.isCancelled else { return false }
+        return activateHost(host)
+    }
+
+    /// Called only by an explicit native-approval recovery click. A closed
+    /// Desktop app must open normally instead of sending the user to a terminal.
+    /// No session URL, launch argument or vendor operation is constructed.
+    @MainActor
+    static func openNativeApp(for source: String) async -> Bool {
+        let workspace = NSWorkspace.shared
+        let apps = workspace.runningApplications
+        return await openNativeApp(
+            for: source,
+            runningBundleIdentifiers: Set(apps.compactMap(\.bundleIdentifier)),
+            activateRunning: { candidate in
+                guard let app = apps.first(where: { $0.bundleIdentifier == candidate }) else { return false }
+                return activate(app)
+            },
+            installedApplication: { workspace.urlForApplication(withBundleIdentifier: $0) },
+            bundleIdentifier: { Bundle(url: $0)?.bundleIdentifier },
+            openInstalled: { url, candidate in
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = true
+                configuration.createsNewApplicationInstance = false
+                do {
+                    let app = try await workspace.openApplication(at: url, configuration: configuration)
+                    return !app.isTerminated && app.bundleIdentifier == candidate
+                } catch {
+                    return false
                 }
             }
-            return true
+        )
+    }
+
+    /// Narrow injection seam: offline checks can exercise launch completion
+    /// without closing, opening or activating a user's real application.
+    @MainActor
+    static func openNativeApp(
+        for source: String,
+        runningBundleIdentifiers: Set<String>,
+        activateRunning: @MainActor (String) -> Bool,
+        installedApplication: @MainActor (String) -> URL?,
+        bundleIdentifier: @MainActor (URL) -> String?,
+        openInstalled: @MainActor (URL, String) async -> Bool
+    ) async -> Bool {
+        guard !Task.isCancelled,
+              let descriptor = LocalAgentRegistry.descriptor(for: source) else { return false }
+        // Only the registry's native apps are candidates. Terminal hints and
+        // task-provided paths cannot select an application for this action.
+        if let candidate = descriptor.appCandidates.first(where: runningBundleIdentifiers.contains) {
+            return activateRunning(candidate)
         }
-        return activate(app)
+        for candidate in descriptor.appCandidates {
+            guard let url = installedApplication(candidate), url.isFileURL,
+                  url.pathExtension.lowercased() == "app",
+                  bundleIdentifier(url) == candidate else { continue }
+            guard !Task.isCancelled else { return false }
+            // Await the actual Launch Services result; an enqueued request is
+            // not sufficient evidence to hide the user's recovery card.
+            return await openInstalled(url, candidate)
+        }
+        return false
     }
 
     /// Cooperative activation (macOS 14+): Dev Island is the active app at

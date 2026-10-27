@@ -59,10 +59,12 @@ final class HermesDesktopRuntimeProbeTests: XCTestCase {
     }
 
     private func probe(rows: [HermesDesktopRuntimeProbe.RuntimeRow]? = nil,
-                       identity: HermesDesktopRuntimeProbe.ProcessIdentity? = nil) -> HermesDesktopRuntimeProbe {
+                       identity: HermesDesktopRuntimeProbe.ProcessIdentity? = nil,
+                       strict: Bool = false) -> HermesDesktopRuntimeProbe {
         let response = rows ?? [row()]
         let process = identity ?? .init(uid: geteuid(), startedAt: processStart, isHermesDesktopBackend: true)
-        return .init(homeDirectory: home, inspectProcess: { _ in process }, fetchRuntime: { _ in response })
+        return .init(homeDirectory: home, inspectProcess: { _ in process }, fetchRuntime: { _ in response },
+                     hookReconciliationCompatible: { _ in strict })
     }
 
     private func expectUnavailable(_ probe: HermesDesktopRuntimeProbe, file: StaticString = #filePath,
@@ -86,9 +88,131 @@ final class HermesDesktopRuntimeProbeTests: XCTestCase {
         XCTAssertEqual(value?.map(\.status), statuses)
     }
 
+    func testRichSampleRetainsExactStableIdentityWithIndependentRecoveryProjection() async throws {
+        let optional = await probe(strict: true).sample()
+        let sample = try XCTUnwrap(optional)
+        XCTAssertTrue(sample.supportsHookReconciliation)
+        XCTAssertEqual(sample.backend.pid, pid)
+        XCTAssertEqual(sample.backend.processStartMicroseconds, 1_790_000_000_125_000)
+        let identity = try XCTUnwrap(sample.rows.first?.identity)
+        XCTAssertEqual(identity.backend, sample.backend)
+        XCTAssertEqual(identity.sessionID, "fixture-session")
+        XCTAssertEqual(identity.runtimeID, "fixture-runtime")
+        XCTAssertEqual(identity.leaseID, "fixture-lease-fixture-runtime")
+        XCTAssertEqual(sample.stableLeaseIdentities, [identity])
+        XCTAssertEqual(sample.recoverySessions, [.init(sessionId: "fixture-session", status: .working)])
+        let unavailableCompatibility = await probe().sample()
+        XCTAssertEqual(unavailableCompatibility?.supportsHookReconciliation, false)
+        XCTAssertEqual(unavailableCompatibility?.recoverySessions, sample.recoverySessions)
+    }
+
+    func testEmptyNativeRowsKeepOwnerAndStableLeaseButDoNotInventIdle() async throws {
+        let optional = await probe(rows: [], strict: true).sample()
+        let sample = try XCTUnwrap(optional)
+        XCTAssertTrue(sample.supportsHookReconciliation)
+        XCTAssertEqual(sample.stableLeaseIdentities.count, 1)
+        XCTAssertTrue(sample.rows.isEmpty)
+        XCTAssertTrue(sample.recoverySessions.isEmpty)
+    }
+
+    func testLegacyObserverStillSupportsRecoveryAndExistingApprovalRuntime() async throws {
+        for (name, bytes) in HermesNativePluginReviewedObserverV1.render(port: LocalHooksInstaller.defaultPort) {
+            try bytes.write(to: HermesPluginInstaller.fileURL(name, configURL: root.appendingPathComponent("config.yaml")))
+        }
+        XCTAssertFalse(HermesPluginInstaller.isInstalled(configURL: root.appendingPathComponent("config.yaml")))
+        let sample = await probe(strict: true).sample()
+        XCTAssertEqual(sample?.recoverySessions.count, 1)
+        XCTAssertEqual(probe().approvalRuntime()?.candidates.count, 1)
+        let event = try XCTUnwrap(LocalAgentDescriptor.hermes.decodeEvent(Data(
+            #"{"hook_event_name":"pre_llm_call","session_id":"fixture-session","turn_id":"turn-1"}"#.utf8)))
+        XCTAssertNil(event.runtimeOrigin, "A readable V1 installation does not grant new Hook reconciliation provenance")
+    }
+
+    func testChangedLeaseCannotAttachPriorResponseToReplacement() async throws {
+        let leaseFile = root.appendingPathComponent("runtime/active_sessions.json")
+        var replacement = lease(); replacement["lease_id"] = "replacement-lease"
+        let replacementBytes = try JSONSerialization.data(withJSONObject: ["entries": [replacement]])
+        let response = [row(status: .idle)], start = processStart
+        let probe = HermesDesktopRuntimeProbe(homeDirectory: home,
+            inspectProcess: { _ in .init(uid: geteuid(), startedAt: start, isHermesDesktopBackend: true) },
+            fetchRuntime: { _ in try replacementBytes.write(to: leaseFile); return response },
+            hookReconciliationCompatible: { _ in true })
+        let optional = await probe.sample()
+        let sample = try XCTUnwrap(optional)
+        XCTAssertTrue(sample.rows.isEmpty)
+        XCTAssertTrue(sample.stableLeaseIdentities.isEmpty)
+        XCTAssertEqual(sample.recoverySessions, [.init(sessionId: "fixture-session", status: .idle)])
+    }
+
+    func testDifferentSelectedBackendDuringReadDisablesOnlyStrictSubset() async throws {
+        let ledgerFile = root.appendingPathComponent("spawn-ledger.json")
+        let replacement = try JSONSerialization.data(withJSONObject: [ledger(port: 41001)])
+        let response = [row()], start = processStart
+        let probe = HermesDesktopRuntimeProbe(homeDirectory: home,
+            inspectProcess: { _ in .init(uid: geteuid(), startedAt: start, isHermesDesktopBackend: true) },
+            fetchRuntime: { _ in try replacement.write(to: ledgerFile); return response },
+            hookReconciliationCompatible: { _ in true })
+        let sample = await probe.sample()
+        XCTAssertEqual(sample?.supportsHookReconciliation, false)
+        XCTAssertEqual(sample?.recoverySessions.count, 1)
+    }
+
+    func testRecoveryCompatibleOwnerShapesNeverBecomeStrictHookOwner() async throws {
+        var dashboard = ledger(); dashboard["purpose"] = "dashboard"
+        var otherProfile = ledger(); otherProfile["profile"] = "other"
+        var isolated = ledger(); isolated["isolated"] = true
+        for entry in [ledger(host: "localhost"), dashboard, otherProfile, isolated] {
+            try writeLedger([entry])
+            let sample = await probe(strict: true).sample()
+            XCTAssertEqual(sample?.supportsHookReconciliation, false)
+            XCTAssertEqual(sample?.recoverySessions.count, 1)
+        }
+    }
+
+    func testIdenticalByteMarkerReplacementDuringReadInvalidatesWholeSample() async throws {
+        let marker = HermesPluginInstaller.fileURL(HermesNativePlugin.activationFileName,
+                                                   configURL: root.appendingPathComponent("config.yaml"))
+        let bytes = try Data(contentsOf: marker), response = [row()], start = processStart
+        let probe = HermesDesktopRuntimeProbe(homeDirectory: home,
+            inspectProcess: { _ in .init(uid: geteuid(), startedAt: start, isHermesDesktopBackend: true) },
+            fetchRuntime: { _ in
+                try bytes.write(to: marker, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: marker.path)
+                return response
+            }, hookReconciliationCompatible: { _ in true })
+        let sample = await probe.sample()
+        XCTAssertNil(sample)
+    }
+
     func testSuccessfulEmptySnapshotDiffersFromUnavailable() async {
         let value = await probe(rows: []).snapshot()
         XCTAssertEqual(value, [])
+    }
+
+    func testApprovalRuntimeKeepsVerifiedBackendWhenNoCurrentLeaseExists() throws {
+        try writeLeases([lease(start: processStart - 1)])
+        let runtime = try XCTUnwrap(probe().approvalRuntime())
+        XCTAssertEqual(runtime.backend.pid, pid)
+        XCTAssertTrue(runtime.candidates.isEmpty)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("runtime/active_sessions.json"))
+        XCTAssertEqual(probe().approvalRuntime()?.candidates, [])
+        try Data("broken".utf8).write(to: root.appendingPathComponent("runtime/active_sessions.json"))
+        XCTAssertNil(probe().approvalRuntime(), "Corrupt state is not an idle runtime")
+    }
+
+    func testNativeEmptyProfileRequiresExactRecordedDefaultHomeAndNonIsolatedBackend() throws {
+        var native = ledger(); native["profile"] = ""; native["hermes_home"] = root.path
+        native["isolated"] = false
+        try writeLedger([native])
+        XCTAssertEqual(probe().approvalCandidates()?.count, 1)
+        for key in ["hermes_home", "profile", "isolated"] {
+            var rejected = native
+            rejected[key] = key == "isolated" ? true : "other"
+            try writeLedger([rejected])
+            XCTAssertNil(probe().approvalRuntime())
+        }
+        native.removeValue(forKey: "hermes_home"); try writeLedger([native])
+        XCTAssertNil(probe().approvalRuntime())
     }
 
     func testDisabledOrUnactivatedPluginNeverContactsBackend() async throws {

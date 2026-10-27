@@ -64,6 +64,10 @@ public enum LocalAgentHookMaintenance {
     static func removeAllManagedHooks(
         descriptors: [LocalAgentDescriptor],
         configURLsBySource: [String: URL],
+        hermesVolumeInspector: @escaping HermesPluginStorageVolumeInspector = HermesPluginStorageVolume.live,
+        openClawVolumeInspector: @escaping ManagedPluginVolumeInspector = ManagedPluginStorageVolume.live,
+        afterFileWrites: (() throws -> Void)? = nil,
+        afterRollbackWrite: ((_ url: URL) throws -> Void)? = nil,
         beforeWrite: ((_ source: String, _ url: URL, _ index: Int) throws -> Void)? = nil
     ) throws -> LocalAgentHookRemovalResult {
         let grouped = groupedTargets(
@@ -71,6 +75,26 @@ public enum LocalAgentHookMaintenance {
             configURLsBySource: configURLsBySource
         )
         var changes: [PreparedChange] = []
+        var hermesLocations: [String: HermesPluginStorageLocation] = [:]
+        var hermesConfigurations: [String: ManagedConfigFile.Snapshot] = [:]
+        var hermesFiles: [String: [(URL, ManagedConfigFile.Snapshot)]] = [:]
+        var openClawLocations: [String: OpenClawPluginStorageLocation] = [:]
+        for descriptor in descriptors where descriptor.source == "openclaw" {
+            let url = configURLsBySource[descriptor.source] ?? descriptor.configURL
+            do {
+                openClawLocations[descriptor.source] = try OpenClawPluginStorageLocation.externalLocation(
+                    configURL: url, volumeInspector: openClawVolumeInspector)
+            } catch { throw LocalAgentHookMaintenanceError.couldNotPrepare(source: descriptor.source) }
+        }
+        for descriptor in descriptors {
+            guard case .hermesNativePlugin = descriptor.hookEntryStyle else { continue }
+            let url = configURLsBySource[descriptor.source] ?? descriptor.configURL
+            do {
+                hermesLocations[descriptor.source] = try HermesPluginStorageLocation.resolve(configURL: url, volumeInspector: hermesVolumeInspector)
+                hermesConfigurations[descriptor.source] = try ManagedConfigFile.snapshotIfExists(at: url)
+            }
+            catch { throw LocalAgentHookMaintenanceError.couldNotPrepare(source: descriptor.source) }
+        }
 
         // Prepare every file first. No bytes have changed if any config is
         // unreadable, malformed around our marker, or structurally unsafe.
@@ -126,8 +150,17 @@ public enum LocalAgentHookMaintenance {
                             source: target.descriptor.source
                         )
                     }
-                    switch try LocalHooksInstaller(target.descriptor)
-                        .preparedUninstall(from: current, at: group.url) {
+                    let prepared: PreparedHookUninstall
+                    if let location = openClawLocations[target.descriptor.source], let binding = location.binding {
+                        prepared = .replace(try OpenClawPluginPathEditor.prepareRemoval(from: current,
+                            configURL: group.url, paths: binding.paths))
+                    } else if case .hermesNativePlugin = target.descriptor.hookEntryStyle {
+                        prepared = try HermesPluginInstaller.preparedConfigurationRemoval(from: current,
+                            at: group.url, volumeInspector: hermesVolumeInspector).map(PreparedHookUninstall.replace) ?? .unchanged
+                    } else {
+                        prepared = try LocalHooksInstaller(target.descriptor).preparedUninstall(from: current, at: group.url)
+                    }
+                    switch prepared {
                     case .unchanged:
                         break
                     case .replace(let next):
@@ -146,7 +179,7 @@ public enum LocalAgentHookMaintenance {
             }
 
             guard updated != Optional(original) else { continue }
-            changes.append(PreparedChange(
+            var configChange = PreparedChange(
                 url: group.url,
                 original: original,
                 updated: updated,
@@ -155,7 +188,10 @@ public enum LocalAgentHookMaintenance {
                 maximumBytes: maximumBytes,
                 sources: removedSources,
                 isStandalonePlugin: isStandalonePlugin
-            ))
+            )
+            configChange.hermesLocation = group.targets.compactMap { hermesLocations[$0.descriptor.source] }.first
+            configChange.openClawLocation = group.targets.compactMap { openClawLocations[$0.descriptor.source] }.first
+            changes.append(configChange)
         }
 
         // A hook pack's owned files sit beside its config edit in the same
@@ -163,6 +199,7 @@ public enum LocalAgentHookMaintenance {
         // standalone plugin file. An unowned or unsafe file at a pack path
         // stops Disconnect All before the first write.
         for descriptor in descriptors where descriptor.managedHookPackRenderer != nil {
+            if openClawLocations[descriptor.source] != nil { continue }
             let installer = LocalHooksInstaller(descriptor)
             let configURL = configURLsBySource[descriptor.source] ?? descriptor.configURL
             do {
@@ -204,11 +241,19 @@ public enum LocalAgentHookMaintenance {
             guard case .hermesNativePlugin = descriptor.hookEntryStyle else { continue }
             let configURL = configURLsBySource[descriptor.source] ?? descriptor.configURL
             do {
-                for (fileURL, snapshot) in try HermesPluginInstaller.removalFiles(configURL: configURL) {
-                    let change = PreparedChange(url: fileURL, original: snapshot.data, updated: nil,
+                let location = hermesLocations[descriptor.source]!
+                let files = try HermesPluginInstaller.removalFiles(configURL: configURL, volumeInspector: hermesVolumeInspector)
+                    + HermesPluginStorageRemoval.additionalFiles(location)
+                hermesFiles[descriptor.source] = files
+                for (fileURL, snapshot) in files {
+                    var change = PreparedChange(url: fileURL, original: snapshot.data, updated: nil,
                         permissions: snapshot.permissions, originalSnapshot: snapshot,
-                        maximumBytes: HermesPluginInstaller.maximumFileBytes,
+                        maximumBytes: fileURL.deletingLastPathComponent().lastPathComponent == "__pycache__"
+                            ? 512 * 1_024 : HermesPluginInstaller.maximumFileBytes,
                         sources: [descriptor.source], isStandalonePlugin: true)
+                    change.hermesLocation = location
+                    change.hermesDirectory = fileURL.deletingLastPathComponent() == location.payloadURL
+                        ? location.directory : try location.directory?.child("__pycache__", privateDirectory: false)
                     if fileURL.lastPathComponent == HermesPluginInstaller.activeFile {
                         hermesMarkers.append(change)
                     } else { changes.append(change) }
@@ -219,13 +264,75 @@ public enum LocalAgentHookMaintenance {
         }
         changes.insert(contentsOf: hermesMarkers, at: 0)
 
+        for (source, location) in openClawLocations {
+            try location.validateReady()
+            for name in OpenClawPluginStorageLocation.fileNames {
+                guard let snapshot = location.files[name] else { throw LocalAgentHookMaintenanceError.couldNotPrepare(source: source) }
+                var change = PreparedChange(url: location.payload.url.appendingPathComponent(name), original: snapshot.data,
+                    updated: nil, permissions: snapshot.permissions, originalSnapshot: snapshot,
+                    maximumBytes: StandalonePluginFileEditor.maximumPluginBytes, sources: [source], isStandalonePlugin: true)
+                change.openClawLocation = location; change.openClawDirectory = location.payload
+                if name == "observer.mjs" { changes.insert(change, at: 0) } else { changes.append(change) }
+            }
+        }
+
+        // Persist the external uninstall intent before retiring its marker or
+        // changing any Agent. A process crash can then finish this exact intent.
+        var hermesMutations: [String: HermesPluginStorageRemoval.Mutation] = [:]
+        var openClawMutations: [String: OpenClawPluginStorageRemoval.Mutation] = [:]
+        for (source, location) in openClawLocations {
+            do {
+                guard let configuration = location.configuration else {
+                    throw OpenClawPluginStorageError.configurationChanged
+                }
+                let updated = changes.first(where: { $0.url == location.configURL })?.updated ?? configuration.data
+                openClawMutations[source] = try OpenClawPluginStorageRemoval.begin(location: location,
+                    configuration: configuration, updatedConfiguration: updated)
+            } catch {
+                let conflicts = rollback([], hermesMutations: hermesMutations, openClawMutations: openClawMutations, afterRollbackWrite: afterRollbackWrite)
+                throw LocalAgentHookMaintenanceError.writeFailed(source: source, rollbackConflicts: Array(Set(conflicts + [source])))
+            }
+        }
+        for (source, location) in hermesLocations where location.isExternal {
+            let configURL = configURLsBySource[source] ?? LocalAgentDescriptor.hermes.configURL
+            let original = hermesConfigurations[source]
+            let updated = changes.first(where: { $0.url == configURL })?.updated ?? original?.data
+            do {
+                hermesMutations[source] = try HermesPluginStorageRemoval.begin(location,
+                    configURL: configURL, configuration: original, updatedConfiguration: updated,
+                    files: hermesFiles[source] ?? [])
+            } catch {
+                var conflicts = rollback([], hermesMutations: hermesMutations, openClawMutations: openClawMutations, afterRollbackWrite: afterRollbackWrite)
+                if !conflicts.contains(source) { conflicts.append(source) }
+                throw LocalAgentHookMaintenanceError.writeFailed(source: source, rollbackConflicts: conflicts)
+            }
+        }
+
         var written: [WrittenChange] = []
         for (index, change) in changes.enumerated() {
             let source = change.sources.first ?? "local Agent"
             do {
                 try beforeWrite?(source, change.url, index)
+                if let mutation = hermesMutation(for: change, in: hermesMutations) {
+                    try HermesPluginStorageRemoval.validatePending(mutation)
+                }
+                if let mutation = openClawMutation(for: change, in: openClawMutations) {
+                    try OpenClawPluginStorageRemoval.validatePending(mutation)
+                }
+                try change.hermesLocation?.validate()
+                try change.openClawLocation?.validateLocation()
                 let committedSnapshot: ManagedConfigFile.Snapshot?
-                if let updated = change.updated {
+                if let directory = change.openClawDirectory ?? change.hermesDirectory {
+                    if let updated = change.updated {
+                        committedSnapshot = try directory.write(updated, name: change.url.lastPathComponent,
+                            expecting: change.originalSnapshot, permissions: change.permissions ?? 0o600,
+                            maximum: change.maximumBytes)
+                    } else {
+                        try directory.remove(change.url.lastPathComponent, expecting: change.originalSnapshot,
+                            maximum: change.maximumBytes)
+                        committedSnapshot = nil
+                    }
+                } else if let updated = change.updated {
                     committedSnapshot = try HookConfigEditor.writeData(
                         updated,
                         to: change.url,
@@ -245,17 +352,15 @@ public enum LocalAgentHookMaintenance {
                     change: change,
                     committedSnapshot: committedSnapshot
                 ))
-            } catch let error as LocalAgentHookMaintenanceError {
-                throw error
             } catch ManagedConfigFile.FileError.configurationChanged {
-                let conflicts = rollback(written)
+                let conflicts = rollback(written, hermesMutations: hermesMutations, openClawMutations: openClawMutations, afterRollbackWrite: afterRollbackWrite)
                 throw LocalAgentHookMaintenanceError.configurationChanged(
                     source: source,
                     rollbackConflicts: conflicts
                 )
             } catch {
                 IslandLogger.store.error("Couldn't write local Hook removal for \(source)")
-                let conflicts = rollback(written)
+                let conflicts = rollback(written, hermesMutations: hermesMutations, openClawMutations: openClawMutations, afterRollbackWrite: afterRollbackWrite)
                 throw LocalAgentHookMaintenanceError.writeFailed(
                     source: source,
                     rollbackConflicts: conflicts
@@ -263,10 +368,26 @@ public enum LocalAgentHookMaintenance {
             }
         }
 
+        // File rollback is finished. The already durable intent now owns
+        // monotonic cleanup; an interruption never resurrects the plugin.
+        do { try afterFileWrites?() }
+        catch {
+            throw LocalAgentHookMaintenanceError.writeFailed(source: openClawMutations.isEmpty ? "hermes" : "openclaw",
+                rollbackConflicts: Array(hermesMutations.keys) + Array(openClawMutations.keys))
+        }
+        for (source, mutation) in hermesMutations {
+            do { try HermesPluginStorageRemoval.complete(mutation) }
+            catch { throw LocalAgentHookMaintenanceError.writeFailed(source: source, rollbackConflicts: [source]) }
+        }
+        for (source, mutation) in openClawMutations {
+            do { try OpenClawPluginStorageRemoval.complete(mutation) }
+            catch { throw LocalAgentHookMaintenanceError.writeFailed(source: source, rollbackConflicts: [source]) }
+        }
+
         // Every write committed. An emptied pack directory is removed last;
         // it holds no bytes to roll back and a non-empty one is left alone.
         for descriptor in descriptors where descriptor.managedHookPackRenderer != nil
-            && changes.contains(where: { $0.sources.contains(descriptor.source) }) {
+            && changes.contains(where: { $0.sources.contains(descriptor.source) }) && openClawLocations[descriptor.source] == nil {
             LocalHooksInstaller(descriptor).removeManagedHookPackDirectoryIfEmpty(
                 configURL: configURLsBySource[descriptor.source] ?? descriptor.configURL
             )
@@ -297,6 +418,10 @@ public enum LocalAgentHookMaintenance {
         let maximumBytes: Int
         let sources: [String]
         let isStandalonePlugin: Bool
+        var hermesLocation: HermesPluginStorageLocation? = nil
+        var hermesDirectory: HermesPluginStorageDirectory? = nil
+        var openClawLocation: OpenClawPluginStorageLocation? = nil
+        var openClawDirectory: ManagedPluginDirectory? = nil
     }
 
     private struct WrittenChange {
@@ -320,18 +445,57 @@ public enum LocalAgentHookMaintenance {
         return groups
     }
 
-    private static func rollback(_ changes: [WrittenChange]) -> [String] {
+    private static func hermesMutation(for change: PreparedChange,
+                                       in mutations: [String: HermesPluginStorageRemoval.Mutation]) -> HermesPluginStorageRemoval.Mutation? {
+        mutations.values.first { mutation in
+            change.url == mutation.configURL || (change.hermesLocation?.isExternal == true
+                && change.hermesLocation?.payloadURL == mutation.location.payloadURL)
+        }
+    }
+
+    private static func rollback(_ changes: [WrittenChange],
+                                 hermesMutations: [String: HermesPluginStorageRemoval.Mutation],
+                                 openClawMutations: [String: OpenClawPluginStorageRemoval.Mutation],
+                                 afterRollbackWrite: ((_ url: URL) throws -> Void)?) -> [String] {
         var conflicts: [String] = []
+        var restored: [URL: ManagedConfigFile.Snapshot] = [:]
         for written in changes.reversed() {
             let change = written.change
             do {
+                try change.hermesLocation?.validate()
+                if let mutation = openClawMutation(for: change, in: openClawMutations) {
+                    restored[change.url] = try OpenClawPluginStorageRemoval.restore(mutation, at: change.url,
+                        data: change.original, expecting: written.committedSnapshot, permissions: change.permissions,
+                        maximumBytes: change.maximumBytes, directory: change.openClawDirectory)
+                    do { try afterRollbackWrite?(change.url) }
+                    catch { return Array(Set(conflicts + changes.flatMap { $0.change.sources }
+                        + Array(hermesMutations.keys) + Array(openClawMutations.keys))).sorted() }
+                    continue
+                }
+                if let mutation = hermesMutation(for: change, in: hermesMutations) {
+                    restored[change.url] = try HermesPluginStorageRemoval.restore(mutation, at: change.url,
+                        data: change.original, expecting: written.committedSnapshot,
+                        permissions: change.permissions, maximumBytes: change.maximumBytes,
+                        directory: change.hermesDirectory)
+                    // A throwing fixture models process loss after the restore
+                    // committed, before any later restore or intent cancellation.
+                    do { try afterRollbackWrite?(change.url) }
+                    catch { return Array(Set(conflicts + changes.flatMap { $0.change.sources } + Array(hermesMutations.keys) + Array(openClawMutations.keys))).sorted() }
+                    continue
+                }
+                if let directory = change.hermesDirectory {
+                    restored[change.url] = try directory.write(change.original, name: change.url.lastPathComponent,
+                        expecting: written.committedSnapshot, permissions: change.permissions ?? 0o600,
+                        maximum: change.maximumBytes)
+                    continue
+                }
                 let expected: ManagedConfigFile.ExpectedState
                 if let committed = written.committedSnapshot {
                     expected = .snapshot(committed)
                 } else {
                     expected = .absent
                 }
-                try HookConfigEditor.writeData(
+                restored[change.url] = try HookConfigEditor.writeData(
                     change.original,
                     to: change.url,
                     expecting: expected,
@@ -342,6 +506,21 @@ public enum LocalAgentHookMaintenance {
                 conflicts.append(contentsOf: change.sources)
             }
         }
+        for (source, mutation) in hermesMutations {
+            do { try HermesPluginStorageRemoval.cancel(mutation, restored: restored) }
+            catch { if !conflicts.contains(source) { conflicts.append(source) } }
+        }
+        for (source, mutation) in openClawMutations {
+            do { try OpenClawPluginStorageRemoval.cancel(mutation, restored: restored) }
+            catch { if !conflicts.contains(source) { conflicts.append(source) } }
+        }
         return conflicts
+    }
+
+    private static func openClawMutation(for change: PreparedChange,
+        in mutations: [String: OpenClawPluginStorageRemoval.Mutation]) -> OpenClawPluginStorageRemoval.Mutation? {
+        mutations.values.first { mutation in
+            change.url == mutation.location.configURL || change.openClawLocation?.payload.url == mutation.location.payload.url
+        }
     }
 }

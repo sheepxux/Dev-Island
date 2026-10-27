@@ -22,6 +22,10 @@ struct LocalAgentConnectionFeedback: Equatable {
     var error: String?
     var hermesMayNeedRestart = false
     var showsGatewayRestartReminder = false
+    var hermesStorageStatus: HermesPluginStorageMigration.Status?
+    var hermesStorageResult: HermesPluginStorageMigration.Result?
+    var openClawStorageStatus: OpenClawPluginStorageMigration.Status?
+    var openClawStorageResult: OpenClawPluginStorageMigration.Result?
 }
 
 struct LocalAgentConnectionsOperationState: Equatable {

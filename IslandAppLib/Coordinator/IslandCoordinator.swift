@@ -34,6 +34,15 @@ public final class IslandCoordinator {
     /// panel or opens the task.
     public private(set) var highlightedTask: TaskIdentity?
 
+    /// A user-requested navigation is separate from background attention.
+    /// Its identity changes even when the same notification is opened twice.
+    public struct ExplicitRevealIntent: Equatable, Sendable {
+        public let id: UUID
+        public let target: TaskIdentity?
+    }
+
+    public private(set) var explicitRevealIntent: ExplicitRevealIntent?
+
     /// Programmatic opens stay put until the user explicitly engages with
     /// the panel. A synthetic hover-out can arrive when a view first grows
     /// under the pointer; keeping the arming bit here (rather than in view
@@ -90,8 +99,11 @@ public final class IslandCoordinator {
 
     @ObservationIgnored private var expandTimer: Timer?
     @ObservationIgnored private var collapseTimer: Timer?
+    @ObservationIgnored private var collapseGeneration = UUID()
+    @ObservationIgnored private var automaticCollapseHolds: Set<UUID> = []
+    @ObservationIgnored private var navigationCancellation: (owner: UUID, cancel: @MainActor () -> Void)?
 
-    private init() {}
+    init() {}
 
     // MARK: - Direct control
 
@@ -109,8 +121,7 @@ public final class IslandCoordinator {
         setMode(.expanded)
     }
 
-    /// Open the panel on a specific task. Reassigning while already expanded
-    /// is intentional: it lets two notification clicks retarget the panel.
+    /// Bring attention to a task without leaving the current editor.
     /// A real session asking for attention always wins over the Welcome
     /// demo: the island shows the real request at once.
     public func expand(highlighting task: TaskIdentity) {
@@ -123,15 +134,49 @@ public final class IslandCoordinator {
         setMode(.expanded)
     }
 
+    /// Notification clicks and reveal shortcuts deliberately return to the
+    /// sessions list. Editors keep their drafts in their own coordinators.
+    public func revealExplicitly(_ task: TaskIdentity? = nil) {
+        explicitRevealIntent = ExplicitRevealIntent(id: UUID(), target: task)
+        cancelNavigationOperation()
+        if let task {
+            expand(highlighting: task)
+        } else {
+            endTutorialDemo()
+            highlightedTask = nil
+            expand()
+        }
+    }
+
     public func collapse() {
+        cancelNavigationOperation()
         cancelAllTimers()
         automaticCollapseArmed = false
         highlightedTask = nil
+        explicitRevealIntent = nil
         setMode(.collapsed)
     }
 
     public func clearHighlight() {
         highlightedTask = nil
+    }
+
+    /// Host activation must be cancelled at the input boundary, before
+    /// SwiftUI's next observation pass can update the presentation state.
+    func setNavigationCancellation(owner: UUID, cancel: @escaping @MainActor () -> Void) {
+        if navigationCancellation?.owner != owner { cancelNavigationOperation() }
+        navigationCancellation = (owner, cancel)
+    }
+
+    func clearNavigationCancellation(owner: UUID) {
+        guard navigationCancellation?.owner == owner else { return }
+        navigationCancellation = nil
+    }
+
+    private func cancelNavigationOperation() {
+        let pending = navigationCancellation
+        navigationCancellation = nil
+        pending?.cancel()
     }
 
     public func toggle() {
@@ -179,7 +224,7 @@ public final class IslandCoordinator {
 
     public func scheduleExpand() {
         guard mode == .collapsed else { return }
-        collapseTimer?.invalidate(); collapseTimer = nil
+        cancelCollapse()
         expandTimer?.invalidate()
         expandTimer = Timer.scheduledTimer(
             withTimeInterval: Self.expandDelay,
@@ -197,20 +242,43 @@ public final class IslandCoordinator {
     public func scheduleCollapse() {
         // While the Welcome demo owns the panel, a hover-out must not fold the
         // island between its beats; the tour decides when it closes.
-        guard mode == .expanded, automaticCollapseArmed, tutorialDemo == nil else { return }
+        guard canAutomaticallyCollapse else { return }
         expandTimer?.invalidate(); expandTimer = nil
-        collapseTimer?.invalidate()
+        cancelCollapse()
+        let generation = collapseGeneration
         collapseTimer = Timer.scheduledTimer(
             withTimeInterval: Self.collapseDelay,
             repeats: false
         ) { [weak self] _ in
-            Task { @MainActor in self?.collapse() }
+            Task { @MainActor in
+                guard let self, self.collapseGeneration == generation,
+                      self.canAutomaticallyCollapse else { return }
+                self.collapse()
+            }
         }
     }
 
     public func cancelCollapse() {
         collapseTimer?.invalidate()
         collapseTimer = nil
+        // Timer may already have enqueued its MainActor task.
+        collapseGeneration = UUID()
+    }
+
+    /// Every display owns its hold, so a hidden panel cannot release another
+    /// display's visible receipt. Explicit Escape/outside-click still closes.
+    func setAutomaticCollapseSuppressed(_ suppressed: Bool, owner: UUID) {
+        if suppressed {
+            automaticCollapseHolds.insert(owner)
+            cancelCollapse()
+        } else {
+            automaticCollapseHolds.remove(owner)
+        }
+    }
+
+    private var canAutomaticallyCollapse: Bool {
+        mode == .expanded && automaticCollapseArmed && tutorialDemo == nil
+            && automaticCollapseHolds.isEmpty
     }
 
     public func armAutomaticCollapse() {
@@ -245,6 +313,6 @@ public final class IslandCoordinator {
 
     private func cancelAllTimers() {
         expandTimer?.invalidate(); expandTimer = nil
-        collapseTimer?.invalidate(); collapseTimer = nil
+        cancelCollapse()
     }
 }

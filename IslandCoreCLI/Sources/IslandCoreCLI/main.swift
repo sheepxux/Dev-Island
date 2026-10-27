@@ -24,6 +24,7 @@ private func printUsage() {
     print("  IslandCoreCLI local-hermetic-listener-check")
     print("  IslandCoreCLI local-usage")
     print("  IslandCoreCLI local-hooks")
+    print("  IslandCoreCLI install-hermes-desktop-navigation")
     print("  IslandCoreCLI manus-live-acceptance --journal ABSOLUTE_PATH [--timeout 60...1800]")
     print("  IslandCoreCLI manus-live-acceptance-recover --journal ABSOLUTE_PATH")
     print("")
@@ -409,6 +410,17 @@ case "help", "--help", "-h":
 
 case "local-hook-status" where arguments.count == 1:
     exit(runLocalHookStatus())
+
+case "install-hermes-desktop-navigation" where arguments.count == 1:
+    do {
+        let file = try HermesDesktopNavigationInstaller.install()
+        print("[CLI] Hermes Desktop navigation installed: \(file.path)")
+        print("[CLI] Hermes manages loading; existing plugin choices are preserved.")
+        exit(CLIExit.success)
+    } catch {
+        print("[CLI] Hermes Desktop navigation installation failed; existing files were preserved.")
+        exit(CLIExit.failure)
+    }
 
 case "local-live-readiness" where arguments.count == 1:
     runLocalLiveReadiness()

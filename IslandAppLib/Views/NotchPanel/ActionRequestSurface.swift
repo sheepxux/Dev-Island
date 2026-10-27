@@ -206,7 +206,7 @@ struct ActionRequestSurface: View {
                 Button(L10n.string("Continue in Claude", language: language)) {
                     onDeferToAgent()
                 }
-                    .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                    .buttonStyle(IslandPillButtonStyle(role: .secondary))
                     .help(actionHelp(
                         "Continue reviewing this plan in Claude Code",
                         shortcut: "⌘O"
@@ -234,7 +234,7 @@ struct ActionRequestSurface: View {
                         shortcut: isKeyboardPrimary ? "⌘D" : nil
                     )
                 }
-                    .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                    .buttonStyle(IslandPillButtonStyle(role: .secondary))
                     .disabled(!isPlanDecisionReady)
                     .help(actionHelp("Reject this plan", shortcut: "⌘D"))
                     .accessibilityHint(
@@ -256,7 +256,7 @@ struct ActionRequestSurface: View {
                         isPrimary: true
                     )
                 }
-                    .buttonStyle(ActionDecisionButtonStyle(role: .primary))
+                    .buttonStyle(IslandPillButtonStyle(role: .primary))
                     .disabled(!isPlanDecisionReady)
                     .help(actionHelp(
                         "Approve this plan and let Claude Code continue",
@@ -281,7 +281,7 @@ struct ActionRequestSurface: View {
             Button(L10n.string("Continue in Claude", language: language)) {
                 onDeferToAgent()
             }
-                .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                .buttonStyle(IslandPillButtonStyle(role: .secondary))
                 .help(actionHelp(
                     "Continue reviewing this plan in Claude Code",
                     shortcut: "⌘O"
@@ -358,16 +358,14 @@ struct ActionRequestSurface: View {
 
         queuedLabel
 
-        HStack(spacing: 8) {
-            Spacer(minLength: 8)
-
+        HStack(spacing: IslandPillMetrics.pairSpacing) {
             Button { onDecision(.deny) } label: {
                 ActionDecisionLabel(
                     title: L10n.string("Deny", language: language),
                     shortcut: isKeyboardPrimary ? "⌘D" : nil
                 )
             }
-                .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                .buttonStyle(IslandPillButtonStyle(role: .secondary, fillsWidth: true))
                 .help(actionHelp("Deny this request", shortcut: "⌘D"))
                 .accessibilityHint(
                     L10n.string("Denies this permission request", language: language)
@@ -385,7 +383,7 @@ struct ActionRequestSurface: View {
                     isPrimary: true
                 )
             }
-                .buttonStyle(ActionDecisionButtonStyle(role: .primary))
+                .buttonStyle(IslandPillButtonStyle(role: .primary, fillsWidth: true))
                 .help(actionHelp("Allow this request once", shortcut: "⌘↩"))
                 .accessibilityHint(
                     L10n.string(
@@ -509,7 +507,7 @@ struct ActionRequestSurface: View {
                 Button(L10n.string("Continue in Claude", language: language)) {
                     onDeferToAgent()
                 }
-                    .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                    .buttonStyle(IslandPillButtonStyle(role: .secondary))
                     .disabled(!isLive || isComposingAnswer)
                     .help(actionHelp(
                         "Continue answering this question in Claude Code",
@@ -536,7 +534,7 @@ struct ActionRequestSurface: View {
                     Button(L10n.string("Back", language: language)) {
                         goBackOneQuestion()
                     }
-                    .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                    .buttonStyle(IslandPillButtonStyle(role: .secondary))
                     .disabled(!isLive || isComposingAnswer)
                     .accessibilityHint(
                         L10n.string("Returns to the previous question", language: language)
@@ -555,7 +553,7 @@ struct ActionRequestSurface: View {
                         isPrimary: true
                     )
                 }
-                .buttonStyle(ActionDecisionButtonStyle(role: .primary))
+                .buttonStyle(IslandPillButtonStyle(role: .primary))
                 .disabled(!isLive || isComposingAnswer || !questionDraft.hasAnswer(for: question))
                 .help(actionHelp(
                     isLastQuestion ? "Submit answers" : "Next question",
@@ -585,7 +583,7 @@ struct ActionRequestSurface: View {
             Button(L10n.string("Continue in Claude", language: language)) {
                 onDeferToAgent()
             }
-                .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                .buttonStyle(IslandPillButtonStyle(role: .secondary))
                 .help(actionHelp(
                     "Continue answering this question in Claude Code",
                     shortcut: "⌘O"
@@ -646,19 +644,22 @@ struct ActionRequestSurface: View {
             expiresAt: request.expiresAt,
             at: referenceDate
         )
-        // One line when the whole context fits; otherwise the session title
-        // takes its own line rather than shrinking to a few characters, so
-        // two sessions of the same Agent stay distinguishable.
-        return ViewThatFits(in: .horizontal) {
-            headerLine(context: agentAndSession, expiresIn: expiresIn)
-            VStack(alignment: .leading, spacing: 4) {
-                headerLine(context: agentName, expiresIn: expiresIn)
+        // The session title keeps a line of its own, so two sessions of the
+        // same Agent stay distinguishable however long the title is.
+        return HStack(spacing: 11) {
+            AgentStatusTile(
+                source: request.source,
+                status: .waiting,
+                isLive: isLive,
+                ringColor: Palette.islandRaised
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                headerLine(expiresIn: expiresIn)
                 Text(sessionContext)
                     .font(Typo.islandMeta(textSize))
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .padding(.leading, TaskCardLeadingIdentityMetrics.statusSize + 9)
             }
         }
         .help(sessionContext)
@@ -707,19 +708,8 @@ struct ActionRequestSurface: View {
         return L10n.string(key, language: language)
     }
 
-    private func headerLine(context: String, expiresIn: String) -> some View {
+    private func headerLine(expiresIn: String) -> some View {
         HStack(spacing: 6) {
-            // Drawn at rest, at full strength: a frozen frame of the ripple
-            // would show the waiting mark at its dimmest.
-            DotMatrixMark(
-                color: Palette.stateWaiting,
-                size: TaskCardLeadingIdentityMetrics.statusSize,
-                motion: .still,
-                pattern: .ring,
-                intensity: 1
-            )
-            .padding(.trailing, 3)
-
             Text(headerLabel)
                 .font(Typo.islandLabel(textSize))
                 .foregroundStyle(Palette.stateWaiting)
@@ -729,7 +719,7 @@ struct ActionRequestSurface: View {
                 .font(Typo.islandMeta(textSize))
                 .foregroundStyle(Palette.textTertiary)
 
-            Text(context)
+            Text(agentName)
                 .font(Typo.islandMeta(textSize))
                 .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
@@ -1067,7 +1057,7 @@ private struct ActionDecisionLabel: View {
             if let shortcut {
                 Text(verbatim: shortcut)
                     .font(Typo.islandNumeric)
-                    .foregroundStyle(isPrimary ? Palette.islandActionShortcut : Palette.textTertiary)
+                    .foregroundStyle(isPrimary ? Palette.islandActionShortcut : Palette.textSecondary)
                     .accessibilityHidden(true)
             }
         }
@@ -1094,104 +1084,9 @@ private struct IslandWell: ViewModifier {
     }
 }
 
-private struct ActionDecisionButtonStyle: ButtonStyle {
-    enum Role { case primary, secondary }
-
-    let role: Role
-
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var accessibilityContrast
-
-    func makeBody(configuration: Configuration) -> some View {
-        ActionDecisionButtonBody(
-            configuration: configuration,
-            role: role,
-            isEnabled: isEnabled,
-            reduceMotion: reduceMotion,
-            increasedContrast: InterfaceContrastPolicy.usesIncreasedContrast(accessibilityContrast)
-        )
-    }
-}
-
-private struct ActionDecisionButtonBody: View {
-    let configuration: ButtonStyle.Configuration
-    let role: ActionDecisionButtonStyle.Role
-    let isEnabled: Bool
-    let reduceMotion: Bool
-    let increasedContrast: Bool
-
-    @State private var isHovering = false
-
-    var body: some View {
-        let capsule = Capsule()
-        configuration.label
-            .font(Typo.islandControl)
-            .foregroundStyle(foreground)
-            .lineLimit(1)
-            .padding(.horizontal, 13)
-            .frame(height: 28)
-            .background { capsule.fill(background) }
-            .overlay { capsule.strokeBorder(border, lineWidth: increasedContrast ? 1 : 0.75) }
-            .scaleEffect(
-                InteractionFeedbackPolicy.pressScale(
-                    isPressed: configuration.isPressed,
-                    pressedScale: 0.96,
-                    reduceMotion: reduceMotion
-                )
-            )
-            .animation(Motion.press, value: configuration.isPressed)
-            .animation(
-                Motion.respectingReducedMotion(
-                    reduceMotion,
-                    preferred: Motion.hoverHighlight
-                ),
-                value: isHovering
-            )
-            .contentShape(capsule)
-            .onHover { isHovering = isEnabled && $0 }
-            .pointingHandCursor(enabled: isEnabled)
-    }
-
-    private var foreground: Color {
-        guard isEnabled else { return Palette.textTertiary }
-        switch role {
-        case .primary:
-            return Palette.islandTop
-        case .secondary:
-            return isHovering || configuration.isPressed || increasedContrast
-                ? Palette.textPrimary
-                : Palette.textSecondary
-        }
-    }
-
-    private var background: Color {
-        switch role {
-        case .primary:
-            guard isEnabled else { return Palette.textPrimary.opacity(0.10) }
-            if configuration.isPressed { return Palette.islandActionPressed }
-            return isHovering ? Palette.islandActionHover : Palette.textPrimary
-        case .secondary:
-            if configuration.isPressed { return Palette.textPrimary.opacity(0.12) }
-            return Palette.textPrimary.opacity(isHovering ? 0.08 : (increasedContrast ? 0.06 : 0))
-        }
-    }
-
-    private var border: Color {
-        switch role {
-        case .primary: return .clear
-        case .secondary:
-            return increasedContrast || isHovering ? Palette.hairline : .clear
-        }
-    }
-}
-
-/// One stable nine-point selection language for every question answer.
-///
-/// The geometry never changes when selection changes: two equal-sized grids
-/// cross-fade in place. Single selection focuses inward; multiple selection
-/// lights the centre and cardinals, keeping the two interaction models
-/// distinguishable without falling back to generic radio/checkmark symbols.
+/// The system's selection marks: a circle for one-of-many, a square for
+/// any-of-many, filled with a checkmark once chosen. The two states share
+/// one frame and cross-fade in place, so selecting never shifts the label.
 enum QuestionSelectionPresentation {
     enum Tone: Equatable {
         case quiet
@@ -1199,23 +1094,19 @@ enum QuestionSelectionPresentation {
     }
 
     struct Style: Equatable {
-        let pattern: DotMatrixMark.Pattern
+        let symbolName: String
         let tone: Tone
-        let intensity: Double
     }
 
     static func style(
         selected: Bool,
         allowsMultipleSelection: Bool
     ) -> Style {
+        let shape = allowsMultipleSelection ? "square" : "circle"
         guard selected else {
-            return Style(pattern: .field, tone: .quiet, intensity: 1)
+            return Style(symbolName: shape, tone: .quiet)
         }
-        return Style(
-            pattern: allowsMultipleSelection ? .plus : .ring,
-            tone: .attention,
-            intensity: 1
-        )
+        return Style(symbolName: "checkmark.\(shape).fill", tone: .attention)
     }
 }
 
@@ -1250,12 +1141,13 @@ struct QuestionSelectionMark: View {
     private func mark(
         for style: QuestionSelectionPresentation.Style
     ) -> some View {
-        DotMatrixMark(
-            color: color(for: style.tone),
-            size: 15,
-            pattern: style.pattern,
-            intensity: style.intensity
-        )
+        Image(systemName: style.symbolName)
+            .font(.system(size: 14, weight: .medium))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(
+                style.tone == .attention ? Palette.notchBlack : color(for: style.tone),
+                color(for: style.tone)
+            )
     }
 
     private func color(

@@ -43,7 +43,7 @@ struct SubagentActivityView: View {
             if isExpanded {
                 ForEach(children) { child in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        TaskStatusMatrix(status: child.task.status, size: 9, isLive: isLive)
+                        TaskStatusGlyph(status: child.task.status, size: 10, isLive: isLive)
                             .accessibilityHidden(true)
                         Text(TaskFamilyPresentation.title(for: child.task, language: language))
                             .lineLimit(2)

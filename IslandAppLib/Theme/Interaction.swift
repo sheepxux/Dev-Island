@@ -91,6 +91,92 @@ struct PressableButtonStyle: ButtonStyle {
     }
 }
 
+/// The one decision button shape on the island, shared by every request
+/// card. Primary is the white pill; secondary is a filled gray pill, the
+/// macOS button over a dark material. Pairs of decisions pass
+/// `fillsWidth` so they split the row into two equal targets.
+struct IslandPillButtonStyle: ButtonStyle {
+    enum Role { case primary, secondary }
+
+    var role: Role = .secondary
+    var fillsWidth = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        IslandPillButtonBody(configuration: configuration, role: role, fillsWidth: fillsWidth)
+    }
+}
+
+enum IslandPillMetrics {
+    static let height: CGFloat = 30
+    static let horizontalPadding: CGFloat = 14
+    static let pairSpacing: CGFloat = 8
+}
+
+private struct IslandPillButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let role: IslandPillButtonStyle.Role
+    let fillsWidth: Bool
+
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var accessibilityContrast
+    @State private var isHovering = false
+
+    var body: some View {
+        let capsule = Capsule(style: .continuous)
+        configuration.label
+            .font(Typo.islandControl)
+            .foregroundStyle(foreground)
+            .lineLimit(1)
+            .padding(.horizontal, IslandPillMetrics.horizontalPadding)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
+            .frame(height: IslandPillMetrics.height)
+            .background { capsule.fill(background) }
+            .overlay {
+                if increasedContrast, role == .secondary {
+                    capsule.strokeBorder(Palette.hairline, lineWidth: 1)
+                }
+            }
+            .contentShape(capsule)
+            .scaleEffect(
+                InteractionFeedbackPolicy.pressScale(
+                    isPressed: configuration.isPressed,
+                    pressedScale: 0.97,
+                    reduceMotion: reduceMotion
+                )
+            )
+            .animation(Motion.press, value: configuration.isPressed)
+            .animation(
+                Motion.respectingReducedMotion(reduceMotion, preferred: Motion.hoverHighlight),
+                value: isHovering
+            )
+            .onHover { isHovering = isEnabled && $0 }
+            .pointingHandCursor(enabled: isEnabled)
+    }
+
+    private var increasedContrast: Bool {
+        InterfaceContrastPolicy.usesIncreasedContrast(accessibilityContrast)
+    }
+
+    private var foreground: Color {
+        guard isEnabled else { return Palette.textTertiary }
+        return role == .primary ? Palette.islandTop : Palette.textPrimary
+    }
+
+    private var background: Color {
+        switch role {
+        case .primary:
+            guard isEnabled else { return Palette.textPrimary.opacity(0.10) }
+            if configuration.isPressed { return Palette.islandActionPressed }
+            return isHovering ? Palette.islandActionHover : Palette.textPrimary
+        case .secondary:
+            guard isEnabled else { return Palette.islandTile.opacity(0.6) }
+            if configuration.isPressed { return Palette.islandControlPressed }
+            return isHovering ? Palette.islandControlHover : Palette.islandTile
+        }
+    }
+}
+
 /// A low-noise outlined capsule for compact island surfaces. The empty panel
 /// uses it so the next step reads as interactive without turning a quiet
 /// state into a promotion.
@@ -113,7 +199,7 @@ private struct IslandQuietActionButtonBody: View {
             .font(Typo.islandControl)
             .foregroundStyle(foreground)
             .padding(.horizontal, 12)
-            .frame(height: 28)
+            .frame(height: IslandPillMetrics.height)
             .background {
                 capsule
                     .fill(Palette.textPrimary.opacity(configuration.isPressed ? 0.10 : (isHovering ? 0.07 : 0.035)))

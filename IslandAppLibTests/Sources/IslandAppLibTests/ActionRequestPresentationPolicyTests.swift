@@ -222,7 +222,7 @@ final class ActionRequestPresentationPolicyTests: XCTestCase {
         )
     }
 
-    func testQuestionSelectionUsesDistinctStableNinePointStates() {
+    func testQuestionSelectionUsesSystemRadioAndCheckboxMarks() {
         let unselectedSingle = QuestionSelectionPresentation.style(
             selected: false,
             allowsMultipleSelection: false
@@ -240,16 +240,14 @@ final class ActionRequestPresentationPolicyTests: XCTestCase {
             allowsMultipleSelection: true
         )
 
-        XCTAssertEqual(unselectedSingle.pattern, .field)
-        XCTAssertEqual(unselectedMultiple.pattern, .field)
+        XCTAssertEqual(unselectedSingle.symbolName, "circle")
+        XCTAssertEqual(unselectedMultiple.symbolName, "square")
         XCTAssertEqual(unselectedSingle.tone, .quiet)
         XCTAssertEqual(unselectedMultiple.tone, .quiet)
-        XCTAssertEqual(selectedSingle.pattern, .ring)
-        XCTAssertEqual(selectedMultiple.pattern, .plus)
+        XCTAssertEqual(selectedSingle.symbolName, "checkmark.circle.fill")
+        XCTAssertEqual(selectedMultiple.symbolName, "checkmark.square.fill")
         XCTAssertEqual(selectedSingle.tone, .attention)
         XCTAssertEqual(selectedMultiple.tone, .attention)
-        XCTAssertEqual(selectedSingle.intensity, 1)
-        XCTAssertEqual(selectedMultiple.intensity, 1)
     }
 
     private func request(session: String) -> AgentActionRequest {

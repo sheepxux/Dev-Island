@@ -99,8 +99,10 @@ struct TaskChecklistView: View {
 
     private func stepRow(_ step: CodexTaskChecklist.Step, index: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            DotMatrixMark(color: stepColor(step.status), size: 10, pattern: stepPattern(step.status))
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+            Image(systemName: stepSymbol(step.status))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(stepColor(step.status))
+                .contentTransition(.symbolEffect(.replace))
                 .accessibilityHidden(true)
             Text(verbatim: TaskChecklistPresentation.displayText(step))
                 .font(Typo.islandBody(textSize))
@@ -123,11 +125,13 @@ struct TaskChecklistView: View {
         }
     }
 
-    private func stepPattern(_ status: CodexTaskChecklist.Status) -> DotMatrixMark.Pattern {
+    /// Reminders' vocabulary: an empty circle to do, a filled dot in hand,
+    /// a checkmark done.
+    private func stepSymbol(_ status: CodexTaskChecklist.Status) -> String {
         switch status {
-        case .pending: return .field
-        case .inProgress: return .orbit
-        case .completed: return .plus
+        case .pending: return "circle"
+        case .inProgress: return "smallcircle.filled.circle"
+        case .completed: return "checkmark.circle.fill"
         }
     }
 }

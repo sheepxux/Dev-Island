@@ -52,8 +52,8 @@ struct OpenClawApprovalSurface: View {
 
     private func card(at now: Date) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 9) {
-                AgentLogoBadge(source: "openclaw", size: 24)
+            HStack(spacing: 11) {
+                AgentStatusTile(source: "openclaw", status: .waiting, isLive: isLive, ringColor: Palette.islandRaised)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(localized(OpenClawApprovalPresentation.headerKey(entry)))
                         .font(Typo.islandLabel(textSize)).foregroundStyle(Palette.stateWaiting)
@@ -149,7 +149,7 @@ struct OpenClawApprovalSurface: View {
             guard isLive, OpenClawApprovalPresentation.canRespond(entry, choice: choice, at: Date()) else { return }
             onRespond(entry.identity, choice)
         }
-        .buttonStyle(OpenClawApprovalButtonStyle())
+        .buttonStyle(IslandPillButtonStyle(role: .secondary))
         .disabled(!isLive || !OpenClawApprovalPresentation.canRespond(entry, choice: choice, at: now))
         .accessibilityIdentifier("openclaw-approval-\(choice.rawValue)")
     }
@@ -169,7 +169,8 @@ struct OpenClawApprovalReceiptView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
-            AgentLogoBadge(source: "openclaw", size: 24)
+            AgentLogoBadge(source: "openclaw", size: TaskCardLeadingIdentityMetrics.tileSize,
+                           ink: Palette.textPrimary, badge: Palette.islandTile)
             VStack(alignment: .leading, spacing: 4) {
                 Text(L10n.string(OpenClawApprovalPresentation.receiptTitleKey(entry), language: language))
                     .font(Typo.islandLabel(textSize))
@@ -182,20 +183,5 @@ struct OpenClawApprovalReceiptView: View {
         .padding(10)
         .background(Palette.islandRaised, in: RoundedRectangle(cornerRadius: NotchMetrics.panelRowRadius))
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct OpenClawApprovalButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Typo.islandControl)
-            .foregroundStyle(isEnabled ? Palette.textPrimary : Palette.textTertiary)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(Palette.textPrimary.opacity(configuration.isPressed ? 0.15 : 0.08), in: Capsule())
-            .overlay { Capsule().strokeBorder(Palette.hairline, lineWidth: 0.75) }
-            .contentShape(Capsule())
     }
 }

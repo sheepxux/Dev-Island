@@ -259,6 +259,8 @@ struct AgentStatusTile: View {
     let source: String
     let status: TaskStatus
     var isLive: Bool = true
+    /// The surface behind the tile, so the badge reads as cut out of it.
+    var ringColor: Color = Palette.islandTop
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -294,7 +296,7 @@ struct AgentStatusTile: View {
             )
             .background(Circle().fill(badgeColor))
             .padding(TaskCardLeadingIdentityMetrics.badgeRing)
-            .background(Circle().fill(Palette.islandTop))
+            .background(Circle().fill(ringColor))
             .animation(Motion.colorTransition, value: status)
     }
 
@@ -328,9 +330,9 @@ enum TaskCardMetrics {
     static let minHeight: CGFloat = 52
 }
 
-/// Keeps the continuous opacity loop in Core Animation instead of rebuilding
-/// the row, its text layout, or the surrounding LazyVStack every frame.
-struct TaskStatusMatrix: View {
+/// A session's state as a bare SF Symbol, for nested rows too small for an
+/// Agent tile.
+struct TaskStatusGlyph: View {
     let status: TaskStatus
     let size: CGFloat
     let isLive: Bool
@@ -338,21 +340,24 @@ struct TaskStatusMatrix: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        AnimatedDotMatrixMark(
-            color: status.color,
-            size: size,
-            motion: status.matrixMotion,
-            pattern: status.matrixPattern,
-            intensity: status.matrixIntensity,
-            isAnimated: needsAnimation
-        )
+        Image(systemName: symbolName)
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(status == .running ? Palette.textSecondary : status.color)
+            .contentTransition(.symbolEffect(.replace))
+            .symbolEffect(
+                .variableColor.iterative.dimInactiveLayers.nonReversing,
+                options: .repeating,
+                isActive: status == .running && isLive && !reduceMotion
+            )
+            .frame(width: size + 2)
     }
 
-    private var needsAnimation: Bool {
-        guard isLive, !reduceMotion else { return false }
+    private var symbolName: String {
         switch status {
-        case .running, .waiting: return true
-        case .completed, .failed: return false
+        case .running:   return "ellipsis"
+        case .waiting:   return "exclamationmark.circle.fill"
+        case .completed: return "checkmark.circle.fill"
+        case .failed:    return "xmark.circle.fill"
         }
     }
 }

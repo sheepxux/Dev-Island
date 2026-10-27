@@ -112,6 +112,10 @@ enum IslandTone {
     /// The tile behind an Agent's logo, one step above `raised` so it reads
     /// on the panel and inside a request card alike.
     static let tile: UInt32 = 0x2C2C2E
+    /// Secondary pill under the pointer and under a press, stepping up the
+    /// system gray ramp from `tile`.
+    static let controlHover: UInt32 = 0x3A3A3C
+    static let controlPressed: UInt32 = 0x48484A
     /// A running session's corner badge: present, but not asking for anything.
     static let badgeNeutral: UInt32 = 0x636366
     static let textPrimary: UInt32 = 0xF5F5F7
@@ -151,6 +155,8 @@ enum Palette {
     /// The tile an Agent's logo sits on in panel rows.
     static let islandTile   = Color(hex: IslandTone.tile)
     static let islandBadgeNeutral = Color(hex: IslandTone.badgeNeutral)
+    static let islandControlHover = Color(hex: IslandTone.controlHover)
+    static let islandControlPressed = Color(hex: IslandTone.controlPressed)
     /// The request card's primary button under the pointer and pressed.
     static let islandActionHover   = Color(hex: IslandTone.actionHover)
     static let islandActionPressed = Color(hex: IslandTone.actionPressed)

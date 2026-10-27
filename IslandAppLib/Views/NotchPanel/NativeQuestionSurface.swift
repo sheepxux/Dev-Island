@@ -147,8 +147,11 @@ struct NativeQuestionSurface: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    DotMatrixMark(color: entry?.currentState == .answered ? Palette.stateCompleted : Palette.stateWaiting,
-                                  size: 12, motion: .still, pattern: .ring, intensity: 1)
+                    Image(systemName: entry?.currentState == .answered
+                          ? "checkmark.circle.fill" : "questionmark.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(entry?.currentState == .answered ? Palette.stateCompleted : Palette.stateWaiting)
+                        .contentTransition(.symbolEffect(.replace))
                         .accessibilityHidden(true)
                     Text(questionPosition)
                         .font(Typo.islandLabel(textSize))
@@ -325,7 +328,7 @@ struct NativeQuestionSurface: View {
                 answerFocusRequestID = nil
                 onOpenCodex()
             }
-                .buttonStyle(NativeQuestionButtonStyle(primary: false))
+                .buttonStyle(IslandPillButtonStyle(role: .secondary))
                 .accessibilityHint(localized("Opens this conversation in Codex without sending your draft."))
             Spacer(minLength: 0)
             if let entry, entry.group.kind == .blocking, entry.pageIndex > 0 {
@@ -333,18 +336,18 @@ struct NativeQuestionSurface: View {
                     answerFocusRequestID = nil
                     coordinator.setPage(groupID: groupID, index: entry.pageIndex - 1)
                 }
-                .buttonStyle(NativeQuestionButtonStyle(primary: false))
+                .buttonStyle(IslandPillButtonStyle(role: .secondary))
                 .disabled(isComposing || entry.currentState == .submitting)
             }
             if needsStatusCheck {
                 Button(localized("Check status")) {
                     Task { await coordinator.refresh(groupID: groupID) }
                 }
-                .buttonStyle(NativeQuestionButtonStyle(primary: false))
+                .buttonStyle(IslandPillButtonStyle(role: .secondary))
                 .disabled(entry?.availability == .disconnected)
             } else {
                 Button(primaryTitle, action: advanceOrSend)
-                    .buttonStyle(NativeQuestionButtonStyle(primary: true))
+                    .buttonStyle(IslandPillButtonStyle(role: .primary))
                     .disabled(!primaryEnabled || isComposing)
                     .help(primaryTitle + (isKeyboardPrimary ? " (⌘↩)" : ""))
             }
@@ -365,7 +368,7 @@ struct NativeQuestionSurface: View {
                         Button(localized("Check status")) {
                             Task { await coordinator.refresh(groupID: groupID) }
                         }
-                        .buttonStyle(NativeQuestionButtonStyle(primary: false))
+                        .buttonStyle(IslandPillButtonStyle(role: .secondary))
                     }
                 }
                 Text(localized(copy.detail)).font(Typo.islandMeta(textSize)).foregroundStyle(Palette.textSecondary)
@@ -526,25 +529,5 @@ struct NativeQuestionEditorIdentity: Equatable, Hashable {
         allowsFreeText = question.allowsFreeText
         allowsMultipleSelection = question.allowsMultipleSelection
         options = question.options.map { Option(id: $0.id, value: $0.value, label: $0.label, detail: $0.detail) }
-    }
-}
-
-private struct NativeQuestionButtonStyle: ButtonStyle {
-    let primary: Bool
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Typo.islandControl)
-            .lineLimit(1)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 7)
-            .foregroundStyle(primary ? Palette.islandWell : Palette.textPrimary)
-            .background(primary ? Palette.textPrimary : Palette.textPrimary.opacity(configuration.isPressed ? 0.08 : 0.025))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.hairline, lineWidth: 1) }
-            .opacity(enabled ? 1 : 0.42)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
     }
 }

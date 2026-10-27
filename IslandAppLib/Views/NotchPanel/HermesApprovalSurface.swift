@@ -15,8 +15,8 @@ struct HermesApprovalSurface: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 9) {
-                AgentLogoBadge(source: "hermes", size: 24)
+            HStack(spacing: 11) {
+                AgentStatusTile(source: "hermes", status: .waiting, isLive: isLive, ringColor: Palette.islandRaised)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(localized("Hermes approval"))
                         .font(Typo.islandLabel(textSize)).foregroundStyle(Palette.stateWaiting)
@@ -86,7 +86,7 @@ struct HermesApprovalSurface: View {
 
     private func decisionButton(_ choice: HermesNativeApprovalChoice, title: String) -> some View {
         Button(localized(title)) { onRespond(choice) }
-            .buttonStyle(HermesApprovalButtonStyle())
+            .buttonStyle(IslandPillButtonStyle(role: .secondary))
             .disabled(!isLive || !HermesApprovalPresentation.canRespond(entry, choice: choice))
             .accessibilityIdentifier("hermes-approval-\(choice.rawValue)")
     }
@@ -107,7 +107,8 @@ struct HermesApprovalReceiptView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
-            AgentLogoBadge(source: "hermes", size: 24)
+            AgentLogoBadge(source: "hermes", size: TaskCardLeadingIdentityMetrics.tileSize,
+                           ink: Palette.textPrimary, badge: Palette.islandTile)
             VStack(alignment: .leading, spacing: 4) {
                 Text(L10n.string(HermesApprovalPresentation.messageKey(entry), language: language))
                     .font(Typo.islandLabel(textSize))
@@ -120,20 +121,5 @@ struct HermesApprovalReceiptView: View {
         .padding(10)
         .background(Palette.islandRaised, in: RoundedRectangle(cornerRadius: NotchMetrics.panelRowRadius))
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct HermesApprovalButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Typo.islandControl)
-            .foregroundStyle(isEnabled ? Palette.textPrimary : Palette.textTertiary)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(Palette.textPrimary.opacity(configuration.isPressed ? 0.15 : 0.08), in: Capsule())
-            .overlay { Capsule().strokeBorder(Palette.hairline, lineWidth: 0.75) }
-            .contentShape(Capsule())
     }
 }

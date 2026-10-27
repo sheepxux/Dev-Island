@@ -559,17 +559,17 @@ struct NotchPanelView: View {
         // Healthy connections are the expected state and stay silent; the
         // mark shows only while a transport is reconnecting or broken. Its
         // slot is always reserved, so the header never shifts when it
-        // appears. The point-field signature keeps connection state from
-        // falling back to a generic system dot.
+        // appears.
         let isQuiet = presentation.state == .available
-        AnimatedDotMatrixMark(
-            color: connectionColor(presentation.state),
-            size: 9,
-            motion: connectionMotion(presentation.state),
-            pattern: connectionPattern(presentation.state),
-            intensity: connectionIntensity(presentation.state),
-            isAnimated: isLive && !reduceMotion && !isQuiet
-        )
+        Image(systemName: connectionSymbol(presentation.state))
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(connectionColor(presentation.state))
+            .contentTransition(.symbolEffect(.replace))
+            .symbolEffect(
+                .variableColor.iterative.dimInactiveLayers.nonReversing,
+                options: .repeating,
+                isActive: presentation.state == .transitioning && isLive && !reduceMotion
+            )
             .frame(width: 20, height: 28)
             .opacity(isQuiet ? 0 : 1)
             .animation(Motion.colorTransition, value: presentation.state)
@@ -592,35 +592,16 @@ struct NotchPanelView: View {
         }
     }
 
-    private func connectionPattern(
+    /// Reconnecting reads as activity, a broken link as a warning, and a
+    /// switched-off transport as plainly off.
+    private func connectionSymbol(
         _ state: AgentConnectionIndicatorSnapshot.State
-    ) -> DotMatrixMark.Pattern {
+    ) -> String {
         switch state {
-        case .available:       return .plus
-        case .transitioning:   return .orbit
-        case .needsAttention:  return .ring
-        case .inactive:        return .field
-        }
-    }
-
-    private func connectionMotion(
-        _ state: AgentConnectionIndicatorSnapshot.State
-    ) -> DotMatrixMark.MotionStyle {
-        switch state {
-        case .transitioning:   return .orbiting
-        case .needsAttention:  return .attention
-        case .available, .inactive: return .still
-        }
-    }
-
-    private func connectionIntensity(
-        _ state: AgentConnectionIndicatorSnapshot.State
-    ) -> Double {
-        switch state {
-        case .available:       return 0.92
-        case .transitioning:   return 0.98
-        case .needsAttention:  return 1.00
-        case .inactive:        return 0.42
+        case .available:       return "checkmark.circle.fill"
+        case .transitioning:   return "ellipsis"
+        case .needsAttention:  return "exclamationmark.triangle.fill"
+        case .inactive:        return "circle.slash"
         }
     }
 

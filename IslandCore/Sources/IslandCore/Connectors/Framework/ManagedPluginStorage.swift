@@ -54,14 +54,40 @@ struct ManagedPluginStorageVolume: Equatable, Hashable, Codable, Sendable {
         else { throw ManagedPluginStorageError.volumeUnavailable }
         guard enforcesOwnership else { throw ManagedPluginStorageError.ownershipNotEnforced }
     }
+
+    /// `fileSystemID` embeds the mount-time device number, which macOS
+    /// reassigns after a restart or remount. The volume UUID is the durable
+    /// identity, so a stored binding still matches the same drive.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.identifier == rhs.identifier && lhs.mountURL == rhs.mountURL
+            && lhs.enforcesOwnership == rhs.enforcesOwnership
+            && lhs.isLocal == rhs.isLocal && lhs.isExternal == rhs.isExternal
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(identifier)
+        hasher.combine(mountURL)
+        hasher.combine(enforcesOwnership)
+        hasher.combine(isLocal)
+        hasher.combine(isExternal)
+    }
 }
 
 typealias ManagedPluginVolumeInspector = @Sendable (URL) throws -> ManagedPluginStorageVolume
 
-struct ManagedPluginStorageIdentity: Codable, Equatable, Hashable, Sendable {
+/// A directory or link recorded in a storage binding. `device` is kept for
+/// the on-disk format but is not part of identity: macOS renumbers devices
+/// across restarts, so a binding written before one would otherwise never
+/// match again. Callers pin the volume separately (by UUID and mount path,
+/// or by opening the entry inside a known parent), and APFS does not reuse
+/// inode numbers within a volume.
+struct ManagedPluginStorageIdentity: Codable, Hashable, Sendable {
     let device: Int64
     let inode: UInt64
     init(_ info: stat) { device = Int64(info.st_dev); inode = UInt64(info.st_ino) }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.inode == rhs.inode }
+    func hash(into hasher: inout Hasher) { hasher.combine(inode) }
 }
 
 /// An opened real directory; all leaves are accessed through this descriptor.

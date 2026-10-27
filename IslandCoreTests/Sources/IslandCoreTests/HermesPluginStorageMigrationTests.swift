@@ -42,6 +42,72 @@ final class HermesPluginStorageMigrationTests: XCTestCase {
             volumeInspector: fixture.inspector), .local)
     }
 
+    /// macOS renumbers devices when it restarts or remounts a volume. A
+    /// binding recorded before that must still resolve, or every external
+    /// installation reads as an ownership conflict until it is moved again.
+    func testBindingRecordedBeforeARestartStillResolvesAfterDevicesAreRenumbered() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try fixture.move()
+        let base = try fixture.linkTarget().deletingLastPathComponent()
+        let recordURL = base.appendingPathComponent(HermesPluginStorageLocation.recordName)
+        let journalURL = base.appendingPathComponent(HermesPluginStorageLocation.journalName)
+
+        func renumbered(_ object: [String: Any]) -> [String: Any] {
+            var object = object
+            for key in ["base", "payload", "link"] {
+                if var identity = object[key] as? [String: Any], let device = identity["device"] as? Int {
+                    identity["device"] = device + 2
+                    object[key] = identity
+                }
+            }
+            if var volume = object["volume"] as? [String: Any] {
+                volume["fileSystemID"] = [33, 44]
+                object["volume"] = volume
+            }
+            return object
+        }
+
+        let record = renumbered(try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: recordURL)) as? [String: Any]))
+        try fixture.write(JSONSerialization.data(withJSONObject: record), to: recordURL)
+        let recordSnapshot = try XCTUnwrap(ManagedConfigFile.snapshotIfExists(at: recordURL))
+        var journal = renumbered(try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: journalURL)) as? [String: Any]))
+        journal["binding"] = record
+        journal["recordFingerprint"] = try JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(recordSnapshot.readFingerprint))
+        try fixture.write(JSONSerialization.data(withJSONObject: journal), to: journalURL)
+
+        XCTAssertEqual(HermesPluginStorageMigration.inspect(configURL: fixture.config,
+            volumeInspector: fixture.inspector), .external)
+        XCTAssertTrue(HermesPluginInstaller.isInstalled(configURL: fixture.config,
+            volumeInspector: fixture.inspector))
+        XCTAssertNoThrow(try HermesPluginInstaller.install(configURL: fixture.config,
+            port: LocalHooksInstaller.defaultPort, volumeInspector: fixture.inspector))
+    }
+
+    /// The volume UUID, not the reassigned device number, names the drive.
+    func testStorageIdentitiesIgnoreDeviceNumbersButNotVolumeOrInode() {
+        let volume = HermesPluginStorageVolume(identifier: "drive", mountURL: URL(fileURLWithPath: "/Volumes/Drive"),
+            enforcesOwnership: true, isLocal: true, fileSystemID: [16_777_240, 26])
+        XCTAssertEqual(volume, HermesPluginStorageVolume(identifier: "drive",
+            mountURL: URL(fileURLWithPath: "/Volumes/Drive"), enforcesOwnership: true, isLocal: true,
+            fileSystemID: [16_777_242, 26]))
+        XCTAssertNotEqual(volume, HermesPluginStorageVolume(identifier: "other",
+            mountURL: URL(fileURLWithPath: "/Volumes/Drive"), enforcesOwnership: true, isLocal: true,
+            fileSystemID: [16_777_240, 26]))
+
+        var info = stat()
+        info.st_dev = 16_777_232
+        info.st_ino = 57_767_224
+        let recorded = HermesPluginStorageIdentity(info)
+        info.st_dev = 16_777_234
+        XCTAssertEqual(HermesPluginStorageIdentity(info), recorded)
+        info.st_ino += 1
+        XCTAssertNotEqual(HermesPluginStorageIdentity(info), recorded)
+    }
+
     func testPreparingAnEligibleMoveDoesNotCreateFilesOrRetireTheCurrentMarker() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }

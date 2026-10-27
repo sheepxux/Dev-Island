@@ -14,8 +14,9 @@ enum OpenClawStorageRuntimeSource {
     const _storageFail = () => { throw new Error("storage-unavailable") }
     const _storageDigest = bytes => _storageHash("sha256").update(bytes).digest("hex")
     const _storageIdentity = info => ({ device: String(info.dev), inode: String(info.ino) })
-    const _storageSame = (info, expected) => expected && Number.isSafeInteger(expected.device) && Number.isSafeInteger(expected.inode)
-      && String(info.dev) === String(expected.device) && String(info.ino) === String(expected.inode)
+    // macOS renumbers devices across restarts; the App pins the volume by UUID.
+    const _storageSame = (info, expected) => expected && Number.isSafeInteger(expected.inode)
+      && String(info.ino) === String(expected.inode)
     const _storageVersion = info => [info.dev, info.ino, info.mode, info.uid, info.nlink, info.size, info.mtimeNs, info.ctimeNs].map(String).join(":")
     const _storageOwned = info => info.uid === BigInt(process.getuid()) && (info.mode & 0o022n) === 0n
     const _storageSystemAlias = name => {

@@ -69,11 +69,26 @@ enum ManagedConfigFile {
         fileprivate let inode: UInt64
         fileprivate let fileVersion: FileVersion
 
+        /// Fingerprints are persisted in storage journals, and macOS
+        /// renumbers `device` across restarts. Inode, change times and
+        /// digest still detect a replaced file.
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.digest == rhs.digest && lhs.permissions == rhs.permissions
+                && lhs.inode == rhs.inode && lhs.fileVersion == rhs.fileVersion
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(digest)
+            hasher.combine(permissions)
+            hasher.combine(inode)
+            hasher.combine(fileVersion)
+        }
+
         /// An authorized atomic rename can advance ctime without changing
         /// the staged inode, contents, mode, size, or modification time.
         func matchesRenamed(_ other: Self) -> Bool {
             digest == other.digest && permissions == other.permissions
-                && device == other.device && inode == other.inode
+                && inode == other.inode
                 && fileVersion.size == other.fileVersion.size
                 && fileVersion.modifiedSeconds == other.fileVersion.modifiedSeconds
                 && fileVersion.modifiedNanoseconds == other.fileVersion.modifiedNanoseconds

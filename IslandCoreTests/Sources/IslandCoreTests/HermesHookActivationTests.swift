@@ -94,9 +94,11 @@ final class HermesHookActivationTests: XCTestCase {
         XCTAssertEqual(try state(config: config, sources: store.localHookEventSources), .connected)
         XCTAssertEqual(store.tasks.count, 1, "receiving an ignored smart event must not manufacture another task")
 
-        await store.ingestLocalAgentEvent(source: "openclaw", event: .init(sessionId: "fixture", action: .running))
+        // OpenClaw admission inspects the real ~/.openclaw install, so use a
+        // source whose receipt depends only on this store.
+        await store.ingestLocalAgentEvent(source: "codex", event: .init(sessionId: "fixture", action: .running))
         store.resetLocalHookActivationEvidence(for: "hermes")
-        XCTAssertEqual(store.localHookEventSources, ["openclaw"])
+        XCTAssertEqual(store.localHookEventSources, ["codex"])
         XCTAssertEqual(try state(config: config, sources: store.localHookEventSources), .configured)
         store.resetLocalHookActivationEvidence()
         XCTAssertTrue(store.localHookEventSources.isEmpty)

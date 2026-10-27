@@ -97,6 +97,10 @@ final class HermesNativePluginTests: XCTestCase {
         _ = try runFixture("external-native-volume")
     }
 
+    func testExternalStorageKeepsDeliveringAfterARestartRenumbersDevices() throws {
+        _ = try runFixture("external-restart")
+    }
+
     func testQueueIsBoundedCallbacksDoNotWaitAndQueuedEventsRecheckRevocation() throws {
         _ = try runFixture("queue")
     }
@@ -273,7 +277,7 @@ final class HermesNativePluginTests: XCTestCase {
         sys.modules["hermes_cli"] = package
         sys.modules["hermes_cli.active_sessions"] = active_sessions
 
-    if scenario in ("external-relocation", "external-native-volume"):
+    if scenario in ("external-relocation", "external-native-volume", "external-restart"):
         # Fixture the vendor's manifest-relative loader path; no Hermes import or CLI.
         plugin_leaf = directory / "profile/plugins/dev-island"
         plugin_leaf.mkdir(parents=True, mode=0o700)
@@ -446,7 +450,7 @@ final class HermesNativePluginTests: XCTestCase {
                 assert old._queue.empty(), "revoked sender revived"
                 module, ctx = load()
 
-        elif scenario in ("external-relocation", "external-native-volume"):
+        elif scenario in ("external-relocation", "external-native-volume", "external-restart"):
             old_module, old_ctx = module, ctx
             # The managed locator records the physical target. Foundation may
             # pass /var while realpath returns /private/var on macOS.
@@ -470,6 +474,11 @@ final class HermesNativePluginTests: XCTestCase {
                                   "fileSystemID": [11, 22]}}
             if scenario == "external-native-volume":
                 binding["volume"] = json.loads((directory / "actual-volume.json").read_text())
+            if scenario == "external-restart":
+                # Recorded before a restart: macOS has since renumbered every device.
+                for key in ("base", "payload", "link"):
+                    binding[key]["device"] += 2
+                binding["volume"]["fileSystemID"] = [33, 44]
             binding_bytes = json.dumps(binding).encode()
             write(external.parent / "location.json", binding_bytes)
             native_volume["mount"] = str(external.parent).encode()

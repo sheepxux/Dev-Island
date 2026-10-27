@@ -24,17 +24,22 @@ enum HermesPluginStorageRuntime {
         if (binding.get("schema") != 1 or binding.get("connector") != "hermes"
                 or type(binding.get("profile")) is not str or not binding["profile"].startswith("/")):
             raise ValueError("inactive storage")
+        # Device numbers are reassigned when macOS restarts or remounts a
+        # volume, so a recorded entry is identified by its inode; the volume
+        # is pinned below by mount path, and by UUID in the App.
+        def same_entry(info, expected):
+            return type(expected) is dict and info.st_ino == expected.get("inode")
         def owned_directory(directory, expected):
             info = os.stat(directory, follow_symlinks=False)
             if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
-                    or {"device": info.st_dev, "inode": info.st_ino} != expected):
+                    or not same_entry(info, expected)):
                 raise ValueError("inactive storage")
         owned_directory(root, binding["payload"])
         owned_directory(os.path.dirname(root), binding["base"])
         link = os.path.join(binding["profile"], "plugins", "dev-island")
         info = os.lstat(link)
         if (not stat.S_ISLNK(info.st_mode) or info.st_uid != os.getuid()
-                or {"device": info.st_dev, "inode": info.st_ino} != binding["link"]
+                or not same_entry(info, binding["link"])
                 or os.readlink(link) != root):
             raise ValueError("inactive storage")
         # Only external installations need this macOS-specific boundary. No
@@ -69,7 +74,7 @@ enum HermesPluginStorageRuntime {
                 if native(fd, ctypes.byref(mount)) != 0:
                     raise ValueError("inactive storage")
                 opened = os.fstat(fd)
-                if {"device": opened.st_dev, "inode": opened.st_ino} != binding["payload"]:
+                if not same_entry(opened, binding["payload"]):
                     raise ValueError("inactive storage")
             finally:
                 os.close(fd)
@@ -78,7 +83,6 @@ enum HermesPluginStorageRuntime {
         volume = binding["volume"]
         expected_mount = unquote(urlparse(volume["mountURL"]).path).rstrip("/")
         if (mount.flags & 0x00200000 or not mount.flags & 0x00001000
-                or list(mount.fsid) != volume["fileSystemID"]
                 or bytes(mount.mount).decode("utf-8").rstrip("/") != expected_mount):
             raise ValueError("inactive storage")
         return record[1], record[0]

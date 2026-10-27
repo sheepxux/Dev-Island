@@ -33,6 +33,13 @@ enum Motion {
     static func islandMorphDuration(expanding: Bool) -> TimeInterval {
         expanding ? islandMorphDuration : islandCollapseDuration
     }
+    /// The collapsed bar growing out of the notch when a session appears and
+    /// returning to it when the last one ends. A Dynamic Island resize: a
+    /// little energy, settled well inside half a second.
+    static let compactResize = Animation.spring(response: 0.42, dampingFraction: 0.82)
+    /// One status symbol replacing another in the compact bar, the system
+    /// `.replace` feel: the new symbol springs in as the old one shrinks out.
+    static let symbolSwap = Animation.spring(response: 0.34, dampingFraction: 0.68)
     /// Small hover and press geometry changes can carry a hint of energy.
     static let hover = Animation.smooth(duration: 0.16, extraBounce: 0)
     /// Content enters after its containing surface has begun to settle.

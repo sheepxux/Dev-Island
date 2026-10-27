@@ -7,8 +7,10 @@ public enum NotchMetrics {
 
     // MARK: - Geometry constants
 
-    /// Width of each black side extension flanking the notch.
-    public static let sideExtension: CGFloat = 90
+    /// Width of each black side extension flanking the notch: room for one
+    /// glyph and its inset, the Dynamic Island's compact leading/trailing
+    /// slots. Anything wordier belongs in the panel.
+    public static let sideExtension: CGFloat = 44
     /// Inner inset for content inside each side extension.
     public static let sideInset: CGFloat = 10
     /// Status point-field diameter.
@@ -112,6 +114,14 @@ public enum NotchMetrics {
                 ? notchWidth + 2 * NotchMetrics.sideExtension
                 : NotchMetrics.fallbackWidth
             return base + widthBoost
+        }
+
+        /// Collapsed width. With no session and nothing pending, a notched
+        /// display shows only the hardware notch; the ears grow out of it
+        /// when there is something to report.
+        public func collapsedWidth(showsSession: Bool) -> CGFloat {
+            guard hasNotch, !showsSession else { return totalWidth }
+            return notchWidth + widthBoost
         }
 
         /// Hover-expanded variant. Wider + slightly taller; the cutout

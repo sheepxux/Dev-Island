@@ -3,11 +3,10 @@ import IslandCore
 
 /// One task row in the panel.
 ///
-/// Layout: status matrix • tool logo • session title + agent·phase·duration
-/// • chevron.
-/// State leads the row and appears once, in the matrix; the vendor logo is a
-/// smaller identity mark after it. Rows stay transparent until hovered so the
-/// panel reads as one calm surface instead of a stack of animated cards.
+/// Layout: Agent tile with status badge • session title +
+/// agent·phase·duration • chevron.
+/// Rows stay transparent until hovered so the panel reads as one calm
+/// surface instead of a stack of animated cards.
 struct TaskCard: View {
     let task: AgentTask
     var isHighlighted: Bool = false
@@ -44,20 +43,11 @@ struct TaskCard: View {
     private func card(at referenceDate: Date) -> some View {
         Button(action: onTap) {
             HStack(spacing: 11) {
-                HStack(spacing: TaskCardLeadingIdentityMetrics.spacing) {
-                    TaskStatusMatrix(
-                        status: task.status,
-                        size: TaskCardLeadingIdentityMetrics.statusSize,
-                        isLive: isLive
+                AgentStatusTile(source: task.source, status: task.status, isLive: isLive)
+                    .frame(
+                        width: TaskCardLeadingIdentityMetrics.width,
+                        alignment: .leading
                     )
-                    .animation(Motion.colorTransition, value: task.status)
-
-                    toolLogo
-                }
-                .frame(
-                    width: TaskCardLeadingIdentityMetrics.width,
-                    alignment: .leading
-                )
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(TaskCardPresentation.title(for: task, projectContextTitle: projectContextTitle,
@@ -167,17 +157,6 @@ struct TaskCard: View {
             .accessibilityHidden(true)
     }
 
-    private var toolLogo: some View {
-        // Real brand logo (template PNG) with monogram fallback —
-        // see AgentBrand.
-        AgentLogoBadge(
-            source: task.source,
-            size: TaskCardLeadingIdentityMetrics.logoSize,
-            ink: Palette.textSecondary,
-            badge: nil
-        )
-    }
-
     /// The row the island opened for carries a ring as well as a tint, so
     /// it stays distinct from the row under the pointer (a tint alone was
     /// 1.06:1 against a hovered row).
@@ -258,15 +237,88 @@ enum TaskCardPresentation {
     }
 }
 
-/// Fixed leading geometry keeps the semantic status mark and the vendor logo
-/// as two distinct signals. The previous bottom-trailing overlay made dense
-/// marks such as Codex read like one malformed composite icon. State is the
-/// larger of the two: it is what the row is for.
+/// Leading column shared by task rows and the surfaces indented under them.
 enum TaskCardLeadingIdentityMetrics {
+    /// Status marks on surfaces that have no Agent tile of their own.
     static let statusSize: CGFloat = 12
-    static let logoSize: CGFloat = 20
     static let spacing: CGFloat = 9
-    static let width = statusSize + spacing + logoSize
+    static let tileSize: CGFloat = 30
+    /// The badge's edge, ring excluded.
+    static let badgeSize: CGFloat = 14
+    static let badgeRing: CGFloat = 1.5
+    /// How far the badge hangs past the tile's corner.
+    static let badgeOverhang: CGFloat = 3
+    static let width = tileSize
+}
+
+/// A row's leading mark: the Agent's logo on a tile, with its state in a
+/// badge on the tile's corner, the way macOS badges an app icon. The tile
+/// gives the logo its own ground, so the badge reads as a separate signal
+/// rather than part of the mark.
+struct AgentStatusTile: View {
+    let source: String
+    let status: TaskStatus
+    var isLive: Bool = true
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        AgentLogoBadge(
+            source: source,
+            size: TaskCardLeadingIdentityMetrics.tileSize,
+            ink: Palette.textPrimary,
+            badge: Palette.islandTile
+        )
+        .overlay(alignment: .bottomTrailing) {
+            badge.offset(
+                x: TaskCardLeadingIdentityMetrics.badgeOverhang,
+                y: TaskCardLeadingIdentityMetrics.badgeOverhang
+            )
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var badge: some View {
+        Image(systemName: symbolName)
+            .font(.system(size: 7.5, weight: .black))
+            .foregroundStyle(glyphColor)
+            .contentTransition(.symbolEffect(.replace))
+            .symbolEffect(
+                .variableColor.iterative.dimInactiveLayers.nonReversing,
+                options: .repeating,
+                isActive: status == .running && isLive && !reduceMotion
+            )
+            .frame(
+                width: TaskCardLeadingIdentityMetrics.badgeSize,
+                height: TaskCardLeadingIdentityMetrics.badgeSize
+            )
+            .background(Circle().fill(badgeColor))
+            .padding(TaskCardLeadingIdentityMetrics.badgeRing)
+            .background(Circle().fill(Palette.islandTop))
+            .animation(Motion.colorTransition, value: status)
+    }
+
+    private var symbolName: String {
+        switch status {
+        case .running:   return "ellipsis"
+        case .waiting:   return "exclamationmark"
+        case .completed: return "checkmark"
+        case .failed:    return "xmark"
+        }
+    }
+
+    private var badgeColor: Color {
+        switch status {
+        case .running:   return Palette.islandBadgeNeutral
+        case .waiting:   return Palette.stateWaiting
+        case .completed: return Palette.stateCompleted
+        case .failed:    return Palette.stateFailed
+        }
+    }
+
+    private var glyphColor: Color {
+        status == .running ? Palette.textPrimary : Palette.notchBlack
+    }
 }
 
 /// Row geometry shared by task rows, response receipts and the panel header

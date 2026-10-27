@@ -277,7 +277,10 @@ struct IslandRootView: View {
             // The click that initiated collapse already reached its target.
             // Let subsequent clicks pass through the disappearing panel
             // instead of swallowing them in a now non-interactive region.
-            return rect(width: baseLayout.totalWidth, height: baseLayout.barHeight)
+            return rect(
+                width: baseLayout.collapsedWidth(showsSession: collapsedShowsSession),
+                height: baseLayout.barHeight
+            )
         }
     }
 
@@ -390,6 +393,10 @@ struct IslandRootView: View {
                     .allowsHitTesting(false)
             }
         }
+        .animation(
+            mode == .collapsed && Motion.allowsSpatialFeedback(reduceMotion) ? Motion.compactResize : nil,
+            value: collapsedShowsSession
+        )
         .contentShape(silhouette)
         .onHover(perform: handleHover)
         .onTapGesture(perform: handleTap)
@@ -495,9 +502,7 @@ struct IslandRootView: View {
     private var shapeWidth: CGFloat {
         switch mode {
         case .collapsed:
-            return usesHoverGeometry
-                ? baseLayout.hovered().totalWidth
-                : baseLayout.totalWidth
+            return barLayoutForContent.collapsedWidth(showsSession: collapsedShowsSession)
         case .expanded:
             return panelWidth
         }
@@ -557,10 +562,16 @@ struct IslandRootView: View {
             summary: presentation.summary,
             title: barTitle(for: presentation),
             attentionCount: attentionPresentation.count,
+            source: attentionPresentation.items.first?.taskIdentity?.source
+                ?? presentation.primaryTask?.source,
             layout: barLayoutForContent,
             showsContent: true,
             drawsBackdrop: false
         )
+    }
+
+    private var collapsedShowsSession: Bool {
+        !visibleTasks.isEmpty || attentionPresentation.count > 0
     }
 
     private func barTitle(

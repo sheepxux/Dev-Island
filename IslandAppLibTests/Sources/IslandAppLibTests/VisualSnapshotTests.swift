@@ -435,13 +435,21 @@ final class VisualSnapshotTests: XCTestCase {
             notchWidth: NotchMetrics.defaultNotchWidth,
             topMargin: 0
         )
-        let cases: [(String, BarState, TaskStatusSummary, String)] = [
-            ("idle", .idle, .init(), "No sessions"),
-            ("running", .running, .init(running: 3), "Running tests"),
-            ("waiting", .waiting, .init(running: 2, waiting: 1), "Approval required"),
-            ("completed", .completed, .init(running: 2, completed: 1), "Build complete"),
-            ("failed", .failed, .init(running: 2, failed: 1), "Command failed"),
-            ("waiting-20", .waiting, .init(running: 19, waiting: 1), "Approval required"),
+        let notchedLayout = NotchMetrics.Layout(
+            hasNotch: true,
+            barHeight: 32,
+            notchHeight: 32,
+            menuBarHeight: 32,
+            notchWidth: NotchMetrics.defaultNotchWidth,
+            topMargin: 0
+        )
+        let cases: [(String, BarState, TaskStatusSummary, String, String?)] = [
+            ("idle", .idle, .init(), "No sessions", nil),
+            ("running", .running, .init(running: 3), "Running tests", "codex"),
+            ("waiting", .waiting, .init(running: 2, waiting: 1), "Approval required", "claude-code"),
+            ("completed", .completed, .init(running: 2, completed: 1), "Build complete", "codex"),
+            ("failed", .failed, .init(running: 2, failed: 1), "Command failed", "gemini-cli"),
+            ("waiting-12", .waiting, .init(running: 8, waiting: 12), "Approval required", "cursor"),
         ]
 
         for (index, item) in cases.enumerated() {
@@ -449,6 +457,7 @@ final class VisualSnapshotTests: XCTestCase {
                 state: item.1,
                 summary: item.2,
                 title: item.3,
+                source: item.4,
                 layout: layout
             )
             .padding(.horizontal, 30)
@@ -461,6 +470,28 @@ final class VisualSnapshotTests: XCTestCase {
                 size: NSSize(width: 276, height: 72),
                 to: outputDirectory.appendingPathComponent(
                     String(format: "%02d-island-%@.png", index + 10, item.0)
+                )
+            )
+
+            let notchedWidth = notchedLayout.collapsedWidth(showsSession: item.1 != .idle)
+            let notched = NotchBarView(
+                state: item.1,
+                summary: item.2,
+                title: item.3,
+                source: item.4,
+                layout: notchedLayout
+            )
+            .frame(width: notchedWidth, height: notchedLayout.barHeight)
+            .clipped()
+            .frame(width: notchedLayout.totalWidth + 60, height: 64, alignment: .top)
+            .background(Color(white: 0.16))
+            .preferredColorScheme(.dark)
+
+            try render(
+                notched,
+                size: NSSize(width: notchedLayout.totalWidth + 60, height: 64),
+                to: outputDirectory.appendingPathComponent(
+                    String(format: "%02d-island-notched-%@.png", index + 10, item.0)
                 )
             )
         }

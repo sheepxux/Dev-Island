@@ -410,14 +410,7 @@ struct NotchPanelView: View {
 
     private func headerTitle(showsWord: Bool, showsTotal: Bool) -> some View {
         HStack(spacing: Self.headerMarkSpacing) {
-            AnimatedDotMatrixMark(
-                color: headerState.color,
-                size: TaskCardLeadingIdentityMetrics.statusSize,
-                motion: headerState.matrixMotion,
-                pattern: headerState.matrixPattern,
-                intensity: headerState.matrixIntensity,
-                isAnimated: isLive && !reduceMotion
-            )
+            headerSymbol
 
             if showsWord {
                 Text(L10n.string(headerTitle, language: language))
@@ -441,6 +434,31 @@ struct NotchPanelView: View {
         }
         .lineLimit(1)
         .fixedSize()
+    }
+
+    private var headerSymbol: some View {
+        Image(systemName: headerSymbolName)
+            .font(.system(size: TaskCardLeadingIdentityMetrics.statusSize + 1, weight: .semibold))
+            .foregroundStyle(headerState == .running ? Palette.textPrimary : headerState.color)
+            .contentTransition(.symbolEffect(.replace))
+            .symbolEffect(
+                .variableColor.iterative.dimInactiveLayers.nonReversing,
+                options: .repeating,
+                isActive: headerState == .running && isLive && !reduceMotion
+            )
+            .frame(width: TaskCardLeadingIdentityMetrics.statusSize + 4)
+            .animation(Motion.colorTransition, value: headerState)
+            .accessibilityHidden(true)
+    }
+
+    private var headerSymbolName: String {
+        switch headerState {
+        case .idle:      return "circle.dotted"
+        case .running:   return "ellipsis"
+        case .waiting:   return "exclamationmark.circle.fill"
+        case .completed: return "checkmark.circle.fill"
+        case .failed:    return "xmark.circle.fill"
+        }
     }
 
     private var headerState: BarState {

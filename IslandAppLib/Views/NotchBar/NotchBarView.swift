@@ -6,7 +6,7 @@ import IslandCore
 /// Two visual modes driven by `NotchMetrics.Layout`:
 /// - **Notched display**: a solid black silhouette flush with the screen
 ///   top, sized to the menubar height. Content lives in side wings
-///   flanking the hardware notch — status dot left, task count right —
+///   flanking the hardware notch — Agent logo left, state symbol right —
 ///   so nothing renders behind the camera.
 /// - **No-notch display** (Mac mini, external displays): a single capsule
 ///   sitting `topMargin` below the screen edge.
@@ -16,6 +16,9 @@ struct NotchBarView: View {
     var title: String = "No sessions"
     /// Shared pending-item count, including questions and approvals from all Agents.
     var attentionCount: Int = 0
+    /// Agent the bar is reporting on: the first pending request's, else the
+    /// primary session's.
+    var source: String? = nil
     let layout: NotchMetrics.Layout
     /// Whether to show the status dot + count inside the bar. Normal
     /// collapsed state keeps this on for both hardware-notch and
@@ -83,43 +86,34 @@ struct NotchBarView: View {
         }
     }
 
-    // MARK: - Content (status dot + task count)
+    // MARK: - Content (agent logo + state symbol)
 
     @ViewBuilder
     private var content: some View {
         if layout.hasNotch {
-            // Dynamic-Island-style side wings: status dot in the left wing,
-            // task count in the right, both hugging the notch so the eye
-            // reads "[●] [📷] [N]" as one cluster. The notch's own width is
-            // left as a transparent gap so nothing renders behind the
-            // camera.
+            // Dynamic Island compact layout: the Agent in the leading ear,
+            // its state in the trailing one. The notch's own width is left
+            // as a transparent gap so nothing renders behind the camera.
             let wingWidth = max(0, (layout.totalWidth - layout.notchWidth) / 2)
             HStack(spacing: 0) {
-                HStack(spacing: 6) {
-                    Spacer(minLength: 0)
-                    StatusDot(state: state)
-                }
-                .padding(.horizontal, NotchMetrics.sideInset)
-                .frame(width: wingWidth, height: layout.menuBarHeight)
+                ZStack { leadingMark }
+                    .frame(width: wingWidth, height: layout.menuBarHeight)
 
                 Color.clear
                     .frame(width: layout.notchWidth, height: layout.menuBarHeight)
 
-                HStack(spacing: 6) {
-                    compactCount
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, NotchMetrics.sideInset)
-                .frame(width: wingWidth, height: layout.menuBarHeight)
+                ZStack { statusSymbol }
+                    .frame(width: wingWidth, height: layout.menuBarHeight)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .animation(Motion.colorTransition, value: source)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilitySummary)
         } else {
-            // Synthetic notch: mirror a Dynamic Island compact layout.
-            // Left = state, center = current task label, right = count.
-            // Spacing alone separates the count; a rule would only repeat it.
-            HStack(spacing: 10) {
-                StatusDot(state: state)
-                    .frame(width: 16, height: 16)
+            // Synthetic notch: the same two slots with the current task's
+            // label between them, since there is no camera to step around.
+            HStack(spacing: 9) {
+                leadingMark
 
                 Text(title)
                     .font(Typo.barTitle)
@@ -129,28 +123,39 @@ struct NotchBarView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .animation(Motion.colorTransition, value: state)
 
-                compactCount
+                statusSymbol
             }
             .frame(maxWidth: .infinity)
             .frame(height: min(28, layout.barHeight), alignment: .center)
             .frame(maxHeight: .infinity, alignment: .center)
-            .padding(.leading, 16)
-            .padding(.trailing, 16)
+            .padding(.leading, 12)
+            .padding(.trailing, 12)
+            .animation(Motion.colorTransition, value: source)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([title, accessibilitySummary].joined(separator: L10n.string(", ", language: language)))
         }
     }
 
     @ViewBuilder
-    private var compactCount: some View {
-        if attentionCount > 0 {
-            Text("\(attentionCount)")
-                .foregroundStyle(Palette.textTertiary)
-                .font(Typo.barCount)
-                .fixedSize()
-                .monospacedDigit()
-                .accessibilityLabel(L10n.format("%lld pending items", language: language, Int64(attentionCount)))
-        } else {
-            CompactTaskStatusSummary(summary: summary)
+    private var leadingMark: some View {
+        if state != .idle, let source {
+            CompactAgentMark(source: source)
+                .frame(width: CompactSlotMetrics.symbol, height: CompactSlotMetrics.symbol)
         }
+    }
+
+    private var statusSymbol: some View {
+        CompactStatusSymbol(
+            state: state,
+            count: attentionCount > 0 ? attentionCount : summary.waiting
+        )
+    }
+
+    private var accessibilitySummary: String {
+        if attentionCount > 0 {
+            return L10n.format("%lld pending items", language: language, Int64(attentionCount))
+        }
+        return summary.accessibilityLabel(language: language)
     }
 }
 
@@ -199,6 +204,7 @@ private let plainLayout = NotchMetrics.Layout(
                                    waiting: sample.state == .waiting ? sample.count : 0,
                                    failed: sample.state == .failed ? sample.count : 0,
                                    completed: sample.state == .completed ? sample.count : 0),
+                    source: "codex",
                     layout: notchedLayout
                 )
                 Text(sample.label)
@@ -221,6 +227,7 @@ private let plainLayout = NotchMetrics.Layout(
                                    waiting: sample.state == .waiting ? sample.count : 0,
                                    failed: sample.state == .failed ? sample.count : 0,
                                    completed: sample.state == .completed ? sample.count : 0),
+                    source: "codex",
                     layout: plainLayout
                 )
                 Text(sample.label)

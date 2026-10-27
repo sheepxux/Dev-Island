@@ -49,7 +49,7 @@ struct AgentStateTile: View {
 
     private var fill: Color {
         switch effectiveState {
-        case .connected?: return Palette.Window.ink
+        case .connected?: return Palette.Window.surface
         case .configured?, .updateRequired?: return Palette.Window.attention
         case .disconnected?, nil: return Palette.Window.canvasDeep
         }
@@ -57,16 +57,16 @@ struct AgentStateTile: View {
 
     private var showsOutline: Bool {
         switch effectiveState {
-        case .connected?, .configured?, .updateRequired?: return false
-        case .disconnected?, nil: return true
+        case .configured?, .updateRequired?: return false
+        case .connected?, .disconnected?, nil: return true
         }
     }
 
     /// Ink for the vendor mark and, while busy, the dots.
     private var dotColor: Color {
         switch effectiveState {
-        case .connected?: return Palette.Window.onInk
-        case .configured?, .updateRequired?: return Palette.Window.ink
+        case .connected?: return Palette.Window.ink
+        case .configured?, .updateRequired?: return Palette.Window.onAttention
         case .disconnected?: return Palette.Window.textTertiary
         case nil: return Palette.Window.textSecondary
         }

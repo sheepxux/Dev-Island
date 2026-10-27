@@ -78,7 +78,7 @@ struct NotchBarView: View {
     /// the user or has failed; ordinary progress stays one step quieter.
     private var titleColor: Color {
         switch state {
-        case .waiting, .failed: return Palette.warmWhite
+        case .waiting, .failed: return Palette.textPrimary
         case .idle, .running, .completed: return Palette.textSecondary
         }
     }

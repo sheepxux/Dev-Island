@@ -51,7 +51,7 @@ final class VisualSnapshotTests: XCTestCase {
                     AgentLogoBadge(
                         source: descriptor.source,
                         size: 36,
-                        ink: Palette.warmWhite.opacity(0.9),
+                        ink: Palette.textPrimary.opacity(0.9),
                         badge: Color.white.opacity(0.055)
                     )
                     Text(descriptor.displayName)
@@ -622,7 +622,7 @@ final class VisualSnapshotTests: XCTestCase {
     }
 
     /// The grouped Agent page with every state present, in both languages,
-    /// so the beige glass treatment can be reviewed without a live Mac.
+    /// so the grouped treatment can be reviewed without a live Mac.
     func testCaptureSettingsAgentsGrouped() throws {
         guard let outputDirectory = try snapshotDirectory() else { return }
         configureApplicationIconForPackageTests()
@@ -1415,7 +1415,7 @@ final class VisualSnapshotTests: XCTestCase {
                     Text(selected ? "Selected" : "Resting")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundStyle(
-                            selected ? Palette.warmWhite : Palette.textTertiary
+                            selected ? Palette.textPrimary : Palette.textTertiary
                         )
                 }
                 .frame(width: 76, alignment: .leading)
@@ -1435,6 +1435,16 @@ final class VisualSnapshotTests: XCTestCase {
             withIntermediateDirectories: true
         )
         return directory
+    }
+
+    /// `DEV_ISLAND_VISUAL_SNAPSHOT_APPEARANCE=dark` (or `light`) renders the
+    /// windows in that appearance instead of the machine's.
+    private var snapshotAppearance: NSAppearance? {
+        switch ProcessInfo.processInfo.environment["DEV_ISLAND_VISUAL_SNAPSHOT_APPEARANCE"] {
+        case "dark": return NSAppearance(named: .darkAqua)
+        case "light": return NSAppearance(named: .aqua)
+        default: return nil
+        }
     }
 
     private func configureApplicationIconForPackageTests() {
@@ -1479,6 +1489,9 @@ final class VisualSnapshotTests: XCTestCase {
         )
         window.isOpaque = false
         window.backgroundColor = .clear
+        if let appearance = snapshotAppearance {
+            window.appearance = appearance
+        }
         window.contentView = hostingView
 
         hostingView.layoutSubtreeIfNeeded()

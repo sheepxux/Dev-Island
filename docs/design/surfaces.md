@@ -10,12 +10,12 @@ content. Grouped content lifts off it with `.windowSurface(radius:tone:)`.
 Tones: `sidebar`, `raised`, `inset`, `attention`. Nothing else exists.
 
 - `raised` — grouped rows and cards (Settings groups, History list, Welcome
-  chips). This is the default. White paper, a 0.75pt ring, and a two-layer
+  chips). This is the default. A white card in Light, one step lighter than the window in Dark; a 0.75pt ring, and a two-layer
   shadow.
 - `sidebar` — the Settings navigation pane. One flat step deeper, no edge.
-- `inset` — a well nested inside raised paper (the expanded Agent row).
+- `inset` — a well nested inside a raised group (the expanded Agent row).
 - `attention` — the one group that asks for something (Needs action,
-  a reporting notice). Amber wash plus an amber ring. At most one per view.
+  a reporting notice). Orange wash plus an orange ring. At most one per view.
 
 ```
 Is it navigation beside the content?           → sidebar
@@ -34,7 +34,7 @@ agentRows(entry.descriptors)
     .background(RoundedRectangle(cornerRadius: 8).fill(.white).overlay { … .stroke(…) })
 ```
 
-One depth cue per surface. Raised paper already has its ring and shadow;
+One depth cue per surface. A raised group already has its ring and shadow;
 never add a border, a second shadow or a gradient on top.
 
 ## Settings panes
@@ -55,7 +55,7 @@ never adds a canvas, a scroll view or outer padding.
 | Divider inset | to the row's text column: 16, or 54 after a 24pt tile |
 
 A switch row is `SettingsToggleRow(title:subtitle:isOn:)`: the system
-`.switch` tinted `Palette.Window.ink`, label hidden, the row supplying title
+`.switch` in the user's accent color, label hidden, the row supplying title
 (`bodyStrong`) and subtitle (`caption`, `textSecondary`). A notice that asks
 for something is an `.attention` group with a `.window(.secondary)` action;
 it never takes the pane's primary.
@@ -67,8 +67,8 @@ Chosen per layer, derived where layers nest (inner = outer − padding):
 | Layer | Radius |
 | --- | --- |
 | Settings sidebar pane | `Radius.pane` 18 |
-| Group, chip, choice tile | `Radius.group` 14 |
-| Well inside a group | `Radius.inset` 10 |
+| Group, chip, choice tile | `Radius.group` 12 |
+| Well inside a group | `Radius.inset` 8 |
 | Icon tile | `Radius.tile` 8 |
 | Window buttons, fields | Capsule |
 | Island panel | `NotchMetrics.panelCornerRadius` 22 |
@@ -83,7 +83,7 @@ short straight segment at each end that a thin stroke draws as a crisp tick.
 Shadows vanish on black, so the island separates by tone and ring:
 `islandTop` panel → `islandRaised` card with a `hairline` ring →
 `islandWell` for commands. Rows are transparent until hovered
-(`warmWhite` at 4.5%). The row the island opened for adds a 6% tint and a
+(`textPrimary` at 4.5%). The row the island opened for adds a 6% tint and a
 `hairline` ring. No left rails.
 
 ## Rules

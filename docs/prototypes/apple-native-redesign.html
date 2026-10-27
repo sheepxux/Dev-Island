@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<title>Dev Island — Apple-native redesign mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, monospace;
+}
+[data-theme="light"] {
+  --wallpaper: linear-gradient(155deg, #8fb8ef 0%, #c9c3ef 45%, #f1d4c4 100%);
+  --menubar: rgba(246, 246, 246, 0.62);
+  --menubar-text: rgba(0, 0, 0, 0.85);
+  --window: #f4f4f5;
+  --window-edge: rgba(0, 0, 0, 0.12);
+  --sidebar: rgba(232, 232, 236, 0.78);
+  --group: #ffffff;
+  --group-edge: rgba(0, 0, 0, 0.05);
+  --label: rgba(0, 0, 0, 0.86);
+  --secondary: rgba(0, 0, 0, 0.52);
+  --tertiary: rgba(0, 0, 0, 0.3);
+  --separator: rgba(0, 0, 0, 0.09);
+  --control: rgba(0, 0, 0, 0.055);
+  --control-strong: rgba(0, 0, 0, 0.09);
+  --field: rgba(0, 0, 0, 0.05);
+  --tile: #ffffff;
+  --tile-edge: rgba(0, 0, 0, 0.1);
+  --tile-glyph-filter: none;
+  --accent: #007aff;
+  --green: #28a745;
+  --green-dot: #34c759;
+  --orange: #c26a00;
+  --orange-dot: #ff9500;
+  --red: #d70015;
+  --red-dot: #ff3b30;
+  --shadow: 0 22px 70px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.18);
+}
+[data-theme="dark"] {
+  --wallpaper: linear-gradient(155deg, #0f1d3a 0%, #2b2350 50%, #3d2433 100%);
+  --menubar: rgba(30, 30, 34, 0.55);
+  --menubar-text: rgba(255, 255, 255, 0.88);
+  --window: #1f1f21;
+  --window-edge: rgba(255, 255, 255, 0.12);
+  --sidebar: rgba(44, 44, 48, 0.78);
+  --group: #2a2a2d;
+  --group-edge: rgba(255, 255, 255, 0.05);
+  --label: rgba(255, 255, 255, 0.88);
+  --secondary: rgba(255, 255, 255, 0.55);
+  --tertiary: rgba(255, 255, 255, 0.28);
+  --separator: rgba(255, 255, 255, 0.08);
+  --control: rgba(255, 255, 255, 0.1);
+  --control-strong: rgba(255, 255, 255, 0.16);
+  --field: rgba(255, 255, 255, 0.08);
+  --tile: #3a3a3d;
+  --tile-edge: rgba(255, 255, 255, 0.08);
+  --tile-glyph-filter: invert(1);
+  --accent: #0a84ff;
+  --green: #30d158;
+  --green-dot: #30d158;
+  --orange: #ff9f0a;
+  --orange-dot: #ff9f0a;
+  --red: #ff6961;
+  --red-dot: #ff453a;
+  --shadow: 0 22px 70px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--font);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  color: var(--label);
+  background: #111;
+  overflow: hidden;
+}
+svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; display: block; }
+
+/* ── Prototype chrome (not part of the design) ───────────────────── */
+.chrome {
+  position: fixed; inset: 0 0 auto 0; height: 44px; z-index: 100;
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  background: #0d0d0f; border-bottom: 1px solid #222; color: #ddd;
+  font: 12px/1 var(--font);
+}
+.chrome .seg { display: flex; background: #222; border-radius: 8px; padding: 2px; }
+.chrome button {
+  font: inherit; color: #bbb; background: none; border: 0; padding: 7px 14px; border-radius: 6px; cursor: pointer;
+}
+.chrome button[aria-pressed="true"] { background: #444; color: #fff; }
+.chrome .note { position: absolute; left: 16px; color: #777; }
+
+/* ── Desktop ─────────────────────────────────────────────────────── */
+.desktop {
+  position: fixed; inset: 44px 0 0 0;
+  background: var(--wallpaper);
+  overflow: hidden;
+}
+.menubar {
+  position: absolute; inset: 0 0 auto 0; height: 32px;
+  background: var(--menubar);
+  backdrop-filter: blur(30px) saturate(1.6);
+  -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  color: var(--menubar-text);
+  display: flex; align-items: center; padding: 0 18px; gap: 20px;
+  font-size: 13px;
+}
+.menubar b { font-weight: 600; }
+.menubar .right { margin-left: auto; display: flex; gap: 16px; align-items: center; }
+.menubar .mbicon { width: 16px; height: 16px; border-radius: 4px; background: currentColor; opacity: .85;
+  -webkit-mask: url(../../IslandApp/Resources/MenuBarIcon@2x.png) center/contain no-repeat; mask: url(../../IslandApp/Resources/MenuBarIcon@2x.png) center/contain no-repeat; }
+.notch {
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  width: 190px; height: 32px; background: #000;
+  border-radius: 0 0 11px 11px;
+}
+
+.view { display: none; position: absolute; inset: 0; }
+.view.on { display: block; }
+
+/* ── Agent tiles (shared) ────────────────────────────────────────── */
+.tile {
+  position: relative; flex: none;
+  width: 30px; height: 30px; border-radius: 8px;
+  background: var(--tile); box-shadow: inset 0 0 0 0.5px var(--tile-edge);
+  display: grid; place-items: center;
+}
+.tile img { width: 62%; height: 62%; object-fit: contain; filter: var(--tile-glyph-filter); }
+.tile.sm { width: 22px; height: 22px; border-radius: 6px; }
+.tile.lg { width: 34px; height: 34px; border-radius: 9px; }
+
+/* ── Island ──────────────────────────────────────────────────────── */
+.island-panel {
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  width: 540px; background: #000; color: #fff;
+  border-radius: 0 0 30px 30px;
+  padding: 40px 12px 12px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+  --tile: #2c2c2e; --tile-edge: rgba(255, 255, 255, 0.06); --tile-glyph-filter: invert(1);
+}
+.island-head { display: flex; align-items: center; padding: 0 8px 12px; gap: 8px; }
+.island-head h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #ff9f0a; color: #000; font-size: 12px; font-weight: 600; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+.island-head .tools { margin-left: auto; display: flex; gap: 8px; }
+.round {
+  width: 28px; height: 28px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  background: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.85); font-size: 14px; cursor: pointer;
+}
+.round:hover { background: rgba(255, 255, 255, 0.16); }
+
+.request {
+  background: #1c1c1e; border-radius: 20px; padding: 14px 14px 12px;
+  transition: opacity .2s, transform .2s;
+}
+.request.gone { opacity: 0; transform: scale(.98); }
+.request .meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(235, 235, 245, 0.6); }
+.request .meta .agent { color: #fff; font-weight: 500; }
+.request .meta .state { margin-left: auto; color: #ff9f0a; font-weight: 600; display: flex; align-items: center; gap: 4px; }
+.request .meta .mark { width: 14px; height: 14px; border-radius: 50%; background: #ff9f0a; color: #000; display: grid; place-items: center; font-size: 9px; }
+.request .meta .mark svg.i { stroke-width: 3.2; }
+.request h3 { margin: 12px 0 3px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.request p { margin: 0; font-size: 13px; color: rgba(235, 235, 245, 0.6); line-height: 1.4; }
+.code {
+  margin: 12px 0 14px; padding: 10px 12px; border-radius: 11px;
+  background: #000; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  font: 12.5px/1.45 var(--mono); color: rgba(255, 255, 255, 0.92);
+  white-space: pre-wrap; overflow-wrap: break-word;
+}
+.decide { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pill {
+  height: 36px; border-radius: 18px; border: 0; font: 600 14px var(--font); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+.pill kbd { font: 500 11px var(--font); opacity: .55; }
+.pill.deny { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.pill.deny:hover { background: rgba(255, 255, 255, 0.2); }
+.pill.allow { background: #fff; color: #000; }
+.pill.allow:hover { background: #e9e9ee; }
+
+.rows { margin-top: 6px; }
+.row {
+  display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 14px; cursor: default;
+}
+.row:hover { background: rgba(255, 255, 255, 0.06); }
+.row .text { min-width: 0; flex: 1; }
+.row .title { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .sub { margin-top: 2px; font-size: 12px; color: rgba(235, 235, 245, 0.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .sub .ok { color: #30d158; }
+.row .sub .bad { color: #ff6961; }
+.row .time { font-size: 12px; color: rgba(235, 235, 245, 0.3); font-variant-numeric: tabular-nums; }
+
+.badge {
+  position: absolute; right: -4px; bottom: -4px; width: 15px; height: 15px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 9px; color: #000;
+  box-shadow: 0 0 0 2px var(--badge-ring, #000);
+}
+.badge svg.i { stroke-width: 3.2; }
+.badge.ok { background: #30d158; }
+.badge.bad { background: #ff453a; color: #fff; }
+.badge.wait { background: #ff9f0a; }
+.badge.run { background: var(--badge-ring, #000); }
+.spin {
+  width: 11px; height: 11px; border-radius: 50%;
+  border: 1.6px solid rgba(255, 255, 255, 0.22); border-top-color: rgba(255, 255, 255, 0.9);
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Compact island specimens */
+.specimens {
+  position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%);
+  display: flex; gap: 28px;
+}
+.specimen { width: 330px; }
+.specimen .screen {
+  position: relative; height: 54px; border-radius: 12px; overflow: hidden;
+  background: var(--wallpaper); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+}
+.specimen .strip { position: absolute; inset: 0 0 auto 0; height: 32px; background: var(--menubar); backdrop-filter: blur(20px); }
+.compact {
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  height: 32px; width: 278px; background: #000; border-radius: 0 0 14px 14px;
+  display: flex; align-items: center; justify-content: space-between; padding: 0 14px 0 16px; color: #fff;
+}
+.compact .tail { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 5px; }
+.specimen .cap { margin-top: 10px; text-align: center; font-size: 12px; font-weight: 500; color: var(--menubar-text); }
+
+.dots { display: grid; grid-template-columns: repeat(3, 3.5px); gap: 2.2px; }
+.dots i { width: 3.5px; height: 3.5px; border-radius: 50%; background: currentColor; opacity: .22; }
+.dots.run i { animation: orbit 1.8s infinite; }
+.dots.run i:nth-child(5) { animation: none; opacity: .22; }
+.dots.run i:nth-child(1) { animation-delay: 0s; }
+.dots.run i:nth-child(2) { animation-delay: .225s; }
+.dots.run i:nth-child(3) { animation-delay: .45s; }
+.dots.run i:nth-child(6) { animation-delay: .675s; }
+.dots.run i:nth-child(9) { animation-delay: .9s; }
+.dots.run i:nth-child(8) { animation-delay: 1.125s; }
+.dots.run i:nth-child(7) { animation-delay: 1.35s; }
+.dots.run i:nth-child(4) { animation-delay: 1.575s; }
+@keyframes orbit { 0%, 30% { opacity: 1; } 60%, 100% { opacity: .22; } }
+.dots.wait { color: #ff9f0a; }
+.dots.wait i:nth-child(odd) { opacity: 1; animation: breathe 1.8s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .45; } }
+.dots.done { color: #30d158; }
+.dots.done i:nth-child(4), .dots.done i:nth-child(8), .dots.done i:nth-child(3), .dots.done i:nth-child(5) { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .dots i, .spin { animation: none !important; } }
+
+/* ── Windows (shared) ───────────────────────────────────────────── */
+.window {
+  position: absolute; left: 50%; top: calc(50% + 16px); transform: translate(-50%, -50%);
+  background: var(--window); border-radius: 18px; box-shadow: var(--shadow);
+  overflow: hidden; color: var(--label);
+}
+.traffic { position: absolute; top: 18px; left: 18px; display: flex; gap: 8px; z-index: 3; }
+.traffic i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.15); }
+.traffic i:nth-child(1) { background: #ff5f57; }
+.traffic i:nth-child(2) { background: #febc2e; }
+.traffic i:nth-child(3) { background: #28c840; }
+
+.btn {
+  height: 24px; padding: 0 12px; border-radius: 12px; border: 0;
+  background: var(--control); color: var(--label);
+  font: 500 13px var(--font); cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+}
+.btn:hover { background: var(--control-strong); }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn.destructive { color: var(--red); }
+.btn.large { height: 34px; padding: 0 22px; border-radius: 17px; font-size: 14px; }
+
+.switch { width: 32px; height: 19px; border-radius: 10px; background: var(--control-strong); position: relative; cursor: pointer; flex: none; transition: background .18s; border: 0; padding: 0; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .18s; }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"]::after { transform: translateX(13px); }
+
+.check { width: 16px; height: 16px; border-radius: 4.5px; border: 0; background: var(--control-strong); color: #fff; display: grid; place-items: center; cursor: pointer; padding: 0; font-size: 11px; flex: none; }
+.check svg.i { stroke-width: 3; opacity: 0; }
+.check[aria-checked="true"] { background: var(--accent); }
+.check[aria-checked="true"] svg.i { opacity: 1; }
+
+.status { display: inline-flex; align-items: center; gap: 6px; color: var(--secondary); font-size: 12px; white-space: nowrap; }
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, var(--tertiary)); }
+.status.ok { --dot: var(--green-dot); }
+.status.warn { --dot: var(--orange-dot); color: var(--orange); }
+.preview-tag { font-size: 10.5px; font-weight: 600; color: var(--secondary); border: 1px solid var(--separator); border-radius: 5px; padding: 1px 5px; margin-left: 6px; }
+
+/* ── Settings ───────────────────────────────────────────────────── */
+#settings .window { width: 860px; height: 600px; display: flex; }
+.sidebar {
+  width: 230px; margin: 8px; border-radius: 13px; padding: 46px 10px 10px;
+  background: var(--sidebar); backdrop-filter: blur(40px) saturate(1.8);
+  box-shadow: inset 0 0 0 0.5px var(--group-edge);
+  display: flex; flex-direction: column;
+}
+.search { height: 28px; border-radius: 9px; background: var(--field); display: flex; align-items: center; gap: 6px; padding: 0 9px; color: var(--tertiary); margin-bottom: 12px; font-size: 13px; }
+.search svg.i { font-size: 13px; color: var(--secondary); }
+.nav { display: flex; flex-direction: column; gap: 1px; }
+.nav a {
+  display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 7px; border-radius: 8px;
+  color: var(--label); text-decoration: none; font-size: 13px; cursor: default;
+}
+.nav a.sel { background: var(--accent); color: #fff; }
+.nav .ico { width: 21px; height: 21px; border-radius: 6px; display: grid; place-items: center; color: #fff; font-size: 13px; background: var(--c); }
+.nav .ico svg.i { stroke-width: 2.1; }
+.nav hr { border: 0; height: 0.5px; background: var(--separator); margin: 8px 7px; }
+.content { flex: 1; overflow: hidden auto; padding: 0 28px 28px; }
+.content::-webkit-scrollbar { width: 0; }
+.toolbar { height: 52px; display: flex; align-items: center; font-size: 15px; font-weight: 700; position: sticky; top: 0; background: var(--window); z-index: 2; }
+.lead { color: var(--secondary); margin: 2px 0 18px; line-height: 1.45; }
+.group-label { font-size: 13px; font-weight: 600; margin: 20px 0 7px 2px; }
+.group { background: var(--group); border-radius: 12px; box-shadow: 0 0 0 0.5px var(--group-edge), 0 0.5px 1.5px rgba(0,0,0,.04); }
+.item { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 52px; position: relative; }
+.item + .item::before { content: ""; position: absolute; top: 0; right: 0; left: 56px; height: 0.5px; background: var(--separator); }
+.item.plain + .item.plain::before { left: 14px; }
+.item .text { flex: 1; min-width: 0; }
+.item .t { font-size: 13px; display: flex; align-items: center; }
+.item .s { font-size: 11.5px; color: var(--secondary); margin-top: 2px; line-height: 1.35; }
+.item .trail { display: flex; align-items: center; gap: 10px; }
+.info { width: 20px; height: 20px; border: 0; background: none; color: var(--secondary); padding: 0; cursor: pointer; font-size: 17px; display: grid; place-items: center; }
+.footnote { color: var(--secondary); font-size: 11.5px; margin: 8px 2px 0; line-height: 1.45; }
+.end { display: flex; justify-content: flex-end; margin-top: 18px; }
+
+/* ── Welcome ────────────────────────────────────────────────────── */
+#welcome .window { width: 600px; height: 640px; }
+.welcome { height: 100%; display: flex; flex-direction: column; align-items: center; padding: 58px 64px 34px; text-align: center; }
+.welcome .appicon { width: 108px; height: 108px; filter: drop-shadow(0 6px 14px rgba(0,0,0,.18)); }
+.welcome h1 { margin: 18px 0 6px; font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+.welcome .sub { color: var(--secondary); font-size: 14px; line-height: 1.45; max-width: 400px; margin: 0; }
+.features { margin: 34px 0 0; display: flex; flex-direction: column; gap: 22px; text-align: left; width: 100%; max-width: 420px; }
+.feature { display: flex; gap: 16px; align-items: flex-start; }
+.feature .fi { font-size: 28px; color: var(--accent); flex: none; width: 34px; display: grid; place-items: center; padding-top: 2px; }
+.feature .fi svg.i { stroke-width: 1.7; }
+.feature b { display: block; font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+.feature span { color: var(--secondary); font-size: 13px; line-height: 1.45; }
+.welcome .spacer { flex: 1; }
+.privacy { display: flex; align-items: center; gap: 8px; color: var(--secondary); font-size: 11.5px; margin-bottom: 18px; max-width: 420px; text-align: left; line-height: 1.4; }
+.privacy svg.i { font-size: 20px; color: var(--accent); flex: none; }
+.link { background: none; border: 0; color: var(--accent); font: 13px var(--font); margin-top: 12px; cursor: pointer; }
+.setup-list { width: 100%; max-width: 440px; margin-top: 26px; text-align: left; }
+.setup-list .item { min-height: 48px; }
+.setup-list .item + .item::before { left: 84px; }
+.setup-list .item.plain { min-height: 44px; }
+
+/* ── History ────────────────────────────────────────────────────── */
+#history .window { width: 820px; height: 580px; display: flex; flex-direction: column; }
+.hist-bar { height: 52px; display: flex; align-items: center; padding: 0 16px 0 92px; gap: 12px; flex: none; border-bottom: 0.5px solid var(--separator); }
+.hist-bar h2 { margin: 0; font-size: 15px; font-weight: 700; }
+.hist-bar .search { margin: 0 0 0 auto; width: 220px; }
+.segmented { display: flex; background: var(--field); border-radius: 8px; padding: 2px; }
+.segmented button { font: 500 12px var(--font); border: 0; background: none; color: var(--label); height: 22px; padding: 0 11px; border-radius: 6px; cursor: pointer; }
+.segmented button[aria-pressed="true"] { background: var(--group); box-shadow: 0 0.5px 2px rgba(0,0,0,.15); }
+.hist { flex: 1; overflow: hidden auto; padding: 4px 24px 24px; }
+.hist .group-label { color: var(--secondary); font-weight: 600; font-size: 12px; margin-top: 16px; }
+.hist .item { min-height: 54px; }
+.hist .item .when { font-size: 12px; color: var(--tertiary); font-variant-numeric: tabular-nums; width: 42px; text-align: right; }
+.state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; width: 76px; }
+.state svg.i { font-size: 13px; stroke-width: 2.4; }
+.state.ok { color: var(--green); }
+.state.bad { color: var(--red); }
+.state.run { color: var(--secondary); }
+.state.wait { color: var(--orange); }
+.state .spin { border-color: var(--separator); border-top-color: var(--secondary); }
+</style>
+</head>
+<body data-theme="light">
+
+<div class="chrome">
+  <span class="note">原型 · 不是产品代码</span>
+  <div class="seg" role="group" aria-label="界面">
+    <button data-view="island" aria-pressed="true">灵动岛</button>
+    <button data-view="settings" aria-pressed="false">设置</button>
+    <button data-view="welcome" aria-pressed="false">欢迎</button>
+    <button data-view="history" aria-pressed="false">历史</button>
+  </div>
+  <div class="seg" role="group" aria-label="外观">
+    <button data-theme="light" aria-pressed="true">浅色</button>
+    <button data-theme="dark" aria-pressed="false">深色</button>
+  </div>
+</div>
+
+<div class="desktop">
+  <div class="menubar">
+    <b>Dev Island</b><span>文件</span><span>编辑</span><span>窗口</span><span>帮助</span>
+    <div class="right"><span class="mbicon"></span><span>周二 14:22</span></div>
+  </div>
+  <div class="notch"></div>
+
+  <!-- Island -->
+  <section class="view on" id="island">
+    <div class="island-panel">
+      <div class="island-head">
+        <h2>需要你处理</h2><span class="count">1</span>
+        <div class="tools">
+          <button class="round" aria-label="会话历史"><i data-i="history"></i></button>
+          <button class="round" aria-label="设置"><i data-i="gear"></i></button>
+        </div>
+      </div>
+
+      <div class="request" id="req">
+        <div class="meta">
+          <span class="tile sm"><img src="../../IslandApp/Resources/AgentLogo-codex@2x.png" alt=""></span>
+          <span class="agent">Codex</span><span>Dev-Island · 准备签名发布</span>
+          <span class="state"><span class="mark"><i data-i="excl"></i></span>等待审批</span>
+        </div>
+        <h3>允许执行终端命令？</h3>
+        <p>Codex 想验证已签名的 App 包，再继续打包 DMG。</p>
+        <div class="code">codesign --verify --deep --strict --verbose=2 "build/Dev Island.app"</div>
+        <div class="decide">
+          <button class="pill deny" data-decide>拒绝 <kbd>⌘D</kbd></button>
+          <button class="pill allow" data-decide>仅允许一次 <kbd>⌘↩</kbd></button>
+        </div>
+      </div>
+
+      <div class="rows">
+        <div class="row">
+          <span class="tile"><img src="../../IslandApp/Resources/AgentLogo-claude-code@2x.png" alt=""><span class="badge run"><span class="spin"></span></span></span>
+          <div class="text">
+            <div class="title">重构会话存储，把 TaskStore 的持久化拆成独立 actor 并补齐迁移测试</div>
+            <div class="sub">Claude Code · 正在编辑文件</div>
+          </div>
+          <span class="time">5:12</span>
+        </div>
+        <div class="row">
+          <span class="tile"><img src="../../IslandApp/Resources/AgentLogo-gemini-cli@2x.png" alt=""><span class="badge bad"><i data-i="excl"></i></span></span>
+          <div class="text">
+            <div class="title">修复 CI 中的签名校验</div>
+            <div class="sub"><span class="bad">失败</span> · Gemini CLI · 命令退出码 1</div>
+          </div>
+          <span class="time">2 分钟前</span>
+        </div>
+        <div class="row">
+          <span class="tile"><img src="../../IslandApp/Resources/AgentLogo-cursor@2x.png" alt=""><span class="badge ok"><i data-i="check"></i></span></span>
+          <div class="text">
+            <div class="title">完善欢迎流程</div>
+            <div class="sub"><span class="ok">已完成</span> · Cursor · 改动已就绪</div>
+          </div>
+          <span class="time">10:40</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="specimens">
+      <div class="specimen">
+        <div class="screen"><div class="strip"></div>
+          <div class="compact"><span class="dots run"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="tail">3</span></div>
+        </div>
+        <div class="cap">收起 · 运行中（3 个会话）</div>
+      </div>
+      <div class="specimen">
+        <div class="screen"><div class="strip"></div>
+          <div class="compact"><span class="dots wait"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="tail" style="color:#ff9f0a">需要你 · 1</span></div>
+        </div>
+        <div class="cap">收起 · 需要你处理</div>
+      </div>
+      <div class="specimen">
+        <div class="screen"><div class="strip"></div>
+          <div class="compact"><span class="dots done"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="tail" style="color:#30d158"><i data-i="check" style="font-size:13px"></i>完成</span></div>
+        </div>
+        <div class="cap">收起 · 刚完成</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section class="view" id="settings">
+    <div class="window">
+      <div class="traffic"><i></i><i></i><i></i></div>
+      <aside class="sidebar">
+        <div class="search"><i data-i="search"></i>搜索</div>
+        <nav class="nav">
+          <a class="sel"><span class="ico" style="--c:#5e5ce6"><i data-i="cpu"></i></span>Agent 连接</a>
+          <a><span class="ico" style="--c:#8e8e93"><i data-i="gear"></i></span>通用</a>
+          <a><span class="ico" style="--c:#ff3b30"><i data-i="bell"></i></span>通知</a>
+          <a><span class="ico" style="--c:#30b0c7"><i data-i="gauge"></i></span>用量与限额</a>
+          <a><span class="ico" style="--c:#8e8e93"><i data-i="down"></i></span>更新</a>
+          <a><span class="ico" style="--c:#007aff"><i data-i="shield"></i></span>隐私与支持</a>
+          <hr>
+          <a><span class="ico" style="--c:#af52de"><i data-i="history"></i></span>会话历史</a>
+        </nav>
+      </aside>
+      <main class="content">
+        <div class="toolbar">Agent 连接</div>
+        <p class="lead">连接一个 Agent，它的任务就会自动出现在灵动岛上。不需要账号，也不需要 API 密钥。</p>
+
+        <div class="group-label">已添加</div>
+        <div class="group">
+          <div class="item">
+            <span class="tile"><img src="../../IslandApp/Resources/AgentLogo-codex@2x.png" alt=""></span>
+            <div class="text"><div class="t">Codex</div><div class="s">已配置；还需要在 Codex 中确认这些 Hook 可以运行</div></div>
+            <div class="trail"><span class="status warn">待确认</span><button class="btn primary">确认…</button></div>
+          </div>
+          <div class="item">
+            <span class="tile"><img src="../../IslandApp/Resources/AgentLogo-claude-code@2x.png" alt=""></span>
+            <div class="text"><div class="t">Claude Code</div><div class="s">任务、审批和计划审阅都会显示在岛上</div></div>
+            <div class="trail"><span class="status ok">已连接</span><button class="info" aria-label="Claude Code 详情"><i data-i="info"></i></button></div>
+          </div>
+          <div class="item">
+            <span class="tile"><img src="../../IslandApp/Resources/AgentLogo-cursor@2x.png" alt=""></span>
+            <div class="text"><div class="t">Cursor</div><div class="s">会话会显示在岛上</div></div>
+            <div class="trail"><span class="status ok">已连接</span><button class="info" aria-label="Cursor 详情"><i data-i="info"></i></button></div>
+          </div>
+          <div class="item">
+            <span class="tile"><img src="../../IslandApp/Resources/AgentLogo-hermes@2x.png" alt=""></span>
+            <div class="text"><div class="t">Hermes Agent<span class="preview-tag">预览</span></div><div class="s">插件已启用，等待第一条真实任务</div></div>
+            <div class="trail"><span class="status">等待活动</span><button class="info" aria-label="Hermes Agent 详情"><i data-i="info"></i></button></div>
+          </div>
+        </div>
+
+        <div class="group-label">在这台 Mac 上找到</div>
+        <div class="group">
+          <div class="item">
+            <span class="tile"><img src="../../IslandApp/Resources/AgentLogo-gemini-cli@2x.png" alt=""></span>
+            <div class="text"><div class="t">Gemini CLI<span class="preview-tag">预览</span></div><div class="s">生命周期与权限提醒；审批仍回 Gemini CLI 完成</div></div>
+            <div class="trail"><button class="btn">连接</button></div>
+          </div>
+          <div class="item">
+            <span class="tile"><img src="../../IslandApp/Resources/AgentLogo-openclaw@2x.png" alt=""></span>
+            <div class="text"><div class="t">OpenClaw<span class="preview-tag">预览</span></div><div class="s">需要授予对话访问权限，并重启 Gateway</div></div>
+            <div class="trail"><button class="btn">连接…</button></div>
+          </div>
+        </div>
+
+        <div class="group-label">远程</div>
+        <div class="group">
+          <div class="item">
+            <span class="tile"><img src="../../IslandApp/Resources/AgentLogo-manus@2x.png" alt=""></span>
+            <div class="text"><div class="t">Manus</div><div class="s">远程状态、进度与停止；密钥保存在钥匙串中</div></div>
+            <div class="trail"><button class="btn">添加 API 密钥…</button></div>
+          </div>
+        </div>
+        <p class="footnote">Dev Island 只写入自己的 Hook 条目，不会改动各工具原有的其他配置。</p>
+
+        <div class="end"><button class="btn destructive">全部断开…</button></div>
+      </main>
+    </div>
+  </section>
+
+  <!-- Welcome -->
+  <section class="view" id="welcome">
+    <div class="window">
+      <div class="traffic"><i></i><i></i><i></i></div>
+      <div class="welcome" id="w1">
+        <img class="appicon" src="../media/logo-256.png" alt="">
+        <h1>欢迎使用 Dev Island</h1>
+        <p class="sub">把后台运行的 AI Agent，收进屏幕顶部的一座安静小岛。</p>
+        <div class="features">
+          <div class="feature"><span class="fi"><i data-i="eye"></i></span><div><b>一眼查看</b><span>不打开额外的仪表盘，也能看到运行中、等待、失败和已完成的任务。</span></div></div>
+          <div class="feature"><span class="fi"><i data-i="bellbadge"></i></span><div><b>必要时才提醒</b><span>会话需要你回复或执行失败时才通知你，其余时间保持安静。</span></div></div>
+          <div class="feature"><span class="fi"><i data-i="uturn"></i></span><div><b>一键返回</b><span>点击任务即可回到对应的应用、终端或 tmux pane。</span></div></div>
+        </div>
+        <div class="spacer"></div>
+        <div class="privacy"><i data-i="shield"></i><span>本地 Agent 的事件只发送到这台 Mac 上的 127.0.0.1，不会上传。</span></div>
+        <button class="btn primary large" data-step="2">继续</button>
+      </div>
+      <div class="welcome" id="w2" hidden>
+        <h1 style="font-size:24px;margin-top:4px">连接你的 Agent</h1>
+        <p class="sub">在这台 Mac 上找到 4 个，之后也可以在设置中添加。</p>
+        <div class="setup-list">
+          <div class="group">
+            <div class="item"><button class="check" role="checkbox" aria-checked="true" aria-label="Codex"><i data-i="check"></i></button><span class="tile"><img src="../../IslandApp/Resources/AgentLogo-codex@2x.png" alt=""></span><div class="text"><div class="t">Codex</div><div class="s">任务和审批都会显示在岛上</div></div></div>
+            <div class="item"><button class="check" role="checkbox" aria-checked="true" aria-label="Claude Code"><i data-i="check"></i></button><span class="tile"><img src="../../IslandApp/Resources/AgentLogo-claude-code@2x.png" alt=""></span><div class="text"><div class="t">Claude Code</div><div class="s">任务、审批和计划审阅都会显示在岛上</div></div></div>
+            <div class="item"><button class="check" role="checkbox" aria-checked="true" aria-label="Cursor"><i data-i="check"></i></button><span class="tile"><img src="../../IslandApp/Resources/AgentLogo-cursor@2x.png" alt=""></span><div class="text"><div class="t">Cursor</div><div class="s">会话会显示在岛上</div></div></div>
+            <div class="item"><button class="check" role="checkbox" aria-checked="false" aria-label="Gemini CLI"><i data-i="check"></i></button><span class="tile"><img src="../../IslandApp/Resources/AgentLogo-gemini-cli@2x.png" alt=""></span><div class="text"><div class="t">Gemini CLI<span class="preview-tag">预览</span></div><div class="s">权限提醒；审批仍回 Gemini CLI 完成</div></div></div>
+          </div>
+          <div class="group" style="margin-top:14px">
+            <div class="item plain"><div class="text"><div class="t">需要处理时通知我</div></div><button class="switch" role="switch" aria-checked="true" aria-label="通知"></button></div>
+            <div class="item plain"><div class="text"><div class="t">登录时启动</div></div><button class="switch" role="switch" aria-checked="false" aria-label="登录时启动"></button></div>
+          </div>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn primary large">连接并开始</button>
+        <button class="link" data-step="1">返回</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- History -->
+  <section class="view" id="history">
+    <div class="window">
+      <div class="traffic"><i></i><i></i><i></i></div>
+      <div class="hist-bar">
+        <h2>会话历史</h2>
+        <div class="segmented" role="group" aria-label="筛选">
+          <button aria-pressed="true">全部</button><button aria-pressed="false">失败</button><button aria-pressed="false">已完成</button>
+        </div>
+        <div class="search"><i data-i="search"></i>搜索任务或项目</div>
+      </div>
+      <div class="hist">
+        <div class="group-label">今天</div>
+        <div class="group">
+          <div class="item"><span class="tile"><img src="../../IslandApp/Resources/AgentLogo-claude-code@2x.png" alt=""></span><div class="text"><div class="t">重构会话存储，把 TaskStore 的持久化拆成独立 actor 并补齐迁移测试</div><div class="s">Claude Code · Dev-Island · 已运行 5 分钟</div></div><span class="state run"><span class="spin"></span>进行中</span><span class="when">14:17</span></div>
+          <div class="item"><span class="tile"><img src="../../IslandApp/Resources/AgentLogo-gemini-cli@2x.png" alt=""></span><div class="text"><div class="t">修复 CI 中的签名校验</div><div class="s">Gemini CLI · Dev-Island · 命令退出码 1</div></div><span class="state bad"><i data-i="excl"></i>失败</span><span class="when">14:20</span></div>
+          <div class="item"><span class="tile"><img src="../../IslandApp/Resources/AgentLogo-cursor@2x.png" alt=""></span><div class="text"><div class="t">完善欢迎流程</div><div class="s">Cursor · Dev-Island · 用时 18 分钟</div></div><span class="state ok"><i data-i="check"></i>已完成</span><span class="when">10:40</span></div>
+          <div class="item"><span class="tile"><img src="../../IslandApp/Resources/AgentLogo-codex@2x.png" alt=""></span><div class="text"><div class="t">为 OpenClaw 观察器补齐重启后的恢复路径</div><div class="s">Codex · Dev-Island-wt-openclaw · 用时 42 分钟</div></div><span class="state ok"><i data-i="check"></i>已完成</span><span class="when">09:12</span></div>
+        </div>
+        <div class="group-label">昨天</div>
+        <div class="group">
+          <div class="item"><span class="tile"><img src="../../IslandApp/Resources/AgentLogo-hermes@2x.png" alt=""></span><div class="text"><div class="t">整理 Hermes 插件的启用流程</div><div class="s">Hermes Agent · hermes-desktop · 用时 7 分钟</div></div><span class="state ok"><i data-i="check"></i>已完成</span><span class="when">22:05</span></div>
+          <div class="item"><span class="tile"><img src="../../IslandApp/Resources/AgentLogo-manus@2x.png" alt=""></span><div class="text"><div class="t">调研竞品发布说明并生成对照表</div><div class="s">Manus · 远程任务 · 已停止</div></div><span class="state run"><i data-i="xmark"></i>已停止</span><span class="when">18:31</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const ICONS = {
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5v4h4"/><path d="M12 7.5V12l3 2"/>',
+  bell: '<path d="M18 8.5a6 6 0 0 0-12 0c0 6.5-2.5 8.5-2.5 8.5h17S18 15 18 8.5"/><path d="M13.7 20.5a2 2 0 0 1-3.4 0"/>',
+  bellbadge: '<path d="M16.5 4.2A6 6 0 0 0 6 8.5c0 6.5-2.5 8.5-2.5 8.5h17s-2-1.6-2.4-6.5"/><path d="M13.7 20.5a2 2 0 0 1-3.4 0"/><circle cx="19" cy="5.5" r="2.6" fill="currentColor" stroke="none"/>',
+  cpu: '<rect x="5.5" y="5.5" width="13" height="13" rx="2.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9.5 2.5v3M14.5 2.5v3M9.5 18.5v3M14.5 18.5v3M2.5 9.5h3M2.5 14.5h3M18.5 9.5h3M18.5 14.5h3"/>',
+  gauge: '<path d="M4.2 17.5a9 9 0 1 1 15.6 0"/><path d="M12 14l3.8-4.6"/><circle cx="12" cy="14" r="1.3" fill="currentColor"/>',
+  down: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v8.5M8.2 12.5 12 16.3l3.8-3.8"/>',
+  shield: '<path d="M12 3 19 6v5.2c0 4.6-3 8.3-7 9.8-4-1.5-7-5.2-7-9.8V6z"/><path d="M9 12l2.2 2.2L15.2 10"/>',
+  search: '<circle cx="10.8" cy="10.8" r="6.3"/><path d="m20 20-4.6-4.6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.7" r=".9" fill="currentColor" stroke="none"/>',
+  check: '<path d="M5 12.5 9.5 17 19 7.5"/>',
+  excl: '<path d="M12 6v8"/><circle cx="12" cy="18.3" r="1.1" fill="currentColor" stroke="none"/>',
+  xmark: '<path d="M7 7l10 10M17 7 7 17"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  uturn: '<path d="M9 14.5 4 9.5l5-5"/><path d="M4 9.5h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+};
+document.querySelectorAll('[data-i]').forEach(el => {
+  const svg = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[el.dataset.i] || ''}</svg>`;
+  el.outerHTML = svg;
+});
+
+const setPressed = (group, btn) => group.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === btn));
+document.querySelectorAll('.chrome [data-view]').forEach(btn => btn.addEventListener('click', () => {
+  setPressed(btn.parentElement, btn);
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === btn.dataset.view));
+  history.replaceState(null, '', '#' + btn.dataset.view);
+}));
+document.querySelectorAll('.chrome [data-theme]').forEach(btn => btn.addEventListener('click', () => {
+  setPressed(btn.parentElement, btn);
+  document.body.dataset.theme = btn.dataset.theme;
+}));
+document.querySelectorAll('[role="switch"], [role="checkbox"]').forEach(el => el.addEventListener('click', () => {
+  el.setAttribute('aria-checked', el.getAttribute('aria-checked') !== 'true');
+}));
+document.querySelectorAll('.segmented button').forEach(btn => btn.addEventListener('click', () => setPressed(btn.parentElement, btn)));
+document.querySelectorAll('[data-step]').forEach(btn => btn.addEventListener('click', () => {
+  document.getElementById('w1').hidden = btn.dataset.step !== '1';
+  document.getElementById('w2').hidden = btn.dataset.step !== '2';
+}));
+document.querySelectorAll('[data-decide]').forEach(btn => btn.addEventListener('click', () => {
+  const req = document.getElementById('req');
+  req.classList.add('gone');
+  setTimeout(() => { req.hidden = true; document.querySelector('.island-head h2').textContent = '3 个会话'; document.querySelector('.count').hidden = true; }, 200);
+}));
+
+const params = new URLSearchParams(location.search);
+const start = location.hash.slice(1);
+if (start) document.querySelector(`.chrome [data-view="${start}"]`)?.click();
+if (params.get('theme')) document.querySelector(`.chrome [data-theme="${params.get('theme')}"]`)?.click();
+if (params.get('step')) document.querySelector(`[data-step="${params.get('step')}"]`)?.click();
+</script>
+</body>
+</html>

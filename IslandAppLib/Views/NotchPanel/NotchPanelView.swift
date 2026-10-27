@@ -422,7 +422,7 @@ struct NotchPanelView: View {
             if showsWord {
                 Text(L10n.string(headerTitle, language: language))
                     .font(Typo.islandHeadline)
-                    .foregroundStyle(Palette.warmWhite)
+                    .foregroundStyle(Palette.textPrimary)
             }
 
             if headerCount > 0 {
@@ -1085,7 +1085,7 @@ struct NotchPanelView: View {
                     }
                     Text(rowQuestion?.prompt ?? L10n.string("Please answer in Codex", language: language)
                         .replacingOccurrences(of: "Codex", with: entry.group.islandSourceName))
-                        .font(Typo.islandBody(textSize)).foregroundStyle(Palette.warmWhite)
+                        .font(Typo.islandBody(textSize)).foregroundStyle(Palette.textPrimary)
                         .lineLimit(2).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
@@ -1280,7 +1280,7 @@ private struct ActionResponseReceiptRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(snapshot.title)
                     .font(Typo.islandTitle(textSize))
-                    .foregroundStyle(Palette.warmWhite)
+                    .foregroundStyle(Palette.textPrimary)
 
                 Text(snapshot.detail)
                     .font(Typo.islandMeta(textSize))

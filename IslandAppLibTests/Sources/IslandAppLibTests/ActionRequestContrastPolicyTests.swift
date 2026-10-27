@@ -33,7 +33,7 @@ final class InterfaceContrastPolicyTests: XCTestCase {
     }
 
     func testRequiredTextRolesRetainAndIncreaseContrastOnRaisedSurface() {
-        let raisedSurface = InterfaceContrastPolicy.Tone(hex: 0x111111)
+        let raisedSurface = InterfaceContrastPolicy.Tone(hex: IslandTone.raised)
 
         for role in [
             InterfaceContrastPolicy.Role.secondaryText,

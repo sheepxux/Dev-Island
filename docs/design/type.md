@@ -8,14 +8,14 @@ size comes from a role; `.font(.system(size:))` is for SF Symbol glyphs only.
 
 | Role | Size / weight | Use |
 | --- | --- | --- |
-| `display` + `displayTracking` | 30 semibold, −0.8 | Welcome headline, one per step |
-| `title` + `titleTracking` | 22 semibold, −0.4 | Settings pane title, sheet title |
+| `display` | 28 bold | Welcome headline, one per step |
+| `title` | 22 bold | Settings pane title, sheet title |
 | `headline` | 15 semibold | Standalone group heading |
 | `lead` | 14 | The one sentence under a Welcome headline |
 | `body` / `bodyStrong` | 13 / 13 semibold | Pane description, paragraphs / row names |
 | `callout` / `calloutStrong` | 12 / 12 medium | Status lines, subtitles / group labels |
 | `caption` | 11 | Footnotes and hints. The floor |
-| `control` / `controlStrong` / `controlLarge` | 12.5 medium / 12.5 semibold / 14 semibold | Set by `WindowButtonStyle`, not by call sites |
+| `control` / `controlStrong` / `controlLarge` | 13 / 13 medium / 14 semibold | Set by `WindowButtonStyle`, not by call sites; 13 is the system control size |
 | `mono` / `numeric` | 12 mono / 12 medium mono | Commands / figures |
 
 ## Island roles
@@ -48,10 +48,9 @@ Text(snapshot.detail).font(.system(size: 10.5)).foregroundStyle(Palette.textSeco
   Proportional digits shift their neighbors on every tick.
 - Hierarchy comes from role, weight and color. Never change weight on hover
   or selection; the text reflows by a pixel. Selection changes color only.
-- Tracking: `Font` cannot carry it, so write `.tracking(Typo.titleTracking)`
-  or `.tracking(Typo.displayTracking)` next to those two roles, and no other
-  tracking. Small labels are sentence case at normal tracking; no uppercase
-  mono eyebrows.
+- Tracking: none by hand. SF Pro switches between Text and Display optical
+  sizes and tracks itself per point size, so `.tracking` on a role fights
+  the system. Small labels are sentence case; no uppercase mono eyebrows.
 - Changing numbers do not animate. `.monospacedDigit()` is enough to keep
   them from shifting.
 - Wrapping: headlines and Welcome copy use `.multilineTextAlignment(.center)`

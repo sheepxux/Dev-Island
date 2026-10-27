@@ -15,8 +15,8 @@ Roles: `.primary`, `.secondary`, `.quiet`. Sizes: `.regular` (28pt tall),
 `.large` (40pt, Welcome only). Nothing else exists; an unlisted role or a
 `destructive:` flag is a bug.
 
-- `.primary` — the single next step of the view: the ink capsule. One per
-  view. It is also the one that takes `.keyboardShortcut(.defaultAction)`.
+- `.primary` — the single next step of the view: a capsule in the user's
+  accent color (`Palette.Window.accent`) with a white label. One per view. It is also the one that takes `.keyboardShortcut(.defaultAction)`.
 - `.secondary` — every other action with a visible edge. This is the
   default: when in doubt, it is `.secondary`.
 - `.quiet` — text only, for the least important end of a row (Disconnect,
@@ -47,8 +47,9 @@ Button(L10n.string("Disconnect", language: language)) { apply(.disable) }
     .buttonStyle(.window(.primary, destructive: true))
 ```
 
-States are built in: hover (ink `inkHover`, secondary edge `hairlineStrong`),
-press (scale 0.96 over `Motion.press`, disabled under Reduce Motion),
+States are built in: hover (the accent lifts 10% toward white, secondary
+edge `hairlineStrong`), press (the accent darkens 18%),
+scale 0.96 over `Motion.press`, disabled under Reduce Motion),
 disabled (`textPlaceholder` label). Don't restyle states at call sites.
 
 Disabled is always a color role, never `.opacity()`: `textPlaceholder` in

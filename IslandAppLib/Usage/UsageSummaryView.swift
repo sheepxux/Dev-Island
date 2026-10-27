@@ -66,7 +66,7 @@ struct UsageSummaryView: View {
                     HStack(spacing: 8) {
                         Text("Codex")
                             .font(Typo.islandMeta.weight(.medium))
-                            .foregroundStyle(Palette.warmWhite)
+                            .foregroundStyle(Palette.textPrimary)
                         if let statusLabel {
                             Text(statusLabel)
                                 .font(Typo.islandMeta)
@@ -98,7 +98,7 @@ struct UsageSummaryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(Palette.warmWhite.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                .background(Palette.textPrimary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

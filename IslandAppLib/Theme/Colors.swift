@@ -4,8 +4,8 @@ import IslandCore
 
 /// One product-wide interpretation of macOS Increase Contrast.
 ///
-/// Dev Island deliberately uses near-black surfaces and very quiet rules in
-/// the standard appearance. Those custom colors do not become stronger just
+/// Dev Island deliberately uses black island surfaces and very quiet rules
+/// in the standard appearance. Those custom colors do not become stronger just
 /// because macOS switches to a high-contrast appearance, so the palette must
 /// provide that second state explicitly. Keeping the values here prevents
 /// each screen from inventing a different "high contrast" gray.
@@ -68,25 +68,25 @@ enum InterfaceContrastPolicy {
         isIncreased(contrast) || systemPrefersIncreasedContrast
     }
 
-    /// Island roles read from the dark end of `Sand`, the same ramp the
-    /// windows read from the light end. Quiet text stays at WCAG AA on the
-    /// island ground or better; hierarchy comes from the lightness steps
-    /// between roles, and Increase Contrast moves every role one step
-    /// brighter (rules gain alpha instead).
+    /// Island roles are Apple's neutral grays on black (the Dynamic Island
+    /// palette). Quiet text stays at WCAG AA on the raised card or better;
+    /// hierarchy comes from the lightness steps between roles, and Increase
+    /// Contrast moves every role one step brighter (rules gain alpha
+    /// instead).
     static func tone(for role: Role, increased: Bool) -> Tone {
         switch (role, increased) {
-        case (.secondaryText, false): return Tone(Sand.s300)
-        case (.secondaryText, true):  return Tone(Sand.s200)
-        case (.tertiaryText, false):  return Tone(Sand.s400)
-        case (.tertiaryText, true):   return Tone(Sand.s300)
-        case (.hairline, false):      return Tone(Sand.s50, alpha: 0.10)
-        case (.hairline, true):       return Tone(Sand.s50, alpha: 0.24)
-        case (.islandBorder, false):  return Tone(Sand.s50, alpha: 0.08)
-        case (.islandBorder, true):   return Tone(Sand.s50, alpha: 0.26)
+        case (.secondaryText, false): return Tone(hex: 0xA1A1A6)
+        case (.secondaryText, true):  return Tone(hex: 0xC7C7CC)
+        case (.tertiaryText, false):  return Tone(hex: 0x8E8E93)
+        case (.tertiaryText, true):   return Tone(hex: 0xAEAEB2)
+        case (.hairline, false):      return .white(0.10)
+        case (.hairline, true):       return .white(0.24)
+        case (.islandBorder, false):  return .white(0.08)
+        case (.islandBorder, true):   return .white(0.26)
         // Idle stays quieter than every active state, but it must remain
         // legible as Dev Island's nine-point signature on a black menu bar.
-        case (.idleState, false):     return Tone(Sand.s500)
-        case (.idleState, true):      return Tone(Sand.s400)
+        case (.idleState, false):     return Tone(hex: 0x7C7C80)
+        case (.idleState, true):      return Tone(hex: 0x98989D)
         }
     }
 
@@ -102,15 +102,31 @@ enum InterfaceContrastPolicy {
     }
 }
 
-/// Island color roles. The island is the app icon's black terminal tile, so
-/// it reads from the dark end of `Sand`; windows read from the light end
-/// (`Palette.Window`).
+/// The island's opaque primitives. The island is always dark, whatever the
+/// window appearance, so these do not resolve per appearance.
+enum IslandTone {
+    /// Matches the hardware notch exactly; the panel grows out of it.
+    static let top: UInt32 = 0x000000
+    /// A card raised off the panel (iOS `secondarySystemBackground`, dark).
+    static let raised: UInt32 = 0x1C1C1E
+    static let textPrimary: UInt32 = 0xF5F5F7
+    static let actionHover: UInt32 = 0xFFFFFF
+    static let actionPressed: UInt32 = 0xD1D1D6
+    static let actionShortcut: UInt32 = 0x6E6E73
+    static let waiting: UInt32 = SystemHue.orangeDark
+    static let failed: UInt32 = SystemHue.redDark
+    static let completed: UInt32 = SystemHue.greenDark
+}
+
+/// Island color roles. The island is a Dynamic Island on the Mac: black,
+/// seamless with the notch, neutral gray type, and Apple's system hues for
+/// state. Windows resolve their own roles per appearance (`Palette.Window`).
 ///
 /// State colors encode urgency, not category. A session that needs you is
-/// the most vivid thing in the menu bar, a failure is next, a finished
-/// response is barely tinted, and running work carries no hue at all — the
-/// orbiting dots are the signal, so the amber of a waiting request never
-/// has to compete with a screen full of busy sessions.
+/// orange and is the only state that earns a count badge; a failure is red;
+/// a finished response is green; running work carries no hue at all — its
+/// motion is the signal, so the orange of a waiting request never has to
+/// compete with a screen full of busy sessions.
 enum Palette {
     private static func adaptive(_ role: InterfaceContrastPolicy.Role) -> Color {
         Color(nsColor: NSColor(name: nil) { _ in
@@ -120,22 +136,21 @@ enum Palette {
 
     // Surfaces
     /// Matches the hardware notch exactly; the silhouette must be seamless.
-    static let notchBlack   = Color(hex: 0x000000)
-    static let islandTop    = Sand.s950.color
-    /// A card raised off the panel: one step lighter than the panel ground
-    /// and edged with `hairline`. Shadows disappear on black, so the island
-    /// separates surfaces by tone and ring alone.
-    static let islandRaised = Sand.s900.color
+    static let notchBlack   = Color(hex: IslandTone.top)
+    static let islandTop    = Color(hex: IslandTone.top)
+    /// A card raised off the panel, edged with `hairline`. Shadows disappear
+    /// on black, so the island separates surfaces by tone and ring alone.
+    static let islandRaised = Color(hex: IslandTone.raised)
     /// Commands and plan text sunk into a card.
-    static let islandWell   = Sand.s1000.color
+    static let islandWell   = Color(hex: IslandTone.top)
     /// The request card's primary button under the pointer and pressed.
-    static let islandActionHover   = Sand.s0.color
-    static let islandActionPressed = Sand.s200.color
-    /// A printed shortcut (⌘↩) on the light primary button: 4.9:1.
-    static let islandActionShortcut = Sand.s600.color
+    static let islandActionHover   = Color(hex: IslandTone.actionHover)
+    static let islandActionPressed = Color(hex: IslandTone.actionPressed)
+    /// A printed shortcut (⌘↩) on the light primary button: 4.7:1.
+    static let islandActionShortcut = Color(hex: IslandTone.actionShortcut)
 
     // Type + rules
-    static let warmWhite     = Sand.s50.color
+    static let textPrimary   = Color(hex: IslandTone.textPrimary)
     static let textSecondary = adaptive(.secondaryText)
     static let textTertiary  = adaptive(.tertiaryText)
     static let hairline      = adaptive(.hairline)
@@ -143,10 +158,10 @@ enum Palette {
 
     // States
     static let stateIdle      = adaptive(.idleState)
-    static let stateRunning   = Sand.s50.color
-    static let stateWaiting   = Signal.attentionOnDark.color
-    static let stateCompleted = Signal.successOnDark.color
-    static let stateFailed    = Signal.failureOnDark.color
+    static let stateRunning   = Color(hex: IslandTone.textPrimary)
+    static let stateWaiting   = Color(hex: IslandTone.waiting)
+    static let stateCompleted = Color(hex: IslandTone.completed)
+    static let stateFailed    = Color(hex: IslandTone.failed)
 }
 
 extension TaskStatus {

@@ -26,7 +26,7 @@ struct CodexNativeApprovalRow: View {
                         .lineLimit(2)
                     Text(L10n.string(messageKey, language: language))
                         .font(Typo.islandBody(textSize))
-                        .foregroundStyle(Palette.warmWhite)
+                        .foregroundStyle(Palette.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -101,11 +101,11 @@ struct CodexNativeApprovalRow: View {
     }
 
     private func detailText(_ value: String) -> some View {
-        Text(value).font(Typo.islandBody(textSize)).foregroundStyle(Palette.warmWhite)
+        Text(value).font(Typo.islandBody(textSize)).foregroundStyle(Palette.textPrimary)
     }
 
     private func codeText(_ value: String) -> some View {
-        Text(value).font(Typo.islandCode(textSize)).foregroundStyle(Palette.warmWhite)
+        Text(value).font(Typo.islandCode(textSize)).foregroundStyle(Palette.textPrimary)
             .padding(8).frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.notchBlack.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
     }

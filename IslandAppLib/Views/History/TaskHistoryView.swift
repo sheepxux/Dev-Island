@@ -33,8 +33,6 @@ struct TaskHistoryView: View {
         .frame(minWidth: 640, idealWidth: 680, minHeight: 500, idealHeight: 560)
         .background(Palette.Window.canvas)
         .foregroundStyle(Palette.Window.ink)
-        .tint(Palette.Window.ink)
-        .preferredColorScheme(.light)
         .task {
             guard automaticallyRefresh else { return }
             await store.refreshStoredTaskHistory()
@@ -47,7 +45,6 @@ struct TaskHistoryView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(L10n.string("Session History", language: language))
                     .font(Typo.title)
-                    .tracking(Typo.titleTracking)
                 Text(L10n.string(
                     "A private, read-only record stored on this Mac.",
                     language: language

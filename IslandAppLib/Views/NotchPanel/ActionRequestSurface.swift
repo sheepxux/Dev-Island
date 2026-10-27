@@ -151,7 +151,7 @@ struct ActionRequestSurface: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(request.title)
                             .font(Typo.islandHeadline(textSize))
-                            .foregroundStyle(Palette.warmWhite)
+                            .foregroundStyle(Palette.textPrimary)
 
                         Text(request.message)
                             .font(Typo.islandBody(textSize))
@@ -332,7 +332,7 @@ struct ActionRequestSurface: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(request.title)
                         .font(Typo.islandHeadline(textSize))
-                        .foregroundStyle(Palette.warmWhite)
+                        .foregroundStyle(Palette.textPrimary)
 
                     Text(request.message)
                         .font(Typo.islandBody(textSize))
@@ -345,7 +345,7 @@ struct ActionRequestSurface: View {
                 if let detail = request.detail, !detail.isEmpty {
                     Text(detail)
                         .font(Typo.islandCode(textSize))
-                        .foregroundStyle(Palette.warmWhite)
+                        .foregroundStyle(Palette.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -414,7 +414,7 @@ struct ActionRequestSurface: View {
 
                         Text(question.question)
                             .font(Typo.islandHeadline(textSize))
-                            .foregroundStyle(Palette.warmWhite)
+                            .foregroundStyle(Palette.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
 
                         if question.allowsMultipleSelection {
@@ -439,7 +439,7 @@ struct ActionRequestSurface: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(option.label)
                                             .font(Typo.islandBody(textSize).weight(.medium))
-                                            .foregroundStyle(Palette.warmWhite)
+                                            .foregroundStyle(Palette.textPrimary)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                         if let description = option.description {
                                             Text(description)
@@ -482,7 +482,7 @@ struct ActionRequestSurface: View {
                                 .frame(width: 15, height: 16)
                                 Text(L10n.string("Write your own reply", language: language))
                                     .font(Typo.islandBody(textSize).weight(.medium))
-                                    .foregroundStyle(Palette.warmWhite)
+                                    .foregroundStyle(Palette.textPrimary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
@@ -999,13 +999,13 @@ struct PlanMarkdownView: View {
         case .heading(let level, let text):
             Text(text)
                 .font(headingFont(level: level))
-                .foregroundStyle(Palette.warmWhite)
+                .foregroundStyle(Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
         case .paragraph(let text):
             Text(text)
                 .font(Typo.islandBody(textSize))
-                .foregroundStyle(Palette.warmWhite)
+                .foregroundStyle(Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
         case .unorderedListItem(let text):
@@ -1018,14 +1018,14 @@ struct PlanMarkdownView: View {
             ScrollView(.horizontal, showsIndicators: showsCodeScrollIndicators) {
                 Text(code)
                     .font(Typo.islandCode(textSize))
-                    .foregroundStyle(Palette.warmWhite)
+                    .foregroundStyle(Palette.textPrimary)
                     .fixedSize(horizontal: true, vertical: true)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 8)
             }
             .background {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(Palette.warmWhite.opacity(usesIncreasedContrast ? 0.075 : 0.035))
+                    .fill(Palette.textPrimary.opacity(usesIncreasedContrast ? 0.075 : 0.035))
             }
         }
     }
@@ -1039,7 +1039,7 @@ struct PlanMarkdownView: View {
 
             Text(text)
                 .font(Typo.islandBody(textSize))
-                .foregroundStyle(Palette.warmWhite)
+                .foregroundStyle(Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -1160,7 +1160,7 @@ private struct ActionDecisionButtonBody: View {
             return Palette.islandTop
         case .secondary:
             return isHovering || configuration.isPressed || increasedContrast
-                ? Palette.warmWhite
+                ? Palette.textPrimary
                 : Palette.textSecondary
         }
     }
@@ -1168,12 +1168,12 @@ private struct ActionDecisionButtonBody: View {
     private var background: Color {
         switch role {
         case .primary:
-            guard isEnabled else { return Palette.warmWhite.opacity(0.10) }
+            guard isEnabled else { return Palette.textPrimary.opacity(0.10) }
             if configuration.isPressed { return Palette.islandActionPressed }
-            return isHovering ? Palette.islandActionHover : Palette.warmWhite
+            return isHovering ? Palette.islandActionHover : Palette.textPrimary
         case .secondary:
-            if configuration.isPressed { return Palette.warmWhite.opacity(0.12) }
-            return Palette.warmWhite.opacity(isHovering ? 0.08 : (increasedContrast ? 0.06 : 0))
+            if configuration.isPressed { return Palette.textPrimary.opacity(0.12) }
+            return Palette.textPrimary.opacity(isHovering ? 0.08 : (increasedContrast ? 0.06 : 0))
         }
     }
 
@@ -1309,7 +1309,7 @@ private struct QuestionOptionButtonBody: View {
                                     ? (configuration.isPressed ? 0.22 : (isHovering ? 0.19 : 0.16))
                                     : (configuration.isPressed ? 0.14 : (isHovering ? 0.12 : 0.085))
                             )
-                            : Palette.warmWhite.opacity(
+                            : Palette.textPrimary.opacity(
                                 increasedContrast
                                     ? (configuration.isPressed ? 0.12 : (isHovering ? 0.1 : 0.07))
                                     : (configuration.isPressed ? 0.065 : (isHovering ? 0.055 : 0.032))
@@ -1323,7 +1323,7 @@ private struct QuestionOptionButtonBody: View {
                             ? Palette.stateWaiting.opacity(
                                 increasedContrast ? (isHovering ? 0.72 : 0.62) : (isHovering ? 0.48 : 0.34)
                             )
-                            : Palette.warmWhite.opacity(
+                            : Palette.textPrimary.opacity(
                                 increasedContrast ? (isHovering ? 0.3 : 0.22) : (isHovering ? 0.13 : 0.065)
                             ),
                         lineWidth: increasedContrast ? 1 : 0.6

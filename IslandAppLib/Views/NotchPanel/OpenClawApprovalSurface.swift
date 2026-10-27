@@ -115,7 +115,7 @@ struct OpenClawApprovalSurface: View {
                         .accessibilityIdentifier("openclaw-approval-warning")
                 }
                 Text(execution.command).font(Typo.islandCode(textSize))
-                    .foregroundStyle(Palette.warmWhite)
+                    .foregroundStyle(Palette.textPrimary)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Palette.notchBlack.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
@@ -123,11 +123,11 @@ struct OpenClawApprovalSurface: View {
             }
         case .plugin(let plugin):
             VStack(alignment: .leading, spacing: 8) {
-                Text(plugin.title).font(Typo.islandLabel(textSize)).foregroundStyle(Palette.warmWhite)
+                Text(plugin.title).font(Typo.islandLabel(textSize)).foregroundStyle(Palette.textPrimary)
                     .accessibilityIdentifier("openclaw-approval-plugin-title")
                 metadata("Severity", value: plugin.severity, identifier: "severity")
                 metadata("Tool", value: plugin.toolName, identifier: "tool")
-                Text(plugin.description).font(Typo.islandBody(textSize)).foregroundStyle(Palette.warmWhite)
+                Text(plugin.description).font(Typo.islandBody(textSize)).foregroundStyle(Palette.textPrimary)
                     .accessibilityIdentifier("openclaw-approval-plugin-description")
             }
         }
@@ -138,7 +138,7 @@ struct OpenClawApprovalSurface: View {
             Text(localized(key)).font(Typo.islandMeta(textSize)).foregroundStyle(Palette.textSecondary)
                 .frame(width: 92, alignment: .leading)
             Text(OpenClawApprovalPresentation.hasText(value) ? (value ?? "") : localized("Not provided by OpenClaw"))
-                .font(Typo.islandCode(textSize)).foregroundStyle(Palette.warmWhite)
+                .font(Typo.islandCode(textSize)).foregroundStyle(Palette.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("openclaw-approval-\(identifier)")
         }
@@ -191,10 +191,10 @@ private struct OpenClawApprovalButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Typo.islandControl)
-            .foregroundStyle(isEnabled ? Palette.warmWhite : Palette.textTertiary)
+            .foregroundStyle(isEnabled ? Palette.textPrimary : Palette.textTertiary)
             .padding(.horizontal, 10)
             .frame(height: 28)
-            .background(Palette.warmWhite.opacity(configuration.isPressed ? 0.15 : 0.08), in: Capsule())
+            .background(Palette.textPrimary.opacity(configuration.isPressed ? 0.15 : 0.08), in: Capsule())
             .overlay { Capsule().strokeBorder(Palette.hairline, lineWidth: 0.75) }
             .contentShape(Capsule())
     }

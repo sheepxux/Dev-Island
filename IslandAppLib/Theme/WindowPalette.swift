@@ -5,112 +5,187 @@ import SwiftUI
 extension Palette {
     /// Settings, Welcome, History and every other conventional window.
     ///
-    /// The product has two layers that mirror the app icon: the island is the
-    /// black terminal tile and reads from the dark end of `Sand`; windows are
-    /// the warm off-white base and read from the light end. A window is one
-    /// flat sheet of that base. Raised paper appears only where content is
-    /// grouped, and amber appears only where something asks for the user.
+    /// Windows follow the Mac: they resolve for Light and Dark appearance and
+    /// for Increase Contrast the way `NSColor`'s semantic colors do, take the
+    /// user's accent color for the primary action and selection, and keep
+    /// hue for state alone. Ink is neutral black or white at an alpha, like
+    /// `labelColor`, so one role reads on the window, a group and the
+    /// sidebar. Alphas are tuned so quiet text still clears 4.5:1 on every
+    /// window ground (`WindowPaletteTests`); the system's own secondary and
+    /// tertiary labels do not.
     enum Window {
+        /// The roles below as unresolved tones, so tests can pin contrast in
+        /// every appearance.
+        enum Tones {
+            // Ground
+            static let canvas = AppearanceTone(light: .init(hex: 0xF3F3F5), dark: .init(hex: 0x1E1E20))
+            static let canvasDeep = AppearanceTone(light: .init(hex: 0xE7E7EA), dark: .init(hex: 0x29292C))
+            static let surface = AppearanceTone(light: .init(hex: 0xFFFFFF), dark: .init(hex: 0x2B2B2E))
+            static let field = AppearanceTone(light: .init(hex: 0xFFFFFF), dark: .init(hex: 0x232326))
+
+            // Ink
+            static let ink = AppearanceTone(
+                light: .black(0.86), dark: .white(0.88),
+                lightIncreased: .black(0.95), darkIncreased: .white(0.97)
+            )
+            static let inkSoft = AppearanceTone(
+                light: .black(0.78), dark: .white(0.80),
+                lightIncreased: .black(0.90), darkIncreased: .white(0.92)
+            )
+            static let textSecondary = AppearanceTone(
+                light: .black(0.66), dark: .white(0.62),
+                lightIncreased: .black(0.78), darkIncreased: .white(0.76)
+            )
+            static let textTertiary = AppearanceTone(
+                light: .black(0.57), dark: .white(0.50),
+                lightIncreased: .black(0.70), darkIncreased: .white(0.64)
+            )
+            static let textPlaceholder = AppearanceTone(light: .black(0.30), dark: .white(0.28))
+
+            // Rules and interaction washes
+            static let hairline = AppearanceTone(
+                light: .black(0.09), dark: .white(0.10),
+                lightIncreased: .black(0.22), darkIncreased: .white(0.24)
+            )
+            static let hairlineStrong = AppearanceTone(
+                light: .black(0.15), dark: .white(0.16),
+                lightIncreased: .black(0.32), darkIncreased: .white(0.34)
+            )
+            static let divider = AppearanceTone(
+                light: .black(0.12), dark: .white(0.12),
+                lightIncreased: .black(0.28), darkIncreased: .white(0.28)
+            )
+            static let ring = AppearanceTone(
+                light: .black(0.06), dark: .white(0.07),
+                lightIncreased: .black(0.22), darkIncreased: .white(0.22)
+            )
+            static let hover = AppearanceTone(light: .black(0.045), dark: .white(0.06))
+            static let pressed = AppearanceTone(light: .black(0.08), dark: .white(0.10))
+
+            // State
+            static let attention = AppearanceTone(
+                light: .init(hex: SystemHue.orangeLight), dark: .init(hex: SystemHue.orangeDark)
+            )
+            /// Orange is light in both appearances, so marks on it stay dark.
+            static let onAttention = AppearanceTone(.black(0.86))
+            static let attentionText = AppearanceTone(
+                light: .init(hex: SystemHue.orangeTextLight), dark: .init(hex: SystemHue.orangeDark),
+                lightIncreased: .init(hex: SystemHue.orangeTextLightIncreased),
+                darkIncreased: .init(hex: SystemHue.orangeTextDarkIncreased)
+            )
+            static let attentionWash = AppearanceTone(
+                light: .init(hex: SystemHue.orangeLight, alpha: 0.10),
+                dark: .init(hex: SystemHue.orangeDark, alpha: 0.14)
+            )
+            static let attentionHair = AppearanceTone(
+                light: .init(hex: SystemHue.orangeLight, alpha: 0.35),
+                dark: .init(hex: SystemHue.orangeDark, alpha: 0.40),
+                lightIncreased: .init(hex: SystemHue.orangeTextLight, alpha: 0.70),
+                darkIncreased: .init(hex: SystemHue.orangeDark, alpha: 0.75)
+            )
+            static let failed = AppearanceTone(
+                light: .init(hex: SystemHue.redLight), dark: .init(hex: SystemHue.redDark),
+                lightIncreased: .init(hex: SystemHue.redLightIncreased),
+                darkIncreased: .init(hex: SystemHue.redDarkIncreased)
+            )
+            static let completed = AppearanceTone(
+                light: .init(hex: SystemHue.greenTextLight), dark: .init(hex: SystemHue.greenDark),
+                lightIncreased: .init(hex: SystemHue.greenTextLightIncreased),
+                darkIncreased: .init(hex: SystemHue.greenDarkIncreased)
+            )
+        }
+
         // Ground
         /// The window itself.
-        static let canvas = Sand.s50.color
-        /// Sidebars and sunken wells, one step deeper than the canvas.
-        static let canvasDeep = Sand.s100.color
-        /// Raised paper for grouped content.
-        static let surface = Sand.s0.color
+        static let canvas = Tones.canvas.color
+        /// Sidebars and sunken wells, one step off the canvas.
+        static let canvasDeep = Tones.canvasDeep.color
+        /// Grouped content.
+        static let surface = Tones.surface.color
         /// Text fields and other editable wells.
-        static let field = Sand.s0.color
+        static let field = Tones.field.color
 
         // Ink
-        static let ink = Sand.s900.color
-        /// The primary capsule under the pointer.
-        static let inkHover = Sand.s850.color
-        /// The primary capsule while pressed.
-        static let inkSoft = Sand.s800.color
-        static let onInk = Sand.s50.color
-        static let textSecondary = adaptive(standard: Sand.s700, increased: Sand.s800)
-        static let textTertiary = adaptive(standard: Sand.s600, increased: Sand.s700)
+        static let ink = Tones.ink.color
+        /// Unselected sidebar labels.
+        static let inkSoft = Tones.inkSoft.color
+        static let textSecondary = Tones.textSecondary.color
+        static let textTertiary = Tones.textTertiary.color
         /// Placeholders and disabled labels only — never information.
-        static let textPlaceholder = Sand.s500.color
+        static let textPlaceholder = Tones.textPlaceholder.color
 
-        // Rules and interaction washes. Alpha on a light ground so one token
-        // recedes over canvas, paper and the attention wash alike.
-        static let hairline = adaptive(standard: Sand.s900.opacity(0.09), increased: Sand.s900.opacity(0.22))
-        static let hairlineStrong = adaptive(standard: Sand.s900.opacity(0.15), increased: Sand.s900.opacity(0.32))
-        /// Row separators, drawn one physical pixel tall by `WindowDivider`,
-        /// so the alpha sits a step above the 0.75pt `hairline`.
-        static let divider = adaptive(standard: Sand.s900.opacity(0.13), increased: Sand.s900.opacity(0.30))
-        /// The first layer of raised paper's shadow stack: the edge.
-        static let ring = adaptive(standard: Sand.s900.opacity(0.07), increased: Sand.s900.opacity(0.24))
-        static let hover = Sand.s900.opacity(0.045).color
-        static let pressed = Sand.s900.opacity(0.08).color
-        /// Shadow ink for objects lifted off the light ground (the Welcome
-        /// coaching card); callers set the opacity per layer.
-        static let shadow = Sand.s1000.color
+        // Accent
+        /// The user's accent color (System Settings → Appearance): the one
+        /// primary action per view, sidebar selection, switches.
+        static let accent = Color(nsColor: .controlAccentColor)
+        /// Labels and glyphs drawn on `accent`.
+        static let onAccent = Color.white
+
+        // Rules and interaction washes
+        static let hairline = Tones.hairline.color
+        static let hairlineStrong = Tones.hairlineStrong.color
+        /// Row separators, drawn one physical pixel tall by `WindowDivider`.
+        static let divider = Tones.divider.color
+        /// The first layer of a raised group's shadow stack: the edge.
+        static let ring = Tones.ring.color
+        static let hover = Tones.hover.color
+        static let pressed = Tones.pressed.color
+        /// Shadow ink for objects lifted off the ground; callers set the
+        /// opacity per layer.
+        static let shadow = Color.black
+
         /// The Welcome stage (`WelcomeTutorialCanvas`): a light, see-through
         /// wash from the menu bar's lower edge to the bottom of the screen, so
-        /// the user's desktop ghosts through (2026-09-24, replacing the 0.96
-        /// sheet and its bloom). Opaque under Reduce Transparency. No text
-        /// ever sits on it; every string lives on the card's opaque `canvas`.
-        /// Tune alpha only, never the stops: s150/s200 read grey, not light.
+        /// the user's desktop ghosts through. Opaque under Reduce
+        /// Transparency. No text ever sits on it; every string lives on the
+        /// card's opaque `canvas`. The tour is always shown in Light
+        /// appearance (`OnboardingWindow`).
         static let stage = translucent(standard: Sand.s50, alpha: 0.70)
         static let stageDeep = translucent(standard: Sand.s100, alpha: 0.78)
         /// The dark ground behind whatever the tour points at
-        /// (`WelcomeTutorialCanvas` plate and stem): the expanded panel, or a
-        /// shelf hanging from the band under an in-band target. Read from the
-        /// island's end of the ramp, three steps above the panel (s950, with
-        /// `islandBorder`) so the black island sits on it rather than melting
-        /// into it (judged live 2026-09-24: on s850 the collapsed island and
-        /// its shelf read as one blob). Nearly opaque so the pulse's contrast
-        /// never depends on the desktop and no text ghosts through; opaque
-        /// under Reduce Transparency; one step darker under Increase
-        /// Contrast. Never text.
+        /// (`WelcomeTutorialCanvas` plate and stem), lighter than the island
+        /// so the black island sits on it rather than melting into it.
+        /// Nearly opaque so the pulse's contrast never depends on the
+        /// desktop; opaque under Reduce Transparency; one step darker under
+        /// Increase Contrast. Never text.
         static let stagePlate = translucent(
             standard: Sand.s800,
             increased: Sand.s850,
             alpha: 0.97,
             increasedAlpha: 1.0
         )
-        /// The light pulse travelling the stem toward the card
-        /// (`WelcomeTutorialCanvas`). A mark, never text: over 10:1 on
-        /// `stagePlate` whatever the desktop, higher under Increase Contrast.
+        /// The light pulse travelling the stem toward the card. A mark,
+        /// never text: over 7:1 on `stagePlate`.
         static let stageSignal = Sand.s50.color
 
-        // Signals on the light ground
-        static let attention = Signal.attentionFill.color
-        static let attentionText = Signal.attentionOnLight.color
-        static let attentionWash = Signal.attentionWash.color
-        static let attentionHair = Signal.attentionOnLight.opacity(0.32).color
-        static let destructive = Signal.failureOnLight.color
+        // Signals
+        /// The tile behind an Agent that needs action.
+        static let attention = Tones.attention.color
+        /// The vendor mark and dots drawn on `attention`.
+        static let onAttention = Tones.onAttention.color
+        static let attentionText = Tones.attentionText.color
+        static let attentionWash = Tones.attentionWash.color
+        static let attentionHair = Tones.attentionHair.color
+        static let destructive = Tones.failed.color
         /// Running work is neutral; its motion carries the meaning.
-        static let stateRunning = Sand.s700.color
-        static let stateCompleted = Signal.successOnLight.color
-        static let stateWaiting = Signal.attentionOnLight.color
-        static let stateFailed = Signal.failureOnLight.color
+        static let stateRunning = Tones.textSecondary.color
+        static let stateCompleted = Tones.completed.color
+        static let stateWaiting = Tones.attentionText.color
+        static let stateFailed = Tones.failed.color
 
         /// Radii are chosen per layer and derived where layers nest
-        /// (inner = outer − padding): pane 18 around a 10pt inset, groups 14,
-        /// inset wells 10, tiles 8, controls are capsules.
+        /// (inner = outer − padding): pane 18 around a 10pt inset, groups 12
+        /// (System Settings), inset wells 8, tiles 8, controls are capsules.
         enum Radius {
             static let pane: CGFloat = 18
-            static let group: CGFloat = 14
-            static let inset: CGFloat = 10
+            static let group: CGFloat = 12
+            static let inset: CGFloat = 8
             static let tile: CGFloat = 8
-        }
-
-        /// Increased Contrast darkens quiet ink on a light ground instead of
-        /// brightening it. Same system switch as the island.
-        private static func adaptive(standard: OKLCH, increased: OKLCH) -> Color {
-            Color(nsColor: NSColor(name: nil) { _ in
-                InterfaceContrastPolicy.systemPrefersIncreasedContrast
-                    ? increased.nsColor
-                    : standard.nsColor
-            })
         }
 
         /// See-through stage surfaces. Reduce Transparency is the system
         /// switch that governs translucent surfaces, so it makes them opaque;
-        /// Increase Contrast moves lightness one step, as `adaptive` does.
+        /// Increase Contrast moves lightness one step.
         private static func translucent(
             standard: OKLCH,
             increased: OKLCH? = nil,
@@ -133,10 +208,12 @@ extension Palette {
 }
 
 /// Relative luminance and contrast helpers for the window palette, exposed so
-/// tests can pin the ink/ground ratios the design relies on. The values are
-/// read from the same OKLCH declarations the palette renders, so the test and
-/// the palette cannot drift apart.
+/// tests can pin the ink/ground ratios the design relies on. Ratios are read
+/// from the same tones the palette renders, so the test and the palette
+/// cannot drift apart.
 enum WindowPaletteContrast {
+    typealias Tone = InterfaceContrastPolicy.Tone
+
     static func relativeLuminance(hex: UInt32) -> Double {
         func channel(_ value: UInt32) -> Double {
             let c = Double(value & 0xFF) / 255
@@ -151,37 +228,47 @@ enum WindowPaletteContrast {
         return (lighter + 0.05) / (darker + 0.05)
     }
 
-    static let canvas = Sand.s50.hex
-    static let canvasDeep = Sand.s100.hex
-    static let surface = Sand.s0.hex
+    /// The opaque sRGB color a translucent tone renders over `ground`.
+    static func composite(_ tone: Tone, over ground: UInt32) -> UInt32 {
+        func channel(_ top: Double, _ shift: UInt32) -> UInt32 {
+            let bottom = Double((ground >> shift) & 0xFF) / 255
+            let mixed = top * tone.alpha + bottom * (1 - tone.alpha)
+            return UInt32((mixed * 255).rounded()) << shift
+        }
+        return channel(tone.red, 16) | channel(tone.green, 8) | channel(tone.blue, 0)
+    }
+
+    static func hex(_ tone: AppearanceTone, dark: Bool, increased: Bool = false) -> UInt32 {
+        composite(tone.resolved(dark: dark, increased: increased), over: 0x000000)
+    }
+
+    /// Contrast of `foreground` drawn on the opaque `ground` role.
+    static func ratio(
+        _ foreground: AppearanceTone,
+        on ground: AppearanceTone,
+        dark: Bool,
+        increased: Bool = false
+    ) -> Double {
+        let groundHex = hex(ground, dark: dark, increased: increased)
+        let foregroundHex = composite(foreground.resolved(dark: dark, increased: increased), over: groundHex)
+        return ratio(foregroundHex, on: groundHex)
+    }
+
     /// The Welcome stage's opaque stops: the wash is see-through, so these
-    /// are the grounds it becomes under Reduce Transparency. No text sits on
-    /// them, but they stay inside the ink ratios so the sheet is never a
-    /// surprise.
+    /// are the grounds it becomes under Reduce Transparency.
     static let stage = Sand.s50.hex
     static let stageDeep = Sand.s100.hex
     /// The plate the tour's pulse travels on, and the island that sits on it.
     static let stagePlate = Sand.s800.hex
     static let stagePlateIncreased = Sand.s850.hex
     static let stageSignal = Sand.s50.hex
-    static let islandOnStage = Sand.s950.hex
-    static let ink = Sand.s900.hex
-    static let onInk = Sand.s50.hex
-    static let textSecondary = Sand.s700.hex
-    static let textSecondaryIncreased = Sand.s800.hex
-    static let textTertiary = Sand.s600.hex
-    static let attentionText = Signal.attentionOnLight.hex
-    static let attentionWash = Signal.attentionWash.hex
-    static let destructive = Signal.failureOnLight.hex
-    static let stateRunning = Sand.s700.hex
-    static let stateCompleted = Signal.successOnLight.hex
-    static let stateFailed = Signal.failureOnLight.hex
+    static let islandOnStage = IslandTone.top
 }
 
 extension TaskStatus {
-    /// Status marks drawn on a light window ground (History). The island's
-    /// own colors are tuned for black: its neutral running white would
-    /// vanish on paper, and marks need 3:1 against their ground.
+    /// Status marks drawn on a window ground (History). The island's own
+    /// colors are tuned for black: its neutral running white would vanish
+    /// on a light window.
     var windowColor: Color {
         switch self {
         case .running:   return Palette.Window.stateRunning
@@ -193,9 +280,9 @@ extension TaskStatus {
 }
 
 extension BarState {
-    /// The same five states as `color`, drawn as marks on the light window
-    /// ground. Waiting uses the amber ink, not the tile fill, so the dots
-    /// keep 3:1 against paper.
+    /// The same five states as `color`, drawn as marks on a window ground.
+    /// Waiting uses the text orange, not the tile fill, so the dots keep
+    /// 3:1 against a light window.
     var windowColor: Color {
         switch self {
         case .idle:      return Palette.Window.textTertiary

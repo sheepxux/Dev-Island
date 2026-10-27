@@ -2,9 +2,8 @@ import SwiftUI
 
 // MARK: - Canvas
 
-/// The window ground: one flat sheet of the icon's warm base. Nothing is
-/// painted behind content to give a material something to refract — grouped
-/// content lifts off this sheet as paper instead.
+/// The window ground: the grouped-settings gray of System Settings, Light or
+/// Dark with the system. Grouped content lifts off it as cards.
 struct WindowCanvas: View {
     var body: some View {
         Palette.Window.canvas
@@ -16,10 +15,7 @@ struct WindowCanvas: View {
 
 enum WindowSurfaceTone {
     /// Navigation inset into the window: the floating silhouette of a macOS
-    /// 26 sidebar, one flat warm step deeper than the canvas. System Liquid
-    /// Glass was tried here in a live window (2026-09-22): over the flat
-    /// cream canvas it resolves to a cool gray slab that fights the palette,
-    /// and offscreen snapshots cannot capture it at all.
+    /// 26 sidebar, one flat step deeper than the canvas.
     case sidebar
     /// Grouped content lifted off the canvas as paper.
     case raised
@@ -74,11 +70,11 @@ private struct WindowSurface: ViewModifier {
     }
 
     private var contact: Color {
-        tone == .raised ? Sand.s900.opacity(0.05).color : .clear
+        tone == .raised ? Palette.Window.shadow.opacity(0.05) : .clear
     }
 
     private var ambient: Color {
-        tone == .raised ? Sand.s900.opacity(0.04).color : .clear
+        tone == .raised ? Palette.Window.shadow.opacity(0.04) : .clear
     }
 }
 
@@ -105,9 +101,9 @@ struct WindowDivider: View {
 
 // MARK: - Buttons
 
-/// Every window button. One primary per view (the icon's black tile as a
-/// capsule), a paper capsule for the rest, and a text-only quiet action for
-/// the least important end of a row.
+/// Every window button. One primary per view (an accent-color capsule, like
+/// a default push button), a bordered capsule for the rest, and a text-only
+/// quiet action for the least important end of a row.
 ///
 /// Destructive intent comes from the platform, `Button(role: .destructive)`,
 /// and changes the ink, never the fill.
@@ -211,7 +207,7 @@ private struct WindowButtonBody: View {
         guard isEnabled else { return Palette.Window.textPlaceholder }
         switch style.role {
         case .primary:
-            return Palette.Window.onInk
+            return Palette.Window.onAccent
         case .secondary, .quiet:
             if isDestructive { return Palette.Window.destructive }
             if style.role == .quiet, !isHovering, !configuration.isPressed {
@@ -226,7 +222,11 @@ private struct WindowButtonBody: View {
         let capsule = Capsule()
         switch style.role {
         case .primary:
-            capsule.fill(isEnabled ? primaryFill : Palette.Window.canvasDeep)
+            if isEnabled {
+                primaryFill.clipShape(capsule)
+            } else {
+                capsule.fill(Palette.Window.canvasDeep)
+            }
         case .secondary:
             capsule
                 .fill(configuration.isPressed ? Palette.Window.canvasDeep : Palette.Window.surface)
@@ -241,8 +241,17 @@ private struct WindowButtonBody: View {
         }
     }
 
-    private var primaryFill: Color {
-        if configuration.isPressed { return Palette.Window.inkSoft }
-        return isHovering ? Palette.Window.inkHover : Palette.Window.ink
+    /// The accent capsule darkens while pressed and lifts slightly under the
+    /// pointer, so the user's accent color is never swapped for another hue.
+    @ViewBuilder
+    private var primaryFill: some View {
+        Palette.Window.accent
+            .overlay {
+                if configuration.isPressed {
+                    Color.black.opacity(0.18)
+                } else if isHovering {
+                    Color.white.opacity(0.10)
+                }
+            }
     }
 }

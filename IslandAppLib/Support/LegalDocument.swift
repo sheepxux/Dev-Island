@@ -551,7 +551,6 @@ struct LegalDocumentSheet: View {
         .frame(width: 640, height: 540)
         .background(Palette.Window.canvas)
         .foregroundStyle(Palette.Window.ink)
-        .preferredColorScheme(.light)
         .onAppear {
             loadIfNeeded()
         }
@@ -571,7 +570,6 @@ struct LegalDocumentSheet: View {
 
                 Text(presentation?.title ?? kind.buttonTitle(language: language))
                     .font(Typo.title)
-                    .tracking(Typo.titleTracking)
                     .foregroundStyle(Palette.Window.ink)
             }
 

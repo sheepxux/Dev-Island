@@ -32,12 +32,12 @@ struct HermesApprovalSurface: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if !entry.detail.isEmpty {
                         Text(entry.detail).font(Typo.islandBody(textSize))
-                            .foregroundStyle(Palette.warmWhite)
+                            .foregroundStyle(Palette.textPrimary)
                             .accessibilityIdentifier("hermes-approval-detail")
                     }
                     if !entry.command.isEmpty {
                         Text(entry.command).font(Typo.islandCode(textSize))
-                            .foregroundStyle(Palette.warmWhite)
+                            .foregroundStyle(Palette.textPrimary)
                             .padding(8)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Palette.notchBlack.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
@@ -129,10 +129,10 @@ private struct HermesApprovalButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Typo.islandControl)
-            .foregroundStyle(isEnabled ? Palette.warmWhite : Palette.textTertiary)
+            .foregroundStyle(isEnabled ? Palette.textPrimary : Palette.textTertiary)
             .padding(.horizontal, 10)
             .frame(height: 28)
-            .background(Palette.warmWhite.opacity(configuration.isPressed ? 0.15 : 0.08), in: Capsule())
+            .background(Palette.textPrimary.opacity(configuration.isPressed ? 0.15 : 0.08), in: Capsule())
             .overlay { Capsule().strokeBorder(Palette.hairline, lineWidth: 0.75) }
             .contentShape(Capsule())
     }

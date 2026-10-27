@@ -26,7 +26,7 @@ dim. Never a plain `Circle()` status dot. On a window, pass
 
 ## Compact bar (Mac without a notch)
 
-`[StatusDot] [title] [n sessions]`. The title is `warmWhite` only when the
+`[StatusDot] [title] [n sessions]`. The title is `textPrimary` only when the
 foreground state is waiting or failed, otherwise `textSecondary`: it gets
 brighter only when the user is needed. The count is `textTertiary` and
 counts all sessions. No divider between title and count.
@@ -41,7 +41,7 @@ counts all sessions. No divider between title and count.
 - The connection mark appears only while a transport is reconnecting or
   broken. A healthy connection shows nothing.
 - Rows: status matrix 12pt, vendor mark 20pt, then title (`islandTitle`,
-  `warmWhite`) over `agent · branch · phase · time` (`islandMeta`,
+  `textPrimary`) over `agent · branch · phase · time` (`islandMeta`,
   `textSecondary`). State leads the row; the logo identifies. Leading
   marks, the header mark and receipts share one column
   (`TaskCardMetrics.horizontalPadding`). The row the island opened for has a
@@ -57,11 +57,11 @@ The one thing in the panel that asks for something, raised as a card
 
 1. One header line: `[waiting mark] Approval · Codex · <task title>  1:30`.
    When the title does not fit, it moves to a second line under the label
-   rather than shrinking. The kind label is the only amber text on the card.
+   rather than shrinking. The kind label is the only orange text on the card.
    A hash-style session reference replaces the task title only when the
    request's row is not in the panel. "+N queued" sits on its own line above
    the actions.
-2. The question (`islandHeadline`, `warmWhite`), then the message
+2. The question (`islandHeadline`, `textPrimary`), then the message
    (`islandBody`, `textSecondary`).
 3. The command in an `islandWell`, at full strength: it is what is being
    approved.

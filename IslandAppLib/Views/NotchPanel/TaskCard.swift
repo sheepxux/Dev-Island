@@ -63,7 +63,7 @@ struct TaskCard: View {
                     Text(TaskCardPresentation.title(for: task, projectContextTitle: projectContextTitle,
                                                     language: language))
                         .font(Typo.islandTitle(textSize))
-                        .foregroundStyle(Palette.warmWhite)
+                        .foregroundStyle(Palette.textPrimary)
                         .lineLimit(2)
                         .truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)
@@ -183,9 +183,9 @@ struct TaskCard: View {
     /// 1.06:1 against a hovered row).
     private var cardBackground: Color {
         if isHighlighted {
-            return Palette.warmWhite.opacity(0.06)
+            return Palette.textPrimary.opacity(0.06)
         }
-        return isHovering ? Palette.warmWhite.opacity(0.045) : .clear
+        return isHovering ? Palette.textPrimary.opacity(0.045) : .clear
     }
 
     private var agentDisplayName: String {

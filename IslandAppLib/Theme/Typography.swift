@@ -6,17 +6,17 @@ import SwiftUI
 /// set below 11pt (macOS's small system size); a size outside this list needs
 /// a reason written next to it.
 enum Typo {
-    // MARK: Windows (light ground)
+    // MARK: Windows
+    //
+    // The macOS text styles. SF Pro tracks itself per point size, so no role
+    // sets tracking by hand.
 
-    /// Welcome headlines. Pair with `displayTracking`.
-    static let display = Font.system(size: 30, weight: .semibold)
-    static let displayTracking: CGFloat = -0.8
+    /// Welcome headlines.
+    static let display = Font.system(size: 28, weight: .bold)
     /// The one sentence under a Welcome headline.
     static let lead = Font.system(size: 14)
-    /// Pane titles in Settings and sheet titles. Pair with `titleTracking`.
-    static let title = Font.system(size: 22, weight: .semibold)
-    /// `Font` cannot carry tracking, so the two tightened roles name theirs.
-    static let titleTracking: CGFloat = -0.4
+    /// Pane titles in Settings and sheet titles.
+    static let title = Font.system(size: 22, weight: .bold)
     /// Group headings and prominent row titles.
     static let headline = Font.system(size: 15, weight: .semibold)
     static let body = Font.system(size: 13)
@@ -25,8 +25,9 @@ enum Typo {
     static let calloutStrong = Font.system(size: 12, weight: .medium)
     /// Hints and footnotes. The floor.
     static let caption = Font.system(size: 11)
-    static let control = Font.system(size: 12.5, weight: .medium)
-    static let controlStrong = Font.system(size: 12.5, weight: .semibold)
+    /// Push buttons and segmented controls: the system control size.
+    static let control = Font.system(size: 13)
+    static let controlStrong = Font.system(size: 13, weight: .medium)
     static let controlLarge = Font.system(size: 14, weight: .semibold)
     static let mono = Font.system(size: 12, design: .monospaced)
     static let numeric = Font.system(size: 12, weight: .medium, design: .monospaced)

@@ -1,10 +1,9 @@
 import XCTest
 @testable import IslandAppLib
 
-/// Every product color is authored in OKLCH. These tests pin the conversion
-/// against reviewed sRGB values and the rules the palette is built on: one
-/// hue across the neutral ramp, lightness that only descends, and state
-/// chroma that ranks urgency.
+/// The icon's `Sand` ramp is authored in OKLCH. These tests pin the
+/// conversion against reviewed sRGB values and the rules the ramp is built
+/// on: one hue across every step and lightness that only descends.
 final class OKLCHPaletteTests: XCTestCase {
     func testConversionMatchesReviewedSandValues() {
         let expected: [(String, OKLCH, UInt32)] = [
@@ -30,17 +29,6 @@ final class OKLCHPaletteTests: XCTestCase {
         }
     }
 
-    func testConversionMatchesReviewedSignalValues() {
-        assertHex(Signal.attentionOnDark.hex, equals: 0xE5B476, "attentionOnDark")
-        assertHex(Signal.failureOnDark.hex, equals: 0xE49C90, "failureOnDark")
-        assertHex(Signal.successOnDark.hex, equals: 0xA6C8AA, "successOnDark")
-        assertHex(Signal.attentionOnLight.hex, equals: 0x7B5D37, "attentionOnLight")
-        assertHex(Signal.failureOnLight.hex, equals: 0x9E4336, "failureOnLight")
-        assertHex(Signal.successOnLight.hex, equals: 0x4C6D50, "successOnLight")
-        assertHex(Signal.attentionFill.hex, equals: 0xEDB163, "attentionFill")
-        assertHex(Signal.attentionWash.hex, equals: 0xFDEDDB, "attentionWash")
-    }
-
     func testEveryRampStepSharesTheIconHue() {
         for step in Sand.ramp {
             XCTAssertEqual(step.h, Sand.hue)
@@ -61,44 +49,6 @@ final class OKLCHPaletteTests: XCTestCase {
             XCTAssertLessThanOrEqual(channel, 1)
         }
         XCTAssertGreaterThan(green, red, "clamping keeps the hue")
-    }
-
-    /// Waiting must be the most vivid mark in the menu bar, a failure next,
-    /// a finished response barely tinted, and running work neutral.
-    func testStateChromaRanksUrgency() {
-        XCTAssertGreaterThan(Signal.attentionOnDark.c, Signal.failureOnDark.c)
-        XCTAssertGreaterThan(Signal.failureOnDark.c, Signal.successOnDark.c)
-        XCTAssertGreaterThan(Signal.successOnDark.c, Sand.s50.c)
-    }
-
-    /// The island's quiet text roles must stay readable on the island ground
-    /// in both contrast modes.
-    func testIslandTextRolesClearAAOnTheIslandGround() {
-        let ground = Sand.s950.hex
-        for role in [InterfaceContrastPolicy.Role.secondaryText, .tertiaryText, .idleState] {
-            for increased in [false, true] {
-                let tone = InterfaceContrastPolicy.tone(for: role, increased: increased)
-                let hex = UInt32((tone.red * 255).rounded()) << 16
-                    | UInt32((tone.green * 255).rounded()) << 8
-                    | UInt32((tone.blue * 255).rounded())
-                XCTAssertGreaterThanOrEqual(
-                    WindowPaletteContrast.ratio(hex, on: ground),
-                    4.5,
-                    "\(role) increased=\(increased)"
-                )
-            }
-        }
-    }
-
-    func testIslandStateMarksReadOnTheIslandGround() {
-        let ground = Sand.s950.hex
-        for (name, color) in [
-            ("waiting", Signal.attentionOnDark),
-            ("failed", Signal.failureOnDark),
-            ("completed", Signal.successOnDark),
-        ] {
-            XCTAssertGreaterThanOrEqual(WindowPaletteContrast.ratio(color.hex, on: ground), 7, name)
-        }
     }
 
     private func assertHex(

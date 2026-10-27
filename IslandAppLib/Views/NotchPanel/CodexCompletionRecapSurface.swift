@@ -142,7 +142,7 @@ struct CodexCompletionRecapSurface: View {
                                 Image(systemName: "arrow.up.right").accessibilityHidden(true)
                             }
                             .font(Typo.islandMeta(textSize))
-                            .foregroundStyle(Palette.warmWhite)
+                            .foregroundStyle(Palette.textPrimary)
                             .padding(.horizontal, 10)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())

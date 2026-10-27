@@ -141,7 +141,6 @@ struct WelcomeTutorialCanvas: View {
             }
         }
         .foregroundStyle(Palette.Window.ink)
-        .tint(Palette.Window.ink)
         .preferredColorScheme(.light)
         .onAppear {
             enter()
@@ -402,7 +401,6 @@ struct WelcomeTutorialCanvas: View {
             revealing(0) {
                 Text(L10n.string(title, language: language))
                     .font(Typo.display)
-                    .tracking(Typo.displayTracking)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)

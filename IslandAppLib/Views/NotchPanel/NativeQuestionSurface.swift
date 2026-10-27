@@ -197,7 +197,7 @@ struct NativeQuestionSurface: View {
     private func questionContent(_ question: CodexNativeQuestion, entry: CodexQuestionEntry) -> some View {
         Text(question.prompt)
             .font(Typo.islandHeadline(textSize))
-            .foregroundStyle(Palette.warmWhite)
+            .foregroundStyle(Palette.textPrimary)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
 
@@ -293,7 +293,7 @@ struct NativeQuestionSurface: View {
                     .frame(width: 15, height: 16)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Typo.islandBody(textSize).weight(.medium)).foregroundStyle(Palette.warmWhite)
+                    Text(title).font(Typo.islandBody(textSize).weight(.medium)).foregroundStyle(Palette.textPrimary)
                     if let detail, !detail.isEmpty {
                         Text(detail).font(Typo.islandMeta(textSize)).foregroundStyle(Palette.textSecondary)
                     }
@@ -303,11 +303,11 @@ struct NativeQuestionSurface: View {
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 7)
-            .background(Palette.warmWhite.opacity(selected ? 0.075 : 0.02))
+            .background(Palette.textPrimary.opacity(selected ? 0.075 : 0.02))
             .clipShape(RoundedRectangle(cornerRadius: 7))
             .overlay {
                 RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(selected ? Palette.warmWhite.opacity(0.5) : Palette.hairline, lineWidth: 1)
+                    .strokeBorder(selected ? Palette.textPrimary.opacity(0.5) : Palette.hairline, lineWidth: 1)
             }
             .contentShape(RoundedRectangle(cornerRadius: 7))
         }
@@ -358,7 +358,7 @@ struct NativeQuestionSurface: View {
                 HStack(alignment: .center, spacing: 8) {
                     Text(localized(copy.title))
                         .font(Typo.islandLabel(textSize))
-                        .foregroundStyle(Palette.warmWhite)
+                        .foregroundStyle(Palette.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     if showsSnapshotNotice {
                         Spacer(minLength: 0)
@@ -482,7 +482,7 @@ struct NativeQuestionAnsweredReceipt: View {
             VStack(alignment: .leading, spacing: compact ? 4 : 7) {
                 Text(L10n.string("Answered", language: language))
                     .font(compact ? Typo.islandLabel(textSize) : Typo.islandHeadline(textSize))
-                    .foregroundStyle(Palette.warmWhite)
+                    .foregroundStyle(Palette.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Text(question.prompt)
                     .font(compact ? Typo.islandMeta(textSize) : Typo.islandBody(textSize))
@@ -540,8 +540,8 @@ private struct NativeQuestionButtonStyle: ButtonStyle {
             .lineLimit(1)
             .padding(.horizontal, 9)
             .padding(.vertical, 7)
-            .foregroundStyle(primary ? Palette.islandWell : Palette.warmWhite)
-            .background(primary ? Palette.warmWhite : Palette.warmWhite.opacity(configuration.isPressed ? 0.08 : 0.025))
+            .foregroundStyle(primary ? Palette.islandWell : Palette.textPrimary)
+            .background(primary ? Palette.textPrimary : Palette.textPrimary.opacity(configuration.isPressed ? 0.08 : 0.025))
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.hairline, lineWidth: 1) }
             .opacity(enabled ? 1 : 0.42)

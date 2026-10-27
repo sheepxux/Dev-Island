@@ -104,10 +104,10 @@ struct OKLCH: Equatable, Sendable {
     }
 }
 
-/// The one neutral ramp every surface is built from, taken from the app
-/// icon: the black terminal tile and the warm off-white base it sits on share
-/// hue 86°. Windows read from the light end, the island from the dark end —
-/// dark mode is a remap of the same steps, not a second palette.
+/// The app icon's warm neutral ramp: the black terminal tile and the
+/// off-white base it sits on share hue 86°. Only the Welcome tour's stage
+/// reads from it; windows and the island use Apple's neutral grays
+/// (`Palette.Window`, `IslandTone`).
 enum Sand {
     static let hue = 86.0
 
@@ -132,26 +132,4 @@ enum Sand {
         s0, s25, s50, s100, s150, s200, s300, s400,
         s500, s600, s700, s800, s850, s900, s950, s1000,
     ]
-}
-
-/// State colors. Chroma encodes urgency rather than being equalized: a
-/// session that needs you is the most vivid thing on screen, a failure is
-/// next, a finished response is barely tinted, and running work carries no
-/// hue at all — its motion is the signal. Each family shares one lightness
-/// so the marks sit at the same visual weight.
-enum Signal {
-    // On the island (L ≈ 0.80, dark ground)
-    static let attentionOnDark = OKLCH(0.80, 0.097, 72)
-    static let failureOnDark = OKLCH(0.76, 0.089, 30)
-    static let successOnDark = OKLCH(0.80, 0.056, 148)
-
-    // In windows (L 0.50, light ground — every value clears 4.5:1)
-    static let attentionOnLight = OKLCH(0.50, 0.066, 72)
-    static let failureOnLight = OKLCH(0.50, 0.124, 30)
-    static let successOnLight = OKLCH(0.50, 0.058, 148)
-
-    /// The amber tile behind an Agent that needs action.
-    static let attentionFill = OKLCH(0.80, 0.118, 72)
-    /// The wash behind the one group that asks for something.
-    static let attentionWash = OKLCH(0.955, 0.030, 72)
 }

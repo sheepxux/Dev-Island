@@ -104,7 +104,7 @@ struct TaskChecklistView: View {
                 .accessibilityHidden(true)
             Text(verbatim: TaskChecklistPresentation.displayText(step))
                 .font(Typo.islandBody(textSize))
-                .foregroundStyle(step.status == .inProgress ? Palette.warmWhite : Palette.textSecondary)
+                .foregroundStyle(step.status == .inProgress ? Palette.textPrimary : Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)

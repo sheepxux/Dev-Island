@@ -116,7 +116,7 @@ private struct IslandQuietActionButtonBody: View {
             .frame(height: 28)
             .background {
                 capsule
-                    .fill(Palette.warmWhite.opacity(configuration.isPressed ? 0.10 : (isHovering ? 0.07 : 0.035)))
+                    .fill(Palette.textPrimary.opacity(configuration.isPressed ? 0.10 : (isHovering ? 0.07 : 0.035)))
                     .overlay { capsule.strokeBorder(Palette.hairline, lineWidth: 0.75) }
             }
             .contentShape(capsule)
@@ -138,7 +138,7 @@ private struct IslandQuietActionButtonBody: View {
 
     private var foreground: Color {
         guard isEnabled else { return Palette.textTertiary }
-        return isHovering || configuration.isPressed ? Palette.warmWhite : Palette.textSecondary
+        return isHovering || configuration.isPressed ? Palette.textPrimary : Palette.textSecondary
     }
 }
 
@@ -159,10 +159,10 @@ private struct IslandIconButtonBody: View {
     var body: some View {
         configuration.label
             .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(isHovering || configuration.isPressed ? Palette.warmWhite : Palette.textSecondary)
+            .foregroundStyle(isHovering || configuration.isPressed ? Palette.textPrimary : Palette.textSecondary)
             .frame(width: 28, height: 28)
             .background {
-                Circle().fill(Palette.warmWhite.opacity(configuration.isPressed ? 0.10 : (isHovering ? 0.06 : 0)))
+                Circle().fill(Palette.textPrimary.opacity(configuration.isPressed ? 0.10 : (isHovering ? 0.06 : 0)))
             }
             .contentShape(Circle())
             .scaleEffect(

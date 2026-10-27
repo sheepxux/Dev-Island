@@ -69,10 +69,9 @@ public final class SettingsWindow: NSWindow {
         )
 
         title = "Dev Island"
-        // Windows are the icon's beige outer tile; the island keeps the black
-        // inner tile. The sidebar pane runs under the transparent title bar,
-        // so the content view reserves room for the traffic lights itself.
-        appearance = NSAppearance(named: .aqua)
+        // The window follows the system appearance. The sidebar pane runs
+        // under the transparent title bar, so the content view reserves room
+        // for the traffic lights itself.
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
         isMovableByWindowBackground = true

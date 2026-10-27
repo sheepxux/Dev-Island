@@ -1,69 +1,89 @@
 # Color
 
-Source: `IslandAppLib/Theme/OKLCH.swift` (primitives), `Colors.swift`
-(island roles), `WindowPalette.swift` (window roles). Views use roles only
-(see the layer rule in `DESIGN.md`).
+Source: `IslandAppLib/Theme/AppearanceTone.swift` (how a role resolves, and
+Apple's system hues), `Colors.swift` (island roles), `WindowPalette.swift`
+(window roles), `OKLCH.swift` (the icon's `Sand` ramp, used only by the
+Welcome stage). Views use roles only (see the layer rule in `DESIGN.md`).
 
-## Primitives
+## How a role resolves
 
-`Sand` is the one neutral ramp: 16 steps, `s0` (L 0.992) to `s1000`
-(L 0.150), all at hue 86° with chroma ≤ 0.016. Windows read from the light
-end, the island from the dark end. Dark and light are the same ramp read from
-opposite ends, not two palettes.
+Windows follow the Mac. Every window role is an `AppearanceTone`: four
+values, for Light, Dark, Light + Increase Contrast and Dark + Increase
+Contrast, resolved by AppKit at draw time the way `NSColor.labelColor` is.
+Nothing forces an appearance except the Welcome tour (always Light until
+its redesign).
 
-`Signal` holds the state hues. Chroma ranks urgency; it is not equalized:
+Ink is neutral black or white at an alpha, like the system label colors, so
+one role reads on the window, a group and the sidebar. The system's own
+`secondaryLabelColor` falls under 4.5:1 on white, so Dev Island tunes the
+alphas instead of using it; `WindowPaletteTests` composites every role over
+every ground in all four states.
 
-| State | Island (`…OnDark`) | Windows (`…OnLight`) | Chroma rank |
+The island is always dark and does not resolve per appearance
+(`IslandTone`): pure black so it is seamless with the notch, Apple's
+neutral grays for type.
+
+## State
+
+State uses Apple's system hues, and color still ranks urgency: only waiting
+is orange and earns a count; running work has no hue at all.
+
+| State | Island (on black) | Window text, Light | Window text, Dark |
 | --- | --- | --- | --- |
-| Waiting (needs you) | `#E5B476` | `#7B5D37` | 1, most vivid |
-| Failed | `#E49C90` | `#9E4336` | 2 |
-| Completed | `#A6C8AA` | `#4C6D50` | 3, barely tinted |
-| Running | `Sand.s50` (neutral) | `Sand.s700` (neutral) | none |
+| Waiting (needs you) | `#FF9F0A` | `#A85A00` | `#FF9F0A` |
+| Failed | `#FF6961` | `#D70015` | `#FF6961` |
+| Completed | `#30D158` | `#1E7B34` | `#30D158` |
+| Running | `#F5F5F7` (neutral) | `textSecondary` | `textSecondary` |
 
-Running has no hue on purpose: it is the most common state, and its orbiting
-dots already say "working". Giving it a color would make every busy menu bar
-compete with the amber of a waiting request.
+The published light orange and green (`#FF9500`, `#34C759`) are under 3:1 on
+white, so window text uses the darker values above; `#FF9500` stays as the
+`attention` tile fill. Increase Contrast moves each window value one step
+away from its ground (`SystemHue`).
 
-New colors are authored as `OKLCH(l, c, h)`. To fix contrast, move `l` only.
-A new neutral takes hue 86 and chroma ≤ 0.016, or the ramp drifts.
+Running has no hue on purpose: it is the most common state, and its motion
+already says "working". Giving it a color would make every busy menu bar
+compete with the orange of a waiting request.
 
 ## Island roles (`Palette`)
 
-| Role | Value | On `islandTop` |
+| Role | Value | Tested minimum |
 | --- | --- | --- |
-| `warmWhite` (primary text, titles) | `s50` | 16.9:1 |
-| `textSecondary` (meta, messages) | `s300`, Increased `s200` | 9.8:1 |
-| `textTertiary` (counts, separators, clocks) | `s400`, Increased `s300` | 6.8:1 |
-| `stateIdle` | `s500`, Increased `s400` | 4.8:1 |
-| `hairline` / `islandBorder` | `s50` at 10% / 8%, Increased 24% / 26% | rules only |
-| `notchBlack` | `#000000` | must match the hardware notch |
-| `islandTop` / `islandRaised` / `islandWell` | `s950` / `s900` / `s1000` | panel / card / code well |
+| `textPrimary` (titles, row names) | `#F5F5F7` | ≥ 7:1 on cards |
+| `textSecondary` (meta, messages) | `#A1A1A6`, Increased `#C7C7CC` | ≥ 4.5:1 on cards |
+| `textTertiary` (counts, separators, clocks) | `#8E8E93`, Increased `#AEAEB2` | ≥ 4.5:1 on cards |
+| `stateIdle` (marks only) | `#7C7C80`, Increased `#98989D` | ≥ 4.5:1 on black, ≥ 3:1 on cards |
+| `hairline` / `islandBorder` | white at 10% / 8%, Increased 24% / 26% | rules only |
+| `notchBlack` / `islandTop` / `islandWell` | `#000000` | must match the hardware notch |
+| `islandRaised` | `#1C1C1E` | a card raised off the panel |
 
 Which text color on the island?
 
 ```
-Is it the title of a row, card or header?        → warmWhite
+Is it the title of a row, card or header?        → textPrimary
 Is it a message, agent · branch line, or label?  → textSecondary
 Is it a count, clock, separator or queued note?  → textTertiary
 Is it a state word ("Approval", "Needs you")?    → the state color (stateWaiting, …)
 ```
 
 Never apply `.opacity()` to a text role to make it quieter; pick the next
-role. Opacity drops contrast below the numbers above, which is how the old
-11pt meta line fell to about 4.2:1.
+role. Opacity drops contrast below the tested minimums.
 
 ## Window roles (`Palette.Window`)
 
-| Role | Value | Contrast on `canvas` |
-| --- | --- | --- |
-| `ink` | `s900` | 15.4:1 |
-| `textSecondary` | `s700`, Increased `s800` | 6.7:1 |
-| `textTertiary` | `s600`, Increased `s700` | 4.9:1 |
-| `textPlaceholder` | `s500` | placeholders and disabled labels only |
-| `attentionText` / `destructive` | `Signal.*OnLight` | ≥ 4.5:1 |
-| `stage` / `stageDeep` | `s50` · 0.70 / `s100` · 0.78; alpha 1.0 under Reduce Transparency | Welcome wash, see-through; no text ever sits on it. The opaque stops keep `ink` ≥ 7:1 and `textSecondary` ≥ 4.5:1 (`WindowPaletteTests`) |
-| `stagePlate` | `s800` · 0.97, Increased `s850` · 1.0; alpha 1.0 under Reduce Transparency | the dark ground behind what the Welcome tour points at, and its stem; the island (`s950`) sits three steps darker on it. Never text |
-| `stageSignal` | `s50` | the pulse on the Welcome stem: over 10:1 on `stagePlate`, higher increased. A mark, never text |
+| Role | Light | Dark | Tested minimum |
+| --- | --- | --- | --- |
+| `canvas` | `#F3F3F5` | `#1E1E20` | the window |
+| `canvasDeep` | `#E7E7EA` | `#29292C` | sidebar, wells |
+| `surface` / `field` | `#FFFFFF` | `#2B2B2E` / `#232326` | groups / text fields |
+| `ink` | black 86% | white 88% | ≥ 7:1 on every ground |
+| `textSecondary` | black 66% | white 62% | ≥ 4.5:1 on every ground |
+| `textTertiary` | black 57% | white 50% | ≥ 4.5:1 on every ground |
+| `textPlaceholder` | black 30% | white 28% | placeholders and disabled labels only |
+| `accent` / `onAccent` | `controlAccentColor` / white | same | the user's accent: one primary per view, selection, switches |
+| `attention` / `onAttention` | `#FF9500` / black 86% | `#FF9F0A` / black 86% | the tile behind an Agent that needs action |
+| `stage` / `stageDeep` | `Sand.s50` · 0.70 / `s100` · 0.78; opaque under Reduce Transparency | — | Welcome wash; no text sits on it |
+| `stagePlate` | `Sand.s800` · 0.97, Increased `s850` | — | the plate behind what the tour points at. Never text |
+| `stageSignal` | `Sand.s50` | — | the pulse on the Welcome stem. A mark, never text |
 
 Which window text color?
 
@@ -76,22 +96,26 @@ Destructive action label                  → destructive (via Button role)
 Disabled label, placeholder               → textPlaceholder
 ```
 
+Do not tint controls with `ink`: switches, pickers and the primary button
+take the user's accent color, as every Mac app does.
+
 State marks drawn on a window use `TaskStatus.windowColor` /
 `BarState.windowColor`. `.color` is tuned for black: its neutral running
-white vanishes on paper.
+white vanishes on a light window.
 
 ```swift
-// Correct — History row status mark on paper
+// Correct — History row status mark on a window
 DotMatrixMark(color: task.status.windowColor, size: 9, pattern: task.status.matrixPattern)
 
-// Incorrect — the island's running white is invisible on a window
+// Incorrect — the island's running white is invisible on a light window
 DotMatrixMark(color: task.status.color, size: 9, pattern: task.status.matrixPattern)
 ```
 
 ## Increase Contrast
 
-On the island, quiet roles step one ramp step brighter and rules gain
-alpha. In windows, quiet ink steps one step darker. Both read the same
+On the island, quiet roles step brighter and rules gain alpha. In windows,
+every quiet role moves away from its ground in both appearances: darker ink
+in Light, brighter ink in Dark, stronger rules in both. All read the same
 system switch (`InterfaceContrastPolicy.systemPrefersIncreasedContrast`).
 Only role tokens adapt, which is the practical reason for the layer rule.
 The Welcome wash and plate are see-through, so their alpha answers Reduce

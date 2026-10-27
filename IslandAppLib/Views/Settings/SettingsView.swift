@@ -125,8 +125,6 @@ public struct SettingsView: View {
         .frame(minWidth: 740, idealWidth: 800, minHeight: 540, idealHeight: 560)
         .background(WindowCanvas())
         .foregroundStyle(Palette.Window.ink)
-        .tint(Palette.Window.ink)
-        .preferredColorScheme(.light)
         .onChange(of: selectedPane) { _, pane in
             if pane != .agents { agentRoute.cancel() }
         }
@@ -200,19 +198,19 @@ public struct SettingsView: View {
                                     RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                                         .fill(
                                             pane == selectedPane
-                                                ? Palette.Window.onInk.opacity(0.16)
-                                                : Palette.Window.ink.opacity(0.06)
+                                                ? Palette.Window.onAccent.opacity(0.2)
+                                                : Palette.Window.hover
                                         )
                                 )
                                 .foregroundStyle(
-                                    pane == selectedPane ? Palette.Window.onInk : Palette.Window.inkSoft
+                                    pane == selectedPane ? Palette.Window.onAccent : Palette.Window.inkSoft
                                 )
                                 .accessibilityHidden(true)
 
                             Text(pane.title(language: language))
                                 .font(Typo.control)
                                 .foregroundStyle(
-                                    pane == selectedPane ? Palette.Window.onInk : Palette.Window.inkSoft
+                                    pane == selectedPane ? Palette.Window.onAccent : Palette.Window.ink
                                 )
 
                             Spacer(minLength: 0)
@@ -263,7 +261,6 @@ public struct SettingsView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(selectedPane.title(language: language))
                 .font(Typo.title)
-                .tracking(Typo.titleTracking)
                 .foregroundStyle(Palette.Window.ink)
 
             Text(selectedPane.detail(language: language))
@@ -423,7 +420,9 @@ private struct SettingsSidebarButtonBody: View {
     }
 
     private var background: Color {
-        if isSelected { return configuration.isPressed ? Palette.Window.inkSoft : Palette.Window.ink }
+        if isSelected {
+            return configuration.isPressed ? Palette.Window.accent.opacity(0.82) : Palette.Window.accent
+        }
         if configuration.isPressed { return Palette.Window.pressed }
         return isHovering ? Palette.Window.hover : .clear
     }
@@ -502,7 +501,6 @@ private struct SettingsToggleRow: View {
             )
                 .labelsHidden()
                 .toggleStyle(.switch)
-                .tint(Palette.Window.ink)
                 .accessibilityHint(
                     L10n.string(subtitle, language: language)
                 )
@@ -1510,7 +1508,6 @@ private struct NotificationsSection: View {
                     )
                         .labelsHidden()
                         .toggleStyle(.switch)
-                        .tint(Palette.Window.ink)
                         .accessibilityHint(
                             L10n.string(
                                 "Plays short cues through macOS notifications.",
@@ -3106,7 +3103,6 @@ private struct AgentConnectionRow: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
-                        .tint(Palette.Window.ink)
                     }
                     Text(CodexSessionMonitoringPresentation.status(
                         store.codexSessionMonitorStatus, language: language
@@ -3130,7 +3126,6 @@ private struct AgentConnectionRow: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
-                        .tint(Palette.Window.ink)
                     }
                     settingsDivider
                     detailLine(
@@ -3146,7 +3141,6 @@ private struct AgentConnectionRow: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
-                        .tint(Palette.Window.ink)
                     }
                     settingsDivider
                 }
@@ -3185,7 +3179,6 @@ private struct AgentConnectionRow: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
-                        .tint(Palette.Window.ink)
                         .disabled(connectionsOperation.isMutating || isBusy
                             || (!store.hermesNativeApprovalsEnabled
                                 && (isCheckingConfiguration || configurationState.installationState != .current)))
@@ -3198,7 +3191,6 @@ private struct AgentConnectionRow: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
-                        .tint(Palette.Window.ink)
                         .disabled(connectionsOperation.isMutating || isBusy
                             || (!store.openClawNativeApprovalsEnabled
                                 && (isCheckingConfiguration || configurationState.installationState != .current)))

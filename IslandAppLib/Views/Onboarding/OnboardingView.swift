@@ -100,7 +100,6 @@ struct OnboardingView: View {
         // the card reads as one composition (see `WelcomeTutorialCanvas`).
         .padding(.horizontal, OnboardingMetrics.contentHorizontalPadding)
         .foregroundStyle(Palette.Window.ink)
-        .tint(Palette.Window.ink)
         .onAppear(perform: loadInstalledSources)
         .onChange(of: store.localHookEventSources) { _, _ in loadInstalledSources() }
         .onChange(of: store.hasReceivedCurrentOpenClawPluginActivity) { _, _ in loadInstalledSources() }
@@ -124,7 +123,6 @@ struct OnboardingView: View {
         VStack(spacing: 10) {
             Text(title)
                 .font(Typo.display)
-                .tracking(Typo.displayTracking)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)

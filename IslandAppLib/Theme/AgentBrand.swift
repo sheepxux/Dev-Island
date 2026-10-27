@@ -75,7 +75,7 @@ struct AgentLogoBadge: View {
     /// Ink color for the template logo / monogram text.
     var ink: Color = Palette.textSecondary
     /// Badge background. Pass `nil` to render the bare glyph.
-    var badge: Color? = Palette.warmWhite.opacity(0.08)
+    var badge: Color? = Palette.textPrimary.opacity(0.08)
 
     var body: some View {
         ZStack {

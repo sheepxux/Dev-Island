@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dev Island — 灵动岛状态原型</title>
+<style>
+  :root {
+    --notch-w: 196px;
+    --bar-h: 37px;
+    --ear: 46px;
+    --island-text: #F5F5F7;
+    --island-secondary: #A1A1A6;
+    --island-tertiary: #8E8E93;
+    --island-raised: #1C1C1E;
+    --island-control: #2C2C2E;
+    --orange: #FF9F0A;
+    --red: #FF6961;
+    --green: #30D158;
+    --page: #F3F3F5;
+    --card: #FFFFFF;
+    --ink: rgba(0,0,0,.86);
+    --ink-2: rgba(0,0,0,.66);
+    --ink-3: rgba(0,0,0,.57);
+    --hair: rgba(0,0,0,.09);
+    --accent: #007AFF;
+    --morph-ease: cubic-bezier(.2,.9,.25,1);
+    --morph-dur: 500ms;
+  }
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    background: var(--page);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 28px 28px 56px; }
+  h1 { font-size: 22px; font-weight: 700; margin: 0 0 4px; }
+  .lead { color: var(--ink-2); margin: 0 0 20px; max-width: 720px; }
+
+  /* Desktop */
+  .desktop {
+    position: relative;
+    height: 440px;
+    border-radius: 14px;
+    overflow: hidden;
+    background:
+      radial-gradient(120% 90% at 18% 100%, #3b3f8f 0%, transparent 55%),
+      radial-gradient(90% 80% at 85% 90%, #8a3f6e 0%, transparent 60%),
+      linear-gradient(180deg, #14162b 0%, #232650 55%, #2d2346 100%);
+    box-shadow: 0 0 0 .75px rgba(0,0,0,.12), 0 12px 32px rgba(0,0,0,.14);
+    user-select: none;
+  }
+  .menubar {
+    position: absolute; inset: 0 0 auto 0; height: var(--bar-h);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 16px; color: rgba(255,255,255,.92); font-size: 13px;
+    background: rgba(20,20,40,.18);
+    backdrop-filter: blur(20px) saturate(1.4);
+  }
+  .menubar .left, .menubar .right { display: flex; gap: 18px; align-items: center; }
+  .menubar b { font-weight: 700; }
+  .menubar svg { width: 15px; height: 15px; fill: currentColor; }
+
+  /* Island */
+  .island {
+    position: absolute; top: 0; left: 50%;
+    width: var(--notch-w); height: var(--bar-h);
+    transform: translateX(-50%);
+    background: #000;
+    border-radius: 0 0 11px 11px;
+    transition:
+      width var(--morph-dur) var(--morph-ease),
+      height var(--morph-dur) var(--morph-ease),
+      border-radius var(--morph-dur) var(--morph-ease);
+    cursor: pointer;
+    z-index: 3;
+  }
+  .island::before, .island::after {
+    content: ""; position: absolute; top: 0; width: 9px; height: 9px;
+  }
+  .island::before { left: -9px; background: radial-gradient(circle at 0 100%, transparent 8.5px, #000 9px); }
+  .island::after { right: -9px; background: radial-gradient(circle at 100% 100%, transparent 8.5px, #000 9px); }
+  .island.compact { width: calc(var(--notch-w) + var(--ear) * 2); }
+  .island.expanded { width: 540px; height: var(--expanded-h, 330px); border-radius: 0 0 32px 32px; cursor: default; }
+
+  .ear {
+    position: absolute; top: 0; height: var(--bar-h); width: var(--ear);
+    display: grid; place-items: center;
+    opacity: 0; transition: opacity 160ms ease-out;
+  }
+  .ear.lead { left: 4px; }
+  .ear.trail { right: 4px; }
+  .island.compact .ear { opacity: 1; transition-delay: 90ms; }
+  .slot { position: relative; width: 22px; height: 22px; }
+  .slot > * { position: absolute; inset: 0; margin: auto; }
+
+  .logo {
+    display: block; width: 20px; height: 20px;
+    background: var(--logo-tint, var(--island-text));
+    -webkit-mask: var(--logo) center / contain no-repeat;
+            mask: var(--logo) center / contain no-repeat;
+  }
+
+  /* Symbols */
+  .sym { width: 22px; height: 22px; }
+  .ellipsis circle { fill: var(--island-text); animation: varcolor 1.1s ease-in-out infinite; opacity: .3; }
+  .ellipsis circle:nth-child(2) { animation-delay: .18s; }
+  .ellipsis circle:nth-child(3) { animation-delay: .36s; }
+  @keyframes varcolor { 0%, 70%, 100% { opacity: .3; } 25% { opacity: 1; } }
+  .badge {
+    min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+    background: var(--orange); color: #000;
+    font: 700 12px/20px ui-rounded, -apple-system, "SF Pro Rounded", sans-serif;
+    text-align: center; font-variant-numeric: tabular-nums;
+    width: max-content;
+  }
+  .check path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .38s .12s cubic-bezier(.3,.7,.3,1) forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+
+  /* Minimal (second session, split off the island) */
+  .minimal {
+    position: absolute; top: 3px; left: calc(50% + var(--notch-w) / 2 + var(--ear) + 10px);
+    width: 31px; height: 31px; border-radius: 50%; background: #000;
+    display: grid; place-items: center; z-index: 2;
+    opacity: 0; transform: translateX(-26px) scale(.3);
+    transition: transform var(--pop-dur, 420ms) var(--pop-ease, ease-out), opacity 160ms ease-out;
+    pointer-events: none;
+  }
+  .minimal.on { opacity: 1; transform: none; }
+  .minimal .logo { width: 15px; height: 15px; }
+  .minimal svg.ring { position: absolute; inset: 0; width: 31px; height: 31px; }
+  .ring circle { fill: none; stroke-width: 2; }
+  .ring .track { stroke: rgba(255,255,255,.12); }
+  .ring .arc { stroke: var(--orange); }
+  .ring.running .arc { stroke: var(--island-secondary); stroke-dasharray: 22 100; transform-origin: center; animation: spin 1.4s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Expanded content */
+  .panel {
+    position: absolute; inset: var(--bar-h) 0 0 0; padding: 6px 18px 18px;
+    opacity: 0; transform: scale(.96) translateY(-6px); filter: blur(6px);
+    transition: opacity 140ms ease-out, transform 140ms ease-out, filter 140ms ease-out;
+    pointer-events: none; color: var(--island-text);
+  }
+  .island.expanded .panel {
+    opacity: 1; transform: none; filter: none; pointer-events: auto;
+    transition: opacity 260ms 120ms ease-out, transform 420ms 80ms var(--morph-ease), filter 260ms 120ms ease-out;
+  }
+  .panel-head { display: flex; align-items: center; gap: 8px; height: 30px; margin-bottom: 8px; }
+  .panel-head b { font-size: 13px; font-weight: 600; }
+  .panel-head .count { color: var(--island-tertiary); font-size: 12px; }
+  .panel-head .tools { margin-left: auto; display: flex; gap: 14px; color: var(--island-secondary); }
+  .panel-head .tools svg { width: 16px; height: 16px; }
+
+  .request { background: var(--island-raised); border-radius: 18px; padding: 12px; margin-bottom: 6px; box-shadow: inset 0 0 0 .75px rgba(255,255,255,.08); }
+  .row { display: flex; gap: 11px; align-items: center; }
+  .row + .row { margin-top: 2px; }
+  .plain-row { padding: 8px 12px; border-radius: 14px; }
+  .plain-row:hover { background: rgba(255,255,255,.05); }
+  .title { font-size: 13px; font-weight: 500; }
+  .meta { font-size: 11px; color: var(--island-secondary); }
+  .meta .sep { color: var(--island-tertiary); padding: 0 4px; }
+
+  .tile { position: relative; flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--island-control); display: grid; place-items: center; }
+  .tile .logo { width: 18px; height: 18px; }
+  .tile .corner {
+    position: absolute; right: -4px; bottom: -4px; width: 15px; height: 15px; border-radius: 50%;
+    display: grid; place-items: center; box-shadow: 0 0 0 2px var(--corner-ring, #000);
+  }
+  .request .tile .corner { --corner-ring: var(--island-raised); }
+  .corner svg { width: 9px; height: 9px; }
+  .corner.waiting { background: var(--orange); }
+  .corner.completed { background: var(--green); }
+  .corner.failed { background: var(--red); }
+  .corner.running { background: var(--island-control); }
+  .corner.running svg circle { fill: var(--island-text); }
+
+  .code { margin: 10px 0 10px 41px; padding: 8px 10px; border-radius: 10px; background: #000; font: 11.5px/1.45 ui-monospace, "SF Mono", Menlo, monospace; color: var(--island-text); }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-left: 41px; }
+  .pill { height: 30px; border-radius: 15px; border: 0; font: 600 12px/30px -apple-system, sans-serif; cursor: pointer; transition: transform 120ms ease-out, background 120ms ease-out; }
+  .pill:active { transform: scale(.97); }
+  .pill.secondary { background: var(--island-control); color: var(--island-text); }
+  .pill.secondary:hover { background: #3A3A3C; }
+  .pill.primary { background: var(--island-text); color: #000; }
+  .pill.primary:hover { background: #fff; }
+  .pill kbd { font: 500 11px -apple-system, sans-serif; color: #6E6E73; margin-left: 6px; }
+  .label-wait { font-size: 11px; font-weight: 600; color: var(--orange); }
+
+  .hint { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); color: rgba(255,255,255,.55); font-size: 12px; }
+
+  /* Controls */
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin: 18px 0 30px; }
+  .segmented { display: inline-flex; padding: 2px; border-radius: 8px; background: rgba(0,0,0,.06); }
+  .segmented button {
+    border: 0; background: transparent; font: 13px -apple-system, sans-serif; color: var(--ink);
+    padding: 4px 13px; border-radius: 6px; cursor: pointer;
+  }
+  .segmented button[aria-pressed="true"] { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.06); font-weight: 500; }
+  label.toggle { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+  label.toggle input { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; }
+  .btn { border: 0; border-radius: 999px; padding: 5px 14px; font: 500 13px -apple-system, sans-serif; background: var(--accent); color: #fff; cursor: pointer; }
+  .btn:active { filter: brightness(.85); }
+
+  /* Spec cards */
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+  .specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 26px; }
+  @media (max-width: 980px) { .menubar .menus { display: none; } }
+  .spec { background: var(--card); border-radius: 12px; padding: 14px; box-shadow: 0 0 0 .75px rgba(0,0,0,.06), 0 1px 1.5px rgba(0,0,0,.05); }
+  .spec .stage { height: 64px; border-radius: 9px; background: #000; display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px; }
+  .spec .stage .slot { width: 22px; height: 22px; }
+  .spec h3 { font-size: 13px; font-weight: 600; margin: 0 0 2px; }
+  .spec p { margin: 0 0 8px; color: var(--ink-2); font-size: 12px; }
+  .spec code { display: block; font: 11px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink-2); background: rgba(0,0,0,.04); padding: 6px 8px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: break-word; }
+  .notes { background: var(--card); border-radius: 12px; padding: 4px 16px; box-shadow: 0 0 0 .75px rgba(0,0,0,.06); }
+  .notes div { padding: 10px 0; display: grid; grid-template-columns: 150px 1fr; gap: 14px; }
+  .notes div + div { border-top: .5px solid var(--hair); }
+  .notes b { font-weight: 600; }
+  .notes span { color: var(--ink-2); }
+
+  .reduce .ellipsis circle { animation-duration: 2.2s; }
+  .reduce .check path { animation: none; stroke-dashoffset: 0; }
+  .reduce .ring.running .arc { animation: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>灵动岛状态 · 苹果原生方案</h1>
+  <p class="lead">左边是"谁"（最紧急会话的 Agent），右边是"怎么样了"（SF Symbols 的原生动效）。没有事时，岛就是刘海本身。点岛可以展开，点外面收起。</p>
+
+  <div class="desktop" id="desktop">
+    <div class="menubar">
+      <div class="left">
+        <svg viewBox="0 0 24 24"><path d="M16.4 12.6c0-2.5 2-3.7 2.1-3.8-1.2-1.7-3-1.9-3.6-2-1.5-.2-3 .9-3.8.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.9-1.1-2.9-4.1zM13.9 5.2c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>
+        <b>Xcode</b><span class="menus">文件</span><span class="menus">编辑</span><span class="menus">显示</span>
+      </div>
+      <div class="right">
+        <svg viewBox="0 0 24 24"><path d="M12 18.5a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2zm-4.6-2.9 1.4 1.4a4.6 4.6 0 0 1 6.4 0l1.4-1.4a6.6 6.6 0 0 0-9.2 0zM4.6 12.8 6 14.2a8.6 8.6 0 0 1 12 0l1.4-1.4a10.6 10.6 0 0 0-14.8 0zM1.8 10l1.4 1.4a12.6 12.6 0 0 1 17.6 0L22.2 10a14.6 14.6 0 0 0-20.4 0z"/></svg>
+        <svg viewBox="0 0 28 24"><rect x="1" y="6" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="3" y="8" width="16" height="8" rx="2"/><rect x="24" y="10" width="2" height="4" rx="1"/></svg>
+        <span>周二 17:10</span>
+      </div>
+    </div>
+
+    <div class="island" id="island" role="button" aria-label="Dev Island">
+      <div class="ear lead"><div class="slot" id="leadSlot"></div></div>
+      <div class="ear trail"><div class="slot" id="trailSlot"></div></div>
+      <div class="panel" id="panel"></div>
+    </div>
+    <div class="minimal" id="minimal"></div>
+    <div class="hint" id="hint">点击灵动岛展开</div>
+  </div>
+
+  <div class="controls">
+    <div class="segmented" id="modes" role="group" aria-label="状态">
+      <button data-mode="idle">空闲</button>
+      <button data-mode="running">运行中</button>
+      <button data-mode="waiting">等待你</button>
+      <button data-mode="completed">完成</button>
+      <button data-mode="failed">失败</button>
+    </div>
+    <label class="toggle"><input type="checkbox" id="multi"> 多个会话（分离小圆）</label>
+    <label class="toggle"><input type="checkbox" id="reduce"> 减弱动态效果</label>
+    <button class="btn" id="demo">自动演示</button>
+  </div>
+
+  <h2>四种状态</h2>
+  <div class="specs" id="specs"></div>
+
+  <h2>行为规则</h2>
+  <div class="notes">
+    <div><b>空闲</b><span>岛收回成刘海本身，不显示任何东西。没事时不打扰，这是灵动岛最重要的一条规矩。</span></div>
+    <div><b>谁优先</b><span>等待你 &gt; 失败 &gt; 完成 &gt; 运行中。左边永远是最紧急那个会话的 Agent。</span></div>
+    <div><b>完成</b><span>对勾画出后停留 4 秒，岛自己收回。完成不需要你操作，所以不常驻。</span></div>
+    <div><b>多个会话</b><span>第二个需要关注的会话从岛的右侧分离成一个小圆，带状态圆环（橙色 = 等待，灰色转动 = 运行）。</span></div>
+    <div><b>展开</b><span>面板从刘海弹簧式长出，内容稍后淡入；收起时内容先消失，形状再缩回刘海。动画随时可以被打断。</span></div>
+    <div><b>减弱动态效果</b><span>去掉弹跳、缩放和画线，只保留淡入淡出；运行中的三点改成缓慢明暗变化。</span></div>
+  </div>
+</main>
+
+<script>
+(() => {
+  const LOGO = (id) => `url('../../IslandApp/Resources/AgentLogo-${id}@2x.png')`;
+  const AGENT = {
+    "claude-code": "Claude Code", codex: "Codex", "gemini-cli": "Gemini CLI",
+    "qwen-code": "Qwen Code", cursor: "Cursor",
+  };
+  const PRIMARY = { running: "gemini-cli", waiting: "claude-code", completed: "codex", failed: "qwen-code" };
+
+  // Damped-spring easing, sampled into CSS linear(). response = period in seconds.
+  function spring(response, damping) {
+    const w = 2 * Math.PI / response, z = damping;
+    const settle = Math.min(2.0, -Math.log(0.0015) / (z * w));
+    const n = 64, pts = [];
+    for (let i = 0; i <= n; i++) {
+      const t = settle * i / n;
+      let x;
+      if (z < 1) {
+        const wd = w * Math.sqrt(1 - z * z);
+        x = 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + (z * w / wd) * Math.sin(wd * t));
+      } else {
+        x = 1 - Math.exp(-w * t) * (1 + w * t);
+      }
+      pts.push(+x.toFixed(4));
+    }
+    pts[n] = 1;
+    return { ease: `linear(${pts.join(",")})`, dur: Math.round(settle * 1000) };
+  }
+  const morph = spring(0.5, 0.82);
+  const pop = spring(0.34, 0.6);
+  const root = document.documentElement.style;
+  root.setProperty("--morph-ease", morph.ease);
+  root.setProperty("--morph-dur", morph.dur + "ms");
+  root.setProperty("--pop-ease", pop.ease);
+  root.setProperty("--pop-dur", pop.dur + "ms");
+
+  // SF Symbol stand-ins
+  const SYM = {
+    running: () => `<svg class="sym ellipsis" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="19" cy="12" r="2.4"/></svg>`,
+    waiting: (n) => `<div class="badge">${n}</div>`,
+    completed: () => `<svg class="sym check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#30D158"/><path d="M7.4 12.4l3.1 3.1 6.1-6.7" pathLength="1" stroke="#000" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    failed: () => `<svg class="sym" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#FF6961"/><path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8" stroke="#000" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+  };
+  const CORNER = {
+    waiting: `<svg viewBox="0 0 10 10"><path d="M5 2v3.6" stroke="#000" stroke-width="1.8" stroke-linecap="round"/><circle cx="5" cy="8" r="1" fill="#000"/></svg>`,
+    completed: `<svg viewBox="0 0 10 10"><path d="M2.6 5.2l1.7 1.7 3.2-3.6" stroke="#000" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    failed: `<svg viewBox="0 0 10 10"><path d="M3 3l4 4M7 3L3 7" stroke="#000" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    running: `<svg viewBox="0 0 10 10"><circle cx="2.2" cy="5" r="1"/><circle cx="5" cy="5" r="1"/><circle cx="7.8" cy="5" r="1"/></svg>`,
+  };
+  const logo = (id, tint) => `<span class="logo" style="--logo:${LOGO(id)}${tint ? `;--logo-tint:${tint}` : ""}"></span>`;
+
+  const params = new URLSearchParams(location.search);
+  const state = {
+    mode: params.get("state") || "running",
+    multi: params.get("multi") === "1",
+    expanded: params.get("expanded") === "1",
+    reduce: params.get("reduce") === "1",
+    hold: params.get("hold") === "1",
+  };
+
+  const island = document.getElementById("island");
+  const leadSlot = document.getElementById("leadSlot");
+  const trailSlot = document.getElementById("trailSlot");
+  const minimal = document.getElementById("minimal");
+  const panel = document.getElementById("panel");
+  const hint = document.getElementById("hint");
+  let dismissTimer = null, demoTimer = null;
+
+  // `.replace` symbol transition: old symbol shrinks and blurs out, new one
+  // springs in. Under Reduce Motion both only cross-fade.
+  function replace(slot, html, key, { bounce = false } = {}) {
+    if (slot.dataset.key === key) return;
+    slot.dataset.key = key;
+    const old = [...slot.children];
+    old.forEach((el) => {
+      const a = el.animate(
+        state.reduce
+          ? [{ opacity: 1 }, { opacity: 0 }]
+          : [{ opacity: 1, transform: "scale(1)", filter: "blur(0)" }, { opacity: 0, transform: "scale(.55)", filter: "blur(3px)" }],
+        { duration: 150, easing: "ease-out", fill: "forwards" }
+      );
+      a.onfinish = () => el.remove();
+    });
+    if (!html) return;
+    const wrap = document.createElement("div");
+    wrap.style.display = "grid"; wrap.style.placeItems = "center";
+    wrap.innerHTML = html;
+    slot.appendChild(wrap);
+    if (state.reduce) {
+      wrap.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+      return;
+    }
+    wrap.animate([{ opacity: 0, filter: "blur(3px)" }, { opacity: 1, filter: "blur(0)" }], { duration: 180, easing: "ease-out" });
+    wrap.animate([{ transform: "scale(.5)" }, { transform: "scale(1)" }], { duration: pop.dur, easing: pop.ease });
+    if (bounce) {
+      wrap.animate(
+        [{ transform: "scale(1)" }, { transform: "scale(1.22)", offset: .35 }, { transform: "scale(1)" }],
+        { duration: 460, delay: pop.dur * .55, easing: "cubic-bezier(.3,.7,.4,1)", composite: "add" }
+      );
+    }
+  }
+
+  function panelHTML() {
+    const waitCount = state.multi ? 2 : 1;
+    return `
+      <div class="panel-head">
+        <b>需要你处理</b><span class="count">${waitCount} · 共 4 个会话</span>
+        <span class="tools">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4.5V9H8"/><path d="M12 7.5V12l3 2"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </span>
+      </div>
+      <div class="request">
+        <div class="row">
+          <div class="tile">${logo("claude-code")}<span class="corner waiting">${CORNER.waiting}</span></div>
+          <div><div class="title">部署前检查生产环境权限</div><div class="meta"><span class="label-wait">等待审批</span><span class="sep">·</span>Claude Code<span class="sep">·</span>1:22</div></div>
+        </div>
+        <div class="code">npm run deploy -- --env production</div>
+        <div class="actions">
+          <button class="pill secondary">拒绝</button>
+          <button class="pill primary">允许<kbd>⌘↩</kbd></button>
+        </div>
+      </div>
+      ${state.multi ? `
+      <div class="row plain-row">
+        <div class="tile">${logo("cursor")}<span class="corner waiting">${CORNER.waiting}</span></div>
+        <div><div class="title">选择迁移方案</div><div class="meta"><span class="label-wait">等待回答</span><span class="sep">·</span>Cursor<span class="sep">·</span>0:41</div></div>
+      </div>` : ""}
+      <div class="row plain-row">
+        <div class="tile">${logo("codex")}<span class="corner completed">${CORNER.completed}</span></div>
+        <div><div class="title">完善欢迎引导</div><div class="meta">Codex<span class="sep">·</span>响应完成<span class="sep">·</span>4 分钟前</div></div>
+      </div>
+      <div class="row plain-row">
+        <div class="tile">${logo("gemini-cli")}<span class="corner running">${CORNER.running}</span></div>
+        <div><div class="title">校验发布资源</div><div class="meta">Gemini CLI<span class="sep">·</span>运行测试<span class="sep">·</span>1:54</div></div>
+      </div>`;
+  }
+
+  function render() {
+    document.body.classList.toggle("reduce", state.reduce);
+    root.setProperty("--morph-dur", state.reduce ? "0ms" : morph.dur + "ms");
+    document.querySelectorAll("#modes button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode)));
+    document.getElementById("multi").checked = state.multi;
+    document.getElementById("reduce").checked = state.reduce;
+
+    const active = state.mode !== "idle" || state.multi;
+    const mode = state.mode === "idle" && state.multi ? "waiting" : state.mode;
+    island.classList.toggle("expanded", state.expanded);
+    island.classList.toggle("compact", !state.expanded && active);
+
+    if (state.expanded) {
+      panel.innerHTML = panelHTML();
+      island.style.setProperty("--expanded-h", state.multi ? "382px" : "330px");
+    }
+    hint.textContent = state.expanded ? "点击灵动岛外的地方收起" : (active ? "点击灵动岛展开" : "空闲：岛就是刘海");
+
+    if (mode === "idle") {
+      replace(leadSlot, "", "none");
+      replace(trailSlot, "", "none");
+    } else {
+      const agent = PRIMARY[mode];
+      replace(leadSlot, logo(agent), "logo-" + agent);
+      const count = state.multi ? 2 : 1;
+      replace(trailSlot, SYM[mode](count), mode + "-" + count, { bounce: mode === "waiting" || mode === "failed" });
+    }
+
+    const showMinimal = state.multi && !state.expanded;
+    minimal.classList.toggle("on", showMinimal);
+    if (showMinimal) {
+      minimal.innerHTML = `${logo("cursor")}<svg class="ring" viewBox="0 0 31 31"><circle class="track" cx="15.5" cy="15.5" r="14"/><circle class="arc" cx="15.5" cy="15.5" r="14"/></svg>`;
+    }
+
+    clearTimeout(dismissTimer);
+    if (mode === "completed" && !state.hold && !demoTimer && !state.expanded) {
+      dismissTimer = setTimeout(() => { state.mode = "idle"; render(); }, 4000);
+    }
+  }
+
+  document.getElementById("modes").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    stopDemo(); state.mode = b.dataset.mode; render();
+  });
+  document.getElementById("multi").addEventListener("change", (e) => { stopDemo(); state.multi = e.target.checked; render(); });
+  document.getElementById("reduce").addEventListener("change", (e) => { state.reduce = e.target.checked; render(); renderSpecs(); });
+  island.addEventListener("click", (e) => {
+    if (state.expanded || e.target.closest(".pill")) return;
+    if (state.mode === "idle" && !state.multi) return;
+    stopDemo(); state.expanded = true; render();
+  });
+  document.getElementById("desktop").addEventListener("click", (e) => {
+    if (!state.expanded || island.contains(e.target)) return;
+    state.expanded = false; render();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.expanded) { state.expanded = false; render(); }
+  });
+
+  const DEMO = [
+    [{ mode: "idle", multi: false, expanded: false }, 1400],
+    [{ mode: "running" }, 2600],
+    [{ mode: "waiting" }, 2400],
+    [{ multi: true }, 2400],
+    [{ expanded: true }, 3200],
+    [{ expanded: false, multi: false, mode: "completed" }, 3200],
+    [{ mode: "failed" }, 2600],
+    [{ mode: "idle" }, 1600],
+  ];
+  function stopDemo() { clearTimeout(demoTimer); demoTimer = null; document.getElementById("demo").textContent = "自动演示"; }
+  function runDemo(i = 0) {
+    const [patch, wait] = DEMO[i % DEMO.length];
+    Object.assign(state, patch); render();
+    demoTimer = setTimeout(() => runDemo(i + 1), wait);
+  }
+  document.getElementById("demo").addEventListener("click", () => {
+    if (demoTimer) { stopDemo(); return; }
+    document.getElementById("demo").textContent = "停止演示";
+    runDemo();
+  });
+
+  function renderSpecs() {
+    const specs = [
+      ["running", "运行中", "三个点依次明暗流动，延续点阵的品牌记忆。没有颜色。", `Image(systemName: "ellipsis")\n  .symbolEffect(.variableColor.iterative)`],
+      ["waiting", "等待你", "橙色计数，出现和数字变化时弹一下。唯一带数字的状态。", `Text(count).font(.caption.bold())\n  .contentTransition(.numericText())\n  .symbolEffect(.bounce, value: count)`],
+      ["completed", "完成", "绿色对勾画出来，4 秒后岛自己收回。", `Image(systemName:\n  "checkmark.circle.fill")\n  .transition(.symbolEffect(.drawOn))`],
+      ["failed", "失败", "红色叉号弹一次，之后静止，不闪烁。", `Image(systemName:\n  "xmark.circle.fill")\n  .symbolEffect(.bounce, value: id)`],
+    ];
+    document.getElementById("specs").innerHTML = specs.map(([m, t, p, c]) => `
+      <div class="spec">
+        <div class="stage"><div class="slot">${logo(PRIMARY[m])}</div><div class="slot">${SYM[m](1)}</div></div>
+        <h3>${t}</h3><p>${p}</p><code>${c}</code>
+      </div>`).join("");
+  }
+
+  renderSpecs();
+  render();
+  if (params.get("demo") === "1") document.getElementById("demo").click();
+})();
+</script>
+</body>
+</html>

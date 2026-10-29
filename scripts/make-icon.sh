@@ -5,6 +5,11 @@
 # Usage:
 #   scripts/make-icon.sh <path-to-source.png>
 #
+# The shipped icon starts from scripts/assets/app-icon/source.jpg, fitted to
+# the macOS icon grid first:
+#   swift scripts/fit-app-icon.swift scripts/assets/app-icon/source.jpg /tmp/AppIcon.png
+#   scripts/make-icon.sh /tmp/AppIcon.png
+#
 # Source PNG must be square and at least 512×512 (1024×1024 ideal —
 # any smaller and the 512@2x slice gets upscaled and the icon looks
 # fuzzy on Retina displays). We don't enforce a hard minimum because

@@ -232,24 +232,18 @@ public final class StatusItemController: NSObject, NSMenuDelegate {
 
     // MARK: - Icon
 
-    /// Designer-supplied icon first, SF Symbol fallback second.
-    ///
-    /// Drop `MenuBarIcon.png` (18×18) + `MenuBarIcon@2x.png` (36×36) into
-    /// `IslandApp/Resources/` and they're picked up with no code change —
-    /// black shapes on transparent background; `isTemplate` lets macOS
-    /// tint them for dark/light menu bars automatically.
+    /// Use the approved full-color logo; keep template tinting only for
+    /// the SF Symbol fallback when brand resources are unavailable.
     private static func menuBarImage() -> NSImage? {
-        let image: NSImage?
         if let custom = NSImage(named: "MenuBarIcon") {
             custom.size = NSSize(width: 18, height: 18)
-            image = custom
-        } else {
-            // Interim brand mark: the island capsule shape.
-            image = NSImage(
-                systemSymbolName: "capsule.fill",
-                accessibilityDescription: "Dev Island"
-            )
+            custom.isTemplate = false
+            return custom
         }
+        let image = NSImage(
+            systemSymbolName: "capsule.fill",
+            accessibilityDescription: "Dev Island"
+        )
         image?.isTemplate = true
         return image
     }

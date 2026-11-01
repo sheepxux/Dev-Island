@@ -5,9 +5,9 @@
 # Usage:
 #   scripts/make-icon.sh <path-to-source.png>
 #
-# The shipped icon starts from scripts/assets/app-icon/source.jpg, fitted to
-# the macOS icon grid first:
-#   swift scripts/fit-app-icon.swift scripts/assets/app-icon/source.jpg /tmp/AppIcon.png
+# The shipped icon uses the approved transparent brand master, fitted to
+# the macOS icon grid without cropping or masking its existing corners:
+#   swift scripts/fit-app-icon.swift scripts/assets/brand/dev-island-logo.png /tmp/AppIcon.png
 #   scripts/make-icon.sh /tmp/AppIcon.png
 #
 # Source PNG must be square and at least 512×512 (1024×1024 ideal —

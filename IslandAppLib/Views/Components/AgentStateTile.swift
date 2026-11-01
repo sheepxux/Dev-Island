@@ -2,17 +2,14 @@ import IslandCore
 import SwiftUI
 
 /// Each row's leading mark. The tile fill says which group the Agent is in;
-/// the vendor's brand mark says who it is (`AgentBrand`, monogram fallback);
-/// the island's nine-point signature returns only while the row is busy,
-/// because a logo cannot show progress. Without a `source` the dots carry
-/// the state alone, as they did before the rows carried logos.
+/// the vendor's brand mark says who it is (`AgentBrand`, monogram fallback).
+/// A logo cannot show progress, so a busy row shows the system spinner.
 struct AgentStateTile: View {
     let state: LocalAgentHookConnectionState?
     var isBusy = false
     var size: CGFloat = 28
     /// Task source whose brand mark identifies the row.
     var source: String? = nil
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -29,16 +26,14 @@ struct AgentStateTile: View {
                     ink: dotColor,
                     badge: nil
                 )
+            } else if isBusy || state == nil {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(size / 32)
             } else {
-                AnimatedDotMatrixMark(
-                    color: dotColor,
-                    size: size * 0.5,
-                    motion: motion,
-                    pattern: pattern,
-                    intensity: intensity,
-                    isAnimated: isAnimated && !reduceMotion
-                )
-                .frame(width: size * 0.64, height: size * 0.64)
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.46, weight: .semibold))
+                    .foregroundStyle(dotColor)
             }
         }
         .frame(width: size, height: size)
@@ -72,35 +67,11 @@ struct AgentStateTile: View {
         }
     }
 
-    private var pattern: DotMatrixMark.Pattern {
+    private var symbol: String {
         switch effectiveState {
-        case .connected?: return .plus
-        case .configured?, .updateRequired?: return .ring
-        case .disconnected?: return .field
-        case nil: return .orbit
-        }
-    }
-
-    private var motion: DotMatrixMark.MotionStyle {
-        switch effectiveState {
-        case .configured?, .updateRequired?: return .attention
-        case nil: return .orbiting
-        case .connected?, .disconnected?: return .still
-        }
-    }
-
-    private var intensity: Double {
-        switch effectiveState {
-        case .connected?, .configured?, .updateRequired?: return 1
-        case .disconnected?: return 0.9
-        case nil: return 0.96
-        }
-    }
-
-    private var isAnimated: Bool {
-        switch effectiveState {
-        case .configured?, .updateRequired?, nil: return true
-        case .connected?, .disconnected?: return false
+        case .connected?: return "checkmark"
+        case .configured?, .updateRequired?: return "exclamationmark"
+        case .disconnected?, nil: return "plus"
         }
     }
 }

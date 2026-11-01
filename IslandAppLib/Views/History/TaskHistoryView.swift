@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import IslandCore
 
@@ -23,16 +24,16 @@ struct TaskHistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider().overlay(Palette.Window.hairline)
             controls
-            Divider().overlay(Palette.Window.hairline)
+            Divider()
             content
-            Divider().overlay(Palette.Window.hairline)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .controlBackgroundColor))
+            Divider()
             footer
         }
         .frame(minWidth: 640, idealWidth: 680, minHeight: 500, idealHeight: 560)
-        .background(Palette.Window.canvas)
-        .foregroundStyle(Palette.Window.ink)
+        .background(Color(nsColor: .windowBackgroundColor))
         .task {
             guard automaticallyRefresh else { return }
             await store.refreshStoredTaskHistory()
@@ -41,69 +42,34 @@ struct TaskHistoryView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.string("Session History", language: language))
-                    .font(Typo.title)
-                Text(L10n.string(
-                    "A private, read-only record stored on this Mac.",
-                    language: language
-                ))
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.Window.textSecondary)
-            }
-
-            Spacer()
-
-            Button {
-                invalidateNavigation()
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .frame(width: 26, height: 26)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Palette.Window.ink.opacity(0.055))
-                    )
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-            .foregroundStyle(Palette.Window.textSecondary)
-            .accessibilityLabel(
-                L10n.string("Close session history", language: language)
-            )
+        VStack(alignment: .leading, spacing: 3) {
+            Text(L10n.string("Session History", language: language))
+                .font(Typo.title)
+            Text(L10n.string(
+                "A private, read-only record stored on this Mac.",
+                language: language
+            ))
+                .font(Typo.callout)
+                .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     private var controls: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Palette.Window.textTertiary)
-                TextField(
-                    L10n.string("Search title or agent", language: language),
-                    text: Binding(get: { query }, set: {
-                        invalidateNavigation()
-                        query = $0
-                    })
-                )
-                    .textFieldStyle(.plain)
-                    .font(Typo.callout)
-            }
-            .padding(.horizontal, 11)
-            .frame(maxWidth: .infinity, minHeight: 30)
-            .background(
-                Capsule()
-                    .fill(Palette.Window.field)
-                    .overlay {
-                        Capsule()
-                            .strokeBorder(Palette.Window.hairlineStrong, lineWidth: 0.75)
-                    }
+        HStack(spacing: 12) {
+            HistorySearchField(
+                text: Binding(get: { query }, set: {
+                    invalidateNavigation()
+                    query = $0
+                }),
+                prompt: L10n.string("Search title or agent", language: language)
             )
+            .frame(maxWidth: .infinity)
 
             Picker(L10n.string("Status", language: language), selection: Binding(get: { filter }, set: {
                 invalidateNavigation()
@@ -115,82 +81,84 @@ struct TaskHistoryView: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
-            .frame(width: 332)
+            .fixedSize()
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
     }
 
     @ViewBuilder
     private var content: some View {
         switch store.storedTaskHistoryStatus {
         case .loading:
-            historyPlaceholder(
-                icon: nil,
-                title: L10n.string("Loading local history…", language: language),
-                detail: L10n.string("Reading the private database on this Mac.", language: language)
-            )
+            VStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text(L10n.string("Loading local history…", language: language))
+                    .font(Typo.callout)
+                    .foregroundStyle(.secondary)
+            }
 
         case .unavailable:
-            historyPlaceholder(
-                icon: "exclamationmark.triangle",
-                title: L10n.string("History is unavailable", language: language),
-                detail: L10n.string(
+            ContentUnavailableView {
+                Label(L10n.string("History is unavailable", language: language), systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(L10n.string(
                     "Your live sessions are unaffected. Retry after the local database becomes available.",
                     language: language
-                )
-            ) {
-                Task { await store.refreshStoredTaskHistory() }
+                ))
+            } actions: {
+                Button(L10n.string("Retry", language: language)) {
+                    Task { await store.refreshStoredTaskHistory() }
+                }
             }
 
         case .available:
             if visibleTasks.isEmpty {
-                historyPlaceholder(
-                    icon: "clock",
-                    title: emptyTitle,
-                    detail: emptyDetail
-                )
+                ContentUnavailableView {
+                    Label(emptyTitle, systemImage: store.storedTaskHistory.isEmpty ? "clock.arrow.circlepath" : "magnifyingglass")
+                } description: {
+                    Text(emptyDetail)
+                }
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(visibleTasks.enumerated()), id: \.element.identity) { index, task in
-                            TaskHistoryRow(
-                                task: task,
-                                isLive: liveIdentities.contains(task.identity),
-                                onOpen: { openTask(task) }
-                            )
-                            if index < visibleTasks.count - 1 {
-                                WindowDivider()
-                                    .padding(.leading, 54)
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        ForEach(daySections, id: \.title) { section in
+                            Section {
+                                ForEach(Array(section.tasks.enumerated()), id: \.element.identity) { index, task in
+                                    TaskHistoryRow(
+                                        task: task,
+                                        isLive: liveIdentities.contains(task.identity),
+                                        onOpen: { openTask(task) }
+                                    )
+                                    if index < section.tasks.count - 1 {
+                                        Divider().padding(.leading, 56)
+                                    }
+                                }
+                            } header: {
+                                HistoryDayHeader(title: section.title, count: section.tasks.count)
                             }
                         }
                     }
-                    .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
-                    .padding(22)
+                    .padding(.bottom, 8)
                 }
             }
         }
     }
 
     private var footer: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Text(historyCountCopy)
                 .font(Typo.caption)
                 .monospacedDigit()
-                .foregroundStyle(Palette.Window.textTertiary)
+                .foregroundStyle(.secondary)
 
             Spacer()
 
             Button {
                 Task { await store.refreshStoredTaskHistory() }
             } label: {
-                Label {
-                    Text(L10n.string("Refresh", language: language))
-                } icon: {
-                    Image(systemName: "arrow.clockwise")
-                }
+                Label(L10n.string("Refresh", language: language), systemImage: "arrow.clockwise")
             }
-            .buttonStyle(.window(.secondary))
             .disabled(store.storedTaskHistoryStatus == .loading)
             .accessibilityHint(
                 L10n.string(
@@ -198,9 +166,18 @@ struct TaskHistoryView: View {
                     language: language
                 )
             )
+
+            Button(L10n.string("Done", language: language)) {
+                invalidateNavigation()
+                dismiss()
+            }
+            .keyboardShortcut(.cancelAction)
+            .buttonStyle(.borderedProminent)
+            .accessibilityLabel(L10n.string("Close session history", language: language))
         }
-        .padding(.horizontal, 22)
-        .frame(height: 50)
+        .controlSize(.regular)
+        .padding(.horizontal, 20)
+        .frame(height: 52)
     }
 
     private var visibleTasks: [AgentTask] {
@@ -209,6 +186,10 @@ struct TaskHistoryView: View {
             query: query,
             filter: filter
         )
+    }
+
+    private var daySections: [TaskHistoryPresentation.DaySection] {
+        TaskHistoryPresentation.daySections(visibleTasks, relativeTo: .now, language: language)
     }
 
     private func openTask(_ task: AgentTask) {
@@ -272,36 +253,61 @@ struct TaskHistoryView: View {
             language: language
         )
     }
+}
 
-    private func historyPlaceholder(
-        icon: String?,
-        title: String,
-        detail: String,
-        retry: (() -> Void)? = nil
-    ) -> some View {
-        VStack(spacing: 10) {
-            if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(Palette.Window.textTertiary)
-            } else {
-                ProgressView().controlSize(.small)
-            }
-            Text(title)
-                .font(Typo.bodyStrong)
-            Text(detail)
-                .font(Typo.caption)
-                .foregroundStyle(Palette.Window.textSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
-            if let retry {
-                Button(L10n.string("Retry", language: language), action: retry)
-                    .buttonStyle(.window(.secondary))
-                    .padding(.top, 3)
-            }
+/// The system search field: its magnifier, clear button and Esc behavior
+/// come from AppKit.
+private struct HistorySearchField: NSViewRepresentable {
+    @Binding var text: String
+    let prompt: String
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.delegate = context.coordinator
+        field.sendsSearchStringImmediately = true
+        field.placeholderString = prompt
+        field.stringValue = text
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        if field.stringValue != text { field.stringValue = text }
+        field.placeholderString = prompt
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var text: Binding<String>
+        init(text: Binding<String>) { self.text = text }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSSearchField else { return }
+            text.wrappedValue = field.stringValue
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(36)
+    }
+}
+
+private struct HistoryDayHeader: View {
+    let title: String
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(Typo.calloutStrong)
+                .foregroundStyle(.secondary)
+            Text(verbatim: "\(count)")
+                .font(Typo.caption)
+                .monospacedDigit()
+                .foregroundStyle(.tertiary)
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .padding(.bottom, 5)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -320,7 +326,6 @@ private struct TaskHistoryRow: View {
         Button(action: onOpen) { rowContent }
             .buttonStyle(HistoryRowButtonStyle(isHovering: isHovering))
             .onHover { isHovering = $0 }
-            .pointingHandCursor()
             .accessibilityLabel(titleText)
             .accessibilityValue(accessibilityDetails)
             .accessibilityHint(
@@ -337,11 +342,19 @@ private struct TaskHistoryRow: View {
             : task.title
     }
 
+    private var statusText: String {
+        TaskHistoryPresentation.statusLabel(for: task, isLive: isLive, language: language)
+    }
+
+    private var ageText: String {
+        TaskHistoryPresentation.relativeAgeLabel(for: task.updatedAt, relativeTo: .now, language: language)
+    }
+
     private var accessibilityDetails: String {
         [
             TaskHistoryPresentation.sourceName(task.source),
-            TaskHistoryPresentation.statusLabel(for: task, isLive: isLive, language: language),
-            TaskHistoryPresentation.relativeAgeLabel(for: task.updatedAt, relativeTo: .now, language: language),
+            statusText,
+            ageText,
         ].joined(separator: L10n.string(", ", language: language))
     }
 
@@ -349,57 +362,69 @@ private struct TaskHistoryRow: View {
         HStack(spacing: 12) {
             AgentLogoBadge(
                 source: task.source,
-                size: 28,
+                size: 26,
                 ink: Palette.Window.ink,
                 badge: Palette.Window.canvasDeep
             )
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(titleText)
-                    .font(Typo.calloutStrong)
-                    .foregroundStyle(Palette.Window.ink)
+                    .font(Typo.body)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
 
-                HStack(spacing: 6) {
-                    Text(TaskHistoryPresentation.sourceName(task.source))
-                    Text(verbatim: "·")
-                    DotMatrixMark(
-                        color: task.status.windowColor,
-                        size: 9,
-                        pattern: task.status.matrixPattern,
-                        intensity: task.status.matrixIntensity
-                    )
-                        .accessibilityHidden(true)
-                    Text(TaskHistoryPresentation.statusLabel(
-                        for: task,
-                        isLive: isLive,
-                        language: language
-                    ))
-                    Text(verbatim: "·")
-                    Text(TaskHistoryPresentation.relativeAgeLabel(
-                        for: task.updatedAt,
-                        relativeTo: .now,
-                        language: language
-                    ))
-                }
-                .font(Typo.caption)
-                .foregroundStyle(Palette.Window.textSecondary)
+                Text(verbatim: "\(TaskHistoryPresentation.sourceName(task.source)) · \(ageText)")
+                    .font(Typo.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 16)
+
+            HistoryStatusLabel(status: task.status, isLive: isLive, text: statusText)
 
             Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Palette.Window.textTertiary)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.tertiary)
                 .opacity(isHovering ? 1 : 0)
+                .frame(width: 10)
                 .accessibilityHidden(true)
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 58)
+        .padding(.leading, 18)
+        .padding(.trailing, 16)
+        .frame(minHeight: 46)
         .contentShape(Rectangle())
     }
+}
 
+/// The status column. Hue is kept for the states that ask something of the
+/// user or report an outcome; a session that is live right now carries the
+/// brand's phosphor dot.
+private struct HistoryStatusLabel: View {
+    let status: TaskStatus
+    let isLive: Bool
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if isLive {
+                Circle()
+                    .fill(Palette.Brand.phosphor)
+                    .overlay { Circle().strokeBorder(Palette.Brand.ink.opacity(0.35), lineWidth: 0.5) }
+                    .frame(width: 7, height: 7)
+            } else {
+                Image(systemName: TaskHistoryPresentation.statusSymbol(for: status))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(status.windowColor)
+            }
+            Text(text)
+                .font(Typo.caption)
+                .foregroundStyle(isLive ? .primary : .secondary)
+                .lineLimit(1)
+        }
+        .accessibilityHidden(true)
+    }
 }
 
 /// Hover and press washes for whole-row History buttons.

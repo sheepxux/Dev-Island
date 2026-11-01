@@ -1,13 +1,11 @@
 #!/usr/bin/env swift
-// Fits the full-bleed app icon artwork onto Apple's macOS icon grid: the
-// artwork is scaled into the 824 pt body on a 1024 canvas and masked by the
-// continuous-corner squircle, so the system treats it as a full-shape icon.
+// Fits the approved transparent logo onto the macOS icon grid.
+// Preserve the artwork's own corners and alpha; never apply another mask.
 //
-//   swift scripts/fit-app-icon.swift scripts/assets/app-icon/source.jpg /tmp/AppIcon.png
+//   swift scripts/fit-app-icon.swift scripts/assets/brand/dev-island-logo.png /tmp/AppIcon.png
 //   scripts/make-icon.sh /tmp/AppIcon.png
 
 import AppKit
-import SwiftUI
 
 let arguments = CommandLine.arguments
 guard arguments.count == 3 else {
@@ -25,10 +23,11 @@ guard let source = artwork.cgImage(forProposedRect: &proposed, context: nil, hin
                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { exit(1) }
 context.interpolationQuality = .high
 let body = CGRect(x: 100, y: 100, width: 824, height: 824)
-context.addPath(RoundedRectangle(cornerRadius: 185, style: .continuous).path(in: body).cgPath)
-context.clip()
-// A slight overscan keeps the artwork's own anti-aliased rim outside the mask.
-context.draw(source, in: body.insetBy(dx: -6, dy: -6))
+let scale = min(body.width / CGFloat(source.width), body.height / CGFloat(source.height))
+let size = CGSize(width: CGFloat(source.width) * scale, height: CGFloat(source.height) * scale)
+let destination = CGRect(x: body.midX - size.width / 2, y: body.midY - size.height / 2,
+                         width: size.width, height: size.height)
+context.draw(source, in: destination)
 guard let image = context.makeImage(),
       let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
 try png.write(to: URL(fileURLWithPath: arguments[2]))

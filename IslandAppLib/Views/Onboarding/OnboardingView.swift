@@ -119,52 +119,79 @@ struct OnboardingView: View {
 
     // MARK: - Connection setup
 
-    private func stepCopy(title: String, detail: String) -> some View {
-        VStack(spacing: 10) {
-            Text(title)
-                .font(Typo.display)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+    /// The brand promise: the logo as drawn, the two-line line from the
+    /// installer and the site, and one sentence of what that means.
+    private var hero: some View {
+        VStack(spacing: 0) {
+            BrandLogo(size: 64)
 
-            Text(detail)
+            VStack(spacing: 0) {
+                Text(L10n.string("Your agents.", language: language))
+                Text(L10n.string("On one island.", language: language))
+                    .background(alignment: .bottom) {
+                        // The installer's highlighter stroke, behind the
+                        // second line only.
+                        Capsule()
+                            .fill(Palette.Brand.phosphor)
+                            .frame(height: 7)
+                            .offset(y: -3)
+                            .accessibilityHidden(true)
+                    }
+            }
+            .font(Typo.display)
+            .foregroundStyle(Palette.Brand.voice)
+            .multilineTextAlignment(.center)
+            .padding(.top, 14)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            Text(L10n.string(
+                "See every Agent session at the top of your screen, and answer approvals and questions without switching apps.",
+                language: language
+            ))
                 .font(Typo.lead)
                 .foregroundStyle(Palette.Window.textSecondary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 // About 60 characters a line at 14pt.
-                .frame(maxWidth: 430)
+                .frame(maxWidth: 440)
+                .padding(.top, 10)
         }
         .frame(maxWidth: .infinity)
     }
 
     private var connectionsStep: some View {
-        VStack(spacing: 22) {
-            stepCopy(
-                title: L10n.string("Bring your tools onto the island.", language: language),
-                detail: L10n.string(
-                    "Connect the tools you use. Activity is checked automatically. You can skip this and add tools later in Settings.",
-                    language: language
-                )
-            )
+        VStack(spacing: 0) {
+            hero
 
-            VStack(spacing: 9) {
-                connectionGrid
-                Text(L10n.string("Use a connected tool as usual. Your first activity confirms the connection here.", language: language))
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.Window.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(L10n.string("More tools and connection help", language: language)) {
-                    finishTour()
-                    NotificationCenter.default.post(name: .islandOpenSettingsRequested, object: nil)
+            VStack(alignment: .leading, spacing: 10) {
+                WelcomeSetupStep(number: 1, title: L10n.string("Connect a tool", language: language)) {
+                    Button(L10n.string("More tools and connection help", language: language)) {
+                        finishTour()
+                        NotificationCenter.default.post(name: .islandOpenSettingsRequested, object: nil)
+                    }
+                    .buttonStyle(.window(.quiet))
+                    .disabled(connectionOperation.isBusy || showsCodexAuthorization)
                 }
-                .buttonStyle(.window(.quiet))
-                .disabled(connectionOperation.isBusy || showsCodexAuthorization)
+                connectionGrid
+                    .padding(.leading, WelcomeSetupStepMetrics.contentInset)
+                WelcomeSetupStep(
+                    number: 2,
+                    title: L10n.string("Use it as usual", language: language),
+                    detail: L10n.string("Your first activity confirms the connection.", language: language)
+                )
+                .padding(.top, 4)
+                WelcomeSetupStep(
+                    number: 3,
+                    title: L10n.string("Answer on the island", language: language),
+                    detail: L10n.string("Approvals and questions appear at the top of your screen when an Agent needs you.", language: language)
+                )
             }
+            .padding(.top, 24)
 
             optionalPreferences
+                .padding(.top, 20)
 
             VStack(spacing: 8) {
                 Button(action: finishTour) {
@@ -177,14 +204,14 @@ struct OnboardingView: View {
                     .buttonStyle(.window(.quiet))
             }
             .disabled(connectionOperation.activeMutationID != nil || showsCodexAuthorization)
+            .padding(.top, 20)
         }
-        .padding(.top, 8)
     }
 
     /// Two rows are visible at once; a longer registry scrolls instead of
     /// pushing the primary action out of the window.
     private var connectionGrid: some View {
-        // The inset keeps the chips' shadows inside the scroll bounds.
+        // The inset keeps the chips' edges clear of the scroll bounds.
         ScrollView(.vertical) {
             connectionChips
                 .padding(.horizontal, 6)
@@ -464,6 +491,59 @@ struct OnboardingView: View {
     }
 }
 
+/// One numbered setup step. The number sits in a hairline circle so the
+/// three steps read as a sequence without becoming cards.
+private enum WelcomeSetupStepMetrics {
+    /// The number circle plus its gap, so step content lines up with titles.
+    static let contentInset: CGFloat = 30
+}
+
+private struct WelcomeSetupStep<Accessory: View>: View {
+    let number: Int
+    let title: String
+    let detail: String?
+    let accessory: Accessory
+
+    init(number: Int, title: String, detail: String? = nil, @ViewBuilder accessory: () -> Accessory) {
+        self.number = number
+        self.title = title
+        self.detail = detail
+        self.accessory = accessory()
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(verbatim: "\(number)")
+                .font(Typo.numeric)
+                .foregroundStyle(Palette.Window.textSecondary)
+                .frame(width: 20, height: 20)
+                .overlay(Circle().strokeBorder(Palette.Window.hairlineStrong, lineWidth: 1))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(Typo.bodyStrong)
+                    .foregroundStyle(Palette.Window.ink)
+                if let detail {
+                    Text(detail)
+                        .font(Typo.callout)
+                        .foregroundStyle(Palette.Window.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Spacer(minLength: 8)
+            accessory
+        }
+    }
+}
+
+extension WelcomeSetupStep where Accessory == EmptyView {
+    init(number: Int, title: String, detail: String? = nil) {
+        self.init(number: number, title: title, detail: detail) { EmptyView() }
+    }
+}
+
 private struct WelcomeChoice: View {
     let title: String
     let detail: String
@@ -503,14 +583,14 @@ private struct WelcomeChoice: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle(pressedScale: 0.98))
-        .windowSurface(
-            radius: Palette.Window.Radius.group,
-            tone: isSelected ? .raised : .sidebar
-        )
+        .windowSurface(radius: Palette.Window.Radius.group, tone: .inset)
         .overlay {
-            if !isSelected && isHovering {
+            if isSelected || isHovering {
                 RoundedRectangle(cornerRadius: Palette.Window.Radius.group, style: .continuous)
-                    .strokeBorder(Palette.Window.hairlineStrong, lineWidth: 0.75)
+                    .strokeBorder(
+                        isSelected ? Palette.Window.ink : Palette.Window.hairlineStrong,
+                        lineWidth: isSelected ? 1 : 0.75
+                    )
                     .allowsHitTesting(false)
             }
         }
@@ -567,11 +647,13 @@ private struct WelcomeAgentChip: View {
 
             Spacer(minLength: 4)
 
+            // An action label never truncates; the Agent name tightens first.
             trailing
+                .fixedSize()
         }
         .padding(.horizontal, 12)
         .frame(height: 50)
-        .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
+        .windowSurface(radius: Palette.Window.Radius.group, tone: .inset)
         .accessibilityElement(children: .contain)
     }
 

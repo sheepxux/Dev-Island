@@ -337,16 +337,24 @@ struct WelcomeTutorialCanvas: View {
     /// header, no step name, no page-control pill.
     private var card: some View {
         VStack(spacing: 0) {
-            eyebrow
-                .padding(.top, CardRhythm.topToEyebrow)
-                .padding(.bottom, CardRhythm.eyebrowToContent)
+            // Setup opens on the logo, which names the product better than
+            // a step label.
+            if step == .connect {
+                Color.clear.frame(height: CardRhythm.topToEyebrow)
+            } else {
+                eyebrow
+                    .padding(.top, CardRhythm.topToEyebrow)
+                    .padding(.bottom, CardRhythm.eyebrowToContent)
+            }
             content
             footer
                 .padding(.top, CardRhythm.contentToFooter)
                 .padding(.bottom, CardRhythm.footerToBottom)
         }
         .frame(width: OnboardingMetrics.width)
-        .background(WindowCanvas())
+        // The tour is always Light, so the installer's cream paper can carry
+        // the card without a dark counterpart.
+        .background(Palette.Brand.cream)
         .clipShape(
             RoundedRectangle(cornerRadius: OnboardingMetrics.windowRadius, style: .continuous)
         )

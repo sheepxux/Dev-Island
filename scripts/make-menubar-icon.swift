@@ -1,57 +1,34 @@
 import AppKit
 
-// Monochrome menu-bar adaptation of docs/media/logo.png. The full artwork is
-// deliberately not downsampled into an 18-point slot: its cream material and
-// pixel lettering would turn muddy at that size. Instead this keeps the new
-// logo's two defining silhouettes — the soft square body and the elevated
-// terminal island — as a macOS template image that stays crisp in light and
-// dark menu bars.
-
-func draw(scale: CGFloat) -> NSBitmapImageRep {
-    let size = Int(18 * scale)
-    let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-        isPlanar: false, colorSpaceName: .deviceRGB,
-        bytesPerRow: 0, bitsPerPixel: 0
-    )!
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-
-    let transform = NSAffineTransform()
-    transform.scale(by: scale)
-    transform.concat()
-
-    NSColor.black.setStroke()
-
-    // Outer app body.
-    let frame = NSBezierPath(
-        roundedRect: NSRect(x: 1.0, y: 1.0, width: 16.0, height: 16.0),
-        xRadius: 4.8, yRadius: 4.8
-    )
-    frame.lineWidth = 1.35
-    frame.stroke()
-
-    // Elevated terminal island from the upper half of the final logo.
-    let island = NSBezierPath(
-        roundedRect: NSRect(x: 2.7, y: 7.8, width: 12.6, height: 7.5),
-        xRadius: 3.2, yRadius: 3.2
-    )
-    island.fill()
-
-    NSGraphicsContext.restoreGraphicsState()
-    return rep
+// Export the same approved logo used throughout the app. These are full-color
+// images; StatusItemController must not mark them as macOS template images.
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+let sourceURL = root.appendingPathComponent("scripts/assets/brand/dev-island-logo.png")
+guard let artwork = NSImage(contentsOf: sourceURL) else {
+    fatalError("Cannot read approved brand master")
 }
-
-let scriptURL = URL(fileURLWithPath: #filePath)
-let out = scriptURL
-    .deletingLastPathComponent()
-    .deletingLastPathComponent()
-    .appendingPathComponent("IslandApp/Resources")
-    .path
-for (scale, name) in [(CGFloat(1), "MenuBarIcon.png"), (CGFloat(2), "MenuBarIcon@2x.png")] {
-    let rep = draw(scale: scale)
-    let data = rep.representation(using: .png, properties: [:])!
-    try! data.write(to: URL(fileURLWithPath: "\(out)/\(name)"))
-    print("wrote \(name) (\(rep.pixelsWide)×\(rep.pixelsHigh))")
+var proposed = CGRect(origin: .zero, size: artwork.size)
+guard let source = artwork.cgImage(forProposedRect: &proposed, context: nil, hints: nil) else {
+    fatalError("Cannot decode approved brand master")
+}
+for (pixels, name) in [(18, "MenuBarIcon.png"), (36, "MenuBarIcon@2x.png")] {
+    guard let context = CGContext(data: nil, width: pixels, height: pixels,
+                                  bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        fatalError("Cannot create menu-bar image context")
+    }
+    context.interpolationQuality = .high
+    let scale = min(CGFloat(pixels) / CGFloat(source.width), CGFloat(pixels) / CGFloat(source.height))
+    let width = CGFloat(source.width) * scale
+    let height = CGFloat(source.height) * scale
+    context.draw(source, in: CGRect(x: (CGFloat(pixels) - width) / 2,
+                                   y: (CGFloat(pixels) - height) / 2,
+                                   width: width, height: height))
+    guard let image = context.makeImage(),
+          let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+        fatalError("Cannot encode menu-bar image")
+    }
+    try data.write(to: root.appendingPathComponent("IslandApp/Resources/" + name))
+    print("wrote " + name)
 }

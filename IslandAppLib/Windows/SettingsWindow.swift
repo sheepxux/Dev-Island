@@ -62,25 +62,18 @@ public final class SettingsWindow: NSWindow {
     public init(onDidClose: @escaping @MainActor () -> Void = {}) {
         self.onDidClose = onDidClose
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
 
         title = "Dev Island"
-        // The window follows the system appearance. The sidebar pane runs
-        // under the transparent title bar, so the content view reserves room
-        // for the traffic lights itself.
-        titlebarAppearsTransparent = true
-        titleVisibility = .hidden
-        isMovableByWindowBackground = true
-        backgroundColor = NSColor(
-            srgbRed: 0xEF / 255,
-            green: 0xEB / 255,
-            blue: 0xE2 / 255,
-            alpha: 1
-        )
+        // A System Settings–style window: the sidebar runs full height under
+        // a unified toolbar that carries the selected pane's title. Colors
+        // come from the system, so Light and Dark follow the Mac.
+        toolbarStyle = .unified
+        titlebarSeparatorStyle = .automatic
         isReleasedWhenClosed = false
         // .normal level so the user can put other windows on top while
         // they're working — settings is configuration, not a HUD.
@@ -89,13 +82,14 @@ public final class SettingsWindow: NSWindow {
         // need to follow the user across Spaces. Default behaviors.
         collectionBehavior = [.fullScreenAuxiliary]
 
-        let host = NSHostingView(
+        let host = NSHostingController(
             rootView: LocalizedAppRoot {
                 SettingsView(presentation: presentation)
             }
         )
-        host.translatesAutoresizingMaskIntoConstraints = true
-        contentView = host
+        host.sceneBridgingOptions = [.title, .toolbars]
+        contentViewController = host
+        setContentSize(NSSize(width: 820, height: 600))
 
         // Center on the active screen the first time it's shown.
         center()

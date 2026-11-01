@@ -78,53 +78,37 @@ public struct SettingsView: View {
     #endif
 
     public var body: some View {
-        HStack(spacing: 10) {
+        NavigationSplitView {
+            // Settings panes are the window's only navigation; a collapsed
+            // sidebar would strand the user on one pane.
             sidebar
-
+                .navigationSplitViewColumnWidth(min: 200, ideal: 214, max: 260)
+                .toolbar(removing: .sidebarToggle)
+        } detail: {
             ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        paneHeader
-                        paneContent
-                            .id(selectedPane)
-                            .transition(
-                                reduceMotion
-                                    ? .opacity
-                                    : .opacity.combined(with: .offset(y: 4))
-                            )
+                paneContent
+                    .formStyle(.grouped)
+                    .onChange(of: diagnosticsRevealID) { _, _ in
+                        withAnimation(reduceMotion ? nil : Motion.contentReveal) {
+                            proxy.scrollTo(SettingsPane.topAnchorID, anchor: .top)
+                        }
                     }
-                    .padding(.leading, 26)
-                    .padding(.trailing, 32)
-                    .padding(.top, 66)
-                    .padding(.bottom, 28)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id("settings-pane-top")
-                }
-                .onChange(of: diagnosticsRevealID) { _, _ in
-                    withAnimation(reduceMotion ? nil : Motion.contentReveal) {
-                        proxy.scrollTo("settings-pane-top", anchor: .top)
+                    .task(id: agentRoute.ready) {
+                        guard let request = agentRoute.ready else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled, selectedPane == .agents,
+                              agentRoute.ready == request else { return }
+                        withAnimation(reduceMotion ? nil : Motion.contentReveal) {
+                            proxy.scrollTo(request.rowID, anchor: .top)
+                        }
+                        agentRoute.complete(request)
                     }
-                }
-                .task(id: agentRoute.ready) {
-                    guard let request = agentRoute.ready else { return }
-                    await Task.yield()
-                    guard !Task.isCancelled, selectedPane == .agents,
-                          agentRoute.ready == request else { return }
-                    withAnimation(reduceMotion ? nil : Motion.contentReveal) {
-                        proxy.scrollTo(request.rowID, anchor: .top)
-                    }
-                    agentRoute.complete(request)
-                }
             }
-            // A pane owns its native scroll position. Reset the scroll view,
-            // not an inner padded anchor during the outgoing pane's layout.
+            // A pane owns its native scroll position.
             .id(selectedPane)
+            .navigationTitle(selectedPane.title(language: language))
         }
-        .padding(.leading, 10)
-        .padding(.vertical, 10)
-        .frame(minWidth: 740, idealWidth: 800, minHeight: 540, idealHeight: 560)
-        .background(WindowCanvas())
-        .foregroundStyle(Palette.Window.ink)
+        .frame(minWidth: 760, idealWidth: 820, minHeight: 560, idealHeight: 600)
         .onChange(of: selectedPane) { _, pane in
             if pane != .agents { agentRoute.cancel() }
         }
@@ -148,130 +132,63 @@ public struct SettingsView: View {
         }
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Image(nsImage: NSApplication.shared.applicationIconImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 30, height: 30)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .accessibilityHidden(true)
-
-                Text("Dev Island")
-                    .font(Typo.bodyStrong)
-                    .foregroundStyle(Palette.Window.ink)
+    private var sidebarSelection: Binding<SettingsPane?> {
+        Binding(
+            get: { selectedPane },
+            set: { pane in
+                guard let pane, pane != selectedPane else { return }
+                agentRoute.cancel()
+                selectedPane = pane
             }
-            .padding(.horizontal, 14)
-            // The pane runs under the transparent title bar; leave the
-            // traffic lights their row.
-            .padding(.top, 46)
-            .padding(.bottom, 16)
-
-            VStack(spacing: 2) {
-                Button {
-                    presentation.showsHistory = true
-                } label: {
-                    Label(L10n.string("Session History", language: language), systemImage: "clock.arrow.circlepath")
-                        .font(Typo.control)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 4)
-                }
-                .buttonStyle(SettingsSidebarButtonStyle(isSelected: false))
-                .keyboardShortcut("h", modifiers: [.command, .shift])
-
-                settingsDivider.padding(.vertical, 8)
-
-                ForEach(SettingsPane.allCases) { pane in
-                    Button {
-                        agentRoute.cancel()
-                        withAnimation(reduceMotion ? nil : Motion.contentReveal) {
-                            selectedPane = pane
-                        }
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: pane.symbolName)
-                                .font(.system(size: 11, weight: .semibold))
-                                .frame(width: 24, height: 24)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                        .fill(
-                                            pane == selectedPane
-                                                ? Palette.Window.onAccent.opacity(0.2)
-                                                : Palette.Window.hover
-                                        )
-                                )
-                                .foregroundStyle(
-                                    pane == selectedPane ? Palette.Window.onAccent : Palette.Window.inkSoft
-                                )
-                                .accessibilityHidden(true)
-
-                            Text(pane.title(language: language))
-                                .font(Typo.control)
-                                .foregroundStyle(
-                                    pane == selectedPane ? Palette.Window.onAccent : Palette.Window.ink
-                                )
-
-                            Spacer(minLength: 0)
-                        }
-                    }
-                    .buttonStyle(SettingsSidebarButtonStyle(
-                        isSelected: pane == selectedPane
-                    ))
-                    .accessibilityValue(
-                        pane == selectedPane
-                            ? L10n.string("Selected", language: language)
-                            : ""
-                    )
-                }
-            }
-            .padding(.horizontal, 10)
-
-            Spacer(minLength: 18)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Button {
-                    NotificationCenter.default.post(
-                        name: .islandOpenOnboardingRequested,
-                        object: nil
-                    )
-                } label: {
-                    Text(L10n.string("Welcome Tour", language: language))
-                }
-                .buttonStyle(SettingsSidebarUtilityButtonStyle())
-
-                Button {
-                    NSApp.terminate(nil)
-                } label: {
-                    Text(L10n.string("Quit Dev Island", language: language))
-                }
-                // Quitting preserves settings and history, so it is a neutral
-                // application command rather than a destructive red action.
-                .buttonStyle(SettingsSidebarUtilityButtonStyle())
-                .keyboardShortcut("q", modifiers: [.command])
-            }
-            .padding(10)
-        }
-        .frame(width: 214)
-        .windowSurface(radius: Palette.Window.Radius.pane, tone: .sidebar)
+        )
     }
 
-    private var paneHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(selectedPane.title(language: language))
-                .font(Typo.title)
-                .foregroundStyle(Palette.Window.ink)
-
-            Text(selectedPane.detail(language: language))
-                .font(Typo.body)
-                .foregroundStyle(Palette.Window.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var sidebar: some View {
+        List(selection: sidebarSelection) {
+            ForEach(SettingsPane.allCases) { pane in
+                Label(pane.title(language: language), systemImage: pane.symbolName)
+                    .tag(pane)
+            }
         }
-        .id(selectedPane)
-        .transition(.opacity)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            SettingsSidebarBrand()
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            sidebarFooter
+        }
+    }
+
+    private var sidebarFooter: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button {
+                presentation.showsHistory = true
+            } label: {
+                Label(L10n.string("Session History", language: language), systemImage: "clock.arrow.circlepath")
+            }
+            .keyboardShortcut("h", modifiers: [.command, .shift])
+
+            Button {
+                NotificationCenter.default.post(
+                    name: .islandOpenOnboardingRequested,
+                    object: nil
+                )
+            } label: {
+                Label(L10n.string("Welcome Tour", language: language), systemImage: "sparkles")
+            }
+
+            // Quitting preserves settings and history, so it is a neutral
+            // application command rather than a destructive red action.
+            Button {
+                NSApp.terminate(nil)
+            } label: {
+                Label(L10n.string("Quit Dev Island", language: language), systemImage: "power")
+            }
+            .keyboardShortcut("q", modifiers: [.command])
+        }
+        .buttonStyle(SettingsSidebarFooterButtonStyle())
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
     }
 
     @ViewBuilder
@@ -280,7 +197,6 @@ public struct SettingsView: View {
         case .agents:
             ConnectedServicesSection(
                 store: store,
-                showsTitle: false,
                 initialLiveReadinessSnapshot: initialLiveReadinessSnapshot,
                 presentationSnapshot: $agentPresentation,
                 connectionsOperation: $localAgentConnectionsOperation,
@@ -288,18 +204,15 @@ public struct SettingsView: View {
                 onRevealDiagnostics: { diagnosticsRevealID = UUID() }
             )
         case .general:
-            GeneralSection(showsTitle: false)
+            GeneralSection()
         case .notifications:
-            NotificationsSection(showsTitle: false)
+            NotificationsSection()
         case .usage:
-            UsageInsightsSection(showsTitle: false)
+            UsageInsightsSection()
         case .updates:
-            UpdatesSection(
-                showsTitle: false,
-                previewAppVersion: previewAppVersion
-            )
+            UpdatesSection(previewAppVersion: previewAppVersion)
         case .support:
-            SupportSection(store: store, showsTitle: false)
+            SupportSection(store: store)
         }
     }
 }
@@ -312,11 +225,10 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case updates
     case support
 
-    var id: String { rawValue }
+    /// The pane introduction's scroll identity.
+    static let topAnchorID = "settings-pane-top"
 
-    var indexLabel: String {
-        String(format: "%02d", Self.allCases.firstIndex(of: self)! + 1)
-    }
+    var id: String { rawValue }
 
     var symbolName: String {
         switch self {
@@ -376,104 +288,72 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     }
 }
 
-private struct SettingsSidebarButtonStyle: ButtonStyle {
-    let isSelected: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        SettingsSidebarButtonBody(
-            configuration: configuration,
-            isSelected: isSelected,
-            reduceMotion: reduceMotion
-        )
-    }
-}
-
-private struct SettingsSidebarButtonBody: View {
-    let configuration: ButtonStyle.Configuration
-    let isSelected: Bool
-    let reduceMotion: Bool
-
-    @State private var isHovering = false
-
+/// The app's own icon and name above the panes. The icon is the shipped
+/// artwork, never redrawn.
+private struct SettingsSidebarBrand: View {
     var body: some View {
-        configuration.label
-            .padding(.horizontal, 8)
-            .frame(height: 36)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(background)
-            )
-            .animation(Motion.hoverHighlight, value: isSelected)
-            .animation(Motion.press, value: configuration.isPressed)
-            .animation(
-                Motion.respectingReducedMotion(
-                    reduceMotion,
-                    preferred: Motion.hoverHighlight
-                ),
-                value: isHovering
-            )
-            .contentShape(Rectangle())
-            .onHover { isHovering = $0 }
-            .pointingHandCursor()
-    }
+        HStack(spacing: 9) {
+            Image(nsImage: NSApplication.shared.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 26, height: 26)
+                .accessibilityHidden(true)
 
-    private var background: Color {
-        if isSelected {
-            return configuration.isPressed ? Palette.Window.accent.opacity(0.82) : Palette.Window.accent
+            Text(verbatim: "Dev Island")
+                .font(.headline)
+                .foregroundStyle(.primary)
+
+            Spacer(minLength: 0)
         }
-        if configuration.isPressed { return Palette.Window.pressed }
-        return isHovering ? Palette.Window.hover : .clear
+        .padding(.horizontal, 18)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        .accessibilityElement(children: .combine)
     }
 }
 
-private struct SettingsSidebarUtilityButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
+/// Commands below the panes: they open something or quit, so they read as
+/// quiet sidebar commands, not as selectable panes.
+private struct SettingsSidebarFooterButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        SettingsSidebarUtilityButtonBody(
-            configuration: configuration,
-            reduceMotion: reduceMotion
-        )
+        SettingsSidebarFooterButtonBody(configuration: configuration)
     }
 }
 
-private struct SettingsSidebarUtilityButtonBody: View {
+private struct SettingsSidebarFooterButtonBody: View {
     let configuration: ButtonStyle.Configuration
-    let reduceMotion: Bool
-
     @State private var isHovering = false
 
     var body: some View {
         configuration.label
-            .font(Typo.calloutStrong)
-            .foregroundStyle(isHovering ? Palette.Window.ink : Palette.Window.textSecondary)
+            .font(.callout)
+            .foregroundStyle(isHovering ? .primary : .secondary)
+            .labelStyle(SettingsSidebarFooterLabelStyle())
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .frame(height: 30)
+            .padding(.horizontal, 8)
+            .frame(height: 26)
             .background(
-                Rectangle()
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(configuration.isPressed ? Palette.Window.pressed : (isHovering ? Palette.Window.hover : .clear))
             )
-            .animation(Motion.press, value: configuration.isPressed)
-            .animation(
-                Motion.respectingReducedMotion(
-                    reduceMotion,
-                    preferred: Motion.hoverHighlight
-                ),
-                value: isHovering
-            )
             .contentShape(Rectangle())
             .onHover { isHovering = $0 }
-            .pointingHandCursor()
     }
 }
 
-/// Keeps every Settings switch on the same two-column rhythm regardless of
-/// localization or subtitle length. Native `Toggle` labels size to their
-/// content on macOS; using them directly made short rows drift toward the
-/// center while longer rows reached the trailing edge.
+private struct SettingsSidebarFooterLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 7) {
+            configuration.icon
+                .frame(width: 16)
+                .imageScale(.small)
+            configuration.title
+        }
+    }
+}
+
+/// A switch with its explanation, laid out by the grouped form.
 private struct SettingsToggleRow: View {
     let title: String
     let subtitle: String
@@ -482,38 +362,91 @@ private struct SettingsToggleRow: View {
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
-        HStack(alignment: .center, spacing: 20) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.string(title, language: language))
-                    .font(Typo.bodyStrong)
-                Text(L10n.string(subtitle, language: language))
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.Window.textSecondary)
+        Toggle(isOn: $isOn) {
+            Text(L10n.string(title, language: language))
+            Text(L10n.string(subtitle, language: language))
+        }
+        .toggleStyle(.switch)
+    }
+}
+
+/// The header of a pane's first group: one line on what the pane is for.
+/// The window's title already names the pane.
+private struct SettingsPaneIntro: View {
+    let pane: SettingsPane
+    @Environment(\.devIslandLanguage) private var language
+
+    var body: some View {
+        Text(pane.detail(language: language))
+            .font(.body)
+            .foregroundStyle(.secondary)
+            .textCase(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 6)
+            .id(SettingsPane.topAnchorID)
+    }
+}
+
+/// A notice that leads a pane: a tinted symbol, what happened, what to do.
+private struct SettingsNotice<Actions: View>: View {
+    let symbol: String
+    let tint: Color
+    let title: String
+    let detail: String
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 20)
+                .padding(.top, 1)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .accessibilityHidden(true)
-
-            Spacer(minLength: 20)
-
-            Toggle(
-                L10n.string(title, language: language),
-                isOn: $isOn
-            )
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .accessibilityHint(
-                    L10n.string(subtitle, language: language)
-                )
+            Spacer(minLength: 8)
+            actions
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension SettingsNotice where Actions == EmptyView {
+    init(symbol: String, tint: Color, title: String, detail: String) {
+        self.init(symbol: symbol, tint: tint, title: title, detail: detail) { EmptyView() }
+    }
+}
+
+/// Title and explanation for a row whose control is not a switch.
+private struct SettingsRowLabel: View {
+    let title: String
+    var subtitle: String?
+    @Environment(\.devIslandLanguage) private var language
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(L10n.string(title, language: language))
+            if let subtitle {
+                Text(L10n.string(subtitle, language: language))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
 // MARK: - Usage insights
 
 private struct UsageInsightsSection: View {
-    var showsTitle = true
     @AppStorage(UsagePreferences.localInsightsEnabledKey)
     private var isEnabled = false
     @AppStorage(UsagePreferences.alertsEnabledKey)
@@ -527,70 +460,71 @@ private struct UsageInsightsSection: View {
     @State private var authorizationIssue: String?
     @Environment(\.devIslandLanguage) private var language
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if showsTitle { sectionTitle("Usage & Limits") }
+    private var showsAuthorizationIssue: Bool {
+        isEnabled && alertsEnabled && authorizationIssue != nil
+    }
 
-            if isEnabled, alertsEnabled, let authorizationIssue {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label(L10n.string(authorizationIssue, language: language), systemImage: "bell.slash")
-                        .font(Typo.bodyStrong)
-                    Text(L10n.string("Usage stays visible in the island. System alerts and sounds need macOS notification permission.", language: language))
-                        .font(Typo.callout)
-                        .foregroundStyle(Palette.Window.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(L10n.string("Open System Settings", language: language)) {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
-                            NSWorkspace.shared.open(url)
+    var body: some View {
+        Form {
+            if showsAuthorizationIssue, let authorizationIssue {
+                Section {
+                    SettingsNotice(
+                        symbol: "bell.slash",
+                        tint: Palette.Window.attentionText,
+                        title: L10n.string(authorizationIssue, language: language),
+                        detail: L10n.string("Usage stays visible in the island. System alerts and sounds need macOS notification permission.", language: language)
+                    ) {
+                        Button(L10n.string("Open System Settings", language: language)) {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                                NSWorkspace.shared.open(url)
+                            }
                         }
                     }
-                    .buttonStyle(.window(.secondary))
+                } header: {
+                    SettingsPaneIntro(pane: .usage)
                 }
-                .padding(16)
-                .windowSurface(radius: Palette.Window.Radius.group, tone: .attention)
             }
 
-            VStack(spacing: 0) {
+            Section {
                 SettingsToggleRow(
                     title: "Local Usage Insights",
                     subtitle: "Read provider-authored rate-limit events from recent Codex activity. Off by default and never uploaded.",
                     isOn: $isEnabled
                 )
-
                 if isEnabled {
-                    settingsDivider.padding(.leading, 16)
                     usageContent
-                        .padding(16)
-                    settingsDivider.padding(.leading, 16)
+                }
+            } header: {
+                if !showsAuthorizationIssue { SettingsPaneIntro(pane: .usage) }
+            }
+
+            if isEnabled {
+                Section {
                     SettingsToggleRow(
                         title: "Usage Alerts",
                         subtitle: "Codex only. Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts.",
                         isOn: $alertsEnabled
                     )
                     if alertsEnabled {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Picker(L10n.string("Alert threshold", language: language), selection: Binding(
-                                get: { UsagePreferences.normalizedThreshold(alertThreshold) },
-                                set: { alertThreshold = $0 }
-                            )) {
-                                ForEach(UsagePreferences.allowedThresholds, id: \.self) { threshold in
-                                    Text(L10n.format("%lld%% used", language: language, Int64(threshold)))
-                                        .tag(threshold)
-                                }
+                        Picker(selection: Binding(
+                            get: { UsagePreferences.normalizedThreshold(alertThreshold) },
+                            set: { alertThreshold = $0 }
+                        )) {
+                            ForEach(UsagePreferences.allowedThresholds, id: \.self) { threshold in
+                                Text(L10n.format("%lld%% used", language: language, Int64(threshold)))
+                                    .tag(threshold)
                             }
-                            .pickerStyle(.menu)
-                            Text(L10n.string("Usage updates with Codex task monitoring; use Refresh when monitoring is off. Sounds follow your notification preferences.", language: language))
-                                .font(Typo.caption)
-                                .foregroundStyle(Palette.Window.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                        } label: {
+                            SettingsRowLabel(
+                                title: "Alert threshold",
+                                subtitle: "Usage updates with Codex task monitoring; use Refresh when monitoring is off. Sounds follow your notification preferences."
+                            )
                         }
-                        .padding(16)
+                        .pickerStyle(.menu)
                     }
-                    settingsDivider.padding(.leading, 16)
-                    notificationTestControls.padding(16)
+                    notificationTestControls
                 }
             }
-            .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
         }
         .onAppear {
             if isEnabled { usage.refresh() }
@@ -620,7 +554,7 @@ private struct UsageInsightsSection: View {
                 Button(L10n.string("Send test notification", language: language)) {
                     Task { await notificationTest.send() }
                 }
-                .buttonStyle(.window(.secondary))
+                .buttonStyle(.bordered)
                 .disabled(notificationTest.isInFlight || requestingTestPermission)
                 if notificationTest.isInFlight || requestingTestPermission {
                     ProgressView().controlSize(.small)
@@ -634,7 +568,7 @@ private struct UsageInsightsSection: View {
                             requestingTestPermission = false
                         }
                     }
-                    .buttonStyle(.window(.secondary))
+                    .buttonStyle(.bordered)
                     .disabled(notificationTest.isInFlight || requestingTestPermission)
                 } else if notificationTest.state == .needsSettings {
                     Button(L10n.string("Open System Settings", language: language)) {
@@ -642,7 +576,7 @@ private struct UsageInsightsSection: View {
                             NSWorkspace.shared.open(url)
                         }
                     }
-                    .buttonStyle(.window(.secondary))
+                    .buttonStyle(.bordered)
                 }
             }
             if let message = notificationTestMessage {
@@ -726,7 +660,7 @@ private struct UsageInsightsSection: View {
                     Button(L10n.string("Refresh", language: language)) {
                         usage.refresh()
                     }
-                    .buttonStyle(.window(.secondary))
+                    .buttonStyle(.bordered)
                 }
             }
 
@@ -784,7 +718,7 @@ private struct UsageInsightsSection: View {
             }
             Spacer(minLength: 8)
             Button(L10n.string("Refresh", language: language)) { usage.refresh() }
-                .buttonStyle(.window(.secondary))
+                .buttonStyle(.bordered)
         }
     }
 
@@ -851,16 +785,36 @@ private struct UsageInsightsSection: View {
 // MARK: - Updates
 
 private struct UpdatesSection: View {
-    var showsTitle = true
     var previewAppVersion: String?
     @State private var updates = AppUpdateController.shared
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if showsTitle { sectionTitle("Updates") }
+        Form {
+            Section {
+                LabeledContent {
+                    Button(L10n.string("Check Now", language: language)) {
+                        updates.checkForUpdates()
+                    }
+                    .disabled(!updates.canCheckForUpdates)
+                    .accessibilityHint(
+                        L10n.string(
+                            "Checks the authenticated Dev Island update feed",
+                            language: language
+                        )
+                    )
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: "Dev Island \(previewAppVersion ?? updates.currentVersion)")
+                        Text(L10n.string(
+                            "Updates are verified before extraction and installation.",
+                            language: language
+                        ))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
-            VStack(spacing: 0) {
                 SettingsToggleRow(
                     title: "Check Automatically",
                     subtitle: updateStatusDescription,
@@ -870,38 +824,9 @@ private struct UpdatesSection: View {
                     )
                 )
                 .disabled(!updates.canChangeAutomaticChecks)
-
-                settingsDivider.padding(.leading, 16)
-
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Dev Island \(previewAppVersion ?? updates.currentVersion)")
-                            .font(Typo.bodyStrong)
-                        Text(L10n.string(
-                            "Updates are verified before extraction and installation.",
-                            language: language
-                        ))
-                            .font(Typo.caption)
-                            .foregroundStyle(Palette.Window.textSecondary)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    Button(L10n.string("Check Now", language: language)) {
-                        updates.checkForUpdates()
-                    }
-                    .buttonStyle(.window(.secondary))
-                    .disabled(!updates.canCheckForUpdates)
-                    .accessibilityHint(
-                        L10n.string(
-                            "Checks the authenticated Dev Island update feed",
-                            language: language
-                        )
-                    )
-                }
-                .padding(16)
+            } header: {
+                SettingsPaneIntro(pane: .updates)
             }
-            .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
         }
     }
 
@@ -925,7 +850,6 @@ private struct UpdatesSection: View {
 
 private struct SupportSection: View {
     let store: TaskStore
-    var showsTitle = true
     @State private var diagnosticsOperation = SupportDiagnosticsOperationState()
     @State private var diagnosticsFeedback = SupportDiagnosticsFeedbackState()
     @State private var showHistory = false
@@ -935,130 +859,29 @@ private struct SupportSection: View {
     @State private var selectedLegalDocument: LegalDocumentKind?
     @Environment(\.devIslandLanguage) private var language
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if showsTitle { sectionTitle("Support") }
+    private var showsLaunchHealthNotice: Bool {
+        LaunchHealthTracker.shared.previousLaunchState == .startupInterrupted
+    }
 
-            if LaunchHealthTracker.shared.previousLaunchState == .startupInterrupted {
-                LaunchHealthNotice(
-                    consecutiveStartupInterruptions:
-                        LaunchHealthTracker.shared.consecutiveStartupInterruptions
-                )
+    var body: some View {
+        Form {
+            if showsLaunchHealthNotice {
+                Section {
+                    LaunchHealthNotice(
+                        consecutiveStartupInterruptions:
+                            LaunchHealthTracker.shared.consecutiveStartupInterruptions
+                    )
+                } header: {
+                    SettingsPaneIntro(pane: .support)
+                }
             }
 
-            VStack(spacing: 0) {
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(L10n.string("Legal Documents", language: language))
-                            .font(Typo.bodyStrong)
-                        Text(L10n.string(
-                            "Offline review copies bundled with this build. No browser or network is required.",
-                            language: language
-                        ))
-                            .font(Typo.caption)
-                            .foregroundStyle(Palette.Window.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    HStack(spacing: 8) {
-                        ForEach(LegalDocumentKind.allCases) { kind in
-                            Button(kind.buttonTitle(language: language)) {
-                                selectedLegalDocument = kind
-                            }
-                            .buttonStyle(.window(.secondary))
-                            .accessibilityHint(
-                                L10n.string(
-                                    kind == .privacy
-                                        ? "Opens the exact privacy notice bundled with this app"
-                                        : "Opens the exact terms bundled with this app",
-                                    language: language
-                                )
-                            )
-                        }
-                    }
-                }
-                .padding(16)
-
-                settingsDivider.padding(.leading, 16)
-
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(L10n.string("Diagnostic Summary", language: language))
-                            .font(Typo.bodyStrong)
-                        Text(diagnosticsFeedback.message
-                             ?? L10n.string(
-                                diagnosticsFeedback.copied
-                                    ? "Copied — ready to paste into a support message."
-                                    : "Aggregate app and session state only. No keys, prompts, paths, titles, URLs, or session IDs.",
-                                language: language
-                             ))
-                            .font(Typo.caption)
-                            .foregroundStyle(Palette.Window.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    HStack(spacing: 8) {
-                        Button {
-                            copyDiagnostics()
-                        } label: {
-                            Text(L10n.string(
-                                diagnosticsFeedback.copied ? "Copied" : "Copy",
-                                language: language
-                            ))
-                        }
-                        .buttonStyle(.window(.secondary))
-                        .disabled(diagnosticsOperation.isBusy)
-                        .accessibilityHint(
-                            L10n.string(
-                                "Copies a privacy-safe diagnostic summary to the clipboard",
-                                language: language
-                            )
-                        )
-
-                        Button(L10n.string("Save…", language: language)) {
-                            saveDiagnostics()
-                        }
-                        .buttonStyle(.window(.secondary))
-                        .disabled(diagnosticsOperation.isBusy)
-                        .accessibilityHint(
-                            L10n.string(
-                                "Saves a privacy-safe diagnostic text file without uploading it",
-                                language: language
-                            )
-                        )
-                    }
-                }
-                .padding(16)
-
-                settingsDivider.padding(.leading, 16)
-
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(L10n.string("Stored Task History", language: language))
-                            .font(Typo.bodyStrong)
-                        Text(historyMessage
-                             ?? L10n.string(
-                                "Remove persisted task and progress records from this Mac. Active sessions stay visible.",
-                                language: language
-                             ))
-                            .font(Typo.caption)
-                            .foregroundStyle(historyMessage == nil
-                                             ? Palette.Window.textSecondary
-                                             : Palette.Window.ink.opacity(0.8))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer(minLength: 8)
-
+            Section {
+                LabeledContent {
                     HStack(spacing: 8) {
                         Button(L10n.string("View History", language: language)) {
                             showHistory = true
                         }
-                        .buttonStyle(.window(.secondary))
                         .accessibilityHint(
                             L10n.string(
                                 "Opens private session history stored on this Mac",
@@ -1083,7 +906,6 @@ private struct SupportSection: View {
                             ) {
                                 showClearHistoryConfirmation = true
                             }
-                            .buttonStyle(.window(.secondary))
                             .accessibilityHint(
                                 L10n.string(
                                     "Asks before deleting persisted task and progress records",
@@ -1092,10 +914,92 @@ private struct SupportSection: View {
                             )
                         }
                     }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.string("Stored Task History", language: language))
+                        Text(historyMessage
+                             ?? L10n.string(
+                                "Remove persisted task and progress records from this Mac. Active sessions stay visible.",
+                                language: language
+                             ))
+                            .font(.callout)
+                            .foregroundStyle(historyMessage == nil ? .secondary : .primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .padding(16)
+
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Button {
+                            copyDiagnostics()
+                        } label: {
+                            Text(L10n.string(
+                                diagnosticsFeedback.copied ? "Copied" : "Copy",
+                                language: language
+                            ))
+                        }
+                        .disabled(diagnosticsOperation.isBusy)
+                        .accessibilityHint(
+                            L10n.string(
+                                "Copies a privacy-safe diagnostic summary to the clipboard",
+                                language: language
+                            )
+                        )
+
+                        Button(L10n.string("Save…", language: language)) {
+                            saveDiagnostics()
+                        }
+                        .disabled(diagnosticsOperation.isBusy)
+                        .accessibilityHint(
+                            L10n.string(
+                                "Saves a privacy-safe diagnostic text file without uploading it",
+                                language: language
+                            )
+                        )
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.string("Diagnostic Summary", language: language))
+                        Text(diagnosticsFeedback.message
+                             ?? L10n.string(
+                                diagnosticsFeedback.copied
+                                    ? "Copied — ready to paste into a support message."
+                                    : "Aggregate app and session state only. No keys, prompts, paths, titles, URLs, or session IDs.",
+                                language: language
+                             ))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } header: {
+                if !showsLaunchHealthNotice { SettingsPaneIntro(pane: .support) }
             }
-            .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
+
+            Section {
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        ForEach(LegalDocumentKind.allCases) { kind in
+                            Button(kind.buttonTitle(language: language)) {
+                                selectedLegalDocument = kind
+                            }
+                            .accessibilityHint(
+                                L10n.string(
+                                    kind == .privacy
+                                        ? "Opens the exact privacy notice bundled with this app"
+                                        : "Opens the exact terms bundled with this app",
+                                    language: language
+                                )
+                            )
+                        }
+                    }
+                } label: {
+                    SettingsRowLabel(
+                        title: "Legal Documents",
+                        subtitle: "Offline review copies bundled with this build. No browser or network is required."
+                    )
+                }
+            }
         }
         .alert(
             L10n.string("Clear stored history?", language: language),
@@ -1283,27 +1187,25 @@ struct LaunchHealthNotice: View {
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
-        HStack(alignment: .top, spacing: 11) {
-            DotMatrixMark(
-                color: Palette.Window.stateWaiting,
-                size: 11,
-                pattern: .ring,
-                intensity: 0.92
-            )
-            .padding(.top, 3)
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Palette.Window.stateWaiting)
+                .frame(width: 20)
+                .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(L10n.string(
                     "Previous launch did not reach ready state",
                     language: language
                 ))
-                    .font(Typo.bodyStrong)
+                    .font(.body.weight(.medium))
                 Text(L10n.string(
                     "Dev Island ended before its brief startup health check completed. This can follow a quick Force Quit, restart, power loss, or a crash. No crash report was read or sent.",
                     language: language
                 ))
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.Window.textSecondary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if consecutiveStartupInterruptions >= 2 {
@@ -1311,8 +1213,8 @@ struct LaunchHealthNotice: View {
                         "This happened repeatedly. Keep this launch open briefly, then relaunch. If it repeats, copy the private diagnostic summary below.",
                         language: language
                     ))
-                        .font(Typo.caption.weight(.medium))
-                        .foregroundStyle(Palette.Window.stateWaiting.opacity(0.82))
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(Palette.Window.stateWaiting)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 2)
                 }
@@ -1320,16 +1222,6 @@ struct LaunchHealthNotice: View {
 
             Spacer(minLength: 8)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Palette.Window.stateWaiting.opacity(0.045))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(Palette.Window.stateWaiting.opacity(0.20), lineWidth: 0.75)
-                }
-        )
         .accessibilityElement(children: .combine)
     }
 }
@@ -1337,7 +1229,6 @@ struct LaunchHealthNotice: View {
 // MARK: - Notifications
 
 private struct NotificationsSection: View {
-    var showsTitle = true
     @AppStorage(TaskNotificationPreferences.attentionRequiredKey)
     private var attentionRequired = true
 
@@ -1367,159 +1258,117 @@ private struct NotificationsSection: View {
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if showsTitle { sectionTitle("Notifications") }
-
-            if notificationsEnabled, let authorizationIssue {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label(L10n.string(authorizationIssue, language: language), systemImage: "bell.slash")
-                        .font(Typo.bodyStrong)
-                    Text(L10n.string("Your notification preferences are saved. System banners and sounds need macOS permission; task activity remains visible in the island.", language: language))
-                        .font(Typo.callout)
-                        .foregroundStyle(Palette.Window.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(L10n.string("Open System Settings", language: language)) {
-                        openNotificationSettings()
+        Form {
+            if showsAuthorizationIssue, let authorizationIssue {
+                Section {
+                    SettingsNotice(
+                        symbol: "bell.slash",
+                        tint: Palette.Window.attentionText,
+                        title: L10n.string(authorizationIssue, language: language),
+                        detail: L10n.string("Your notification preferences are saved. System banners and sounds need macOS permission; task activity remains visible in the island.", language: language)
+                    ) {
+                        Button(L10n.string("Open System Settings", language: language)) {
+                            openNotificationSettings()
+                        }
                     }
-                    .buttonStyle(.window(.secondary))
+                } header: {
+                    SettingsPaneIntro(pane: .notifications)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .windowSurface(radius: Palette.Window.Radius.group, tone: .attention)
             }
 
-            VStack(spacing: 0) {
+            Section {
                 SettingsToggleRow(
                     title: "Attention Required",
                     subtitle: "Show a system notification when a task needs input or fails.",
                     isOn: $attentionRequired
                 )
-
-                settingsDivider.padding(.leading, 16)
-
                 SettingsToggleRow(
                     title: "Expand when input is needed",
                     subtitle: "Keep questions and approvals visible without switching apps.",
                     isOn: $autoExpandAttention
                 )
-
-                settingsDivider.padding(.leading, 16)
-
                 SettingsToggleRow(
                     title: "Task Completed",
                     subtitle: "Optionally notify when a task finishes.",
                     isOn: $completions
                 )
+            } header: {
+                if !showsAuthorizationIssue { SettingsPaneIntro(pane: .notifications) }
+            }
 
-                settingsDivider.padding(.leading, 16)
-
+            Section(L10n.string("Follow-up reminders", language: language)) {
                 SettingsToggleRow(
                     title: "Remind once if still waiting",
                     subtitle: "Send one reminder while a request still needs your answer.",
                     isOn: $followUpReminders
                 )
-
                 if followUpReminders {
-                    HStack {
-                        Text(L10n.string("Remind after", language: language))
-                            .font(Typo.callout)
-                        Spacer()
-                        Picker(L10n.string("Remind after", language: language), selection: $followUpReminderMinutes) {
-                            ForEach(PendingRequestReminderPolicy.allowedMinutes, id: \.self) { minutes in
-                                Text(L10n.format("%lld min", language: language, Int64(minutes)))
-                                    .tag(minutes)
-                            }
+                    Picker(L10n.string("Remind after", language: language), selection: $followUpReminderMinutes) {
+                        ForEach(PendingRequestReminderPolicy.allowedMinutes, id: \.self) { minutes in
+                            Text(L10n.format("%lld min", language: language, Int64(minutes)))
+                                .tag(minutes)
                         }
-                        .labelsHidden()
-                        .frame(width: 110)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
                 }
-
-                settingsDivider.padding(.leading, 16)
 
                 SettingsToggleRow(
                     title: "Unread Codex replies",
                     subtitle: "Remind once when a new completed reply remains unread in Codex. Requires task activity and a supported Codex Desktop.",
                     isOn: $codexCompletionReminders
                 )
-
                 if codexCompletionReminders {
-                    HStack {
+                    Picker(selection: $codexCompletionReminderMinutes) {
+                        ForEach(TaskNotificationPreferences.codexCompletionReminderAllowedMinutes, id: \.self) { minutes in
+                            Text(L10n.format("%lld min", language: language, Int64(minutes)))
+                                .tag(minutes)
+                        }
+                    } label: {
                         Text(L10n.string("Remind after", language: language))
-                            .font(Typo.callout)
-                        Spacer()
-                        Picker(L10n.string("Codex reminder delay", language: language), selection: $codexCompletionReminderMinutes) {
-                            ForEach(TaskNotificationPreferences.codexCompletionReminderAllowedMinutes, id: \.self) { minutes in
-                                Text(L10n.format("%lld min", language: language, Int64(minutes)))
-                                    .tag(minutes)
-                            }
+                    }
+                    .accessibilityLabel(L10n.string("Codex reminder delay", language: language))
+                }
+
+                if followUpReminders || codexCompletionReminders, let reminderIssue {
+                    LabeledContent {
+                        Button(L10n.string("Retry", language: language)) {
+                            TaskNotifier.shared.retryFollowUpReminderSetup()
                         }
-                        .labelsHidden()
-                        .frame(width: 110)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
-                }
-
-                if followUpReminders || codexCompletionReminders {
-                    if let reminderIssue {
-                        HStack(spacing: 12) {
-                            Text(L10n.string(reminderIssue, language: language))
-                                .font(Typo.caption)
-                                .foregroundStyle(Palette.Window.textSecondary)
-                            Spacer(minLength: 8)
-                            Button(L10n.string("Retry", language: language)) {
-                                TaskNotifier.shared.retryFollowUpReminderSetup()
-                            }
-                            .buttonStyle(.window(.secondary))
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 16)
+                    } label: {
+                        Text(L10n.string(reminderIssue, language: language))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
                 }
-
-                settingsDivider.padding(.leading, 16)
-
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.string("Signal Sounds", language: language))
-                            .font(Typo.bodyStrong)
-                        Text(L10n.string(
-                            "Brief, distinct cues for input, failure, and completion.",
-                            language: language
-                        ))
-                            .font(Typo.caption)
-                            .foregroundStyle(Palette.Window.textSecondary)
-                    }
-
-                    Spacer(minLength: 12)
-
-                    Button(L10n.string("Preview", language: language)) {
-                        TaskNotifier.shared.previewSignalSound()
-                    }
-                    .buttonStyle(.window(.secondary))
-                    .disabled(!signalSounds)
-
-                    Toggle(
-                        L10n.string("Signal Sounds", language: language),
-                        isOn: $signalSounds
-                    )
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .accessibilityHint(
-                            L10n.string(
-                                "Plays short cues through macOS notifications.",
-                                language: language
-                            )
-                        )
-                }
-                .padding(16)
-
-
             }
-            .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
+
+            Section {
+                LabeledContent {
+                    HStack(spacing: 10) {
+                        Button(L10n.string("Preview", language: language)) {
+                            TaskNotifier.shared.previewSignalSound()
+                        }
+                        .disabled(!signalSounds)
+
+                        Toggle(
+                            L10n.string("Signal Sounds", language: language),
+                            isOn: $signalSounds
+                        )
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .accessibilityHint(
+                                L10n.string(
+                                    "Plays short cues through macOS notifications.",
+                                    language: language
+                                )
+                            )
+                    }
+                } label: {
+                    SettingsRowLabel(
+                        title: "Signal Sounds",
+                        subtitle: "Brief, distinct cues for input, failure, and completion."
+                    )
+                }
+            }
         }
         .onChange(of: attentionRequired) { _, enabled in
             if enabled { TaskNotifier.shared.refreshAuthorizationIfNeeded() }
@@ -1562,6 +1411,10 @@ private struct NotificationsSection: View {
         attentionRequired || completions || followUpReminders || codexCompletionReminders
     }
 
+    private var showsAuthorizationIssue: Bool {
+        notificationsEnabled && authorizationIssue != nil
+    }
+
     private func openNotificationSettings() {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") else {
             return
@@ -1591,7 +1444,6 @@ enum SettingsAgentGroup: Hashable {
 /// are disclosed on demand; Preview is a property of each Agent, not a drawer.
 private struct ConnectedServicesSection: View {
     let store: TaskStore
-    let showsTitle: Bool
     let onRevealDiagnostics: () -> Void
     @Binding private var connectionsOperation: LocalAgentConnectionsOperationState
     @Binding private var agentRoute: SettingsAgentRouteState
@@ -1620,7 +1472,6 @@ private struct ConnectedServicesSection: View {
 
     init(
         store: TaskStore,
-        showsTitle: Bool = true,
         initialLiveReadinessSnapshot: LocalLiveReadinessSnapshot? = nil,
         presentationSnapshot: Binding<SettingsAgentPresentationSnapshot>,
         connectionsOperation: Binding<LocalAgentConnectionsOperationState>,
@@ -1628,7 +1479,6 @@ private struct ConnectedServicesSection: View {
         onRevealDiagnostics: @escaping () -> Void = {}
     ) {
         self.store = store
-        self.showsTitle = showsTitle
         self.onRevealDiagnostics = onRevealDiagnostics
         _connectionsOperation = connectionsOperation
         _agentRoute = agentRoute
@@ -1645,104 +1495,96 @@ private struct ConnectedServicesSection: View {
         )
     }
 
+    private var reportingNotice: LocalAgentReportingNotice? {
+        LocalAgentReportingPresentation.notice(
+            store.reportingHealth,
+            visibleTaskSources: Set(store.tasks.filter { $0.status == .running || $0.status == .waiting }.map(\.source)),
+            language: language
+        )
+    }
+
+    private var showsHookServiceNotice: Bool {
+        switch store.localHookServiceStatus {
+        case .retrying, .unavailable, .stopped: return true
+        case .starting, .listening: return false
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if showsTitle { sectionTitle("Agent Connections") }
-
-            summaryLine
-
-            switch store.localHookServiceStatus {
-            case .retrying, .unavailable, .stopped:
-                LocalHookServiceNotice(store: store)
-            case .starting, .listening:
-                EmptyView()
-            }
-
-            if let notice = LocalAgentReportingPresentation.notice(
-                store.reportingHealth,
-                visibleTaskSources: Set(store.tasks.filter { $0.status == .running || $0.status == .waiting }.map(\.source)),
-                language: language
-            ) {
-                LocalAgentReportingNoticeView(notice: notice, isChecking: liveReadinessCheckState.isChecking) {
-                    expandedSource = notice.source
-                    checkLiveReadiness(for: notice.source)
+        Form {
+            Section {
+                if showsHookServiceNotice {
+                    LocalHookServiceNotice(store: store)
                 }
-                    .task { await store.refreshReportingHealth() }
-            } else {
-                Color.clear
-                    .frame(height: 0)
-                    .task { await store.refreshReportingHealth() }
+                if let notice = reportingNotice {
+                    LocalAgentReportingNoticeView(notice: notice, isChecking: liveReadinessCheckState.isChecking) {
+                        expandedSource = notice.source
+                        checkLiveReadiness(for: notice.source)
+                    }
+                }
+            } header: {
+                VStack(alignment: .leading, spacing: 4) {
+                    SettingsPaneIntro(pane: .agents)
+                    summaryLine
+                }
             }
 
             ForEach(groupedLocalAgents, id: \.group) { entry in
                 if entry.group == .notConnected {
-                    DisclosureGroup(isExpanded: $showsAvailableAgents) {
-                        VStack(alignment: .leading, spacing: 12) {
+                    Section {
+                        DisclosureGroup(isExpanded: $showsAvailableAgents) {
                             agentRows(entry.descriptors)
+                        } label: {
+                            LabeledContent(L10n.string("Add an Agent", language: language)) {
+                                Text(verbatim: "\(entry.descriptors.count)")
+                                    .monospacedDigit()
+                            }
                         }
-                        .padding(.top, 10)
-                    } label: {
-                        HStack {
-                            Text(L10n.string("Add an Agent", language: language))
-                            Spacer()
-                            Text("\(entry.descriptors.count)")
-                                .monospacedDigit()
-                        }
-                        .font(Typo.calloutStrong)
-                        .foregroundStyle(Palette.Window.textSecondary)
                     }
-                    .padding(14)
-                    .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
                 } else if entry.group == .connected {
                     connectedAgentSections(entry.descriptors)
                 } else {
-                    VStack(alignment: .leading, spacing: 7) {
+                    Section {
+                        agentRows(entry.descriptors)
+                    } header: {
                         groupLabel(
                             entry.group?.title(language: language) ?? L10n.string("Local Agents", language: language),
                             tone: entry.group == .needsAttention ? .attention : .raised
                         )
-                        agentRows(entry.descriptors)
-                            .windowSurface(
-                                radius: Palette.Window.Radius.group,
-                                tone: entry.group == .needsAttention ? .attention : .raised
-                            )
                     }
                 }
             }
 
-            if store.apiKeyStatus == .valid {
-                ManusServiceRow(store: store)
-                    .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
-            } else {
-                DisclosureGroup(isExpanded: $showsCloudConnection) {
+            Section {
+                if store.apiKeyStatus == .valid {
                     ManusServiceRow(store: store)
-                        .padding(.top, 10)
-                } label: {
-                    Text(L10n.string("Connect Manus cloud", language: language))
-                        .font(Typo.calloutStrong)
+                } else {
+                    DisclosureGroup(isExpanded: $showsCloudConnection) {
+                        ManusServiceRow(store: store)
+                    } label: {
+                        Text(L10n.string("Connect Manus cloud", language: language))
+                    }
                 }
-                .padding(14)
-                .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
             }
 
-            DisclosureGroup(isExpanded: $showsTroubleshooting) {
-                footer.padding(.top, 10)
-            } label: {
-                Text(L10n.string("Connection help", language: language))
-                    .font(Typo.callout)
-                    .foregroundStyle(Palette.Window.textSecondary)
-            }
-            if showsGatewayRestartAfterBulkDisconnect {
-                GatewayRestartReminder()
-                    .padding(.horizontal, 14)
-            }
-            if showsHermesRestartAfterBulkFailure {
-                Text(L10n.string("Hermes connection files may have been restored, but its previous plugin has stopped. Quit and reopen Hermes Desktop to resume observation.", language: language))
-                    .font(Typo.callout)
-                    .foregroundStyle(Palette.Window.textSecondary)
-                    .padding(.horizontal, 14)
+            Section {
+                DisclosureGroup(isExpanded: $showsTroubleshooting) {
+                    readinessCard
+                    localAgentMaintenanceRow
+                } label: {
+                    Text(L10n.string("Connection help", language: language))
+                }
+                if showsGatewayRestartAfterBulkDisconnect {
+                    GatewayRestartReminder()
+                }
+                if showsHermesRestartAfterBulkFailure {
+                    Text(L10n.string("Hermes connection files may have been restored, but its previous plugin has stopped. Quit and reopen Hermes Desktop to resume observation.", language: language))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
+        .task(id: reportingNotice?.source) { await store.refreshReportingHealth() }
         .onAppear {
             isVisible = true
             refreshManagedHookState()
@@ -1879,34 +1721,28 @@ private struct ConnectedServicesSection: View {
             activeSources: Set(store.tasks.filter { $0.status == .running || $0.status == .waiting }.map(\.source)),
             expandedSource: expandedSource
         )
-        return VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 7) {
-                groupLabel(L10n.string("Your Agents", language: language), tone: .raised)
+        return Group {
+            Section {
                 agentRows(sections.primary)
-                    .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
+            } header: {
+                groupLabel(L10n.string("Your Agents", language: language), tone: .raised)
             }
             if !sections.other.isEmpty {
-                DisclosureGroup(isExpanded: $showsOtherConfiguredAgents) {
-                    agentRows(sections.other).padding(.top, 10)
-                } label: {
-                    HStack {
-                        Text(L10n.string("Other configured Agents", language: language))
-                        Spacer()
-                        Text("\(sections.other.count)").monospacedDigit()
+                Section {
+                    DisclosureGroup(isExpanded: $showsOtherConfiguredAgents) {
+                        agentRows(sections.other)
+                    } label: {
+                        LabeledContent(L10n.string("Other configured Agents", language: language)) {
+                            Text(verbatim: "\(sections.other.count)").monospacedDigit()
+                        }
                     }
-                    .font(Typo.calloutStrong)
-                    .foregroundStyle(Palette.Window.textSecondary)
                 }
-                .padding(14)
-                .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
             }
         }
     }
 
     private func agentRows(_ descriptors: [LocalAgentDescriptor]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(descriptors, id: \.source) { descriptor in
-                if descriptor.source != descriptors.first?.source { rowDivider }
+        ForEach(descriptors, id: \.source) { descriptor in
                 AgentConnectionRow(
                     descriptor: descriptor,
                     store: store,
@@ -1941,7 +1777,6 @@ private struct ConnectedServicesSection: View {
                     connectionsOperation: $connectionsOperation
                 )
                 .id(SettingsAgentRouteRequest(source: descriptor.source, id: 0).rowID)
-            }
         }
     }
 
@@ -1953,23 +1788,18 @@ private struct ConnectedServicesSection: View {
             awaitingActivitySources: awaitingActivitySources,
             desktopQuestionsReady: store.codexQuestions.desktopConnectionState == .connected
         ))
-        .font(Typo.calloutStrong)
-        .foregroundStyle(Palette.Window.textSecondary)
+        .font(.callout)
+        .foregroundStyle(.tertiary)
+        .textCase(nil)
         .monospacedDigit()
         .accessibilityAddTraits(.updatesFrequently)
     }
 
     private func groupLabel(_ text: String, tone: WindowSurfaceTone) -> some View {
         Text(text)
-            .font(Typo.calloutStrong)
             .foregroundStyle(
                 tone == .attention ? Palette.Window.attentionText : Palette.Window.textSecondary
             )
-            .padding(.leading, 14)
-    }
-
-    private var rowDivider: some View {
-        settingsDivider.padding(.leading, 54)
     }
 
     private func toggleExpanded(_ source: String) {
@@ -1980,14 +1810,6 @@ private struct ConnectedServicesSection: View {
     }
 
     // MARK: Footer
-
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            readinessCard
-            localAgentMaintenanceRow
-        }
-        .padding(.top, 6)
-    }
 
     private var readinessCard: some View {
         LocalLiveReadinessCard(
@@ -2001,10 +1823,10 @@ private struct ConnectedServicesSection: View {
     private var localAgentMaintenanceRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(maintenanceMessage ?? maintenanceStatusMessage)
-                .font(Typo.caption)
+                .font(.callout)
                 .foregroundStyle(maintenanceFailed
                                  ? Palette.Window.destructive
-                                 : Palette.Window.textTertiary)
+                                 : Palette.Window.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Spacer(minLength: 8)
@@ -2024,7 +1846,6 @@ private struct ConnectedServicesSection: View {
                         language: language
                     ))
                 }
-                .buttonStyle(.window(.quiet))
                 .disabled(!hasManagedLocalHooks || isRefreshingManagedHookState)
                 .accessibilityHint(
                     L10n.string(
@@ -2034,7 +1855,6 @@ private struct ConnectedServicesSection: View {
                 )
             }
         }
-        .padding(.horizontal, 14)
     }
 
     // MARK: Data
@@ -2222,26 +2042,26 @@ private struct LocalLiveReadinessCard: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            AnimatedDotMatrixMark(
-                color: tint,
-                size: 18,
-                motion: content.tone == .checking ? .orbiting : .still,
-                pattern: pattern,
-                intensity: intensity,
-                isAnimated: content.tone == .checking && !reduceMotion
-            )
-            .frame(width: 24, height: 24)
+        HStack(spacing: 10) {
+            Group {
+                if content.tone == .checking {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(tint)
+                }
+            }
+            .frame(width: 20)
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(snapshot == nil && !isChecking
                      ? L10n.string("Island not reacting?", language: language)
                      : content.title)
-                    .font(Typo.bodyStrong)
-                    .foregroundStyle(Palette.Window.ink)
                 Text(content.detail)
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.Window.textSecondary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -2257,7 +2077,6 @@ private struct LocalLiveReadinessCard: View {
                     Text(L10n.string(buttonTitle, language: language))
                 }
             }
-            .buttonStyle(.window(.secondary))
             .disabled(isChecking || isMutationInProgress)
             .accessibilityHint(
                 L10n.string(
@@ -2266,9 +2085,6 @@ private struct LocalLiveReadinessCard: View {
                 )
             )
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .windowSurface(radius: Palette.Window.Radius.group, tone: surfaceTone)
         .accessibilityElement(children: .contain)
     }
 
@@ -2287,28 +2103,12 @@ private struct LocalLiveReadinessCard: View {
         }
     }
 
-    private var pattern: DotMatrixMark.Pattern {
+    private var symbol: String {
         switch content.tone {
-        case .neutral:   return .field
-        case .checking:  return .orbit
-        case .retry:     return .ring
-        case .ready:     return .plus
-        case .attention: return .ring
-        }
-    }
-
-    private var intensity: Double {
-        switch content.tone {
-        case .neutral: return 0.78
-        case .retry: return 0.90
-        case .checking, .ready, .attention: return 0.96
-        }
-    }
-
-    private var surfaceTone: WindowSurfaceTone {
-        switch content.tone {
-        case .attention: return .attention
-        case .neutral, .checking, .retry, .ready: return .raised
+        case .neutral, .checking: return "stethoscope"
+        case .retry:     return "arrow.clockwise.circle"
+        case .ready:     return "checkmark.circle.fill"
+        case .attention: return "exclamationmark.triangle.fill"
         }
     }
 }
@@ -2324,29 +2124,13 @@ private struct LocalAgentReportingNoticeView: View {
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            AnimatedDotMatrixMark(
-                color: Palette.Window.attention,
-                size: 16,
-                motion: .attention,
-                pattern: .ring,
-                intensity: 0.96,
-                isAnimated: !reduceMotion
-            )
-            .frame(width: 24, height: 24)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(notice.title)
-                    .font(Typo.bodyStrong)
-                    .foregroundStyle(Palette.Window.ink)
-                Text(notice.hint)
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.Window.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
+        SettingsNotice(
+            symbol: "antenna.radiowaves.left.and.right.slash",
+            tint: Palette.Window.attentionText,
+            title: notice.title,
+            detail: notice.hint
+        ) {
             Button(L10n.string(isChecking ? "Checking…" : "Check connection", language: language), action: onCheck)
-                .buttonStyle(.window(.secondary))
                 .disabled(isChecking)
                 .accessibilityLabel(L10n.format(
                     isChecking ? "Checking %@ reporting" : "Check %@ reporting",
@@ -2355,10 +2139,6 @@ private struct LocalAgentReportingNoticeView: View {
                 ))
                 .accessibilityIdentifier("settings-agent-\(notice.source)-check-reporting")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .windowSurface(radius: Palette.Window.Radius.group, tone: .attention)
-        .accessibilityElement(children: .contain)
     }
 }
 
@@ -2371,41 +2151,19 @@ private struct LocalHookServiceNotice: View {
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            AnimatedDotMatrixMark(
-                color: tint,
-                size: 16,
-                motion: isRecovering ? .orbiting : .attention,
-                pattern: isRecovering ? .orbit : .ring,
-                intensity: 0.96,
-                isAnimated: !reduceMotion
-            )
-            .frame(width: 24, height: 24)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.string(title, language: language))
-                    .font(Typo.bodyStrong)
-                    .foregroundStyle(Palette.Window.ink)
-                Text(L10n.string(detail, language: language))
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.Window.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 8)
-
+        SettingsNotice(
+            symbol: isRecovering ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle.fill",
+            tint: tint,
+            title: L10n.string(title, language: language),
+            detail: L10n.string(detail, language: language)
+        ) {
             Button(L10n.string("Retry Now", language: language)) {
                 store.retryLocalHookService()
             }
-            .buttonStyle(.window(.secondary))
             .accessibilityHint(
                 L10n.string("Restarts the local Agent listener", language: language)
             )
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .windowSurface(radius: Palette.Window.Radius.group, tone: .attention)
-        .accessibilityElement(children: .contain)
     }
 
     private var isRecovering: Bool {
@@ -2481,7 +2239,7 @@ private struct ManusServiceRow: View {
                     source: "manus"
                 )
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Manus").font(Typo.bodyStrong)
+                    Text(verbatim: "Manus").font(Typo.bodyStrong)
                     Text(L10n.string(statusLine, language: language))
                         .font(Typo.callout)
                         .foregroundStyle(Palette.Window.textSecondary)
@@ -2504,8 +2262,6 @@ private struct ManusServiceRow: View {
                     .padding(.leading, 40)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
     }
 
     private var statusLine: String {
@@ -2526,7 +2282,7 @@ private struct ManusServiceRow: View {
             } label: {
                 Text(L10n.string("Disconnect", language: language))
             }
-            .buttonStyle(.window(.quiet))
+            .buttonStyle(.borderless)
             .accessibilityLabel(L10n.format("Disconnect %@", language: language, "Manus"))
             .accessibilityIdentifier("settings-agent-manus-disconnect")
         } else {
@@ -2535,7 +2291,7 @@ private struct ManusServiceRow: View {
             } label: {
                 Text(L10n.string("Connect", language: language))
             }
-            .buttonStyle(.window(.secondary))
+            .buttonStyle(.bordered)
             .disabled(apiKeyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
             .keyboardShortcut(.defaultAction)
             .accessibilityLabel(L10n.format("Connect %@", language: language, "Manus"))
@@ -2561,18 +2317,9 @@ private struct ManusServiceRow: View {
                 text: $apiKeyDraft,
                 prompt: Text(verbatim: "sk-…")
             )
-                .textFieldStyle(.plain)
+                .textFieldStyle(.roundedBorder)
                 .font(Typo.mono)
-                .padding(.horizontal, 12)
-                .frame(height: 30)
-                .background(
-                    Capsule()
-                        .fill(Palette.Window.field)
-                        .overlay {
-                            Capsule()
-                                .strokeBorder(Palette.Window.hairlineStrong, lineWidth: 0.75)
-                        }
-                )
+                .labelsHidden()
                 .onSubmit {
                     guard !apiKeyDraft.trimmingCharacters(in: .whitespaces).isEmpty else { return }
                     Task { await connect() }
@@ -2648,7 +2395,6 @@ private struct AgentConnectionRow: View {
     @State private var pendingOpenClawAccessApproval: PendingOpenClawAccessApproval?
     @State private var pluginStoragePanel: NSOpenPanel?
     @State private var pluginStorageAnchor = PluginStoragePanelAnchorView(frame: .zero)
-    @State private var isHovering = false
     @State private var copiedActivationCommand = false
     @State private var isVisible = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2701,11 +2447,11 @@ private struct AgentConnectionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             connectionHeader
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                // The header swaps layouts when its action changes; a
+                // crossfade would overlay the old button on the new chevron.
+                .transaction(value: action) { $0.animation = nil }
+                .padding(.vertical, 2)
                 .contentShape(Rectangle())
-                .background(rowHighlight)
-                .onHover { isHovering = $0 }
                 .accessibilityElement(children: .contain)
                 .accessibilityHint(
                     action == .expand
@@ -2724,7 +2470,7 @@ private struct AgentConnectionRow: View {
                         Button(L10n.string("Open Codex", language: language)) {
                             openCodexDesktop()
                         }
-                        .buttonStyle(.window(.quiet))
+                        .buttonStyle(.borderless)
                         if codexOpenFailed {
                             Text(L10n.string("Could not open Codex. Open it from Applications.", language: language))
                                 .font(Typo.caption)
@@ -2732,61 +2478,55 @@ private struct AgentConnectionRow: View {
                     }
                 }
                 .foregroundStyle(Palette.Window.textSecondary)
-                .padding(.horizontal, 14)
                 .padding(.leading, 40)
-                .padding(.bottom, 10)
+                .padding(.top, 6)
             }
 
             if let lastError = feedback.error {
                 Text(lastError)
                     .font(Typo.caption)
                     .foregroundStyle(Palette.Window.destructive)
-                    .padding(.horizontal, 14)
                     .padding(.leading, 40)
-                    .padding(.bottom, 10)
+                    .padding(.top, 6)
             }
 
             if let result = openClawRestartResult, !store.hasReceivedCurrentOpenClawPluginActivity {
                 Text(L10n.string(OpenClawRestartPresentation.messageKey(result), language: language))
                     .font(Typo.callout)
                     .foregroundStyle(Palette.Window.textSecondary)
-                    .padding(.horizontal, 14)
                     .padding(.leading, 40)
-                    .padding(.bottom, 10)
+                    .padding(.top, 6)
             }
 
             if let message = openClawConnectionCheckMessage {
                 Text(L10n.string(message, language: language))
                     .font(Typo.callout)
                     .foregroundStyle(Palette.Window.textSecondary)
-                    .padding(.horizontal, 14)
                     .padding(.leading, 40)
-                    .padding(.bottom, 10)
+                    .padding(.top, 6)
             }
 
             if feedback.showsGatewayRestartReminder,
                !restartSession.hasPendingRequest,
                !store.hasReceivedCurrentOpenClawPluginActivity {
                 GatewayRestartReminder()
-                    .padding(.horizontal, 14)
                     .padding(.leading, 40)
-                    .padding(.bottom, 10)
+                    .padding(.top, 6)
             }
 
             if feedback.hermesMayNeedRestart, !store.localHookEventSources.contains("hermes") {
                 Text(L10n.string("If activity does not appear, quit and reopen Hermes when your current work is finished.", language: language))
                     .font(Typo.callout)
                     .foregroundStyle(Palette.Window.textSecondary)
-                    .padding(.horizontal, 14)
                     .padding(.leading, 40)
-                    .padding(.bottom, 10)
+                    .padding(.top, 6)
             }
 
             if isExpanded, canExpand {
                 details
-                    .padding(.horizontal, 14)
                     .padding(.leading, 40)
-                    .padding(.bottom, 12)
+                    .padding(.top, 8)
+                    .padding(.bottom, 2)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -2908,15 +2648,6 @@ private struct AgentConnectionRow: View {
         }
     }
 
-    private var rowHighlight: some View {
-        Rectangle()
-            .fill(
-                isExpanded
-                    ? Palette.Window.ink.opacity(0.035)
-                    : (isHovering && action == .expand ? Palette.Window.hover : .clear)
-            )
-    }
-
     private var headline: some View {
         HStack(spacing: 12) {
             AgentStateTile(state: desktopQuestionsOnly ? .connected : connectionState,
@@ -2981,7 +2712,7 @@ private struct AgentConnectionRow: View {
                 } label: {
                     Text(CodexTrustGuidance.actionTitle(language: language))
                 }
-                .buttonStyle(.window(.primary))
+                .buttonStyle(.borderedProminent)
                 .disabled(connectionsOperation.isMutating || isBusy || isCheckingConfiguration)
                 .accessibilityHint(L10n.string(
                     "Review the exact commands before authorizing Dev Island hooks",
@@ -2994,7 +2725,7 @@ private struct AgentConnectionRow: View {
                 } label: {
                     Text(L10n.string("Repair connection", language: language))
                 }
-                .buttonStyle(.window(.primary))
+                .buttonStyle(.borderedProminent)
                 .disabled(connectionsOperation.isMutating || isBusy || isCheckingConfiguration)
                 .accessibilityLabel(L10n.format("Repair %@ connection", language: language, descriptor.displayName))
                 .accessibilityIdentifier("settings-agent-\(descriptor.source)-repair")
@@ -3006,7 +2737,7 @@ private struct AgentConnectionRow: View {
                     Text(L10n.string(descriptor.source == "hermes" ? "Connect and enable"
                          : descriptor.source == "codex" ? "Connect approvals" : "Connect", language: language))
                 }
-                .buttonStyle(.window(.secondary))
+                .buttonStyle(.bordered)
                 .disabled(connectionsOperation.isMutating || configurationState.isBusy || connectionState == nil)
                 .accessibilityLabel(L10n.format(
                     descriptor.source == "hermes" ? "Connect and enable %@"
@@ -3020,7 +2751,7 @@ private struct AgentConnectionRow: View {
                 Button(L10n.string("Safely restart and connect", language: language)) {
                     apply(.restartOpenClaw)
                 }
-                .buttonStyle(.window(.primary))
+                .buttonStyle(.borderedProminent)
                 .disabled(connectionsOperation.isMutating || configurationState.isBusy || isBusy)
 
             case .activate:
@@ -3029,7 +2760,7 @@ private struct AgentConnectionRow: View {
                 } label: {
                     Text(L10n.string("Connect and enable", language: language))
                 }
-                .buttonStyle(.window(.primary))
+                .buttonStyle(.borderedProminent)
                 .disabled(connectionsOperation.isMutating || configurationState.isBusy || isBusy)
                 .accessibilityLabel(L10n.format("Connect and enable %@", language: language, descriptor.displayName))
                 .accessibilityIdentifier("settings-agent-\(descriptor.source)-activate")
@@ -3075,7 +2806,7 @@ private struct AgentConnectionRow: View {
                             } label: {
                                 Text(L10n.string(copiedActivationCommand ? "Copied" : "Copy command", language: language))
                             }
-                            .buttonStyle(.window(.secondary))
+                            .buttonStyle(.bordered)
                         }
                         .padding(.top, 6)
                     } label: {
@@ -3157,7 +2888,7 @@ private struct AgentConnectionRow: View {
                         } label: {
                             Text(L10n.string("View commands", language: language))
                         }
-                        .buttonStyle(.window(.quiet))
+                        .buttonStyle(.borderless)
                         .accessibilityHint(L10n.string(
                             "Review the exact commands before authorizing Dev Island hooks",
                             language: language
@@ -3166,7 +2897,7 @@ private struct AgentConnectionRow: View {
                         Button(L10n.string("Connect approvals", language: language)) {
                             apply(.enable)
                         }
-                        .buttonStyle(.window(.secondary))
+                        .buttonStyle(.bordered)
                         .disabled(connectionsOperation.isMutating || configurationState.isBusy || isBusy)
                         .accessibilityLabel(L10n.format("Connect %@ approvals from details", language: language, descriptor.displayName))
                         .accessibilityIdentifier("settings-agent-\(descriptor.source)-details-connect-approvals")
@@ -3212,13 +2943,13 @@ private struct AgentConnectionRow: View {
                     Button(L10n.string("Check connection", language: language)) {
                         checkConnection()
                     }
-                    .buttonStyle(.window(.secondary))
+                    .buttonStyle(.bordered)
                     .disabled(connectionsOperation.isMutating || configurationState.isBusy || isBusy)
                     .accessibilityLabel(L10n.format("Check %@ connection", language: language, descriptor.displayName))
                     .accessibilityIdentifier("settings-agent-\(descriptor.source)-check-connection")
                     if action != .update {
                         Button(L10n.string("Repair connection", language: language)) { apply(.update) }
-                            .buttonStyle(.window(.quiet))
+                            .buttonStyle(.borderless)
                             .disabled(connectionsOperation.isMutating || configurationState.isBusy || isBusy)
                             .accessibilityLabel(L10n.format("Repair %@ connection", language: language, descriptor.displayName))
                             .accessibilityIdentifier("settings-agent-\(descriptor.source)-repair")
@@ -3230,7 +2961,7 @@ private struct AgentConnectionRow: View {
                 } label: {
                     Text(L10n.string("Disconnect", language: language))
                 }
-                .buttonStyle(.window(.quiet))
+                .buttonStyle(.borderless)
                 .disabled(connectionsOperation.isMutating || isBusy)
                 .padding(.leading, 2)
                 .accessibilityLabel(L10n.format("Disconnect %@", language: language, descriptor.displayName))
@@ -3264,14 +2995,14 @@ private struct AgentConnectionRow: View {
             }
             if status == .local, displayedInstallationState != .absent {
                 Button(L10n.string("Move plugin files…", language: language)) { chooseHermesStorage(recovering: false) }
-                    .buttonStyle(.window(.secondary))
+                    .buttonStyle(.bordered)
                     .disabled(connectionsOperation.isMutating || isCheckingConfiguration || isBusy || pluginStoragePanel != nil)
                     .accessibilityLabel(L10n.string("Move Hermes plugin files to an external disk", language: language))
                     .accessibilityIdentifier("settings-hermes-storage-move")
             }
             if status != .external {
                 Button(L10n.string("Recover file operation…", language: language)) { chooseHermesStorage(recovering: true) }
-                    .buttonStyle(.window(.secondary))
+                    .buttonStyle(.bordered)
                     .disabled(connectionsOperation.isMutating || isCheckingConfiguration || isBusy || pluginStoragePanel != nil)
                     .accessibilityLabel(L10n.string("Recover an unfinished Hermes plugin file operation", language: language))
                     .accessibilityIdentifier("settings-hermes-storage-recover")
@@ -3377,14 +3108,14 @@ private struct AgentConnectionRow: View {
             }
             if status == .local, displayedInstallationState != .absent {
                 Button(L10n.string("Move plugin files…", language: language)) { chooseOpenClawStorage(recovering: false) }
-                    .buttonStyle(.window(.secondary))
+                    .buttonStyle(.bordered)
                     .disabled(connectionsOperation.isMutating || isCheckingConfiguration || isBusy || pluginStoragePanel != nil)
                     .accessibilityLabel(L10n.string("Move OpenClaw plugin files to an external disk", language: language))
                     .accessibilityIdentifier("settings-openclaw-storage-move")
             }
             if status != .external {
                 Button(L10n.string("Recover file operation…", language: language)) { chooseOpenClawStorage(recovering: true) }
-                    .buttonStyle(.window(.secondary))
+                    .buttonStyle(.bordered)
                     .disabled(connectionsOperation.isMutating || isCheckingConfiguration || isBusy || pluginStoragePanel != nil)
                     .accessibilityLabel(L10n.string("Recover an unfinished OpenClaw plugin file operation", language: language))
                     .accessibilityIdentifier("settings-openclaw-storage-recover")
@@ -3823,7 +3554,6 @@ private struct GatewayRestartReminder: View {
 }
 
 private struct GeneralSection: View {
-    var showsTitle = true
     @State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
     @State private var lastError: String?
     @State private var canObserveGlobalKeys = InputPermissions.canObserveGlobalKeys
@@ -3840,10 +3570,8 @@ private struct GeneralSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if showsTitle { sectionTitle("General") }
-
-            VStack(alignment: .leading, spacing: 0) {
+        Form {
+            Section {
                 SettingsToggleRow(
                     title: "Launch at Login",
                     subtitle: "Open Island automatically when you log in.",
@@ -3853,122 +3581,52 @@ private struct GeneralSection: View {
                     apply(launchAtLogin: new)
                 }
 
-                settingsDivider.padding(.leading, 16)
-
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.string("Language", language: language))
-                            .font(Typo.bodyStrong)
-                        Text(L10n.string(
-                            "Change Dev Island without changing your Mac language.",
-                            language: language
-                        ))
-                            .font(Typo.caption)
-                            .foregroundStyle(Palette.Window.textSecondary)
-                    }
-
-                    Spacer(minLength: 12)
-
-                    Menu {
-                        ForEach(DevIslandLanguage.allCases) { option in
-                            Button {
-                                storedLanguage = option.rawValue
-                            } label: {
-                                if option == selectedLanguage {
-                                    Label(
-                                        L10n.string(option.displayKey, language: language),
-                                        systemImage: "checkmark"
-                                    )
-                                } else {
-                                    Text(L10n.string(
-                                        option.displayKey,
-                                        language: language
-                                    ))
-                                }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text(L10n.string(
-                                selectedLanguage.displayKey,
-                                language: language
-                            ))
-                                .lineLimit(1)
-                            Spacer(minLength: 4)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(Palette.Window.textTertiary)
-                        }
-                        .font(Typo.caption.weight(.medium))
-                        .foregroundStyle(Palette.Window.ink.opacity(0.82))
-                        .padding(.horizontal, 10)
-                        .frame(width: 150, height: 30)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(Palette.Window.ink.opacity(0.025))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                        .stroke(Palette.Window.hairline, lineWidth: 0.75)
-                                }
-                        )
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .accessibilityLabel(L10n.string(
-                        "Interface Language",
-                        language: language
-                    ))
-                    .accessibilityValue(L10n.string(
-                        selectedLanguage.displayKey,
-                        language: language
-                    ))
+                if let lastError {
+                    Text(lastError)
+                        .font(.callout)
+                        .foregroundStyle(Palette.Window.stateFailed)
                 }
-                .padding(16)
 
-                settingsDivider.padding(.leading, 16)
+                Picker(selection: Binding(
+                    get: { selectedLanguage.rawValue },
+                    set: { storedLanguage = $0 }
+                )) {
+                    ForEach(DevIslandLanguage.allCases) { option in
+                        Text(L10n.string(option.displayKey, language: language))
+                            .tag(option.rawValue)
+                    }
+                } label: {
+                    SettingsRowLabel(
+                        title: "Language",
+                        subtitle: "Change Dev Island without changing your Mac language."
+                    )
+                }
+                .accessibilityLabel(L10n.string("Interface Language", language: language))
+            } header: {
+                SettingsPaneIntro(pane: .general)
+            }
 
+            Section(L10n.string("Island", language: language)) {
                 SettingsToggleRow(
                     title: "Decide from Anywhere",
                     subtitle: "Press ⌃⌥⌘Y to allow or ⌃⌥⌘N to deny the request at the front of the island while any app is active. Questions and plan reviews open the island instead.",
                     isOn: $globalDecisionShortcutsEnabled
                 )
 
-                settingsDivider.padding(.leading, 16)
-
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.string("Expanded text size", language: language))
-                            .font(Typo.bodyStrong)
-                        Text(L10n.string("Make questions and commands easier to read on the island.", language: language))
-                            .font(Typo.caption)
-                            .foregroundStyle(Palette.Window.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 12)
-                    Picker(L10n.string("Expanded text size", language: language), selection: $expandedTextSize) {
-                        Text(L10n.string("Standard", language: language)).tag("standard")
-                        Text(L10n.string("Larger", language: language)).tag("larger")
-                    }
-                    .labelsHidden()
-                    .frame(width: 150)
-                }
-                .padding(16)
-
-                if let lastError {
-                    Text(lastError)
-                        .font(Typo.caption)
-                        .foregroundStyle(Palette.Window.stateFailed)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
+                Picker(selection: $expandedTextSize) {
+                    Text(L10n.string("Standard", language: language)).tag("standard")
+                    Text(L10n.string("Larger", language: language)).tag("larger")
+                } label: {
+                    SettingsRowLabel(
+                        title: "Expanded text size",
+                        subtitle: "Make questions and commands easier to read on the island."
+                    )
                 }
 
                 if !canObserveGlobalKeys {
-                    settingsDivider.padding(.leading, 16)
                     escShortcutRow
                 }
             }
-            .windowSurface(radius: Palette.Window.Radius.group, tone: .raised)
         }
         // The user grants the permission in System Settings, so re-read it
         // whenever they come back to us rather than caching it for the
@@ -3979,29 +3637,18 @@ private struct GeneralSection: View {
     }
 
     private var escShortcutRow: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "keyboard")
-                .foregroundStyle(Palette.Window.textTertiary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.string("Close the Panel with Esc", language: language))
-                    .font(Typo.bodyStrong)
-                Text(L10n.string(
-                    "Needs Accessibility access — Esc is pressed while your editor still has focus. Clicking away always closes the panel.",
-                    language: language
-                ))
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.Window.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
+        LabeledContent {
             Button {
                 InputPermissions.openAccessibilitySettings()
             } label: {
                 Text(L10n.string("Open System Settings", language: language))
             }
-            .buttonStyle(.window(.secondary))
+        } label: {
+            SettingsRowLabel(
+                title: "Close the Panel with Esc",
+                subtitle: "Needs Accessibility access — Esc is pressed while your editor still has focus. Clicking away always closes the panel."
+            )
         }
-        .padding(16)
     }
 
     private func apply(launchAtLogin: Bool) {
@@ -4027,13 +3674,6 @@ private struct GeneralSection: View {
 }
 
 // MARK: - Helpers
-
-@ViewBuilder
-private func sectionTitle(_ text: LocalizedStringKey) -> some View {
-    Text(text)
-        .font(Typo.calloutStrong)
-        .foregroundStyle(Palette.Window.ink.opacity(0.72))
-}
 
 private var settingsDivider: some View {
     WindowDivider()

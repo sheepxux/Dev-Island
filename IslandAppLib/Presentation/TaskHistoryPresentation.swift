@@ -73,6 +73,66 @@ enum TaskHistoryPresentation {
         return L10n.string(key, language: language)
     }
 
+    struct DaySection: Equatable {
+        let title: String
+        let tasks: [AgentTask]
+    }
+
+    /// Consecutive runs of the list's own order, one per calendar day of the
+    /// last update: Today, Yesterday, then the date in Dev Island's language.
+    static func daySections(
+        _ tasks: [AgentTask],
+        relativeTo now: Date,
+        calendar: Calendar = .current,
+        language: DevIslandLanguage = .current
+    ) -> [DaySection] {
+        var sections: [(day: Date, tasks: [AgentTask])] = []
+        for task in tasks {
+            let day = calendar.startOfDay(for: task.updatedAt)
+            if sections.last?.day == day {
+                sections[sections.count - 1].tasks.append(task)
+            } else {
+                sections.append((day, [task]))
+            }
+        }
+        let today = calendar.startOfDay(for: now)
+        return sections.map { section in
+            DaySection(
+                title: dayTitle(section.day, today: today, calendar: calendar, language: language),
+                tasks: section.tasks
+            )
+        }
+    }
+
+    private static func dayTitle(
+        _ day: Date,
+        today: Date,
+        calendar: Calendar,
+        language: DevIslandLanguage
+    ) -> String {
+        if day == today { return L10n.string("Today", language: language) }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: today), day == yesterday {
+            return L10n.string("Yesterday", language: language)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = language.locale
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        let sameYear = calendar.component(.year, from: day) == calendar.component(.year, from: today)
+        formatter.setLocalizedDateFormatFromTemplate(sameYear ? "MMMMdEEEE" : "yMMMMd")
+        return formatter.string(from: day)
+    }
+
+    /// The SF Symbol beside a row's status label.
+    static func statusSymbol(for status: TaskStatus) -> String {
+        switch status {
+        case .running:   return "circle.dotted.circle"
+        case .waiting:   return "hand.raised.circle.fill"
+        case .completed: return "checkmark.circle.fill"
+        case .failed:    return "xmark.circle.fill"
+        }
+    }
+
     /// Compact, deterministic relative time that follows Dev Island's own
     /// language setting instead of macOS's global locale.
     static func relativeAgeLabel(

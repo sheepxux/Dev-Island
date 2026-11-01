@@ -345,7 +345,10 @@ for BINARY in "${APP}/Contents/MacOS/${EXEC_NAME}" "${APP}/Contents/Helpers/${HO
         otool -arch "${ARCH}" -l "${BINARY}"
     done \
     | awk '$1 == "cmd" && $2 == "LC_RPATH" { found=1; next }
-           found && $1 == "path" { print $2; found=0 }' \
+           found && $1 == "path" {
+               sub(/^[[:space:]]*path /, ""); sub(/ \(offset [0-9]+\)$/, "")
+               print; found=0
+           }' \
     | sort -u \
     | while IFS= read -r RPATH; do
         case "${RPATH}" in
@@ -357,7 +360,9 @@ for BINARY in "${APP}/Contents/MacOS/${EXEC_NAME}" "${APP}/Contents/Helpers/${HO
                     install_name_tool -delete_rpath "${RPATH}" "${BINARY}"
                 fi
                 ;;
-            /Applications/Xcode.app/*|/Library/Developer/*)
+            # Debug products also point back at SwiftPM's PackageFrameworks,
+            # a path on whichever volume this checkout lives on.
+            /Applications/Xcode.app/*|/Library/Developer/*|"${ROOT}"/.build/*)
                 echo "==> Removing developer-only rpath"
                 install_name_tool -delete_rpath \
                     "${RPATH}" \
@@ -478,6 +483,15 @@ for MB_ICON in "MenuBarIcon.png" "MenuBarIcon@2x.png"; do
     if [[ -f "${ROOT}/IslandApp/Resources/${MB_ICON}" ]]; then
         cp "${ROOT}/IslandApp/Resources/${MB_ICON}" "${APP}/Contents/Resources/${MB_ICON}"
         echo "==> Bundled ${MB_ICON}"
+    fi
+done
+
+# The brand logo (scripts/assets/brand/dev-island-logo.png at 1x and 2x),
+# drawn by Welcome. Absence falls back to the app icon at runtime.
+for BRAND_LOGO in "BrandLogo.png" "BrandLogo@2x.png"; do
+    if [[ -f "${ROOT}/IslandApp/Resources/${BRAND_LOGO}" ]]; then
+        cp "${ROOT}/IslandApp/Resources/${BRAND_LOGO}" "${APP}/Contents/Resources/${BRAND_LOGO}"
+        echo "==> Bundled ${BRAND_LOGO}"
     fi
 done
 

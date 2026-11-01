@@ -413,6 +413,13 @@ public actor LocalHookServer {
     /// write product state into the user's home directory.
     private let installsLauncher: Bool
     private let suppressFrameworkLogs: Bool
+    /// A connection that stops sending for this long is closed. The private
+    /// authorization header stops other local users from forging hooks, but
+    /// not from opening sockets; without a read deadline a half-sent body
+    /// would park its request forever. Managed Hooks send their whole request
+    /// at once, so a real agent never comes near this limit.
+    static let defaultIdleTimeoutMilliseconds: Int64 = 10_000
+    private let idleTimeoutMilliseconds: Int64
     /// Deterministic lifecycle seams used by strict-join tests. Production
     /// instances always execute the concrete Hummingbird/readiness paths.
     private let serveOperationOverride: (@Sendable () async throws -> Void)?
@@ -456,6 +463,7 @@ public actor LocalHookServer {
         makeAuthorization = { try LocalHookAuthorizationStore.rotate() }
         installsLauncher = true
         suppressFrameworkLogs = false
+        idleTimeoutMilliseconds = Self.defaultIdleTimeoutMilliseconds
         serveOperationOverride = nil
         readinessOperationOverride = nil
     }
@@ -465,6 +473,7 @@ public actor LocalHookServer {
         retryPolicy: LocalHookServerRetryPolicy,
         authorization: LocalHookAuthorization,
         suppressFrameworkLogs: Bool = false,
+        idleTimeoutMilliseconds: Int64 = LocalHookServer.defaultIdleTimeoutMilliseconds,
         serveOperation: (@Sendable () async throws -> Void)? = nil,
         readinessOperation: (@Sendable () async -> Void)? = nil
     ) {
@@ -475,6 +484,7 @@ public actor LocalHookServer {
         makeAuthorization = { authorization }
         installsLauncher = false
         self.suppressFrameworkLogs = suppressFrameworkLogs
+        self.idleTimeoutMilliseconds = idleTimeoutMilliseconds
         serveOperationOverride = serveOperation
         readinessOperationOverride = readinessOperation
     }
@@ -494,6 +504,7 @@ public actor LocalHookServer {
         makeAuthorization = authorizationProvider
         installsLauncher = false
         self.suppressFrameworkLogs = suppressFrameworkLogs
+        idleTimeoutMilliseconds = Self.defaultIdleTimeoutMilliseconds
         serveOperationOverride = serveOperation
         readinessOperationOverride = readinessOperation
     }
@@ -722,6 +733,7 @@ public actor LocalHookServer {
                         receiptAuthority: buildReceiptAuthority,
                         receiptServe: receiptServe,
                         suppressFrameworkLogs: suppressFrameworkLogs,
+                        idleTimeoutMilliseconds: idleTimeoutMilliseconds,
                         onActionRequest: onActionRequest,
                         actionAdmission: actionAdmission,
                         eventDelivery: eventDelivery,
@@ -937,6 +949,7 @@ public actor LocalHookServer {
         receiptAuthority: LocalHookBuildReceiptAuthority,
         receiptServe: LocalHookBuildReceiptAuthority.Serve,
         suppressFrameworkLogs: Bool,
+        idleTimeoutMilliseconds: Int64,
         onActionRequest: ActionRequestHandler?,
         actionAdmission: LocalHookActionAdmission?,
         eventDelivery: LocalHookEventDelivery,
@@ -1056,6 +1069,9 @@ public actor LocalHookServer {
             : nil
         let app = Application(
             router: router,
+            server: .http1(configuration: .init(
+                idleTimeout: .milliseconds(idleTimeoutMilliseconds)
+            )),
             configuration: .init(address: .hostname("127.0.0.1", port: port)),
             logger: frameworkLogger
         )

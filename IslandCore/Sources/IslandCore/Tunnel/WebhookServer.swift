@@ -223,6 +223,10 @@ public actor WebhookServer {  // [C→S] public so the CLI target can use it
     private var trustConfiguration: WebhookTrustConfiguration?
     private var trustGeneration = UUID()
     private static let replayCacheLimit = 1_024
+    /// Once the tunnel is open this listener is reachable from the internet
+    /// through cloudflared; a client that stops mid-request is closed rather
+    /// than left holding a channel.
+    static let idleTimeoutMilliseconds: Int64 = 10_000
     private var replayWindow: WebhookReplayWindow
     private let afterAuthenticationForTesting: (@Sendable () async -> Void)?
 
@@ -376,6 +380,9 @@ public actor WebhookServer {  // [C→S] public so the CLI target can use it
 
             let app = Application(
                 router: router,
+                server: .http1(configuration: .init(
+                    idleTimeout: .milliseconds(Self.idleTimeoutMilliseconds)
+                )),
                 configuration: .init(address: .hostname("127.0.0.1", port: self.port))
             )
             do {

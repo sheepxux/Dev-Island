@@ -166,6 +166,7 @@ enum HookConfigEditor {
         try writeRoot(
             root,
             to: url,
+            matching: original?.data,
             expecting: original.map(ManagedConfigFile.ExpectedState.snapshot) ?? .absent
         )
     }
@@ -242,7 +243,7 @@ enum HookConfigEditor {
         } else {
             root["hooks"] = hooks
         }
-        return try serializedRoot(root)
+        return try serializedRoot(root, matching: original)
     }
 
     // MARK: - Private
@@ -329,9 +330,10 @@ enum HookConfigEditor {
     private static func writeRoot(
         _ root: [String: Any],
         to url: URL,
+        matching original: Data?,
         expecting expected: ManagedConfigFile.ExpectedState
     ) throws {
-        try writeData(serializedRoot(root), to: url, expecting: expected)
+        try writeData(serializedRoot(root, matching: original), to: url, expecting: expected)
     }
 
     @discardableResult
@@ -351,10 +353,21 @@ enum HookConfigEditor {
         )
     }
 
-    private static func serializedRoot(_ root: [String: Any]) throws -> Data {
-        try JSONSerialization.data(
+    /// JSONSerialization cannot edit in place, so the whole document is
+    /// re-emitted. Keep the user's `/` characters literal (the default would
+    /// turn every path into `\/`) and keep the file's final newline the way
+    /// the user's editor left it; sorted keys make the rewrite deterministic.
+    private static func serializedRoot(
+        _ root: [String: Any],
+        matching original: Data?
+    ) throws -> Data {
+        var data = try JSONSerialization.data(
             withJSONObject: root,
-            options: [.prettyPrinted, .sortedKeys]
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         )
+        if original?.last == UInt8(ascii: "\n") {
+            data.append(UInt8(ascii: "\n"))
+        }
+        return data
     }
 }

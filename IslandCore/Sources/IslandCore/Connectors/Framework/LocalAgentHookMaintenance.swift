@@ -100,6 +100,24 @@ public enum LocalAgentHookMaintenance {
         // unreadable, malformed around our marker, or structurally unsafe.
         for group in grouped {
             guard StandalonePluginFileEditor.pathEntryExists(at: group.url) else { continue }
+            // A structured JSON/TOML config Dev Island never wrote is not part
+            // of this transaction: a user's symlinked or shared dotfile for an
+            // unconnected Agent must not block disconnecting the Agents that
+            // are connected. Only a file that still carries one of our markers
+            // has to be safe. Plugin-file and native-plugin owners keep their
+            // own fail-closed preflight: a same-named foreign plugin reference
+            // is reported, never silently skipped.
+            let structuredEditorsOnly = group.targets.allSatisfy { target in
+                switch target.descriptor.hookEntryStyle {
+                case .hermesNativePlugin, .standaloneJavaScriptPlugin, .managedHookPack:
+                    return false
+                default:
+                    return openClawLocations[target.descriptor.source] == nil
+                }
+            }
+            if structuredEditorsOnly, !group.targets.contains(where: {
+                LocalHooksInstaller($0.descriptor).hasManagedEntries(configURL: group.url)
+            }) { continue }
             let original: Data
             let permissions: Int?
             let originalSnapshot: ManagedConfigFile.Snapshot

@@ -28,16 +28,23 @@ struct IslandLiveActivityPresentation: Equatable {
     ) -> IslandLiveActivityPresentation? {
         guard state != .idle || task != nil else { return nil }
         return IslandLiveActivityPresentation(
-            context: task.map { context(for: $0, branch: branch) },
+            context: task.map { context(for: $0, needsYou: needsYou, branch: branch) },
             status: status(for: task, needsYou: needsYou, language: language),
             state: state
         )
     }
 
-    /// Agent · project · branch. The project is the session title local
-    /// hooks give it (the folder name); a blank title drops out rather than
-    /// leaving two separators side by side.
-    static func context(for task: AgentTask, branch: String?) -> String {
+    /// While the session works, the line above the status names the tool
+    /// call in flight ("Read sidebar.tsx · 741 lines"). Otherwise, and for
+    /// agents that report no tool calls, it is Agent · project · branch: the
+    /// project is the session title local hooks give it (the folder name),
+    /// and a blank title drops out rather than leaving two separators side
+    /// by side. A pending request shows where it comes from, not the last
+    /// tool before it.
+    static func context(for task: AgentTask, needsYou: Bool = false, branch: String?) -> String {
+        if !needsYou, task.status == .running, let activity = task.currentActivity {
+            return activity.summary
+        }
         let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
         return [agentDisplayName(for: task.source), title.isEmpty ? nil : title, branch]
             .compactMap { $0 }

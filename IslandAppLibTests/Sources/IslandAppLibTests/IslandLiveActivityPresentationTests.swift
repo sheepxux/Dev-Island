@@ -75,6 +75,37 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
         )
     }
 
+    func testToolCallInFlightTakesTheContextLineWhileWorking() throws {
+        var working = task("a", source: "claude-code", title: "dev-island", status: .running)
+        working.currentActivity = try XCTUnwrap(
+            AgentToolActivity(tool: "Read", subject: "sidebar.tsx", detail: "741 lines", stage: .finished)
+        )
+
+        let live = IslandLiveActivityPresentation.make(
+            task: working, state: .running, needsYou: false, branch: "main", language: .english
+        )
+        XCTAssertEqual(live?.context, "Read sidebar.tsx · 741 lines")
+        XCTAssertEqual(live?.status, "Working")
+    }
+
+    func testPendingRequestAndFinishedSessionsShowWhereNotTheLastTool() throws {
+        let activity = try XCTUnwrap(AgentToolActivity(tool: "Bash", subject: "rm -rf build", stage: .started))
+
+        var asking = task("a", source: "claude-code", title: "dev-island", status: .running)
+        asking.currentActivity = activity
+        XCTAssertEqual(
+            IslandLiveActivityPresentation.context(for: asking, needsYou: true, branch: "main"),
+            "Claude Code · dev-island · main"
+        )
+
+        var finished = task("b", source: "claude-code", title: "dev-island", status: .completed)
+        finished.currentActivity = activity
+        XCTAssertEqual(
+            IslandLiveActivityPresentation.context(for: finished, branch: nil),
+            "Claude Code · dev-island"
+        )
+    }
+
     func testBlankTitleDropsOutOfTheContextLine() {
         XCTAssertEqual(
             IslandLiveActivityPresentation.context(

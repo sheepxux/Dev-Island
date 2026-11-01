@@ -7,6 +7,7 @@ import Foundation
 ///   PermissionRequest                      → .waiting + bidirectional decision
 ///   PreToolUse(AskUserQuestion)            → structured island answer
 ///   PreToolUse(ExitPlanMode)               → Markdown plan review + decision
+///   PreToolUse / PostToolUse (any tool)    → .running + current tool activity
 ///   Notification (permission/idle/input/…) → .waiting
 ///   Notification (agent_completed)         → .completed
 ///   Notification (quota_auto_resume_fired) → .running
@@ -21,8 +22,8 @@ extension LocalAgentDescriptor {
         settingsSubtitle: "Track sessions and surface requests that need attention",
         configPath: "~/.claude/settings.json",
         hookEvents: [
-            "SessionStart", "UserPromptSubmit", "PermissionRequest", "PreToolUse", "Notification",
-            "Stop", "StopFailure", "SessionEnd", "SubagentStart", "SubagentStop",
+            "SessionStart", "UserPromptSubmit", "PermissionRequest", "PreToolUse", "PostToolUse",
+            "Notification", "Stop", "StopFailure", "SessionEnd", "SubagentStart", "SubagentStop",
         ],
         hookEntryStyle: .nestedWithEmptyMatcher,
         appCandidates: [],
@@ -34,6 +35,13 @@ extension LocalAgentDescriptor {
         ),
         actionHookEvents: ["PermissionRequest", "PreToolUse"],
         hookMatchersByEvent: ["PreToolUse": "AskUserQuestion|ExitPlanMode"],
+        // The decision hook above stays scoped to the two tools the island
+        // answers. Tool activity for the live strip comes from a second,
+        // fire-and-forget PreToolUse group that matches every tool and from
+        // the passive PostToolUse hook; neither can block Claude Code.
+        passiveHookGroups: [
+            LocalAgentPassiveHookGroup(event: "PreToolUse", matcher: "", launcherEvent: "PreToolUseActivity"),
+        ],
         decodeActionRequest: { data in
             ClaudePermissionHook.decodeRequest(data)
                 ?? ClaudeQuestionHook.decodeRequest(data)
@@ -92,7 +100,25 @@ extension ClaudeCodeEvent {
             default: return LocalAgentEvent(sessionId: id, action: .ignored)
             }
         }
-        return LocalAgentEvent(sessionId: id, cwd: cwd, action: action)
+        return LocalAgentEvent(sessionId: id, cwd: cwd, toolActivity: toolActivity, action: action)
+    }
+
+    private var isToolEvent: Bool {
+        hookEventName == .preToolUse || hookEventName == .postToolUse
+    }
+
+    /// The island-answered tools never produce an activity line: their
+    /// PreToolUse is the decision itself and their PostToolUse only tells us
+    /// Claude resumed.
+    private var toolActivity: AgentToolActivity? {
+        guard isToolEvent, let toolName,
+              !ClaudeToolActivityPresentation.islandAnsweredTools.contains(toolName) else { return nil }
+        return ClaudeToolActivityPresentation.activity(
+            toolName: toolName,
+            input: toolInput,
+            response: hookEventName == .postToolUse ? toolResponse : nil,
+            stage: hookEventName == .postToolUse ? .finished : .started
+        )
     }
 
     private var subagentTitle: String {
@@ -114,6 +140,8 @@ extension ClaudeCodeEvent {
                     "Approval needed: \(ClaudeToolNamePresentation.displayName($0))"
                 } ?? "Approval needed"
             )
+        case .preToolUse, .postToolUse:
+            return toolAction
         case .notification:
             return notificationAction
         case .stop:
@@ -125,6 +153,17 @@ extension ClaudeCodeEvent {
         case .subagentStart, .subagentStop:
             return .ignored
         }
+    }
+
+    private var toolAction: LocalAgentEvent.Action {
+        guard let toolName else { return .ignored }
+        if ClaudeToolActivityPresentation.islandAnsweredTools.contains(toolName) {
+            // The synchronous matcher-scoped hook owns the question/plan
+            // decision; its passive copy must not touch the session. Once the
+            // tool has run, Claude is working again.
+            return hookEventName == .postToolUse ? .running : .ignored
+        }
+        return toolActivity == nil ? .ignored : .running
     }
 
     private var notificationAction: LocalAgentEvent.Action {

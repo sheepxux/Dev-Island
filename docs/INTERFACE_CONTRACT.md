@@ -1,7 +1,43 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-10-25 | 版本: v7.2.10（本地待办在提交边界重新校验有效期；验收状态见本轮交付记录）
+> 最后更新: 2026-11-01 | 版本: v7.2.11（Claude Code 当前工具活动数据管道；UI 绑定待数据层合并后另做）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## Claude Code 当前工具活动（v7.2.11 新增）
+
+- `AgentTask` 新增临时字段 `currentActivity: AgentToolActivity?`（`tool` / `subject` / `detail` /
+  `stage`，并派生 `headline` 与 `summary`，例如 `Read sidebar.tsx · 741 lines`）。与 `jumpContext`
+  一样只活在内存：Codable 的 `CodingKeys` 不含它，SQLite 历史不写入也不读出，文件名、命令描述
+  等文字随实时会话消失。各片段按完整字符与 UTF-8 字节双重限长（tool 64/256、subject 96/384、
+  detail 48/192），空白与控制字符折叠为单个空格；文件只显示最后一个路径组件。
+- Claude Code 连接器新增 `PostToolUse` 被动 Hook，并在 `PreToolUse` 下于既有
+  `AskUserQuestion|ExitPlanMode` 同步组之外追加一个 `matcher: ""` 的被动组
+  （`LocalAgentDescriptor.passiveHookGroups`，命令行 `--event PreToolUseActivity`）。两者都是
+  fire-and-forget：无 `timeout` / `statusMessage`，启动器走两秒 `-m 2` 被动分支，
+  `|| true` 兜底，不得拖慢或阻塞 Claude Code。同步组的命令、matcher、100 秒 `timeout` 与
+  `statusMessage` 不变；缺少被动组的旧安装呈现为 Update，卸载同时删除两组。
+- 启动器对每个请求附带 `X-Dev-Island-Hook-Mode: passive|action`。监听器对声明 `passive` 的
+  请求跳过 `decodeActionRequest`，只入被动生命周期队列并立即返回 `{}`；因此 catch-all 组送来的
+  `AskUserQuestion` / `ExitPlanMode` 载荷不会打开第二个无人可答的决定。该头只会收窄权限，
+  缺失（旧启动器）或伪造 `action` 都不扩大任何能力。
+- 标准化：`PreToolUse` / `PostToolUse` 对普通工具映射为 `.running` 并携带
+  `LocalAgentEvent.toolActivity`；`AskUserQuestion` / `ExitPlanMode` 的 `PreToolUse` 为
+  `.ignored`（决定由同步 Hook 拥有），其 `PostToolUse` 为不带活动的 `.running`；缺少
+  `tool_name` 或带 `agent_id` 的子 Agent 工具事件为 `.ignored`。`tool_input` / `tool_response`
+  按宽松方式解码（非对象或字段类型不符时为空摘要），绝不因此丢弃生命周期事件。文案由
+  `ClaudeToolActivityPresentation` 生成：Read 取 `file.numLines`，Edit 统计 `structuredPatch`
+  的 `+n −m`，Write 取输入内容行数，Grep/Glob 取 `numLines` / `numFiles`，Bash 优先 Claude 自己的
+  `description`、否则只取命令首行，MCP 工具沿用 `server: tool` 展示名。
+- 连接器：`.running` 事件把 `toolActivity` 写入 `currentActivity`（不带活动的 running，如
+  `UserPromptSubmit`，视为新轮次并清空）；`.waiting` 保留触发它的工具；`.completed` /
+  `.failed` 清空；`sessionEnd` 随任务移除。`LocalAgentConnectorReceipt.isActivityRefresh`
+  标记“已运行会话仅更换活动”的变更。
+- 节流：`TaskStore` 对 `isActivityRefresh` 的发布使用 `LocalActivityPublishThrottle`
+  （每个 source 最少间隔 250 ms，即每秒最多 4 次活动重绘与历史写入）：窗口内第一次立即
+  发布，其后合并为一次尾部 flush；任何状态变化仍立即发布并取代待定 flush。监听器队列对
+  相邻同会话 running 事件的既有合并不变。
 
 ---
 
@@ -2207,8 +2243,9 @@ public enum CursorHooksInstaller {  // 写 ~/.cursor/hooks.json(扁平 entry + �
   App 退出或会话结束返回 `{}`，保留 Codex 自己的原生审批界面
 - 所有岛内同步动作共用全局 32 项、单一 `(source,sessionId)` 4 项队列上限；容量溢出
   立即返回 `{}`，不得保留 continuation。队列内展示文字同时按字符与 UTF-8 字节限长
-- Claude Code `PreToolUse` 只用 `AskUserQuestion|ExitPlanMode` matcher 触发，不会拦截
-  其他工具调用；岛内完成 1–4 个单选/多选或逐题自由回答后返回官方 `permissionDecision: allow` 与
+- Claude Code 的同步 `PreToolUse` 决定 Hook 只用 `AskUserQuestion|ExitPlanMode` matcher 触发，
+  不会拦截其他工具调用；其他工具只经由另一组 fire-and-forget 的 `matcher: ""` 观察组与
+  `PostToolUse` 被动 Hook 上报当前活动（见 v7.2.11），不等待任何决定；岛内完成 1–4 个单选/多选或逐题自由回答后返回官方 `permissionDecision: allow` 与
   `updatedInput.questions/answers`。`AgentQuestionAnswer` 保留 `selectedLabels` 初始化器，新增
   互斥的 `freeText` 初始化器；`canonicalized(for:)` 由 TaskStore 和 Hook 输出共用，逐题核对
   原题，未知/重复选项仍拒绝，多选按原选项顺序以 `", "` 连接。自由文本只检查非空及产品
@@ -4163,6 +4200,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 
 | 2026-10-25 | v7.2.7 | **共享本地用量与独立额度提醒**：新增 TaskStore 无内容 Codex 活动回调与公开共享用量 controller；默认关闭的展示/提醒、50/80/90 阈值、真实事件时间、活动合并至少 60 秒读盘间隔、15 分钟新鲜度、静默基线和内存周期去重；新周期只由新供应商数据确认，通知只到用量设置，不扩大账号或恢复声明 | `[S][contract] feat: shared local usage and quota alerts` |
 | 2026-10-25 | v7.2.8 | **一次性用量测试通知**：仅用户明确触发、独立权限动作、只声明交给 macOS、实际点击才标记打开；单 UUID 与独立测试标记限制通知数量，生命周期清理和旧回调精确移除避免恢复失效测试；无真实额度数据或偏好变更，无新增 Core/公开授权 API，验收证据另行记录 | `[S][contract] feat: explicit usage notification test` |
+| 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 
 
 ## 2026-10-06 Native request actions

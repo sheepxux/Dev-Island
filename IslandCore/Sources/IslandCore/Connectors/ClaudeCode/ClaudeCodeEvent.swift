@@ -15,6 +15,8 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
         case sessionStart     = "SessionStart"
         case userPromptSubmit = "UserPromptSubmit"
         case permissionRequest = "PermissionRequest"
+        case preToolUse       = "PreToolUse"
+        case postToolUse      = "PostToolUse"
         case notification     = "Notification"
         case stop             = "Stop"
         case stopFailure      = "StopFailure"
@@ -34,8 +36,13 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
     /// `agent_needs_input`, `auth_success`, …). Missing on older Claude Code
     /// versions — treat absence as "needs attention".
     public let notificationType: String?
-    /// Tool asking for permission on a `PermissionRequest` event.
+    /// Tool asking for permission on a `PermissionRequest` event, or the
+    /// tool being called on `PreToolUse` / `PostToolUse`.
     public let toolName: String?
+    /// Display-relevant fragments of the tool call. Leniently decoded: an
+    /// unexpected shape leaves them empty instead of dropping the event.
+    public let toolInput: ClaudeToolInputSummary?
+    public let toolResponse: ClaudeToolResponseSummary?
     /// Vendor-provided child identity. `agent_type` alone also appears for a
     /// main session launched with `--agent` and never establishes ownership.
     public let agentId: String?
@@ -53,7 +60,9 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
         toolName: String? = nil,
         agentId: String? = nil,
         agentType: String? = nil,
-        promptId: String? = nil
+        promptId: String? = nil,
+        toolInput: ClaudeToolInputSummary? = nil,
+        toolResponse: ClaudeToolResponseSummary? = nil
     ) {
         self.hookEventName = hookEventName
         self.sessionId = sessionId
@@ -64,5 +73,7 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
         self.agentId = agentId
         self.agentType = agentType
         self.promptId = promptId
+        self.toolInput = toolInput
+        self.toolResponse = toolResponse
     }
 }

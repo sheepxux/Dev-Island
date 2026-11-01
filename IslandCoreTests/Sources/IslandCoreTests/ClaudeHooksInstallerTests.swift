@@ -62,9 +62,11 @@ final class ClaudeHooksInstallerTests: XCTestCase {
         try ClaudeHooksInstaller.install(settingsURL: settingsURL)
 
         let hooks = try XCTUnwrap(try readRoot()["hooks"] as? [String: Any])
+        let passiveGroups = LocalAgentDescriptor.claudeCode.passiveHookGroups
         for event in ClaudeHooksInstaller.events {
             let groups = try XCTUnwrap(hooks[event] as? [[String: Any]])
-            XCTAssertEqual(groups.count, 1, "duplicate group for \(event)")
+            let expected = 1 + passiveGroups.filter { $0.event == event }.count
+            XCTAssertEqual(groups.count, expected, "duplicate group for \(event)")
         }
     }
 
@@ -138,6 +140,69 @@ final class ClaudeHooksInstallerTests: XCTestCase {
         XCTAssertTrue(LocalHooksInstaller.launcherScript().contains("/hooks/claude-code/PreToolUse"))
         XCTAssertEqual(handler["timeout"] as? Int, 100)
         XCTAssertEqual(handler["statusMessage"] as? String, "Waiting for Dev Island")
+    }
+
+    func testToolActivityHooksAreCatchAllAndFireAndForget() throws {
+        try ClaudeHooksInstaller.install(settingsURL: settingsURL)
+        let hooks = try XCTUnwrap(try readRoot()["hooks"] as? [String: Any])
+
+        // PreToolUse keeps the synchronous matcher-scoped decision group and
+        // gains a second passive group that sees every tool.
+        let preGroups = try XCTUnwrap(hooks["PreToolUse"] as? [[String: Any]])
+        XCTAssertEqual(preGroups.count, 2)
+        let activityGroup = try XCTUnwrap(preGroups.last)
+        XCTAssertEqual(activityGroup["matcher"] as? String, "")
+        let activityHandlers = try XCTUnwrap(activityGroup["hooks"] as? [[String: Any]])
+        let activityHandler = try XCTUnwrap(activityHandlers.first)
+        let activityCommand = try XCTUnwrap(activityHandler["command"] as? String)
+        XCTAssertTrue(activityCommand.contains("--route /hooks/claude-code --event PreToolUseActivity --port 7824"))
+        XCTAssertTrue(activityCommand.hasSuffix("|| true"))
+        XCTAssertNil(activityHandler["timeout"])
+        XCTAssertNil(activityHandler["statusMessage"])
+
+        let postGroups = try XCTUnwrap(hooks["PostToolUse"] as? [[String: Any]])
+        XCTAssertEqual(postGroups.count, 1)
+        XCTAssertEqual(postGroups[0]["matcher"] as? String, "")
+        let postHandler = try XCTUnwrap((postGroups[0]["hooks"] as? [[String: Any]])?.first)
+        XCTAssertTrue(try XCTUnwrap(postHandler["command"] as? String).contains("--event PostToolUse --port 7824"))
+        XCTAssertNil(postHandler["timeout"])
+        XCTAssertFalse(LocalAgentDescriptor.claudeCode.actionHookEvents.contains("PostToolUse"))
+
+        // The launcher only waits for the exact synchronous route/event pairs;
+        // both activity tokens fall into the two-second passive branch, and
+        // every request tells the listener which branch sent it.
+        let script = LocalHooksInstaller.launcherScript()
+        let actionCase = try XCTUnwrap(script.components(separatedBy: "case \"$ROUTE/$EVENT\" in ").dropFirst().first)
+        XCTAssertTrue(actionCase.contains("/hooks/claude-code/PreToolUse|"))
+        XCTAssertFalse(actionCase.contains("/hooks/claude-code/PreToolUseActivity"))
+        XCTAssertFalse(actionCase.contains("/hooks/claude-code/PostToolUse"))
+        XCTAssertTrue(script.contains("-H \"X-Dev-Island-Hook-Mode: ${MODE}\""))
+        XCTAssertTrue(script.contains("MODE=passive"))
+        XCTAssertTrue(script.contains("MODE=action"))
+    }
+
+    func testInstallWithoutActivityGroupsIsPresentedAsUpdateAndUninstallRemovesBoth() throws {
+        try ClaudeHooksInstaller.install(settingsURL: settingsURL)
+        var root = try readRoot()
+        var hooks = try XCTUnwrap(root["hooks"] as? [String: Any])
+        var preGroups = try XCTUnwrap(hooks["PreToolUse"] as? [[String: Any]])
+        preGroups.removeLast()
+        hooks["PreToolUse"] = preGroups
+        hooks.removeValue(forKey: "PostToolUse")
+        root["hooks"] = hooks
+        try JSONSerialization.data(withJSONObject: root).write(to: settingsURL)
+
+        let installer = LocalHooksInstaller(.claudeCode)
+        XCTAssertFalse(installer.isInstalled(configURL: settingsURL))
+        XCTAssertTrue(installer.requiresUpdate(configURL: settingsURL))
+
+        try ClaudeHooksInstaller.install(settingsURL: settingsURL)
+        XCTAssertTrue(installer.isInstalled(configURL: settingsURL))
+        hooks = try XCTUnwrap(try readRoot()["hooks"] as? [String: Any])
+        XCTAssertEqual((hooks["PreToolUse"] as? [[String: Any]])?.count, 2)
+
+        try ClaudeHooksInstaller.uninstall(settingsURL: settingsURL)
+        XCTAssertNil(try readRoot()["hooks"], "both PreToolUse groups and PostToolUse leave together")
     }
 
     func testUnscopedInteractiveToolsHookIsPresentedAsUpdate() throws {

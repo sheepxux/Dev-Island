@@ -313,6 +313,9 @@ public final class TaskStore {
     private var bootstrapTask: Task<Void, Never>?
     private var localHookStartTask: Task<Void, Never>?
     private var localConnectors: [String: LocalAgentConnector] = [:]
+    /// Pacing for activity-only local refreshes (see `LocalActivityPublishThrottle`).
+    private var localActivityThrottle = LocalActivityPublishThrottle()
+    private var localActivityFlushTasks: [String: Task<Void, Never>] = [:]
     private var hermesRecoveryTask: Task<Void, Never>?
     private var hermesSamplerWaitTask: Task<Void, Error>?
     private var hermesSamplerRunID: UUID?
@@ -896,6 +899,7 @@ public final class TaskStore {
 
         shutdownRequested = true
         localActionAdmission.withdraw()
+        cancelAllLocalActivityFlushes()
         invalidateCurrentOpenClawPluginActivity()
         cancelTaskNavigation()
         let navigationOperations = Array(taskNavigationOperations.values)
@@ -3302,15 +3306,64 @@ public final class TaskStore {
             openClawConnectorPublication = receipt.publicationRevision
             await applyLocalSnapshot(source: source, receipt.tasks)
         } else {
-            let snapshot = await connector.apply(event)
+            let receipt = await connector.applyWithReceipt(event)
             guard !shutdownRequested, localConnectors[source] === connector else { return }
-            await applyLocalSnapshot(source: source, snapshot)
+            let now = Date.now
+            if receipt.isActivityRefresh {
+                // Tool-call bursts only swap the display activity. Pace them so
+                // the island repaints (and history is rewritten) at most a few
+                // times per second while still ending on the latest tool.
+                switch localActivityThrottle.activityRefresh(source: source, now: now) {
+                case .pending:
+                    return
+                case .schedule(let flushAt):
+                    scheduleLocalActivityFlush(source: source, connector: connector, at: flushAt)
+                    return
+                case .publishNow:
+                    break
+                }
+            } else {
+                cancelLocalActivityFlush(source: source)
+                localActivityThrottle.didPublish(source: source, now: now)
+            }
+            await applyLocalSnapshot(source: source, receipt.tasks)
         }
         if source == "hermes" {
             if case .waiting = event.action { refreshHermesNativeApprovals(waitingFor: event.sessionId) }
             else { refreshHermesNativeApprovals() }
         }
         if source == "openclaw" { refreshOpenClawNativeApprovals() }
+    }
+
+    /// Trailing edge of `LocalActivityPublishThrottle`: republish the
+    /// connector's current snapshot once the window closes, unless a status
+    /// change already published it.
+    private func scheduleLocalActivityFlush(
+        source: String, connector: LocalAgentConnector, at flushAt: Date
+    ) {
+        cancelLocalActivityFlush(source: source)
+        localActivityFlushTasks[source] = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, flushAt.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self, !self.shutdownRequested,
+                  self.localConnectors[source] === connector else { return }
+            self.localActivityFlushTasks[source] = nil
+            self.localActivityThrottle.didPublish(source: source, now: .now)
+            guard let snapshot = try? await connector.fetchTasks(),
+                  !Task.isCancelled, !self.shutdownRequested,
+                  self.localConnectors[source] === connector else { return }
+            await self.applyLocalSnapshot(source: source, snapshot)
+        }
+    }
+
+    private func cancelLocalActivityFlush(source: String) {
+        localActivityFlushTasks[source]?.cancel()
+        localActivityFlushTasks[source] = nil
+    }
+
+    private func cancelAllLocalActivityFlushes() {
+        for task in localActivityFlushTasks.values { task.cancel() }
+        localActivityFlushTasks = [:]
+        localActivityThrottle = LocalActivityPublishThrottle()
     }
 
     // MARK: - Service lifecycle

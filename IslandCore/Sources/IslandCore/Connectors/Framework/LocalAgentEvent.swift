@@ -64,6 +64,10 @@ public struct LocalAgentEvent: Sendable, Equatable {
     /// It never changes the owner's lifecycle or carries a decision reply.
     public let subagentActivity: LocalSubagentActivity?
     public let openClawSubagentObservation: OpenClawSubagentObservation?
+    /// The tool call behind a `.running` event, when the vendor reports one.
+    /// Display-only session state; it never changes lifecycle, never carries
+    /// a decision, and is dropped with the live session.
+    public let toolActivity: AgentToolActivity?
     public let action: Action
     var openClawLoadedStorage: OpenClawLoadedStorageIdentity?
     var openClawPluginBuildLabel: OpenClawPluginBuildLabel?
@@ -79,6 +83,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
         runObservation: LocalRunObservation? = nil,
         subagentActivity: LocalSubagentActivity? = nil,
         openClawSubagentObservation: OpenClawSubagentObservation? = nil,
+        toolActivity: AgentToolActivity? = nil,
         action: Action
     ) {
         self.sessionId = sessionId
@@ -90,6 +95,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
         self.runObservation = runObservation
         self.subagentActivity = subagentActivity
         self.openClawSubagentObservation = openClawSubagentObservation
+        self.toolActivity = toolActivity
         self.action = Self.bounded(action)
     }
 
@@ -104,6 +110,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
             runObservation: runObservation,
             subagentActivity: subagentActivity,
             openClawSubagentObservation: openClawSubagentObservation,
+            toolActivity: toolActivity,
             action: action
         )
         result.openClawLoadedStorage = openClawLoadedStorage

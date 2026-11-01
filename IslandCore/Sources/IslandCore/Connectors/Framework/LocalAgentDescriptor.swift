@@ -52,6 +52,12 @@ public struct LocalAgentDescriptor: Sendable {
     /// as Claude Code `PreToolUse` scoped to the one tool Dev Island can
     /// actually answer instead of spawning a hook for every tool call.
     public let hookMatchersByEvent: [String: String]
+    /// Additional fire-and-forget groups written next to the one group per
+    /// `hookEvents` entry. They let a synchronous, matcher-scoped event such
+    /// as Claude Code `PreToolUse` also carry a passive catch-all observer
+    /// without widening the decision hook. Only `.nestedWithEmptyMatcher`
+    /// configs can express two groups under one event.
+    public let passiveHookGroups: [LocalAgentPassiveHookGroup]
     /// Unit used by this vendor for command-hook timeout values. Claude-style
     /// configs use seconds; Qwen Code's command hooks use milliseconds.
     public let actionHookTimeoutUnit: HookTimeoutUnit
@@ -97,6 +103,7 @@ public struct LocalAgentDescriptor: Sendable {
         capabilities: AgentCapabilities = .lifecycleOnly,
         actionHookEvents: Set<String> = [],
         hookMatchersByEvent: [String: String] = [:],
+        passiveHookGroups: [LocalAgentPassiveHookGroup] = [],
         actionHookTimeoutUnit: HookTimeoutUnit = .seconds,
         decodeActionRequest: (@Sendable (Data) -> AgentActionRequest?)? = nil,
         encodeActionResponse: (@Sendable (AgentActionResponse?) -> String)? = nil,
@@ -131,6 +138,17 @@ public struct LocalAgentDescriptor: Sendable {
         self.capabilities = capabilities
         self.actionHookEvents = actionHookEvents
         self.hookMatchersByEvent = hookMatchersByEvent
+        if case .nestedWithEmptyMatcher = hookEntryStyle {} else {
+            precondition(passiveHookGroups.isEmpty,
+                "Supplementary passive hook groups need a matcher-keyed nested config")
+        }
+        for group in passiveHookGroups {
+            // The launcher chooses its timeout from `<route>/<--event>`; a
+            // passive group must never reuse a token that waits for a decision.
+            precondition(!actionHookEvents.contains(group.launcherEvent),
+                "Passive hook group \(group.event) must not reuse the synchronous event token")
+        }
+        self.passiveHookGroups = passiveHookGroups
         self.actionHookTimeoutUnit = actionHookTimeoutUnit
         self.decodeActionRequest = decodeActionRequest
         self.encodeActionResponse = encodeActionResponse
@@ -188,6 +206,30 @@ public struct LocalAgentDescriptor: Sendable {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try? decoder.decode(E.self, from: data)
+    }
+}
+
+/// One extra passive `{matcher, hooks}` group under an existing vendor event.
+///
+/// `launcherEvent` is the `--event` token on the rendered command line. The
+/// launcher keys its fail-open two-second passive mode on that token, so a
+/// group that shares a synchronous event name (Claude Code `PreToolUse`) uses
+/// a distinct token and the vendor's own `matcher` to describe its scope.
+public struct LocalAgentPassiveHookGroup: Hashable, Sendable {
+    public let event: String
+    public let matcher: String
+    public let launcherEvent: String
+
+    public init(event: String, matcher: String, launcherEvent: String) {
+        for token in [event, launcherEvent] {
+            precondition(!token.isEmpty && token.utf8.allSatisfy {
+                ($0 >= 0x41 && $0 <= 0x5A) || ($0 >= 0x61 && $0 <= 0x7A)
+                    || ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x5F || $0 == 0x2D
+            }, "Hook event tokens must be ASCII alphanumerics, '_' or '-', got: \(token)")
+        }
+        self.event = event
+        self.matcher = matcher
+        self.launcherEvent = launcherEvent
     }
 }
 

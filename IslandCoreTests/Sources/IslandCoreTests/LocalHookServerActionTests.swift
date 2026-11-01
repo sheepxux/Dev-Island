@@ -832,6 +832,81 @@ final class LocalHookServerActionTests: XCTestCase {
         await server.stop()
     }
 
+    func testLauncherDeclaredPassiveRequestNeverOpensADecision() async throws {
+        // Claude Code's catch-all tool-activity group delivers the same
+        // AskUserQuestion payload the matcher-scoped synchronous group answers.
+        // The launcher labels that copy passive; it must only reach the
+        // lifecycle queue and must return at once instead of waiting 90 s on a
+        // decision nobody is shown.
+        let deliveredEvents = LocalEventProbe()
+        let descriptor = LocalAgentDescriptor(
+            source: "passive-mode-fixture",
+            displayName: "Passive Mode Fixture",
+            settingsSubtitle: "Test only",
+            configPath: "/tmp/dev-island-passive-mode-fixture.json",
+            hookEvents: ["PreToolUse"],
+            hookEntryStyle: .nested,
+            appCandidates: [],
+            usesTerminalFallback: false,
+            capabilities: AgentCapabilities(questionRequests: .bidirectional),
+            actionHookEvents: ["PreToolUse"],
+            decodeActionRequest: { _ in
+                AgentActionRequest(
+                    source: "passive-mode-fixture",
+                    sessionId: "shared-session",
+                    kind: .permission,
+                    title: "Would block",
+                    message: "Must not be asked"
+                )
+            },
+            encodeActionResponse: { _ in "unexpected" },
+            decodeEvent: { _ in
+                LocalAgentEvent(sessionId: "shared-session", action: .ignored)
+            }
+        )
+        let port = try availableLoopbackPort()
+        let server = makeLocalHookServer(port: port)
+        await server.start(
+            agents: [descriptor],
+            onActionRequest: { _ in
+                XCTFail("A passive-mode request must never reach the decision handler")
+                return .permission(.allow)
+            },
+            onEvent: { source, event in
+                await deliveredEvents.record(source: source, event: event)
+            }
+        )
+
+        do {
+            let deadline = Date().addingTimeInterval(2)
+            var response: String?
+            repeat {
+                do {
+                    response = try curlPost(
+                        port: port,
+                        source: descriptor.source,
+                        payload: Data("{}".utf8),
+                        headers: [LocalHooksInstaller.requestModeHeaderName: LocalHooksInstaller.passiveRequestModeValue]
+                    )
+                } catch {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+            } while response == nil && Date() < deadline
+            XCTAssertEqual(response, "{}")
+            let eventDeadline = Date().addingTimeInterval(1)
+            while await deliveredEvents.count == 0 && Date() < eventDeadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let delivered = await deliveredEvents.last
+            XCTAssertEqual(delivered?.source, descriptor.source)
+            XCTAssertEqual(delivered?.event.sessionId, "shared-session")
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+
     @MainActor
     func testSynchronousActionCommitsWaitingEventBeforeQueueAndReturnsDecisionEndToEnd() async throws {
         let store = TaskStore.mock(tasks: [])

@@ -40,7 +40,7 @@ final class ClaudeCodeConnectorTests: XCTestCase {
 
     func testDecodeUnknownEventFails() {
         XCTAssertThrowsError(try decode("""
-        {"session_id":"s1","hook_event_name":"PreToolUse"}
+        {"session_id":"s1","hook_event_name":"PostToolUseFailure"}
         """))
     }
 

@@ -61,6 +61,14 @@ public struct LocalHooksInstaller: Sendable {
     /// ordinary HTML form POSTs fail closed at the listener.
     static let requestHeaderName = "X-Dev-Island-Hook"
     static let requestHeaderValue = "v1"
+    /// The launcher states which timeout mode it runs in. A passive catch-all
+    /// observer can deliver the same payload a synchronous matcher-scoped
+    /// group delivers; this header lets the listener keep that passive copy
+    /// out of the decision path. The value only ever narrows what a request
+    /// may do, so a forged `action` grants nothing.
+    static let requestModeHeaderName = "X-Dev-Island-Hook-Mode"
+    static let passiveRequestModeValue = "passive"
+    static let actionRequestModeValue = "action"
 
     public let descriptor: LocalAgentDescriptor
 
@@ -145,27 +153,37 @@ public struct LocalHooksInstaller: Sendable {
         } else {
             requiredRootValues = [:]
         }
-        let commands = Dictionary(uniqueKeysWithValues: descriptor.hookEvents.map { event in
-            (event, hookCommand(for: event))
-        })
-        let handlerTimeouts = Dictionary(uniqueKeysWithValues: descriptor.actionHookEvents.map {
-            ($0, descriptor.actionHookTimeoutUnit.encoded(
-                seconds: Int(AgentActionRequest.defaultTimeout) + 10
-            ))
-        })
-        let statusMessages = Dictionary(uniqueKeysWithValues: descriptor.actionHookEvents.map {
-            ($0, "Waiting for Dev Island")
-        })
+        let expectedHandlers = descriptor.hookEvents.map { event in
+            let isAction = descriptor.actionHookEvents.contains(event)
+            return HookConfigEditor.ExpectedHandler(
+                event: event,
+                command: hookCommand(for: event),
+                matcher: descriptor.hookMatchersByEvent[event],
+                timeout: isAction ? actionHandlerTimeout : nil,
+                statusMessage: isAction ? Self.actionStatusMessage : nil
+            )
+        } + descriptor.passiveHookGroups.map { group in
+            HookConfigEditor.ExpectedHandler(
+                event: group.event,
+                command: hookCommand(for: group.launcherEvent),
+                matcher: group.matcher
+            )
+        }
         return HookConfigEditor.isInstalled(
             at: url,
-            commandsByEvent: commands,
-            matchersByEvent: descriptor.hookMatchersByEvent,
-            handlerTimeoutsByEvent: handlerTimeouts,
-            handlerStatusMessagesByEvent: statusMessages,
+            expectedHandlers: expectedHandlers,
             requiredRootValues: requiredRootValues,
             marker: descriptor.endpointPath
         )
     }
+
+    /// Vendor-side handler timeout for a synchronous decision hook: the
+    /// island's decision budget plus slack for the launcher round trip.
+    private var actionHandlerTimeout: Int {
+        descriptor.actionHookTimeoutUnit.encoded(seconds: Int(AgentActionRequest.defaultTimeout) + 10)
+    }
+
+    private static let actionStatusMessage = "Waiting for Dev Island"
 
     /// True when Dev Island owns entries in this config, but they no longer
     /// match the current command set (for example, an older passive approval
@@ -285,13 +303,16 @@ public struct LocalHooksInstaller: Sendable {
             rootDefaults = ["version": 1]
         }
 
-        let groupsByEvent = Dictionary(uniqueKeysWithValues: descriptor.hookEvents.map { event in
-            (event, hookGroup(for: event, port: port))
+        var groupListsByEvent = Dictionary(uniqueKeysWithValues: descriptor.hookEvents.map { event in
+            (event, [hookGroup(for: event, port: port)])
         })
+        for group in descriptor.passiveHookGroups {
+            groupListsByEvent[group.event, default: []].append(passiveHookGroup(group, port: port))
+        }
 
         try HookConfigEditor.install(
             at: url,
-            groupsByEvent: groupsByEvent,
+            groupListsByEvent: groupListsByEvent,
             marker: descriptor.endpointPath,
             rootDefaults: rootDefaults
         )
@@ -388,16 +409,28 @@ public struct LocalHooksInstaller: Sendable {
         ).map(PreparedHookUninstall.replace) ?? .unchanged
     }
 
+    /// A passive observer beside the main group of the same event. It is
+    /// rendered exactly like every other lifecycle handler: no vendor timeout
+    /// key, no status message, and a launcher token outside the synchronous
+    /// set so the two-second fail-open curl applies.
+    private func passiveHookGroup(_ group: LocalAgentPassiveHookGroup, port: Int) -> [String: Any] {
+        guard case .nestedWithEmptyMatcher = descriptor.hookEntryStyle else {
+            preconditionFailure("Passive hook groups need a matcher-keyed nested config")
+        }
+        return [
+            "matcher": group.matcher,
+            "hooks": [["type": "command", "command": hookCommand(for: group.launcherEvent, port: port)]],
+        ]
+    }
+
     private func hookGroup(for event: String, port: Int) -> [String: Any] {
         let command = hookCommand(for: event, port: port)
         switch descriptor.hookEntryStyle {
         case .nestedWithEmptyMatcher:
             var handler: [String: Any] = ["type": "command", "command": command]
             if descriptor.actionHookEvents.contains(event) {
-                handler["timeout"] = descriptor.actionHookTimeoutUnit.encoded(
-                    seconds: Int(AgentActionRequest.defaultTimeout) + 10
-                )
-                handler["statusMessage"] = "Waiting for Dev Island"
+                handler["timeout"] = actionHandlerTimeout
+                handler["statusMessage"] = Self.actionStatusMessage
             }
             return [
                 "matcher": descriptor.hookMatchersByEvent[event] ?? "",
@@ -406,10 +439,8 @@ public struct LocalHooksInstaller: Sendable {
         case .nested:
             var handler: [String: Any] = ["type": "command", "command": command]
             if descriptor.actionHookEvents.contains(event) {
-                handler["timeout"] = descriptor.actionHookTimeoutUnit.encoded(
-                    seconds: Int(AgentActionRequest.defaultTimeout) + 10
-                )
-                handler["statusMessage"] = "Waiting for Dev Island"
+                handler["timeout"] = actionHandlerTimeout
+                handler["statusMessage"] = Self.actionStatusMessage
             }
             return ["hooks": [handler]]
         case .flatVersioned:
@@ -714,6 +745,7 @@ extension LocalHooksInstaller {
             + "-H \"X-Dev-Island-Tmux-Pane: ${TMUX_PANE:-}\" "
         let commonHeaders = "-H 'Content-Type: application/json' "
             + "-H '\(requestHeaderName): \(requestHeaderValue)' "
+            + "-H \"\(requestModeHeaderName): ${MODE}\" "
             + requestAuthorizationHeader
         return """
         #!/bin/sh
@@ -733,8 +765,8 @@ extension LocalHooksInstaller {
         case "$ROUTE" in /hooks/) exit 0 ;; /hooks/*[!a-z0-9-]*) exit 0 ;; /hooks/*) ;; *) exit 0 ;; esac
         case "$EVENT" in ""|*[!A-Za-z0-9_-]*) exit 0 ;; esac
         case "$PORT" in ""|*[!0-9]*) exit 0 ;; esac
-        MODE=passive
-        case "$ROUTE/$EVENT" in \(actionCase)) MODE=action ;; esac
+        MODE=\(passiveRequestModeValue)
+        case "$ROUTE/$EVENT" in \(actionCase)) MODE=\(actionRequestModeValue) ;; esac
         TERMINAL=1
         case "$ROUTE" in \(plainCase)) TERMINAL=0 ;; esac
         send() {
@@ -749,7 +781,7 @@ extension LocalHooksInstaller {
         # permanently neutralize their fixed launcher route without stdin I/O.
         if [ "$ROUTE" = /hooks/hermes ]; then
           exit 0
-        elif [ "$MODE" = action ]; then
+        elif [ "$MODE" = \(actionRequestModeValue) ]; then
           send \(launcherActionTimeoutSeconds) 2>/dev/null || true
         else
           send \(launcherPassiveTimeoutSeconds) >/dev/null 2>&1 || true

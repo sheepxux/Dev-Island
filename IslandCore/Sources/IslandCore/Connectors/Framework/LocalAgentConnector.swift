@@ -29,6 +29,10 @@ public struct LocalAgentConnectorRow: Sendable {
 public struct LocalAgentConnectorReceipt: Sendable {
     public let publicationRevision: UInt64
     public let acceptedMutation: Bool
+    /// The accepted mutation only refreshed `currentActivity` of a session
+    /// that was already running. Publishers may coalesce such refreshes;
+    /// every status change still publishes immediately.
+    public let isActivityRefresh: Bool
     public let rows: [LocalAgentConnectorRow]
     public let tasks: [AgentTask]
 }
@@ -158,6 +162,7 @@ public actor LocalAgentConnector: AgentConnector {
         }
 
         var accepted = false
+        var isActivityRefresh = false
         switch action {
         case .ignored:
             break
@@ -180,6 +185,11 @@ public actor LocalAgentConnector: AgentConnector {
                 }
                 currentGeneration[id] = generation
             }
+            // A tool call inside an already-running session changes only the
+            // display activity. A new prompt (no activity) starts a fresh turn
+            // and clears the previous tool from the island.
+            isActivityRefresh = event.toolActivity != nil
+                && table.snapshot().first { $0.id == id }?.status == .running
             table.upsert(
                 id: id,
                 cwd: event.cwd,
@@ -189,6 +199,7 @@ public actor LocalAgentConnector: AgentConnector {
                 task.status = .running
                 task.currentPhase = nil
                 task.waitingMessage = nil
+                task.currentActivity = event.toolActivity
             }
             accepted = true
 
@@ -226,6 +237,7 @@ public actor LocalAgentConnector: AgentConnector {
                 task.status = .completed
                 task.currentPhase = phase
                 task.waitingMessage = nil
+                task.currentActivity = nil
             }
             accepted = true
 
@@ -240,6 +252,7 @@ public actor LocalAgentConnector: AgentConnector {
                 task.status = .failed
                 task.currentPhase = phase
                 task.waitingMessage = nil
+                task.currentActivity = nil
             }
             accepted = true
 
@@ -263,7 +276,7 @@ public actor LocalAgentConnector: AgentConnector {
         // Capacity eviction can remove the just-applied or another session.
         // Do not retain generation guard state for anything no longer visible.
         pruneBookkeeping(now: now)
-        return receipt(acceptedMutation: accepted)
+        return receipt(acceptedMutation: accepted, isActivityRefresh: accepted && isActivityRefresh)
     }
 
     // MARK: - Generation guard
@@ -297,7 +310,7 @@ public actor LocalAgentConnector: AgentConnector {
         table.snapshot() + subagentActivities.snapshot() + openClawSubagents.snapshot()
     }
 
-    private func receipt(acceptedMutation: Bool) -> LocalAgentConnectorReceipt {
+    private func receipt(acceptedMutation: Bool, isActivityRefresh: Bool = false) -> LocalAgentConnectorReceipt {
         let owners = table.snapshot()
         let rows = owners.compactMap { task -> LocalAgentConnectorRow? in
             guard let metadata = ownerMetadata[task.id] else { return nil }
@@ -306,7 +319,7 @@ public actor LocalAgentConnector: AgentConnector {
                 runtimeOrigin: metadata.runtimeOrigin, acceptedContext: metadata.acceptedContext)
         }
         return LocalAgentConnectorReceipt(publicationRevision: publicationRevision,
-            acceptedMutation: acceptedMutation, rows: rows,
+            acceptedMutation: acceptedMutation, isActivityRefresh: isActivityRefresh, rows: rows,
             tasks: owners + subagentActivities.snapshot() + openClawSubagents.snapshot())
     }
 

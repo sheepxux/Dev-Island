@@ -34,6 +34,10 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
     /// This relation is transient: history/exports must not restore ownership
     /// from an earlier run, so Codable deliberately omits it as well.
     public var parentIdentity: TaskIdentity? = nil
+    /// The latest tool call a local Hook reported while the session runs.
+    /// Transient like `jumpContext`: Codable omits it and SQLite never writes
+    /// it, so file names and command text never enter persistent history.
+    public var currentActivity: AgentToolActivity? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id, source, title, status, currentPhase, createdAt, updatedAt
@@ -51,7 +55,8 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
         taskURL: String,
         waitingMessage: String? = nil,
         jumpContext: SessionJumpContext? = nil,
-        parentIdentity: TaskIdentity? = nil
+        parentIdentity: TaskIdentity? = nil,
+        currentActivity: AgentToolActivity? = nil
     ) {
         self.id = id
         self.source = source
@@ -63,6 +68,7 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
         self.taskURL = taskURL
         self.waitingMessage = waitingMessage
         self.jumpContext = jumpContext
+        self.currentActivity = currentActivity
         if let parentIdentity, parentIdentity.source == source,
            parentIdentity.id != id,
            LocalAgentEvent.validSessionId(parentIdentity.id) != nil {

@@ -1011,7 +1011,15 @@ public actor LocalHookServer {
                             : nil
                     ).resolvingOpenClawPluginBuild(expected: receiptPermit?.expectedBuild)
                 }
-                let decodedActionRequest = descriptor.decodeActionRequest?(data)
+                // A passive catch-all group (Claude Code's tool-activity
+                // observer) can carry the very payload the matcher-scoped
+                // synchronous group answers. The launcher labels that copy
+                // passive; it must only refresh lifecycle state, never open a
+                // second decision nobody can answer.
+                let declaresPassiveMode = Self.header(
+                    LocalHooksInstaller.requestModeHeaderName, from: request.headers
+                ) == LocalHooksInstaller.passiveRequestModeValue
+                let decodedActionRequest = declaresPassiveMode ? nil : descriptor.decodeActionRequest?(data)
 
                 guard let actionRequest = decodedActionRequest,
                       let encodeActionResponse = descriptor.encodeActionResponse,

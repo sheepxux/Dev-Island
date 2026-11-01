@@ -85,6 +85,14 @@ final class LocalAgentFrameworkTests: XCTestCase {
             LocalAgentDescriptor.claudeCode.hookMatchersByEvent["PreToolUse"],
             "AskUserQuestion|ExitPlanMode"
         )
+        // Tool activity rides passive groups; the decision hook stays scoped.
+        XCTAssertEqual(LocalAgentDescriptor.claudeCode.passiveHookGroups, [
+            LocalAgentPassiveHookGroup(event: "PreToolUse", matcher: "", launcherEvent: "PreToolUseActivity"),
+        ])
+        XCTAssertTrue(LocalAgentDescriptor.claudeCode.hookEvents.contains("PostToolUse"))
+        for descriptor in LocalAgentRegistry.all where descriptor.source != "claude-code" {
+            XCTAssertTrue(descriptor.passiveHookGroups.isEmpty, descriptor.source)
+        }
         XCTAssertTrue(LocalAgentDescriptor.cursor.actionHookEvents.isEmpty)
         XCTAssertTrue(LocalAgentDescriptor.geminiCLI.actionHookEvents.isEmpty)
         XCTAssertEqual(LocalAgentDescriptor.qwenCode.actionHookEvents, ["PermissionRequest"])

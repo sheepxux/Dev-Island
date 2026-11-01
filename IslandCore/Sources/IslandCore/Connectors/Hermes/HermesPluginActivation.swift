@@ -105,7 +105,9 @@ public enum HermesPluginActivation {
     /// Its CLI resolves the first matching manifest name OR key, so a nested
     /// same-name plugin can shadow an otherwise valid top-level installation.
     static func hasUnambiguousPlugin(profile: URL, source: URL, volumeInspector: @escaping HermesPluginStorageVolumeInspector = HermesPluginStorageVolume.live) -> Bool {
-        let managed = profile.appendingPathComponent("plugins/dev-island").standardizedFileURL
+        // Compared as paths: a listed link to a directory carries a trailing
+        // slash, which makes otherwise identical file URLs unequal.
+        let managed = profile.appendingPathComponent("plugins/dev-island").standardizedFileURL.path
         var remaining = 512
         do {
             let location = try HermesPluginStorageLocation.resolve(configURL: profile.appendingPathComponent("config.yaml"), volumeInspector: volumeInspector)
@@ -123,7 +125,7 @@ public enum HermesPluginActivation {
     private enum PreflightError: Error { case unsupportedManifest }
 
     private static func scanPlugins(
-        _ root: URL, managed: URL, location: HermesPluginStorageLocation, skips: Set<String>, depth: Int, remaining: inout Int
+        _ root: URL, managed: String, location: HermesPluginStorageLocation, skips: Set<String>, depth: Int, remaining: inout Int
     ) throws -> Bool {
         guard ManagedConfigFile.pathEntryExists(at: root) else { return true }
         var rootInfo = stat()
@@ -137,8 +139,9 @@ public enum HermesPluginActivation {
             var information = stat()
             guard Darwin.lstat(directory.path, &information) == 0 else { return false }
             let candidate: URL
+            let isManaged = directory.standardizedFileURL.path == managed
             if (information.st_mode & S_IFMT) == S_IFLNK {
-                guard directory.standardizedFileURL == managed, location.isExternal else { return false }
+                guard isManaged, location.isExternal else { return false }
                 try location.validateReady()
                 candidate = location.payloadURL
             } else {
@@ -146,8 +149,7 @@ public enum HermesPluginActivation {
                 candidate = directory
             }
             if let name = try manifestName(in: candidate) {
-                if name == HermesNativePlugin.pluginID,
-                   directory.standardizedFileURL != managed { return false }
+                if name == HermesNativePlugin.pluginID, !isManaged { return false }
             } else if depth == 0 {
                 guard try scanPlugins(directory, managed: managed, location: location, skips: [], depth: 1, remaining: &remaining) else { return false }
             }

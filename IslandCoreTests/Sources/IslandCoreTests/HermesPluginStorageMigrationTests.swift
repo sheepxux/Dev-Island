@@ -460,6 +460,13 @@ final class HermesPluginStorageMigrationTests: XCTestCase {
         let vendor = fixture.profile.appendingPathComponent("hermes-agent")
         XCTAssertTrue(HermesPluginActivation.hasUnambiguousPlugin(profile: fixture.profile,
             source: vendor, volumeInspector: fixture.inspector))
+        for isDirectory in [true, false] {
+            // Activation passes a realpath-derived profile; directory listings
+            // spell the linked leaf with a trailing slash.
+            let canonical = URL(fileURLWithPath: fixture.profile.path, isDirectory: isDirectory)
+            XCTAssertTrue(HermesPluginActivation.hasUnambiguousPlugin(profile: canonical,
+                source: vendor, volumeInspector: fixture.inspector), "isDirectory: \(isDirectory)")
+        }
         let other = fixture.leaf.deletingLastPathComponent().appendingPathComponent("other")
         try FileManager.default.createSymbolicLink(at: other, withDestinationURL: fixture.linkTarget())
         XCTAssertFalse(HermesPluginActivation.hasUnambiguousPlugin(profile: fixture.profile,

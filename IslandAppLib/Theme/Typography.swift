@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// One type scale, named by role. SF Pro carries reading; SF Mono appears only
@@ -73,6 +74,17 @@ enum Typo {
 
     /// Current task label in the synthetic-notch compact bar.
     static let barTitle = Font.system(size: 12, weight: .medium)
+    /// Agent · project · branch over the live strip's status line.
+    static let liveContext = Font.system(size: 11, weight: .medium)
+    /// What the session is doing. One point above `controlLarge`: the
+    /// one line in the product read from across the room, against black,
+    /// with nothing else beside it.
+    static let liveStatus = Font.system(size: 15, weight: .semibold)
+    /// AppKit twins of `liveContext` / `liveStatus` for measuring the strip
+    /// before SwiftUI lays it out; the island's width must be known to the
+    /// silhouette and the click-through region ahead of the layout pass.
+    static let liveContextNSFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    static let liveStatusNSFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
     /// Session count in the compact bar and notch wings.
     static let barCount = Font.system(size: 11, weight: .medium, design: .monospaced)
 }

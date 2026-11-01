@@ -13,15 +13,17 @@ enum Motion {
 
     // MARK: - One-shot curves
 
-    /// Large bar ↔ panel geometry change. No overshoot: the silhouette
-    /// grows almost an order of magnitude in height, where bounce reads as
-    /// window wobble rather than tactility. `.smooth` also has no abrupt
-    /// acceleration at t=0, which keeps the silhouette's edge crisp through
-    /// the first few frames where sub-pixel reflow would show as a seam.
-    static let islandMorphDuration: TimeInterval = 0.30
-    static let islandMorph = Animation.smooth(duration: islandMorphDuration, extraBounce: 0)
-    /// Collapse is the exit half of the morph. The user has already moved
-    /// on, so it runs about a quarter faster than the expand it reverses.
+    /// Large bar ↔ panel geometry change. A spring with a damping ratio of
+    /// 0.9: the panel settles past its edge by well under a point and never
+    /// swings back, so it lands with weight instead of wobbling. Its top edge
+    /// is held by the root's stack, so only the sides and bottom move.
+    /// Springs start from rest, which keeps the silhouette's edge crisp
+    /// through the first frames where sub-pixel reflow would show as a seam.
+    static let islandMorphDuration: TimeInterval = 0.32
+    static let islandMorph = Animation.spring(duration: islandMorphDuration, bounce: 0.1)
+    /// Collapse is the exit half of the morph, critically damped: any
+    /// overshoot would pull the bar narrower than the notch it returns to.
+    /// The user has already moved on, so it runs faster than the expand.
     static let islandCollapseDuration: TimeInterval = 0.22
     static let islandCollapse = Animation.smooth(duration: islandCollapseDuration, extraBounce: 0)
 
@@ -36,6 +38,8 @@ enum Motion {
     /// The collapsed bar growing out of the notch when a session appears and
     /// returning to it when the last one ends. A Dynamic Island resize: a
     /// little energy, settled well inside half a second.
+    /// A second live session's circle splitting off the bar rides the same
+    /// curve.
     static let compactResize = Animation.spring(response: 0.42, dampingFraction: 0.82)
     /// One status symbol replacing another in the compact bar, the system
     /// `.replace` feel: the new symbol springs in as the old one shrinks out.
@@ -88,6 +92,13 @@ enum Motion {
 
     static let runningOrbitPeriod: TimeInterval = 1.8
     static let waitingBreathPeriod: TimeInterval = 1.4
+    /// The live strip's mark shimmers on a slower clock than the orbit: it
+    /// sits beside reading text, so it should feel alive, not urgent.
+    static let liveTwinklePeriod: TimeInterval = 2.6
+    /// One status line replacing another in the live strip: the new line
+    /// sharpens in as the old one blurs out, with the island resizing
+    /// around them on `compactResize`.
+    static let liveLineSwap = Animation.easeInOut(duration: 0.22)
     /// Welcome guidance: one light pulse travels the stem from the plate to
     /// the card on `runningOrbitPeriod`, sharing the island's orbit clock
     /// through `StatusPhase.cyclePhase`, so the mark and the island's dots

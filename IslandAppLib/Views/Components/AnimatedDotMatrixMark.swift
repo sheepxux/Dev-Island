@@ -237,6 +237,7 @@ final class DotMatrixLayerView: NSView {
         switch configuration.motion {
         case .orbiting: duration = Motion.runningOrbitPeriod
         case .attention: duration = Motion.waitingBreathPeriod
+        case .twinkle: duration = Motion.liveTwinklePeriod
         case .still: duration = 0
         }
 

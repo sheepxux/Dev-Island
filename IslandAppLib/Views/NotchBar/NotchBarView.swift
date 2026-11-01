@@ -29,6 +29,14 @@ struct NotchBarView: View {
     /// a single morphing shape that spans both bar and panel modes; the
     /// content is laid on top of that shared shape.
     var drawsBackdrop: Bool = true
+    /// The band of the live island, with the strip below it: the title
+    /// moves down into the strip, and the running ellipsis yields to the
+    /// strip's mark so the island shows one running signal, not two. The
+    /// waiting count and the finished marks stay in the trailing slot.
+    var isLiveBand: Bool = false
+    /// Width the band spans. The live island can be wider than the layout's
+    /// compact width; the ears keep hugging the notch inside it.
+    var bandWidth: CGFloat? = nil
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
@@ -39,13 +47,13 @@ struct NotchBarView: View {
                 content
                     .opacity(showsContent ? 1 : 0)
             }
-            .frame(width: layout.totalWidth, height: layout.barHeight)
+            .frame(width: bandWidth ?? layout.totalWidth, height: layout.barHeight)
         } else {
             // Content-only mode: no shape, no glow. Caller composes its own
             // shared backdrop.
             content
                 .opacity(showsContent ? 1 : 0)
-                .frame(width: layout.totalWidth, height: layout.barHeight)
+                .frame(width: bandWidth ?? layout.totalWidth, height: layout.barHeight)
         }
     }
 
@@ -115,13 +123,19 @@ struct NotchBarView: View {
             HStack(spacing: 9) {
                 leadingMark
 
-                Text(title)
-                    .font(Typo.barTitle)
-                    .foregroundStyle(titleColor)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .animation(Motion.colorTransition, value: state)
+                if isLiveBand {
+                    // The strip below carries the words; the band keeps
+                    // only its two slots, at the island's edges.
+                    Spacer(minLength: 0)
+                } else {
+                    Text(title)
+                        .font(Typo.barTitle)
+                        .foregroundStyle(titleColor)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .animation(Motion.colorTransition, value: state)
+                }
 
                 statusSymbol
             }
@@ -144,11 +158,17 @@ struct NotchBarView: View {
         }
     }
 
+    @ViewBuilder
     private var statusSymbol: some View {
-        CompactStatusSymbol(
-            state: state,
-            count: attentionCount > 0 ? attentionCount : summary.waiting
-        )
+        if isLiveBand, state == .running {
+            Color.clear
+                .frame(width: CompactSlotMetrics.symbol, height: CompactSlotMetrics.symbol)
+        } else {
+            CompactStatusSymbol(
+                state: state,
+                count: attentionCount > 0 ? attentionCount : summary.waiting
+            )
+        }
     }
 
     private var accessibilitySummary: String {

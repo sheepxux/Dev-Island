@@ -43,6 +43,9 @@ struct IslandRootView: View {
     private let coordinator = IslandCoordinator.shared
     @State private var isHovering = false
     @State private var store = TaskStore.shared
+    /// The checkout each live session runs in, for the live strip's
+    /// context line. Rows share the same cache.
+    @State private var branchCache = ProjectBranchCache.shared
     /// Intrinsic height the panel content reports through
     /// `PanelContentHeightKey`. Drives `expandedHeight` so the silhouette
     /// morphs to the task list instead of a fixed guess.
@@ -116,6 +119,7 @@ struct IslandRootView: View {
             pendingActionRequests: visibleRequests,
             now: presentationNow
         )
+        let compact = compactGeometry(presentation)
         // VStack + trailing Spacer rather than a ZStack(.top) wrapper so the
         // shape is glued to the window's top edge by stack semantics, not by
         // an alignment hint. The hint version had a brief frame during the
@@ -123,14 +127,14 @@ struct IslandRootView: View {
         // the menu bar before snapping up — looked like a "gap" above the
         // panel as it popped out.
         VStack(spacing: 0) {
-            shapeWithContent(presentation)
+            shapeWithContent(presentation, compact)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: shouldShowShadow, initial: true) { _, new in
             onShouldShowShadowChanged?(new)
         }
-        .onChange(of: reportedSilhouetteRect, initial: true) { _, new in
+        .onChange(of: reportedSilhouetteRect(presentation, compact), initial: true) { _, new in
             onSilhouetteRectChanged?(new)
         }
         // When the panel collapses back, force the bar to idle. Without
@@ -253,9 +257,9 @@ struct IslandRootView: View {
     /// glued to the top of the VStack, so x = (container - shape) / 2,
     /// y = 0. Used by `ClickThroughHostingView.visibleRegion` to make
     /// clicks outside this rect pass through to the window below.
-    private var silhouetteRect: CGRect {
-        let w = shapeWidth
-        let h = shapeHeight
+    private func silhouetteRect(_ compact: CompactGeometry) -> CGRect {
+        let w = shapeWidth(compact)
+        let h = shapeHeight(compact)
         let x = (containerWidth - w) / 2
         return CGRect(x: x, y: 0, width: w, height: h)
     }
@@ -267,21 +271,32 @@ struct IslandRootView: View {
     /// `.expanded`, so an early click is swallowed rather than misdelivered,
     /// and the Welcome tour's plate can ride the same morph), on collapse it
     /// is the compact bar at once so the disappearing body is click-through.
-    private var reportedSilhouetteRect: CGRect {
+    private func reportedSilhouetteRect(_ presentation: IslandPresentationSnapshot,
+                                        _ compact: CompactGeometry) -> CGRect {
         switch visualPhase {
         case .collapsed:
-            return silhouetteRect
+            return withCompanion(silhouetteRect(compact), presentation)
         case .expanding, .expanded:
             return rect(width: panelWidth, height: reportedPanelHeight)
         case .collapsing:
             // The click that initiated collapse already reached its target.
             // Let subsequent clicks pass through the disappearing panel
             // instead of swallowing them in a now non-interactive region.
-            return rect(
-                width: baseLayout.collapsedWidth(showsSession: collapsedShowsSession),
-                height: baseLayout.barHeight
-            )
+            return withCompanion(rect(width: compact.width, height: compact.height), presentation)
         }
+    }
+
+    /// The compact region grows to the companion circle so it takes clicks
+    /// and the hand cursor; the gap between them is too small to aim at.
+    private func withCompanion(_ bar: CGRect, _ presentation: IslandPresentationSnapshot) -> CGRect {
+        guard companion(for: presentation) != nil else { return bar }
+        let diameter = NotchMetrics.companionDiameter(for: baseLayout)
+        return bar.union(CGRect(
+            x: bar.maxX + NotchMetrics.companionGap,
+            y: 0,
+            width: diameter,
+            height: baseLayout.barHeight
+        ))
     }
 
     private func rect(width: CGFloat, height: CGFloat) -> CGRect {
@@ -292,11 +307,12 @@ struct IslandRootView: View {
     /// current mode dimensions; SwiftUI interpolates `width`, `height`,
     /// `cornerRadius` between renders that happen inside `withAnimation`.
     private func shapeWithContent(
-        _ presentation: IslandPresentationSnapshot
+        _ presentation: IslandPresentationSnapshot,
+        _ compact: CompactGeometry
     ) -> some View {
         ZStack(alignment: .top) {
             // Backdrop — one shape for both modes.
-            backdrop
+            backdrop(compact)
 
             // Panel content — visible while expanded.
             NotchPanelView(
@@ -382,24 +398,29 @@ struct IslandRootView: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .allowsHitTesting(panelContentVisible && visualPhase == .expanded)
         }
-        .frame(width: shapeWidth, height: shapeHeight)
-        .clipShape(silhouette)
+        .frame(width: shapeWidth(compact), height: shapeHeight(compact))
+        .clipShape(silhouette(compact))
         .overlay(alignment: .top) {
             if mode == .collapsed {
-                collapsedBarContent(presentation)
-                    .frame(width: shapeWidth, height: shapeHeight, alignment: .top)
-                    .clipShape(silhouette)
+                collapsedBarContent(presentation, compact)
+                    .frame(width: shapeWidth(compact), height: shapeHeight(compact), alignment: .top)
+                    .clipShape(silhouette(compact))
                     .transition(.opacity)
                     .allowsHitTesting(false)
             }
         }
+        // The island resizes around its words: a session appearing, a
+        // status line changing length, the strip growing out of the band.
         .animation(
             mode == .collapsed && Motion.allowsSpatialFeedback(reduceMotion) ? Motion.compactResize : nil,
-            value: collapsedShowsSession
+            value: compact
         )
-        .contentShape(silhouette)
+        .contentShape(silhouette(compact))
         .onHover(perform: handleHover)
         .onTapGesture(perform: handleTap)
+        .background(alignment: .topTrailing) {
+            companionSlot(presentation)
+        }
         .onPreferenceChange(PanelContentHeightKey.self) { height in
             // Sub-point deltas are layout noise; reacting to them would
             // feed the measurement back into the frame it measures.
@@ -462,19 +483,19 @@ struct IslandRootView: View {
     /// The expanded surface stays visually quiet and static. State motion
     /// belongs to the compact status dot; animating a blurred shadow around
     /// the full panel forced a 60fps off-screen redraw of a ~420pt surface.
-    private var backdrop: some View {
+    private func backdrop(_ compact: CompactGeometry) -> some View {
         ZStack(alignment: .top) {
-            silhouette
+            silhouette(compact)
                 .fill(Palette.notchBlack)
 
             // A graphite surface appears only after the black capsule begins
             // to expand. Collapsed remains absolute black so it blends into
             // the physical notch.
-            silhouette
+            silhouette(compact)
                 .fill(Palette.islandTop)
                 .opacity(mode == .expanded ? 1 : 0)
 
-            silhouette
+            silhouette(compact)
                 .stroke(
                     Palette.islandBorder.opacity(mode == .expanded ? 1 : 0),
                     lineWidth: InterfaceContrastPolicy.borderWidth(
@@ -489,45 +510,90 @@ struct IslandRootView: View {
 
     /// The shape used for backdrop, clipping, and hit-testing — built once
     /// per render so all three stay in lockstep as the dimensions morph.
-    private var silhouette: NotchPanelShape {
+    private func silhouette(_ compact: CompactGeometry) -> NotchPanelShape {
         NotchPanelShape(
             notchWidth: baseLayout.hasNotch ? baseLayout.notchWidth : 0,
             notchHeight: baseLayout.hasNotch ? baseLayout.notchHeight : 0,
-            cornerRadius: cornerRadius
+            cornerRadius: cornerRadius(compact)
         )
     }
 
     // MARK: - Geometry (mode + hover dependent — animated by withAnimation)
 
-    private var shapeWidth: CGFloat {
+    /// The compact island's size and what it says, decided once per render
+    /// so the silhouette, its clip, the hit region and the content agree.
+    /// With nothing to report it is the bar; with a live session it is the
+    /// band plus the two-line strip, sized to the longer line.
+    struct CompactGeometry: Equatable {
+        var live: IslandLiveActivityPresentation?
+        var width: CGFloat
+        var height: CGFloat
+        var cornerRadius: CGFloat
+    }
+
+    private func compactGeometry(_ presentation: IslandPresentationSnapshot) -> CompactGeometry {
+        let layout = barLayoutForContent
+        guard let live = liveActivity(for: presentation) else {
+            return CompactGeometry(
+                live: nil,
+                width: layout.collapsedWidth(showsSession: collapsedShowsSession),
+                height: layout.barHeight,
+                cornerRadius: baseLayout.hasNotch ? NotchMetrics.cornerRadius : NotchMetrics.syntheticCornerRadius
+            )
+        }
+        return CompactGeometry(
+            live: live,
+            width: NotchMetrics.liveWidth(
+                contentWidth: IslandLiveStripMetrics.contentWidth(live),
+                for: layout
+            ),
+            height: NotchMetrics.liveHeight(for: layout),
+            cornerRadius: NotchMetrics.liveCornerRadius
+        )
+    }
+
+    /// The lines under the band: about the request the bar names, else
+    /// the primary session. Nothing while idle, so the island stays a bar.
+    private func liveActivity(for presentation: IslandPresentationSnapshot) -> IslandLiveActivityPresentation? {
+        let attention = attentionPresentation
+        let reporting = attention.items.first?.taskIdentity
+        let task = reporting.flatMap { identity in presentation.tasks.first { $0.identity == identity } }
+            ?? presentation.primaryTask
+        return IslandLiveActivityPresentation.make(
+            task: task,
+            state: attention.count == 0 ? presentation.state : .waiting,
+            needsYou: attention.count > 0,
+            branch: task.flatMap { branchCache.branch(forTaskURL: $0.taskURL) },
+            language: language
+        )
+    }
+
+    private func shapeWidth(_ compact: CompactGeometry) -> CGFloat {
         switch mode {
         case .collapsed:
-            return barLayoutForContent.collapsedWidth(showsSession: collapsedShowsSession)
+            return compact.width
         case .expanded:
             return panelWidth
         }
     }
 
-    private var shapeHeight: CGFloat {
+    private func shapeHeight(_ compact: CompactGeometry) -> CGFloat {
         switch mode {
         case .collapsed:
-            return usesHoverGeometry
-                ? baseLayout.hovered().barHeight
-                : baseLayout.barHeight
+            return compact.height
         case .expanded:
             return expandedHeight
         }
     }
 
-    private var cornerRadius: CGFloat {
-        // Smoothly interpolate corner radius between bar (~11) and panel
-        // (14) as the morph progresses — `withAnimation` handles the lerp.
+    private func cornerRadius(_ compact: CompactGeometry) -> CGFloat {
+        // Smoothly interpolate corner radius between bar (~11), live island
+        // (16) and panel (22) as the morph progresses — `withAnimation`
+        // handles the lerp.
         if mode == .expanded {
             return NotchMetrics.panelCornerRadius
         }
-        return baseLayout.hasNotch
-            ? NotchMetrics.cornerRadius
-            : NotchMetrics.syntheticCornerRadius
+        return compact.cornerRadius
     }
 
     private var panelWidth: CGFloat {
@@ -554,24 +620,71 @@ struct IslandRootView: View {
         isHovering && Motion.allowsSpatialFeedback(reduceMotion)
     }
 
+    /// The band, and under it the live strip when there is a session to
+    /// describe. The strip's loops pause while the silhouette is morphing,
+    /// as the panel's do.
     private func collapsedBarContent(
-        _ presentation: IslandPresentationSnapshot
+        _ presentation: IslandPresentationSnapshot,
+        _ compact: CompactGeometry
     ) -> some View {
-        NotchBarView(
-            state: attentionPresentation.count == 0 ? presentation.state : .waiting,
-            summary: presentation.summary,
-            title: barTitle(for: presentation),
-            attentionCount: attentionPresentation.count,
-            source: attentionPresentation.items.first?.taskIdentity?.source
-                ?? presentation.primaryTask?.source,
-            layout: barLayoutForContent,
-            showsContent: true,
-            drawsBackdrop: false
-        )
+        VStack(spacing: 0) {
+            NotchBarView(
+                state: attentionPresentation.count == 0 ? presentation.state : .waiting,
+                summary: presentation.summary,
+                title: barTitle(for: presentation),
+                attentionCount: attentionPresentation.count,
+                source: attentionPresentation.items.first?.taskIdentity?.source
+                    ?? presentation.primaryTask?.source,
+                layout: barLayoutForContent,
+                showsContent: true,
+                drawsBackdrop: false,
+                isLiveBand: compact.live != nil,
+                bandWidth: compact.live != nil && !baseLayout.hasNotch ? compact.width : nil
+            )
+            if let live = compact.live {
+                IslandLiveStripView(presentation: live, isLive: visualPhase == .collapsed)
+                    .frame(width: compact.width)
+                    .transition(.opacity)
+            }
+        }
     }
 
     private var collapsedShowsSession: Bool {
         !visibleTasks.isEmpty || attentionPresentation.count > 0
+    }
+
+    /// The second live session, while the island is compact. The bar keeps
+    /// reporting on the request or session it already names.
+    private func companion(for presentation: IslandPresentationSnapshot) -> AgentTask? {
+        guard mode == .collapsed else { return nil }
+        return IslandCompanionPresentation.companion(
+            roots: presentation.families.roots,
+            reporting: attentionPresentation.items.first?.taskIdentity ?? presentation.primaryTask?.identity
+        )
+    }
+
+    /// Sits behind the silhouette, flush with its trailing edge, so the
+    /// circle can leave from under the bar and merge back into the panel as
+    /// the island expands.
+    private func companionSlot(_ presentation: IslandPresentationSnapshot) -> some View {
+        let diameter = NotchMetrics.companionDiameter(for: baseLayout)
+        let travel = NotchMetrics.companionGap + diameter
+        let task = companion(for: presentation)
+        return ZStack {
+            if let task {
+                IslandCompanionCircle(task: task, diameter: diameter)
+                    .transition(Motion.allowsSpatialFeedback(reduceMotion)
+                        ? .islandCompanionSplit(travel: travel)
+                        : .opacity)
+                    .onTapGesture { handleCompanionTap(task) }
+            }
+        }
+        .frame(width: diameter, height: baseLayout.barHeight)
+        .offset(x: travel)
+        .animation(
+            Motion.allowsSpatialFeedback(reduceMotion) ? Motion.compactResize : Motion.colorTransition,
+            value: task?.identity
+        )
     }
 
     private func barTitle(
@@ -794,6 +907,18 @@ struct IslandRootView: View {
             isHovering = false
         }
         coordinator.expandFromPointer()
+    }
+
+    /// The circle opens the island at its own session, through the same
+    /// highlight a notification click uses. A pointer opened it, so leaving
+    /// may fold it again.
+    private func handleCompanionTap(_ task: AgentTask) {
+        guard mode == .collapsed else { return }
+        withAnimation(IslandCoordinator.modeAnimation) {
+            isHovering = false
+        }
+        coordinator.expand(highlighting: task.identity)
+        coordinator.armAutomaticCollapse()
     }
 
     // MARK: - Visible content

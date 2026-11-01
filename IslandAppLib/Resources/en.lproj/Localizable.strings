@@ -967,3 +967,17 @@
 "Test notification click received." = "Test notification click received.";
 "Couldn't request the test notification. Please try again." = "Couldn't request the test notification. Please try again.";
 "Notification testing is unavailable. Check that local usage is enabled, then try again." = "Notification testing is unavailable. Check that local usage is enabled, then try again.";
+"Follow-up reminders" = "Follow-up reminders";
+"Island" = "Island";
+"Your agents." = "Your agents.";
+"On one island." = "On one island.";
+"Today" = "Today";
+"Yesterday" = "Yesterday";
+"See every Agent session at the top of your screen, and answer approvals and questions without switching apps." = "See every Agent session at the top of your screen, and answer approvals and questions without switching apps.";
+"Connect a tool" = "Connect a tool";
+"Use it as usual" = "Use it as usual";
+"Your first activity confirms the connection." = "Your first activity confirms the connection.";
+"Answer on the island" = "Answer on the island";
+"Second session: %@" = "Second session: %@";
+"Approvals and questions appear at the top of your screen when an Agent needs you." = "Approvals and questions appear at the top of your screen when an Agent needs you.";
+"Working" = "Working";

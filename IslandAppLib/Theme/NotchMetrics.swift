@@ -84,6 +84,48 @@ public enum NotchMetrics {
     public static let fallbackWidth: CGFloat = 260
     public static let fallbackBarHeight: CGFloat = 28
 
+    /// Space between the compact bar and the circle a second live session
+    /// splits off into. Close enough to read as one island, far enough to
+    /// read as two sessions.
+    public static let companionGap: CGFloat = 6
+
+    /// The second session's circle: as tall as the bar where the menu bar
+    /// is short, capped so it stays a mark on tall notched menu bars.
+    public static func companionDiameter(for layout: Layout) -> CGFloat {
+        min(layout.barHeight, 30)
+    }
+
+    // MARK: - Live activity
+
+    /// While a session is live the compact island grows a strip under the
+    /// menu-bar band: an 11pt context line, a 15pt status line, and padding
+    /// that keeps the status line clear of the bottom corners.
+    public static let liveStripHeight: CGFloat = 44
+    /// Horizontal room between the longer line and the island's edge.
+    public static let liveStripInset: CGFloat = 18
+    /// Bottom corners of the live island: between the bar's 11 and the
+    /// panel's 22, as its height is.
+    public static let liveCornerRadius: CGFloat = 16
+    /// The mark beside the status line, and its gap to the text.
+    public static let liveMarkSize: CGFloat = 12
+    public static let liveMarkSpacing: CGFloat = 7
+
+    /// Width of the live island around lines measuring `contentWidth`:
+    /// never narrower than the compact bar it grows from, never wider than
+    /// the panel it opens into. `layout` may be the hovered variant, whose
+    /// boost then widens both bounds.
+    public static func liveWidth(contentWidth: CGFloat, for layout: Layout) -> CGFloat {
+        let minimum = layout.collapsedWidth(showsSession: true)
+        let maximum = panelWidth(for: layout) + layout.widthBoost
+        return min(max(contentWidth + 2 * liveStripInset, minimum), maximum)
+    }
+
+    /// The band plus the strip. Hover adds the band's own boost through
+    /// `layout.barHeight`.
+    public static func liveHeight(for layout: Layout) -> CGFloat {
+        layout.barHeight + liveStripHeight
+    }
+
 
     // MARK: - Layout descriptor
 

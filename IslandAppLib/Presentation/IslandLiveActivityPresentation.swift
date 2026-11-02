@@ -16,12 +16,15 @@ struct IslandLiveActivityPresentation: Equatable {
     /// the phase, else the project, and "Needs you" over all of them.
     let bandLine: String
     let state: BarState
+    /// The hue of the mark while the session works, by what the work is.
+    let tint: IslandLiveTint
 
-    init(context: String?, status: String, bandLine: String, state: BarState) {
+    init(context: String?, status: String, bandLine: String, state: BarState, tint: IslandLiveTint = .thinking) {
         self.context = context
         self.status = status
         self.bandLine = bandLine
         self.state = state
+        self.tint = tint
     }
 
     /// - Parameters:
@@ -42,8 +45,19 @@ struct IslandLiveActivityPresentation: Equatable {
             context: task.map { context(for: $0, needsYou: needsYou, branch: branch) },
             status: status(for: task, needsYou: needsYou, language: language),
             bandLine: bandLine(for: task, needsYou: needsYou, language: language),
-            state: state
+            state: state,
+            tint: tint(for: task, needsYou: needsYou)
         )
+    }
+
+    /// The reference sprite changes hue with the kind of work: reading is
+    /// cool, thinking is warm, making is amber. A tool name is the only
+    /// signal the connectors give, so the classes are coarse on purpose.
+    static func tint(for task: AgentTask?, needsYou: Bool) -> IslandLiveTint {
+        guard let task, !needsYou, task.status == .running, let activity = task.currentActivity else {
+            return .thinking
+        }
+        return IslandLiveTint(toolName: activity.tool)
     }
 
     /// The band's single line keeps the compact bar's old priorities (phase,
@@ -110,5 +124,34 @@ struct IslandLiveActivityPresentation: Equatable {
     func accessibilityLabel(language: DevIslandLanguage = .current) -> String {
         guard let context else { return status }
         return [context, status].joined(separator: L10n.string(", ", language: language))
+    }
+}
+
+/// What kind of work the live mark is lit for. Colors live in the theme;
+/// this is the classification the presentation can test.
+enum IslandLiveTint: Equatable {
+    /// No tool in flight: the model is reasoning or writing its answer.
+    case thinking
+    /// Reading, searching, fetching.
+    case reading
+    /// Editing or writing files.
+    case making
+    /// Running a command.
+    case running
+
+    /// Coarse classes by the vendor's tool name; an MCP tool ("server:
+    /// tool") and anything unknown read as thinking's warm neutral.
+    init(toolName: String) {
+        let name = toolName.lowercased()
+        switch name {
+        case "read", "grep", "glob", "ls", "webfetch", "websearch", "notebookread", "todoread":
+            self = .reading
+        case "edit", "write", "multiedit", "notebookedit", "apply_patch", "applypatch":
+            self = .making
+        case "bash", "shell", "exec", "terminal", "powershell":
+            self = .running
+        default:
+            self = .thinking
+        }
     }
 }

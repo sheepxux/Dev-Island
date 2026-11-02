@@ -664,6 +664,7 @@ struct IslandRootView: View {
                 isLiveBand: compact.live != nil,
                 bandWidth: compact.live != nil && !baseLayout.hasNotch ? compact.width : nil,
                 liveLine: baseLayout.hasNotch ? nil : compact.live?.bandLine,
+                liveTint: compact.live?.tint ?? .thinking,
                 liveIsAnimated: visualPhase == .collapsed
             )
             if baseLayout.hasNotch, let live = compact.live {

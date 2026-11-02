@@ -16,15 +16,36 @@ final class PixelSpriteFramesTests: XCTestCase {
         XCTAssertEqual(PixelSpriteFrames.levels, PixelSpriteFrames.levels.sorted())
     }
 
-    func testWorkingLoopChangesEveryFrameAndKeepsACluster() {
+    func testWorkingLoopChangesEveryFrameAndEachFrameIsOneBlob() {
         let frames = PixelSpriteFrames.working
         XCTAssertGreaterThanOrEqual(frames.count, 8)
         for index in frames.indices {
             let next = frames[(index + 1) % frames.count]
             XCTAssertNotEqual(frames[index], next, "a held frame reads as a stall")
-            let bright = frames[index].filter { $0 == 3 }.count
-            XCTAssertTrue((2...5).contains(bright), "frame \(index) lights \(bright) cells at full; a cluster, not a flash or a blank")
+            let lit = frames[index].enumerated().filter { $0.element >= 2 }.map(\.offset)
+            XCTAssertTrue((4...8).contains(lit.count),
+                          "frame \(index) lights \(lit.count) cells; the reference blob is never a dot nor the whole square")
+            XCTAssertTrue(isConnected(lit), "frame \(index) scatters its lit cells; the reference sprite is one solid shape")
         }
+    }
+
+    /// Lit cells must touch edge to edge, the way the reference's blocks,
+    /// Ls and Cs do.
+    private func isConnected(_ cells: [Int]) -> Bool {
+        guard let first = cells.first else { return false }
+        var seen: Set<Int> = [first]
+        var frontier = [first]
+        let lit = Set(cells)
+        while let cell = frontier.popLast() {
+            let row = cell / 3, column = cell % 3
+            for (dr, dc) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let r = row + dr, c = column + dc
+                guard (0..<3).contains(r), (0..<3).contains(c) else { continue }
+                let neighbour = r * 3 + c
+                if lit.contains(neighbour), seen.insert(neighbour).inserted { frontier.append(neighbour) }
+            }
+        }
+        return seen.count == lit.count
     }
 
     func testStatesThatHoldStillHaveOneFrameAndNoClock() {

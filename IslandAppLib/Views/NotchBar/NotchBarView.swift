@@ -40,6 +40,8 @@ struct NotchBarView: View {
     /// On a display without a notch the live island is the band itself:
     /// this line, with the mark beside it, takes the title's place.
     var liveLine: String? = nil
+    /// The mark's hue beside the live line, by the kind of work.
+    var liveTint: IslandLiveTint = .thinking
     /// Whether the live mark may loop; off while the silhouette morphs.
     var liveIsAnimated: Bool = true
     @Environment(\.devIslandLanguage) private var language
@@ -133,7 +135,7 @@ struct NotchBarView: View {
                 leadingMark
 
                 if let liveLine {
-                    IslandLiveBandLine(line: liveLine, state: state, isLive: liveIsAnimated)
+                    IslandLiveBandLine(line: liveLine, state: state, tint: liveTint, isLive: liveIsAnimated)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else if isLiveBand {
                     // The strip below carries the words; the band keeps

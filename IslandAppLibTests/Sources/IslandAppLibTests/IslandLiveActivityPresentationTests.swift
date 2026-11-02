@@ -126,6 +126,22 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
                        "Needs you")
     }
 
+    func testTintFollowsTheKindOfWorkOnlyWhileWorking() throws {
+        XCTAssertEqual(IslandLiveTint(toolName: "Read"), .reading)
+        XCTAssertEqual(IslandLiveTint(toolName: "grep"), .reading)
+        XCTAssertEqual(IslandLiveTint(toolName: "Edit"), .making)
+        XCTAssertEqual(IslandLiveTint(toolName: "Bash"), .running)
+        XCTAssertEqual(IslandLiveTint(toolName: "github: search"), .thinking)
+
+        var working = task("a", source: "claude-code", title: "app", status: .running)
+        XCTAssertEqual(IslandLiveActivityPresentation.tint(for: working, needsYou: false), .thinking)
+        working.currentActivity = try XCTUnwrap(AgentToolActivity(tool: "Edit", subject: "a.swift", stage: .started))
+        XCTAssertEqual(IslandLiveActivityPresentation.tint(for: working, needsYou: false), .making)
+        XCTAssertEqual(IslandLiveActivityPresentation.tint(for: working, needsYou: true), .thinking,
+                       "a pending request shows the waiting state's own color, not the tool's")
+        XCTAssertEqual(IslandLiveActivityPresentation.tint(for: nil, needsYou: false), .thinking)
+    }
+
     func testBandLineFallsBackToTheStateWordForANamelessSession() {
         let nameless = task("a", source: "cursor", title: " ", status: .completed)
         XCTAssertEqual(IslandLiveActivityPresentation.bandLine(for: nameless, needsYou: false, language: .english),

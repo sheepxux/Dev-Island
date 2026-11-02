@@ -13,28 +13,33 @@ import SwiftUI
 enum PixelSpriteFrames {
     /// Brightness levels a cell can take, as opacity. Level 0 is off; the
     /// dim levels keep the cluster's silhouette readable between flashes.
-    static let levels: [Double] = [0, 0.26, 0.58, 1]
+    static let levels: [Double] = [0, 0.32, 0.82, 1]
 
     /// One frame: nine levels, row-major.
     typealias Frame = [Int]
 
-    /// A working session: a cluster that drifts around the grid and flares
-    /// as it goes. Twelve frames, each holding for `workingFrameDuration`.
+    /// A working session: one solid blob of lit cells (a block, an L, a C,
+    /// a T) that re-forms every frame, the way the reference sprite does.
+    /// The lit cells always touch, dim cells sketch the rest of the square,
+    /// and a slightly softer cell inside a blob gives it texture. Each frame
+    /// holds for `workingFrameDuration`, four frames of a 30 fps clip.
     static let working: [Frame] = [
-        [3, 3, 0, 3, 2, 0, 1, 0, 0],
-        [0, 3, 3, 0, 3, 1, 0, 0, 2],
-        [0, 0, 1, 0, 3, 3, 1, 3, 2],
-        [2, 0, 0, 3, 3, 0, 3, 1, 0],
-        [3, 1, 0, 2, 3, 0, 0, 3, 2],
-        [0, 2, 3, 0, 3, 1, 2, 0, 0],
-        [1, 3, 2, 3, 2, 0, 0, 0, 3],
-        [0, 0, 3, 1, 3, 3, 3, 1, 0],
-        [3, 0, 1, 3, 3, 0, 1, 2, 3],
-        [2, 3, 0, 0, 3, 3, 0, 1, 0],
-        [0, 1, 3, 3, 3, 0, 0, 2, 1],
-        [1, 0, 0, 2, 3, 1, 3, 3, 0],
+        [0, 3, 3, 1, 3, 3, 1, 1, 0],
+        [3, 3, 3, 3, 2, 3, 1, 1, 1],
+        [3, 3, 3, 3, 1, 0, 3, 1, 0],
+        [3, 3, 3, 3, 0, 0, 3, 3, 3],
+        [3, 2, 1, 3, 0, 0, 3, 3, 3],
+        [0, 0, 3, 0, 1, 3, 3, 3, 3],
+        [3, 3, 0, 3, 2, 3, 1, 3, 3],
+        [0, 3, 3, 3, 3, 3, 3, 3, 1],
+        [3, 0, 0, 3, 3, 1, 3, 2, 3],
+        [1, 3, 3, 0, 3, 3, 0, 1, 3],
+        [3, 3, 3, 1, 3, 1, 0, 3, 0],
+        [3, 1, 0, 3, 3, 3, 3, 1, 0],
+        [1, 1, 3, 3, 3, 3, 3, 3, 0],
+        [3, 3, 1, 3, 2, 0, 3, 3, 0],
     ]
-    static let workingFrameDuration: TimeInterval = 0.16
+    static let workingFrameDuration: TimeInterval = 0.13
 
     /// Waiting on the user: the centre pulses outward, slower and calmer
     /// than work, so it asks without flashing.
@@ -166,7 +171,7 @@ final class PixelSpriteLayerView: NSView {
             $0.backgroundColor = newConfiguration.color.cgColor
             $0.shadowColor = newConfiguration.color.cgColor
             $0.shadowOffset = .zero
-            $0.shadowOpacity = 0.55
+            $0.shadowOpacity = 0.72
             $0.masksToBounds = false
         }
         updateGeometry()
@@ -196,15 +201,17 @@ final class PixelSpriteLayerView: NSView {
         }
     }
 
-    /// Cells are squares on a tight grid: a one-point seam at 12pt, so the
-    /// cluster reads as pixels rather than a solid block.
+    /// Cells are square and touch: the blob reads as one lit shape whose
+    /// internal brightness steps give it texture, not as nine dots. The
+    /// bloom spills past the cell by most of a cell, so lit edges glow
+    /// into the black around them.
     private func updateGeometry() {
         guard let configuration, bounds.width > 0, bounds.height > 0 else { return }
         guard bounds.size != lastSize else { return }
         lastSize = bounds.size
 
         let footprint = min(bounds.width, bounds.height, configuration.size)
-        let seam = max(0.75, footprint / 12)
+        let seam: CGFloat = 0
         let cell = (footprint - 2 * seam) / 3
         let originX = (bounds.width - footprint) / 2
         let originY = (bounds.height - footprint) / 2
@@ -220,8 +227,8 @@ final class PixelSpriteLayerView: NSView {
                     width: cell,
                     height: cell
                 )
-                layer.cornerRadius = cell * 0.18
-                layer.shadowRadius = max(0.8, cell * 0.7)
+                layer.cornerRadius = 0
+                layer.shadowRadius = max(1, cell * 0.9)
                 layer.shadowPath = CGPath(
                     rect: CGRect(origin: .zero, size: CGSize(width: cell, height: cell)),
                     transform: nil

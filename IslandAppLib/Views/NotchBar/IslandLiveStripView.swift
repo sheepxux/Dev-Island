@@ -1,11 +1,26 @@
 import AppKit
 import SwiftUI
 
+extension IslandLiveTint {
+    /// The sprite's hue while the session works. Warm neutral for thought,
+    /// a cool white for reading, amber for making, mint for a command: all
+    /// light enough to bloom on black, none the orange that means waiting.
+    var color: Color {
+        switch self {
+        case .thinking: return Color(hex: 0xF3E4C4)
+        case .reading: return Color(hex: 0xD2E2FF)
+        case .making: return Color(hex: 0xFFD28A)
+        case .running: return Color(hex: 0xBDEFCB)
+        }
+    }
+}
+
 /// The mark that keeps time beside a live line: a pixel sprite that works
 /// in stepped frames while the session works, pulses while it waits, and
 /// rests on its signature once it is done.
 struct IslandLiveMark: View {
     let state: BarState
+    var tint: IslandLiveTint = .thinking
     /// Continuous loops run only while the compact silhouette is at rest.
     var isLive: Bool = true
     var size: CGFloat = NotchMetrics.liveMarkSize
@@ -15,7 +30,7 @@ struct IslandLiveMark: View {
     var body: some View {
         PixelSpriteMark(
             state: state,
-            color: state.color,
+            color: state == .running ? tint.color : state.color,
             size: size,
             isAnimated: isLive && !reduceMotion
         )
@@ -45,11 +60,12 @@ private struct IslandLiveSwap<Content: View>: View {
 struct IslandLiveBandLine: View {
     let line: String
     let state: BarState
+    var tint: IslandLiveTint = .thinking
     var isLive: Bool = true
 
     var body: some View {
         HStack(spacing: NotchMetrics.liveMarkSpacing) {
-            IslandLiveMark(state: state, isLive: isLive)
+            IslandLiveMark(state: state, tint: tint, isLive: isLive)
             IslandLiveSwap(id: line) {
                 Text(line)
                     .font(Typo.barTitle)
@@ -82,7 +98,7 @@ struct IslandLiveStripView: View {
                 }
             }
             HStack(spacing: NotchMetrics.liveMarkSpacing) {
-                IslandLiveMark(state: presentation.state, isLive: isLive)
+                IslandLiveMark(state: presentation.state, tint: presentation.tint, isLive: isLive)
                 IslandLiveSwap(id: presentation.status) {
                     Text(presentation.status)
                         .font(Typo.liveStatus)
@@ -146,7 +162,8 @@ enum IslandLiveStripMetrics {
                 context: "Claude Code · dev-island · main",
                 status: state == .running ? "Working" : state == .waiting ? "Needs you" : "Done",
                 bandLine: state == .running ? "Read sidebar.tsx · 741 lines" : "dev-island",
-                state: state
+                state: state,
+                tint: .reading
             ))
             .frame(width: 300)
             .background(Palette.notchBlack)

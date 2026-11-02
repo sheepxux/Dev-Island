@@ -2,15 +2,29 @@ import AppKit
 import SwiftUI
 
 extension IslandLiveTint {
-    /// The sprite's hue while the session works. Warm neutral for thought,
-    /// a cool white for reading, amber for making, mint for a command: all
-    /// light enough to bloom on black, none the orange that means waiting.
-    var color: Color {
+    /// The sprite's tones while the session works: a deep saturated shadow
+    /// for dim cells, the main tone, and a near-white core. Warm for
+    /// thought, cool for reading, amber for making, mint for a command;
+    /// none of them the orange that means waiting.
+    var ramp: PixelSpriteRamp {
         switch self {
-        case .thinking: return Color(hex: 0xF3E4C4)
-        case .reading: return Color(hex: 0xD2E2FF)
-        case .making: return Color(hex: 0xFFD28A)
-        case .running: return Color(hex: 0xBDEFCB)
+        case .thinking: return PixelSpriteRamp(shadow: Color(hex: 0x6B4A22), mid: Color(hex: 0xE9C98C), high: Color(hex: 0xFFF4DE))
+        case .reading: return PixelSpriteRamp(shadow: Color(hex: 0x2B4A80), mid: Color(hex: 0x9CBCF6), high: Color(hex: 0xEDF4FF))
+        case .making: return PixelSpriteRamp(shadow: Color(hex: 0x7A4210), mid: Color(hex: 0xF2A84C), high: Color(hex: 0xFFE7BC))
+        case .running: return PixelSpriteRamp(shadow: Color(hex: 0x1E5A3C), mid: Color(hex: 0x7EDFA8), high: Color(hex: 0xE6FFF1))
+        }
+    }
+}
+
+extension BarState {
+    /// Tones for the states that are not work: the island's urgency hues,
+    /// each with its own shadow and core so the sprite keeps its depth.
+    var spriteRamp: PixelSpriteRamp {
+        switch self {
+        case .waiting: return PixelSpriteRamp(shadow: Color(hex: 0x7A3C06), mid: Palette.stateWaiting, high: Color(hex: 0xFFE2B4))
+        case .completed: return PixelSpriteRamp(shadow: Color(hex: 0x1B5A2F), mid: Palette.stateCompleted, high: Color(hex: 0xD8FFE2))
+        case .failed: return PixelSpriteRamp(shadow: Color(hex: 0x6E1B1B), mid: Palette.stateFailed, high: Color(hex: 0xFFD8D4))
+        case .idle, .running: return PixelSpriteRamp(shadow: Color(hex: 0x3A3A3C), mid: Color(hex: 0x8E8E93), high: Color(hex: 0xE5E5EA))
         }
     }
 }
@@ -30,7 +44,8 @@ struct IslandLiveMark: View {
     var body: some View {
         PixelSpriteMark(
             state: state,
-            color: state == .running ? tint.color : state.color,
+            tint: tint,
+            ramp: state == .running ? tint.ramp : state.spriteRamp,
             size: size,
             isAnimated: isLive && !reduceMotion
         )

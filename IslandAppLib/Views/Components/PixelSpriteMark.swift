@@ -3,27 +3,32 @@ import QuartzCore
 import SwiftUI
 
 /// The live island's mark: a 3×3 cluster of square pixels that animates
-/// the way pixel art does, in discrete frames, never by easing. Each frame
-/// lights a different cluster at four brightness levels, with a soft bloom
-/// behind the lit cells, so the mark reads as a small sprite thinking
-/// rather than a loading spinner.
+/// the way pixel art does, in discrete frames, never by easing. Each cell
+/// is lit at one of four levels, and a level is a colour from the state's
+/// ramp rather than an opacity: the dim cells are a deep, saturated tone,
+/// the bright ones a near-white core fading to the main tone at the cell's
+/// edge, with a bloom past the lit edges. Every kind of work has its own
+/// flow: thought re-forms a blob, reading scans down, editing fills in,
+/// a command sweeps across, waiting breathes.
 ///
 /// Frames are authored, not random, so the loop is identical for every
 /// mark and every launch, and the pure frame data is testable.
 enum PixelSpriteFrames {
-    /// Brightness levels a cell can take, as opacity. Level 0 is off; the
-    /// dim levels keep the cluster's silhouette readable between flashes.
-    static let levels: [Double] = [0, 0.32, 0.82, 1]
-
-    /// One frame: nine levels, row-major.
+    /// One frame: nine levels, row-major. 0 is off; 1 is the deep shadow
+    /// tone; 2 the main tone; 3 the lit core.
     typealias Frame = [Int]
+    static let levelCount = 4
 
-    /// A working session: one solid blob of lit cells (a block, an L, a C,
-    /// a T) that re-forms every frame, the way the reference sprite does.
-    /// The lit cells always touch, dim cells sketch the rest of the square,
-    /// and a slightly softer cell inside a blob gives it texture. Each frame
-    /// holds for `workingFrameDuration`, four frames of a 30 fps clip.
-    static let working: [Frame] = [
+    /// A sequence and the time each frame holds.
+    struct Sequence: Equatable {
+        let frames: [Frame]
+        let frameDuration: TimeInterval
+    }
+
+    /// Thought: one solid blob of touching cells (a block, an L, a C, a T)
+    /// that re-forms every frame, the way the reference sprite does. Four
+    /// frames of a 30 fps clip per shape.
+    static let thinking = Sequence(frames: [
         [0, 3, 3, 1, 3, 3, 1, 1, 0],
         [3, 3, 3, 3, 2, 3, 1, 1, 1],
         [3, 3, 3, 3, 1, 0, 3, 1, 0],
@@ -38,64 +43,112 @@ enum PixelSpriteFrames {
         [3, 1, 0, 3, 3, 3, 3, 1, 0],
         [1, 1, 3, 3, 3, 3, 3, 3, 0],
         [3, 3, 1, 3, 2, 0, 3, 3, 0],
-    ]
-    static let workingFrameDuration: TimeInterval = 0.13
+    ], frameDuration: 0.13)
 
-    /// Waiting on the user: the centre pulses outward, slower and calmer
-    /// than work, so it asks without flashing.
-    static let waiting: [Frame] = [
-        [1, 2, 1, 2, 3, 2, 1, 2, 1],
-        [2, 3, 2, 3, 3, 3, 2, 3, 2],
-        [1, 2, 1, 2, 3, 2, 1, 2, 1],
-        [0, 1, 0, 1, 3, 1, 0, 1, 0],
-    ]
-    static let waitingFrameDuration: TimeInterval = 0.34
+    /// Reading: a lit row scans down the square and wraps, the row above
+    /// it still warm, the way eyes move down a file.
+    static let reading = Sequence(frames: [
+        [3, 3, 3, 2, 2, 2, 1, 1, 1],
+        [2, 2, 2, 3, 3, 3, 2, 2, 2],
+        [1, 1, 1, 2, 2, 2, 3, 3, 3],
+        [2, 2, 2, 1, 1, 1, 3, 3, 3],
+        [3, 3, 3, 1, 1, 1, 2, 2, 2],
+    ], frameDuration: 0.12)
+
+    /// Making: cells fill in one by one in reading order, the newest lit,
+    /// then the finished square flashes and clears to start again.
+    static let making = Sequence(frames: [
+        [3, 0, 0, 0, 0, 0, 0, 0, 0],
+        [2, 3, 0, 0, 0, 0, 0, 0, 0],
+        [2, 2, 3, 0, 0, 0, 0, 0, 0],
+        [2, 2, 2, 3, 0, 0, 0, 0, 0],
+        [2, 2, 2, 2, 3, 0, 0, 0, 0],
+        [2, 2, 2, 2, 2, 3, 0, 0, 0],
+        [2, 2, 2, 2, 2, 2, 3, 0, 0],
+        [2, 2, 2, 2, 2, 2, 2, 3, 0],
+        [2, 2, 2, 2, 2, 2, 2, 2, 3],
+        [3, 3, 3, 3, 3, 3, 3, 3, 3],
+        [1, 1, 1, 1, 1, 1, 1, 1, 1],
+    ], frameDuration: 0.1)
+
+    /// A command running: a lit column sweeps left to right with a warm
+    /// trail, the pace of a progress indicator.
+    static let running = Sequence(frames: [
+        [3, 1, 0, 3, 1, 0, 3, 1, 0],
+        [2, 3, 1, 2, 3, 1, 2, 3, 1],
+        [1, 2, 3, 1, 2, 3, 1, 2, 3],
+        [0, 1, 2, 0, 1, 2, 0, 1, 2],
+        [1, 0, 1, 1, 0, 1, 1, 0, 1],
+    ], frameDuration: 0.09)
+
+    /// Waiting on the user: a ring breathes outward from the centre, slower
+    /// and calmer than work, so it asks without flashing.
+    static let waiting = Sequence(frames: [
+        [1, 1, 1, 1, 3, 1, 1, 1, 1],
+        [2, 2, 2, 2, 3, 2, 2, 2, 2],
+        [3, 3, 3, 3, 2, 3, 3, 3, 3],
+        [2, 2, 2, 2, 1, 2, 2, 2, 2],
+        [1, 1, 1, 1, 1, 1, 1, 1, 1],
+    ], frameDuration: 0.3)
 
     /// Resting signatures for the states that hold still.
-    static let completed: Frame = [0, 3, 0, 3, 3, 3, 0, 3, 0]
-    static let failed: Frame = [3, 0, 3, 0, 3, 0, 3, 0, 3]
-    static let idle: Frame = [1, 1, 1, 1, 2, 1, 1, 1, 1]
+    static let completed = Sequence(frames: [[1, 3, 1, 3, 3, 3, 1, 3, 1]], frameDuration: 0)
+    static let failed = Sequence(frames: [[3, 1, 3, 1, 3, 1, 3, 1, 3]], frameDuration: 0)
+    static let idle = Sequence(frames: [[1, 1, 1, 1, 2, 1, 1, 1, 1]], frameDuration: 0)
 
-    static func frames(for state: BarState) -> [Frame] {
+    static func sequence(for state: BarState, tint: IslandLiveTint) -> Sequence {
         switch state {
-        case .running: return working
+        case .running:
+            switch tint {
+            case .thinking: return thinking
+            case .reading: return reading
+            case .making: return making
+            case .running: return running
+            }
         case .waiting: return waiting
-        case .completed: return [completed]
-        case .failed: return [failed]
-        case .idle: return [idle]
-        }
-    }
-
-    static func frameDuration(for state: BarState) -> TimeInterval {
-        switch state {
-        case .running: return workingFrameDuration
-        case .waiting: return waitingFrameDuration
-        case .idle, .completed, .failed: return 0
+        case .completed: return completed
+        case .failed: return failed
+        case .idle: return idle
         }
     }
 
     /// Under Reduce Motion, and before a loop starts, the mark rests on the
-    /// frame with the most light so the cluster is fully legible.
-    static func restingFrame(for state: BarState) -> Frame {
-        frames(for: state).max { lhs, rhs in lhs.reduce(0, +) < rhs.reduce(0, +) } ?? idle
+    /// frame with the most light so the shape is fully legible.
+    static func restingFrame(of sequence: Sequence) -> Frame {
+        sequence.frames.max { lhs, rhs in lhs.reduce(0, +) < rhs.reduce(0, +) } ?? idle.frames[0]
     }
 }
 
-/// Compositor-driven pixel sprite. Core Animation owns nine opacity
-/// keyframe animations in discrete mode, so the stepped frames never ask
-/// SwiftUI to re-render the island.
+/// The three tones a level is drawn with: the deep shadow for dim cells,
+/// the main tone, and the near-white core of a lit cell.
+struct PixelSpriteRamp: Equatable {
+    let shadow: DotMatrixColor
+    let mid: DotMatrixColor
+    let high: DotMatrixColor
+
+    init(shadow: Color, mid: Color, high: Color) {
+        self.shadow = DotMatrixColor(shadow)
+        self.mid = DotMatrixColor(mid)
+        self.high = DotMatrixColor(high)
+    }
+}
+
+/// Compositor-driven pixel sprite. Core Animation owns nine gradient
+/// layers whose colours and bloom step through the frames in discrete
+/// mode, so the island never re-renders for a frame.
 struct PixelSpriteMark: View {
     let state: BarState
-    var color: Color
+    var tint: IslandLiveTint = .thinking
+    var ramp: PixelSpriteRamp
     var size: CGFloat
     var isAnimated: Bool = true
 
     var body: some View {
         PixelSpriteLayerRepresentable(
             configuration: .init(
-                color: DotMatrixColor(color),
+                ramp: ramp,
+                sequence: PixelSpriteFrames.sequence(for: state, tint: tint),
                 size: size,
-                state: state,
                 isAnimated: isAnimated
             )
         )
@@ -124,15 +177,22 @@ private struct PixelSpriteLayerRepresentable: NSViewRepresentable {
 
 final class PixelSpriteLayerView: NSView {
     struct Configuration: Equatable {
-        let color: DotMatrixColor
+        let ramp: PixelSpriteRamp
+        let sequence: PixelSpriteFrames.Sequence
         let size: CGFloat
-        let state: BarState
         let isAnimated: Bool
     }
 
-    private static let animationKey = "dev-island.pixel-sprite.opacity"
-    private static let colorAnimationKey = "dev-island.pixel-sprite.color"
-    private let cells: [CALayer] = (0..<9).map { _ in CALayer() }
+    private static let colorsKey = "dev-island.pixel-sprite.colors"
+    private static let bloomKey = "dev-island.pixel-sprite.bloom"
+    private let cells: [CAGradientLayer] = (0..<9).map { _ in
+        let layer = CAGradientLayer()
+        layer.type = .radial
+        layer.startPoint = CGPoint(x: 0.5, y: 0.5)
+        layer.endPoint = CGPoint(x: 1.05, y: 1.05)
+        layer.masksToBounds = false
+        return layer
+    }
     private var configuration: Configuration?
     private var lastSize: CGSize = .zero
 
@@ -162,57 +222,36 @@ final class PixelSpriteLayerView: NSView {
 
     func apply(_ newConfiguration: Configuration) {
         guard configuration != newConfiguration else { return }
-        let previous = configuration
         configuration = newConfiguration
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         cells.forEach {
-            $0.backgroundColor = newConfiguration.color.cgColor
-            $0.shadowColor = newConfiguration.color.cgColor
+            $0.shadowColor = newConfiguration.ramp.mid.cgColor
             $0.shadowOffset = .zero
-            $0.shadowOpacity = 0.72
-            $0.masksToBounds = false
         }
         updateGeometry()
+        installFrameAnimations()
         CATransaction.commit()
-
-        if let previous, previous.color != newConfiguration.color {
-            for cell in cells {
-                let animation = CABasicAnimation(keyPath: "backgroundColor")
-                animation.fromValue = (cell.presentation() ?? cell).backgroundColor ?? previous.color.cgColor
-                animation.toValue = newConfiguration.color.cgColor
-                animation.duration = Motion.colorTransitionDuration
-                animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                cell.add(animation, forKey: Self.colorAnimationKey)
-            }
-        }
-
-        if previous == nil || previous?.state != newConfiguration.state
-            || previous?.isAnimated != newConfiguration.isAnimated {
-            installFrameAnimations()
-        }
     }
 
     func stopAnimations() {
         cells.forEach {
-            $0.removeAnimation(forKey: Self.animationKey)
-            $0.removeAnimation(forKey: Self.colorAnimationKey)
+            $0.removeAnimation(forKey: Self.colorsKey)
+            $0.removeAnimation(forKey: Self.bloomKey)
         }
     }
 
     /// Cells are square and touch: the blob reads as one lit shape whose
-    /// internal brightness steps give it texture, not as nine dots. The
-    /// bloom spills past the cell by most of a cell, so lit edges glow
-    /// into the black around them.
+    /// internal tones give it texture, not as nine dots. The bloom spills
+    /// past a lit cell by most of a cell, so lit edges glow into the black.
     private func updateGeometry() {
         guard let configuration, bounds.width > 0, bounds.height > 0 else { return }
         guard bounds.size != lastSize else { return }
         lastSize = bounds.size
 
         let footprint = min(bounds.width, bounds.height, configuration.size)
-        let seam: CGFloat = 0
-        let cell = (footprint - 2 * seam) / 3
+        let cell = footprint / 3
         let originX = (bounds.width - footprint) / 2
         let originY = (bounds.height - footprint) / 2
 
@@ -222,12 +261,11 @@ final class PixelSpriteLayerView: NSView {
             for column in 0..<3 {
                 let layer = cells[row * 3 + column]
                 layer.frame = CGRect(
-                    x: originX + CGFloat(column) * (cell + seam),
-                    y: originY + CGFloat(row) * (cell + seam),
+                    x: originX + CGFloat(column) * cell,
+                    y: originY + CGFloat(row) * cell,
                     width: cell,
                     height: cell
                 )
-                layer.cornerRadius = 0
                 layer.shadowRadius = max(1, cell * 0.9)
                 layer.shadowPath = CGPath(
                     rect: CGRect(origin: .zero, size: CGSize(width: cell, height: cell)),
@@ -238,48 +276,95 @@ final class PixelSpriteLayerView: NSView {
         CATransaction.commit()
     }
 
+    /// The gradient a level is drawn with, centre to edge, and how much it
+    /// blooms. Off cells are clear and cast nothing; dim cells are a flat
+    /// deep tone; lit cells carry a bright core.
+    private func appearance(level: Int, ramp: PixelSpriteRamp) -> (colors: [CGColor], bloom: Float) {
+        switch level {
+        case 3: return ([ramp.high.cgColor, ramp.mid.cgColor], 0.85)
+        case 2: return ([ramp.mid.cgColor, ramp.mid.blended(toward: ramp.shadow, 0.55).cgColor], 0.4)
+        case 1: return ([ramp.shadow.cgColor, ramp.shadow.cgColor], 0)
+        default:
+            let clear = CGColor(colorSpace: CGColorSpaceCreateDeviceRGB(), components: [0, 0, 0, 0])
+                ?? NSColor.clear.cgColor
+            return ([clear, clear], 0)
+        }
+    }
+
     private func installFrameAnimations() {
         guard let configuration else { return }
-        cells.forEach { $0.removeAnimation(forKey: Self.animationKey) }
+        stopAnimations()
 
-        let frames = PixelSpriteFrames.frames(for: configuration.state)
-        let frameDuration = PixelSpriteFrames.frameDuration(for: configuration.state)
-        let shouldAnimate = configuration.isAnimated && frames.count > 1 && frameDuration > 0
-        let resting = PixelSpriteFrames.restingFrame(for: configuration.state)
-        let period = frameDuration * Double(frames.count)
+        let sequence = configuration.sequence
+        let frames = sequence.frames
+        let shouldAnimate = configuration.isAnimated && frames.count > 1 && sequence.frameDuration > 0
+        let resting = PixelSpriteFrames.restingFrame(of: sequence)
+        let period = sequence.frameDuration * Double(frames.count)
         let synchronizedPhase = shouldAnimate
             ? Double(StatusPhase.cyclePhase(Date.timeIntervalSinceReferenceDate, period: period))
             : 0
         let mediaTime = shouldAnimate ? CACurrentMediaTime() : 0
+        let keyTimes = (0..<frames.count).map { NSNumber(value: Double($0) / Double(frames.count)) }
 
         for index in 0..<9 {
             let cell = cells[index]
-            cell.opacity = Float(PixelSpriteFrames.levels[resting[index]])
+            let rest = appearance(level: resting[index], ramp: configuration.ramp)
+            cell.colors = rest.colors
+            cell.shadowOpacity = rest.bloom
             guard shouldAnimate else { continue }
 
             // Discrete mode holds each frame and cuts to the next: the
-            // pixel-art step that eased opacity would smear away.
-            let animation = CAKeyframeAnimation(keyPath: "opacity")
-            animation.values = frames.map { NSNumber(value: Float(PixelSpriteFrames.levels[$0[index]])) }
-            animation.keyTimes = (0..<frames.count).map {
-                NSNumber(value: Double($0) / Double(frames.count))
-            }
-            animation.duration = period
-            animation.calculationMode = .discrete
-            animation.repeatCount = .infinity
-            animation.isRemovedOnCompletion = false
+            // pixel-art step that eased colour would smear away.
+            let looks = frames.map { appearance(level: $0[index], ramp: configuration.ramp) }
             let localNow = cell.convertTime(mediaTime, from: nil)
-            animation.beginTime = localNow - synchronizedPhase * period
-            cell.add(animation, forKey: Self.animationKey)
+
+            let colors = CAKeyframeAnimation(keyPath: "colors")
+            colors.values = looks.map(\.colors)
+            colors.keyTimes = keyTimes
+            colors.duration = period
+            colors.calculationMode = .discrete
+            colors.repeatCount = .infinity
+            colors.isRemovedOnCompletion = false
+            colors.beginTime = localNow - synchronizedPhase * period
+            cell.add(colors, forKey: Self.colorsKey)
+
+            let bloom = CAKeyframeAnimation(keyPath: "shadowOpacity")
+            bloom.values = looks.map { NSNumber(value: $0.bloom) }
+            bloom.keyTimes = keyTimes
+            bloom.duration = period
+            bloom.calculationMode = .discrete
+            bloom.repeatCount = .infinity
+            bloom.isRemovedOnCompletion = false
+            bloom.beginTime = colors.beginTime
+            cell.add(bloom, forKey: Self.bloomKey)
         }
+    }
+}
+
+extension DotMatrixColor {
+    /// Linear mix toward another colour, for the edge of a mid-lit cell.
+    func blended(toward other: DotMatrixColor, _ amount: CGFloat) -> DotMatrixColor {
+        DotMatrixColor(
+            red: red + (other.red - red) * amount,
+            green: green + (other.green - green) * amount,
+            blue: blue + (other.blue - blue) * amount,
+            alpha: alpha + (other.alpha - alpha) * amount
+        )
+    }
+
+    init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {
+        self.init(Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha))
     }
 }
 
 #if PREVIEWS
 #Preview("Pixel sprite marks") {
     HStack(spacing: 22) {
-        ForEach([BarState.running, .waiting, .completed, .failed, .idle], id: \.self) { state in
-            PixelSpriteMark(state: state, color: state.color, size: 14)
+        ForEach([IslandLiveTint.thinking, .reading, .making, .running], id: \.self) { tint in
+            PixelSpriteMark(state: .running, tint: tint, ramp: tint.ramp, size: 14)
+        }
+        ForEach([BarState.waiting, .completed, .failed], id: \.self) { state in
+            PixelSpriteMark(state: state, ramp: state.spriteRamp, size: 14)
         }
     }
     .padding(28)

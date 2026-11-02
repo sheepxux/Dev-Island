@@ -2,31 +2,78 @@ import XCTest
 @testable import IslandAppLib
 
 /// The sprite's frames are authored data; these keep them well formed and
-/// keep the loop reading as motion rather than a stuck or blinking mark.
+/// keep each loop reading as its own motion rather than a stuck or
+/// blinking mark.
 final class PixelSpriteFramesTests: XCTestCase {
+    private let work: [(IslandLiveTint, PixelSpriteFrames.Sequence)] = [
+        (.thinking, PixelSpriteFrames.thinking),
+        (.reading, PixelSpriteFrames.reading),
+        (.making, PixelSpriteFrames.making),
+        (.running, PixelSpriteFrames.running),
+    ]
+
     func testEveryFrameHasNineCellsOnValidLevels() {
-        for state in [BarState.idle, .running, .waiting, .completed, .failed] {
-            for frame in PixelSpriteFrames.frames(for: state) {
+        let all = work.map(\.1) + [PixelSpriteFrames.waiting, PixelSpriteFrames.completed,
+                                   PixelSpriteFrames.failed, PixelSpriteFrames.idle]
+        for sequence in all {
+            XCTAssertFalse(sequence.frames.isEmpty)
+            for frame in sequence.frames {
                 XCTAssertEqual(frame.count, 9)
-                XCTAssertTrue(frame.allSatisfy { (0..<PixelSpriteFrames.levels.count).contains($0) })
+                XCTAssertTrue(frame.allSatisfy { (0..<PixelSpriteFrames.levelCount).contains($0) })
             }
         }
-        XCTAssertEqual(PixelSpriteFrames.levels.first, 0)
-        XCTAssertEqual(PixelSpriteFrames.levels.last, 1)
-        XCTAssertEqual(PixelSpriteFrames.levels, PixelSpriteFrames.levels.sorted())
     }
 
-    func testWorkingLoopChangesEveryFrameAndEachFrameIsOneBlob() {
-        let frames = PixelSpriteFrames.working
-        XCTAssertGreaterThanOrEqual(frames.count, 8)
-        for index in frames.indices {
-            let next = frames[(index + 1) % frames.count]
-            XCTAssertNotEqual(frames[index], next, "a held frame reads as a stall")
-            let lit = frames[index].enumerated().filter { $0.element >= 2 }.map(\.offset)
+    func testEachKindOfWorkHasItsOwnLoopThatNeverHoldsAFrame() {
+        for (tint, sequence) in work {
+            XCTAssertEqual(PixelSpriteFrames.sequence(for: .running, tint: tint), sequence)
+            XCTAssertGreaterThanOrEqual(sequence.frames.count, 5)
+            XCTAssertGreaterThan(sequence.frameDuration, 0)
+            for index in sequence.frames.indices {
+                let next = sequence.frames[(index + 1) % sequence.frames.count]
+                XCTAssertNotEqual(sequence.frames[index], next, "\(tint): a held frame reads as a stall")
+            }
+        }
+        let loops = Set(work.map { $0.1.frames })
+        XCTAssertEqual(loops.count, work.count, "every kind of work flows differently")
+    }
+
+    func testThinkingFramesAreOneSolidBlobEach() {
+        for (index, frame) in PixelSpriteFrames.thinking.frames.enumerated() {
+            let lit = frame.enumerated().filter { $0.element >= 2 }.map(\.offset)
             XCTAssertTrue((4...8).contains(lit.count),
                           "frame \(index) lights \(lit.count) cells; the reference blob is never a dot nor the whole square")
             XCTAssertTrue(isConnected(lit), "frame \(index) scatters its lit cells; the reference sprite is one solid shape")
         }
+    }
+
+    func testReadingScansDownAndMakingFillsInOrder() {
+        for frame in PixelSpriteFrames.reading.frames {
+            let rows = (0..<3).map { row in frame[row * 3..<row * 3 + 3] }
+            XCTAssertTrue(rows.allSatisfy { Set($0).count == 1 }, "reading lights whole rows")
+            XCTAssertEqual(rows.filter { $0.first == 3 }.count, 1, "exactly one row is lit at a time")
+        }
+        let fill = PixelSpriteFrames.making.frames
+        for step in 0..<9 {
+            XCTAssertEqual(fill[step][step], 3, "step \(step) lights the newest cell")
+            XCTAssertTrue(fill[step][(step + 1)...].allSatisfy { $0 == 0 }, "cells ahead of the cursor stay dark")
+        }
+    }
+
+    func testStatesThatHoldStillHaveOneFrameAndWaitingIsSlowest() {
+        for state in [BarState.idle, .completed, .failed] {
+            let sequence = PixelSpriteFrames.sequence(for: state, tint: .thinking)
+            XCTAssertEqual(sequence.frames.count, 1)
+            XCTAssertEqual(sequence.frameDuration, 0)
+        }
+        let slowestWork = work.map { $0.1.frameDuration }.max()!
+        XCTAssertGreaterThan(PixelSpriteFrames.waiting.frameDuration, slowestWork, "waiting breathes slower than any work")
+    }
+
+    func testRestingFrameIsTheBrightestOfTheLoop() {
+        XCTAssertEqual(PixelSpriteFrames.restingFrame(of: PixelSpriteFrames.waiting), [3, 3, 3, 3, 2, 3, 3, 3, 3])
+        XCTAssertEqual(PixelSpriteFrames.restingFrame(of: PixelSpriteFrames.making), [3, 3, 3, 3, 3, 3, 3, 3, 3])
+        XCTAssertEqual(PixelSpriteFrames.restingFrame(of: PixelSpriteFrames.completed), PixelSpriteFrames.completed.frames[0])
     }
 
     /// Lit cells must touch edge to edge, the way the reference's blocks,
@@ -46,20 +93,5 @@ final class PixelSpriteFramesTests: XCTestCase {
             }
         }
         return seen.count == lit.count
-    }
-
-    func testStatesThatHoldStillHaveOneFrameAndNoClock() {
-        for state in [BarState.idle, .completed, .failed] {
-            XCTAssertEqual(PixelSpriteFrames.frames(for: state).count, 1)
-            XCTAssertEqual(PixelSpriteFrames.frameDuration(for: state), 0)
-        }
-        XCTAssertGreaterThan(PixelSpriteFrames.frameDuration(for: .waiting), PixelSpriteFrames.frameDuration(for: .running),
-                             "waiting pulses slower than work")
-    }
-
-    func testRestingFrameIsTheBrightestOfTheLoop() {
-        let resting = PixelSpriteFrames.restingFrame(for: .waiting)
-        XCTAssertEqual(resting, [2, 3, 2, 3, 3, 3, 2, 3, 2])
-        XCTAssertEqual(PixelSpriteFrames.restingFrame(for: .completed), PixelSpriteFrames.completed)
     }
 }

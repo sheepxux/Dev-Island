@@ -129,7 +129,7 @@ struct IslandLiveActivityPresentation: Equatable {
 
 /// What kind of work the live mark is lit for. Colors live in the theme;
 /// this is the classification the presentation can test.
-enum IslandLiveTint: Equatable {
+enum IslandLiveTint: Hashable {
     /// No tool in flight: the model is reasoning or writing its answer.
     case thinking
     /// Reading, searching, fetching.

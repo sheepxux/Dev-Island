@@ -551,7 +551,7 @@ struct IslandRootView: View {
                     contentWidth: IslandLiveStripMetrics.bandContentWidth(
                         line: live.bandLine,
                         showsLeadingMark: showsLeadingMark,
-                        showsStatusSymbol: live.state != .running
+                        showsStatusSymbol: false
                     ),
                     for: layout
                 ),
@@ -587,6 +587,7 @@ struct IslandRootView: View {
             task: task,
             state: attention.count == 0 ? presentation.state : .waiting,
             needsYou: attention.count > 0,
+            pendingCount: attention.count,
             branch: task.flatMap { branchCache.branch(forTaskURL: $0.taskURL) },
             language: language
         )

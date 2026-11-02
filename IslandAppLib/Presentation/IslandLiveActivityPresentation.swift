@@ -37,6 +37,7 @@ struct IslandLiveActivityPresentation: Equatable {
         task: AgentTask?,
         state: BarState,
         needsYou: Bool,
+        pendingCount: Int = 0,
         branch: String?,
         language: DevIslandLanguage = .current
     ) -> IslandLiveActivityPresentation? {
@@ -44,7 +45,7 @@ struct IslandLiveActivityPresentation: Equatable {
         return IslandLiveActivityPresentation(
             context: task.map { context(for: $0, needsYou: needsYou, branch: branch) },
             status: status(for: task, needsYou: needsYou, language: language),
-            bandLine: bandLine(for: task, needsYou: needsYou, language: language),
+            bandLine: bandLine(for: task, needsYou: needsYou, pendingCount: pendingCount, language: language),
             state: state,
             tint: tint(for: task, needsYou: needsYou)
         )
@@ -64,8 +65,15 @@ struct IslandLiveActivityPresentation: Equatable {
     /// else the project folder) and puts the tool call in flight ahead of
     /// both while the session works. The state word never appears here: the
     /// mark beside the line and the trailing slot carry the state.
-    static func bandLine(for task: AgentTask?, needsYou: Bool, language: DevIslandLanguage = .current) -> String {
-        guard let task, !needsYou else { return L10n.string("Needs you", language: language) }
+    static func bandLine(for task: AgentTask?, needsYou: Bool, pendingCount: Int = 0,
+                         language: DevIslandLanguage = .current) -> String {
+        guard let task, !needsYou else {
+            // The live band has no trailing count capsule, so several
+            // pending items are counted in the line itself.
+            return pendingCount > 1
+                ? L10n.format("%lld pending items", language: language, Int64(pendingCount))
+                : L10n.string("Needs you", language: language)
+        }
         if task.status == .running, let activity = task.currentActivity {
             return activity.summary
         }

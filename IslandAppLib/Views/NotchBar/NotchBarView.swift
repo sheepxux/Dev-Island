@@ -171,11 +171,12 @@ struct NotchBarView: View {
         }
     }
 
+    /// The live island carries its state in the sprite's hue and motion
+    /// and its count in the line, so the trailing slot stays empty there.
     @ViewBuilder
     private var statusSymbol: some View {
-        if isLiveBand, state == .running {
-            Color.clear
-                .frame(width: CompactSlotMetrics.symbol, height: CompactSlotMetrics.symbol)
+        if isLiveBand {
+            EmptyView()
         } else {
             CompactStatusSymbol(
                 state: state,

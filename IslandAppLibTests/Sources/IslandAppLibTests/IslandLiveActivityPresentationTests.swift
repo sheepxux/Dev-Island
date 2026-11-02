@@ -124,6 +124,11 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
                        "Needs you")
         XCTAssertEqual(IslandLiveActivityPresentation.bandLine(for: nil, needsYou: true, language: .english),
                        "Needs you")
+        XCTAssertEqual(
+            IslandLiveActivityPresentation.bandLine(for: reviewing, needsYou: true, pendingCount: 3, language: .english),
+            "3 pending items",
+            "with no trailing capsule in the live band, the count rides in the line"
+        )
     }
 
     func testTintFollowsTheKindOfWorkOnlyWhileWorking() throws {

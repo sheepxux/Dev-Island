@@ -99,6 +99,9 @@ enum Motion {
     /// sharpens in as the old one blurs out, with the island resizing
     /// around them on `compactResize`.
     static let liveLineSwap = Animation.easeInOut(duration: 0.22)
+    /// The live mark changing hue with the kind of work: the reference
+    /// blends from cream to blue over about a second, never cuts.
+    static let liveHueShift = Animation.easeInOut(duration: 0.9)
     /// Welcome guidance: one light pulse travels the stem from the plate to
     /// the card on `runningOrbitPeriod`, sharing the island's orbit clock
     /// through `StatusPhase.cyclePhase`, so the mark and the island's dots

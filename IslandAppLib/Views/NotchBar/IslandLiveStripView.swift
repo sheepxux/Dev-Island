@@ -2,31 +2,29 @@ import AppKit
 import SwiftUI
 
 extension IslandLiveTint {
-    /// The sprite's tones while the session works: a deep saturated shadow
-    /// for dim cells, the main tone, and a near-white core. Warm for
-    /// thought, cool for reading, amber for making, mint for a command;
-    /// none of them the orange that means waiting.
+    /// The tones the wave passes through while the session works, read
+    /// off the reference clip: a near-black warm shadow, a warm middle,
+    /// and a cream core. Cool for reading, amber for making, mint for a
+    /// command; none of them the orange that means waiting.
     var ramp: PixelSpriteRamp {
         switch self {
-        // Pastels, the reference's register: a lit cell is a soft tint, its
-        // core only a step lighter, so the shape glows instead of blazing.
-        case .thinking: return PixelSpriteRamp(shadow: Color(hex: 0x5A3D3A), mid: Color(hex: 0xF0A49E), high: Color(hex: 0xFFC9C3))
-        case .reading: return PixelSpriteRamp(shadow: Color(hex: 0x33405E), mid: Color(hex: 0xA6C2F4), high: Color(hex: 0xD6E4FF))
-        case .making: return PixelSpriteRamp(shadow: Color(hex: 0x5E4426), mid: Color(hex: 0xF4BE78), high: Color(hex: 0xFFDDB0))
-        case .running: return PixelSpriteRamp(shadow: Color(hex: 0x27503C), mid: Color(hex: 0x98DDB4), high: Color(hex: 0xCDF5DD))
+        case .thinking: return PixelSpriteRamp(shadow: Color(hex: 0x2A1A16), mid: Color(hex: 0xC08F6C), high: Color(hex: 0xFFCFA6))
+        case .reading: return PixelSpriteRamp(shadow: Color(hex: 0x14223A), mid: Color(hex: 0x7398CC), high: Color(hex: 0x9CD0FF))
+        case .making: return PixelSpriteRamp(shadow: Color(hex: 0x2E1D08), mid: Color(hex: 0xC9934B), high: Color(hex: 0xFFC978))
+        case .running: return PixelSpriteRamp(shadow: Color(hex: 0x0F2A1C), mid: Color(hex: 0x5FB58A), high: Color(hex: 0xA2F0C6))
         }
     }
 }
 
 extension BarState {
     /// Tones for the states that are not work: the island's urgency hues,
-    /// each with its own shadow and core so the sprite keeps its depth.
+    /// each from its own near-black shadow to its own light core.
     var spriteRamp: PixelSpriteRamp {
         switch self {
-        case .waiting: return PixelSpriteRamp(shadow: Color(hex: 0x7A3C06), mid: Palette.stateWaiting, high: Color(hex: 0xFFE2B4))
-        case .completed: return PixelSpriteRamp(shadow: Color(hex: 0x1B5A2F), mid: Palette.stateCompleted, high: Color(hex: 0xD8FFE2))
-        case .failed: return PixelSpriteRamp(shadow: Color(hex: 0x6E1B1B), mid: Palette.stateFailed, high: Color(hex: 0xFFD8D4))
-        case .idle, .running: return PixelSpriteRamp(shadow: Color(hex: 0x3A3A3C), mid: Color(hex: 0x8E8E93), high: Color(hex: 0xE5E5EA))
+        case .waiting: return PixelSpriteRamp(shadow: Color(hex: 0x3A1E05), mid: Palette.stateWaiting, high: Color(hex: 0xFFD79A))
+        case .completed: return PixelSpriteRamp(shadow: Color(hex: 0x0E2E18), mid: Palette.stateCompleted, high: Color(hex: 0xB9F5C9))
+        case .failed: return PixelSpriteRamp(shadow: Color(hex: 0x3A1010), mid: Palette.stateFailed, high: Color(hex: 0xFFB8B2))
+        case .idle, .running: return PixelSpriteRamp(shadow: Color(hex: 0x2C2C2E), mid: Color(hex: 0x8E8E93), high: Color(hex: 0xE5E5EA))
         }
     }
 }
@@ -44,14 +42,23 @@ struct IslandLiveMark: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        PixelSpriteMark(
-            state: state,
-            tint: tint,
-            ramp: state == .running ? tint.ramp : state.spriteRamp,
-            size: size,
-            isAnimated: isLive && !reduceMotion
-        )
+        // A change of hue cross-fades: both marks share the wall-clock
+        // phase, so only the colour blends while the wave keeps moving.
+        ZStack {
+            PixelSpriteMark(
+                state: state,
+                tint: tint,
+                ramp: state == .running ? tint.ramp : state.spriteRamp,
+                size: size,
+                isAnimated: isLive && !reduceMotion
+            )
+            .id(hueKey)
+            .transition(.opacity)
+        }
+        .animation(Motion.liveHueShift, value: hueKey)
     }
+
+    private var hueKey: String { state == .running ? "work-\(tint)" : "state-\(state)" }
 }
 
 /// A new line sharpens in while the old one blurs out, in place. Under

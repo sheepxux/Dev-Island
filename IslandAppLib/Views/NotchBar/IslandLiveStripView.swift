@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// The mark that keeps time beside a live line: running shimmers, waiting
-/// keeps the island's attention ripple, a finished state rests on its
-/// signature.
+/// The mark that keeps time beside a live line: a pixel sprite that works
+/// in stepped frames while the session works, pulses while it waits, and
+/// rests on its signature once it is done.
 struct IslandLiveMark: View {
     let state: BarState
     /// Continuous loops run only while the compact silhouette is at rest.
@@ -13,22 +13,12 @@ struct IslandLiveMark: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        AnimatedDotMatrixMark(
+        PixelSpriteMark(
+            state: state,
             color: state.color,
             size: size,
-            motion: motion,
-            pattern: state == .running ? .orbit : state.matrixPattern,
-            intensity: state.matrixIntensity,
-            isAnimated: isLive && !reduceMotion && motion != .still
+            isAnimated: isLive && !reduceMotion
         )
-    }
-
-    private var motion: DotMatrixMark.MotionStyle {
-        switch state {
-        case .running: return .twinkle
-        case .waiting: return .attention
-        case .idle, .completed, .failed: return .still
-        }
     }
 }
 

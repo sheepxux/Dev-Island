@@ -126,6 +126,20 @@ public enum NotchMetrics {
         layout.barHeight + liveStripHeight
     }
 
+    /// Width of the synthetic band around a live line measuring
+    /// `contentWidth` (between the capsule's horizontal padding): never
+    /// narrower than the idle capsule, never wider than the panel. The
+    /// hovered layout widens both bounds through its boost.
+    public static func compactLiveWidth(contentWidth: CGFloat, for layout: Layout) -> CGFloat {
+        let minimum = layout.totalWidth
+        let maximum = panelWidth(for: layout) + layout.widthBoost
+        return min(max(contentWidth + 2 * capsuleInset, minimum), maximum)
+    }
+
+    /// Horizontal padding inside the synthetic capsule, shared by the band
+    /// layout and its width measurement.
+    public static let capsuleInset: CGFloat = 12
+
 
     // MARK: - Layout descriptor
 

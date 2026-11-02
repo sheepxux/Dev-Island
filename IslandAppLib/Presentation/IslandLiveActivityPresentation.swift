@@ -11,7 +11,18 @@ struct IslandLiveActivityPresentation: Equatable {
     let context: String?
     /// What the session is doing, or what it needs.
     let status: String
+    /// The one line a display without a notch shows inside the menu-bar
+    /// band, where there is no room for two: the tool call in flight, else
+    /// the phase, else the project, and "Needs you" over all of them.
+    let bandLine: String
     let state: BarState
+
+    init(context: String?, status: String, bandLine: String, state: BarState) {
+        self.context = context
+        self.status = status
+        self.bandLine = bandLine
+        self.state = state
+    }
 
     /// - Parameters:
     ///   - task: The session the bar already names: the first pending
@@ -30,8 +41,26 @@ struct IslandLiveActivityPresentation: Equatable {
         return IslandLiveActivityPresentation(
             context: task.map { context(for: $0, needsYou: needsYou, branch: branch) },
             status: status(for: task, needsYou: needsYou, language: language),
+            bandLine: bandLine(for: task, needsYou: needsYou, language: language),
             state: state
         )
+    }
+
+    /// The band's single line keeps the compact bar's old priorities (phase,
+    /// else the project folder) and puts the tool call in flight ahead of
+    /// both while the session works. The state word never appears here: the
+    /// mark beside the line and the trailing slot carry the state.
+    static func bandLine(for task: AgentTask?, needsYou: Bool, language: DevIslandLanguage = .current) -> String {
+        guard let task, !needsYou else { return L10n.string("Needs you", language: language) }
+        if task.status == .running, let activity = task.currentActivity {
+            return activity.summary
+        }
+        if let phase = CodexSessionMonitoringPresentation.displayPhase(for: task, language: language),
+           !phase.isEmpty {
+            return phase
+        }
+        let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? status(for: task, needsYou: false, language: language) : title
     }
 
     /// While the session works, the line above the status names the tool

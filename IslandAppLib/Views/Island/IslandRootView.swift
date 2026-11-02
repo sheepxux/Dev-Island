@@ -541,6 +541,24 @@ struct IslandRootView: View {
                 cornerRadius: baseLayout.hasNotch ? NotchMetrics.cornerRadius : NotchMetrics.syntheticCornerRadius
             )
         }
+        guard baseLayout.hasNotch else {
+            // No camera to step around: the band itself is the live
+            // island, one line wide, so nothing hangs below the menu bar.
+            let showsLeadingMark = barSource(for: presentation) != nil
+            return CompactGeometry(
+                live: live,
+                width: NotchMetrics.compactLiveWidth(
+                    contentWidth: IslandLiveStripMetrics.bandContentWidth(
+                        line: live.bandLine,
+                        showsLeadingMark: showsLeadingMark,
+                        showsStatusSymbol: live.state != .running
+                    ),
+                    for: layout
+                ),
+                height: layout.barHeight,
+                cornerRadius: NotchMetrics.syntheticCornerRadius
+            )
+        }
         return CompactGeometry(
             live: live,
             width: NotchMetrics.liveWidth(
@@ -550,6 +568,12 @@ struct IslandRootView: View {
             height: NotchMetrics.liveHeight(for: layout),
             cornerRadius: NotchMetrics.liveCornerRadius
         )
+    }
+
+    /// The Agent the bar reports on: the first pending request's, else the
+    /// primary session's.
+    private func barSource(for presentation: IslandPresentationSnapshot) -> String? {
+        attentionPresentation.items.first?.taskIdentity?.source ?? presentation.primaryTask?.source
     }
 
     /// The lines under the band: about the request the bar names, else
@@ -633,15 +657,16 @@ struct IslandRootView: View {
                 summary: presentation.summary,
                 title: barTitle(for: presentation),
                 attentionCount: attentionPresentation.count,
-                source: attentionPresentation.items.first?.taskIdentity?.source
-                    ?? presentation.primaryTask?.source,
+                source: barSource(for: presentation),
                 layout: barLayoutForContent,
                 showsContent: true,
                 drawsBackdrop: false,
                 isLiveBand: compact.live != nil,
-                bandWidth: compact.live != nil && !baseLayout.hasNotch ? compact.width : nil
+                bandWidth: compact.live != nil && !baseLayout.hasNotch ? compact.width : nil,
+                liveLine: baseLayout.hasNotch ? nil : compact.live?.bandLine,
+                liveIsAnimated: visualPhase == .collapsed
             )
-            if let live = compact.live {
+            if baseLayout.hasNotch, let live = compact.live {
                 IslandLiveStripView(presentation: live, isLive: visualPhase == .collapsed)
                     .frame(width: compact.width)
                     .transition(.opacity)

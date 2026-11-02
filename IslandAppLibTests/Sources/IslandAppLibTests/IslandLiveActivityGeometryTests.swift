@@ -60,10 +60,42 @@ final class IslandLiveActivityGeometryTests: XCTestCase {
         XCTAssertLessThan(NotchMetrics.liveCornerRadius, NotchMetrics.panelCornerRadius)
     }
 
+    func testBandWidthGrowsFromTheIdleCapsuleAndStopsAtThePanel() {
+        XCTAssertEqual(NotchMetrics.compactLiveWidth(contentWidth: 10, for: plain), plain.totalWidth,
+                       "a short line never narrows the capsule below its idle width")
+        XCTAssertEqual(
+            NotchMetrics.compactLiveWidth(contentWidth: 300, for: plain),
+            300 + 2 * NotchMetrics.capsuleInset
+        )
+        XCTAssertEqual(NotchMetrics.compactLiveWidth(contentWidth: 10_000, for: plain),
+                       NotchMetrics.panelWidth(for: plain))
+
+        let hovered = plain.hovered()
+        XCTAssertEqual(NotchMetrics.compactLiveWidth(contentWidth: 10, for: hovered), hovered.totalWidth)
+        XCTAssertEqual(NotchMetrics.compactLiveWidth(contentWidth: 10_000, for: hovered),
+                       NotchMetrics.panelWidth(for: plain) + NotchMetrics.hoverWidthBoostCapsule)
+    }
+
+    func testBandContentCountsTheSlotsItActuallyShows() {
+        let bare = IslandLiveStripMetrics.bandContentWidth(
+            line: "Read sidebar.tsx · 741 lines", showsLeadingMark: false, showsStatusSymbol: false)
+        let withLogo = IslandLiveStripMetrics.bandContentWidth(
+            line: "Read sidebar.tsx · 741 lines", showsLeadingMark: true, showsStatusSymbol: false)
+        let withBoth = IslandLiveStripMetrics.bandContentWidth(
+            line: "Read sidebar.tsx · 741 lines", showsLeadingMark: true, showsStatusSymbol: true)
+
+        XCTAssertEqual(withLogo - bare, CompactSlotMetrics.logoBadge + NotchBarView.capsuleSpacing)
+        XCTAssertEqual(withBoth - withLogo, CompactSlotMetrics.symbol + NotchBarView.capsuleSpacing)
+        XCTAssertGreaterThan(bare, NotchMetrics.liveMarkSize + NotchMetrics.liveMarkSpacing)
+    }
+
     func testMeasuredWidthCoversTheLongerLineAndTheMark() {
-        let statusOnly = IslandLiveActivityPresentation(context: nil, status: "Needs you", state: .waiting)
+        let statusOnly = IslandLiveActivityPresentation(
+            context: nil, status: "Needs you", bandLine: "Needs you", state: .waiting
+        )
         let withContext = IslandLiveActivityPresentation(
-            context: "Claude Code · dev-island · design/apple-native", status: "Working", state: .running
+            context: "Claude Code · dev-island · design/apple-native", status: "Working",
+            bandLine: "dev-island", state: .running
         )
 
         let narrow = IslandLiveStripMetrics.contentWidth(statusOnly)

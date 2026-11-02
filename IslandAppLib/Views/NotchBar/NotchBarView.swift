@@ -37,7 +37,16 @@ struct NotchBarView: View {
     /// Width the band spans. The live island can be wider than the layout's
     /// compact width; the ears keep hugging the notch inside it.
     var bandWidth: CGFloat? = nil
+    /// On a display without a notch the live island is the band itself:
+    /// this line, with the mark beside it, takes the title's place.
+    var liveLine: String? = nil
+    /// Whether the live mark may loop; off while the silhouette morphs.
+    var liveIsAnimated: Bool = true
     @Environment(\.devIslandLanguage) private var language
+
+    /// Gap between the capsule's slots, shared with the band's width
+    /// measurement in `IslandLiveStripMetrics`.
+    static let capsuleSpacing: CGFloat = 9
 
     var body: some View {
         if drawsBackdrop {
@@ -120,10 +129,13 @@ struct NotchBarView: View {
         } else {
             // Synthetic notch: the same two slots with the current task's
             // label between them, since there is no camera to step around.
-            HStack(spacing: 9) {
+            HStack(spacing: Self.capsuleSpacing) {
                 leadingMark
 
-                if isLiveBand {
+                if let liveLine {
+                    IslandLiveBandLine(line: liveLine, state: state, isLive: liveIsAnimated)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if isLiveBand {
                     // The strip below carries the words; the band keeps
                     // only its two slots, at the island's edges.
                     Spacer(minLength: 0)
@@ -142,8 +154,7 @@ struct NotchBarView: View {
             .frame(maxWidth: .infinity)
             .frame(height: min(28, layout.barHeight), alignment: .center)
             .frame(maxHeight: .infinity, alignment: .center)
-            .padding(.leading, 12)
-            .padding(.trailing, 12)
+            .padding(.horizontal, NotchMetrics.capsuleInset)
             .animation(Motion.colorTransition, value: source)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([title, accessibilitySummary].joined(separator: L10n.string(", ", language: language)))

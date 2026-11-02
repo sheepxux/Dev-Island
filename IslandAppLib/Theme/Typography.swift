@@ -85,6 +85,8 @@ enum Typo {
     /// silhouette and the click-through region ahead of the layout pass.
     static let liveContextNSFont = NSFont.systemFont(ofSize: 11, weight: .medium)
     static let liveStatusNSFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
+    /// AppKit twin of `barTitle`, for sizing the live line inside the band.
+    static let barTitleNSFont = NSFont.systemFont(ofSize: 12, weight: .medium)
     /// Session count in the compact bar and notch wings.
     static let barCount = Font.system(size: 11, weight: .medium, design: .monospaced)
 }

@@ -106,6 +106,32 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
         )
     }
 
+    func testBandLinePrefersTheToolCallThenThePhaseThenTheProject() throws {
+        var working = task("a", source: "claude-code", title: "dev-island", status: .running)
+        XCTAssertEqual(IslandLiveActivityPresentation.bandLine(for: working, needsYou: false, language: .english),
+                       "dev-island")
+
+        working.currentActivity = try XCTUnwrap(
+            AgentToolActivity(tool: "Read", subject: "sidebar.tsx", detail: "741 lines", stage: .finished)
+        )
+        XCTAssertEqual(IslandLiveActivityPresentation.bandLine(for: working, needsYou: false, language: .english),
+                       "Read sidebar.tsx · 741 lines")
+
+        let reviewing = task("b", source: "claude-code", title: "dev-island", status: .waiting, phase: "Review plan")
+        XCTAssertEqual(IslandLiveActivityPresentation.bandLine(for: reviewing, needsYou: false, language: .english),
+                       "Review plan")
+        XCTAssertEqual(IslandLiveActivityPresentation.bandLine(for: reviewing, needsYou: true, language: .english),
+                       "Needs you")
+        XCTAssertEqual(IslandLiveActivityPresentation.bandLine(for: nil, needsYou: true, language: .english),
+                       "Needs you")
+    }
+
+    func testBandLineFallsBackToTheStateWordForANamelessSession() {
+        let nameless = task("a", source: "cursor", title: " ", status: .completed)
+        XCTAssertEqual(IslandLiveActivityPresentation.bandLine(for: nameless, needsYou: false, language: .english),
+                       "Done")
+    }
+
     func testBlankTitleDropsOutOfTheContextLine() {
         XCTAssertEqual(
             IslandLiveActivityPresentation.context(

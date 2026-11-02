@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import QuartzCore
 import SwiftUI
 
@@ -196,11 +197,21 @@ final class PixelSpriteLayerView: NSView {
     private var configuration: Configuration?
     private var lastSize: CGSize = .zero
 
+    /// A light blur over the whole sprite: it softens cell edges so lit
+    /// neighbours fuse into one shape and dim cells read as its penumbra,
+    /// the look of the reference's low-resolution sprite scaled up.
+    private static let blurFilterName = "pixelSpriteBlur"
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
         layer = CALayer()
         layer?.masksToBounds = false
+        if let blur = CIFilter(name: "CIGaussianBlur") {
+            blur.name = Self.blurFilterName
+            blur.setValue(0.6, forKey: kCIInputRadiusKey)
+            layer?.filters = [blur]
+        }
         cells.forEach { layer?.addSublayer($0) }
     }
 
@@ -257,6 +268,7 @@ final class PixelSpriteLayerView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        layer?.setValue(cell * 0.2, forKeyPath: "filters.\(Self.blurFilterName).inputRadius")
         for row in 0..<3 {
             for column in 0..<3 {
                 let layer = cells[row * 3 + column]
@@ -276,13 +288,14 @@ final class PixelSpriteLayerView: NSView {
         CATransaction.commit()
     }
 
-    /// The gradient a level is drawn with, centre to edge, and how much it
-    /// blooms. Off cells are clear and cast nothing; dim cells are a flat
-    /// deep tone; lit cells carry a bright core.
+    /// The fill a level is drawn with and how much it blooms. Every level
+    /// is flat: a gradient inside each cell would draw its edges, and the
+    /// reference's lit cells fuse into one shape. Off cells are clear and
+    /// cast nothing; dim cells are the deep tone; lit cells the core.
     private func appearance(level: Int, ramp: PixelSpriteRamp) -> (colors: [CGColor], bloom: Float) {
         switch level {
-        case 3: return ([ramp.high.cgColor, ramp.mid.cgColor], 0.85)
-        case 2: return ([ramp.mid.cgColor, ramp.mid.blended(toward: ramp.shadow, 0.55).cgColor], 0.4)
+        case 3: return ([ramp.high.cgColor, ramp.high.cgColor], 0.85)
+        case 2: return ([ramp.mid.cgColor, ramp.mid.cgColor], 0.45)
         case 1: return ([ramp.shadow.cgColor, ramp.shadow.cgColor], 0)
         default:
             let clear = CGColor(colorSpace: CGColorSpaceCreateDeviceRGB(), components: [0, 0, 0, 0])

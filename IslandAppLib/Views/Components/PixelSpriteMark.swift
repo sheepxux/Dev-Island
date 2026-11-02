@@ -1,5 +1,4 @@
 import AppKit
-import CoreImage
 import QuartzCore
 import SwiftUI
 
@@ -26,24 +25,22 @@ enum PixelSpriteFrames {
         let frameDuration: TimeInterval
     }
 
-    /// Thought: one solid blob of touching cells (a block, an L, a C, a T)
-    /// that re-forms every frame, the way the reference sprite does. Four
-    /// frames of a 30 fps clip per shape.
+    /// Thought: a small creature of touching cells, ears and a body, that
+    /// crouches, hops, leans and settles, re-forming every frame the way the
+    /// reference sprite does. Four frames of a 30 fps clip per shape.
     static let thinking = Sequence(frames: [
-        [0, 3, 3, 1, 3, 3, 1, 1, 0],
-        [3, 3, 3, 3, 2, 3, 1, 1, 1],
-        [3, 3, 3, 3, 1, 0, 3, 1, 0],
-        [3, 3, 3, 3, 0, 0, 3, 3, 3],
-        [3, 2, 1, 3, 0, 0, 3, 3, 3],
-        [0, 0, 3, 0, 1, 3, 3, 3, 3],
-        [3, 3, 0, 3, 2, 3, 1, 3, 3],
-        [0, 3, 3, 3, 3, 3, 3, 3, 1],
-        [3, 0, 0, 3, 3, 1, 3, 2, 3],
-        [1, 3, 3, 0, 3, 3, 0, 1, 3],
-        [3, 3, 3, 1, 3, 1, 0, 3, 0],
-        [3, 1, 0, 3, 3, 3, 3, 1, 0],
-        [1, 1, 3, 3, 3, 3, 3, 3, 0],
-        [3, 3, 1, 3, 2, 0, 3, 3, 0],
+        [3, 0, 3, 2, 3, 2, 3, 3, 3],
+        [0, 0, 0, 3, 0, 3, 3, 3, 3],
+        [3, 0, 3, 3, 3, 3, 2, 3, 2],
+        [0, 3, 0, 3, 3, 3, 3, 2, 3],
+        [3, 3, 3, 3, 0, 3, 3, 3, 3],
+        [0, 3, 3, 3, 3, 0, 3, 3, 3],
+        [3, 3, 0, 0, 3, 3, 3, 3, 3],
+        [3, 0, 3, 3, 3, 3, 0, 3, 0],
+        [0, 0, 0, 2, 3, 2, 3, 3, 3],
+        [0, 3, 0, 2, 3, 2, 3, 3, 3],
+        [3, 3, 3, 3, 3, 3, 0, 2, 0],
+        [2, 3, 2, 3, 3, 3, 3, 0, 3],
     ], frameDuration: 0.13)
 
     /// Reading: a lit row scans down the square and wraps, the row above
@@ -144,7 +141,12 @@ struct PixelSpriteMark: View {
     var size: CGFloat
     var isAnimated: Bool = true
 
+    /// Room around the grid for the halo, inside this view's own layer so
+    /// no ancestor clips it. The layout footprint stays `size`.
+    static func haloInset(for size: CGFloat) -> CGFloat { (size / 3) * 1.5 }
+
     var body: some View {
+        let inset = Self.haloInset(for: size)
         PixelSpriteLayerRepresentable(
             configuration: .init(
                 ramp: ramp,
@@ -153,6 +155,8 @@ struct PixelSpriteMark: View {
                 isAnimated: isAnimated
             )
         )
+        .frame(width: size + 2 * inset, height: size + 2 * inset)
+        .padding(-inset)
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
@@ -185,7 +189,7 @@ final class PixelSpriteLayerView: NSView {
     }
 
     private static let colorsKey = "dev-island.pixel-sprite.colors"
-    private static let bloomKey = "dev-island.pixel-sprite.bloom"
+    private static let glowKey = "dev-island.pixel-sprite.glow"
     private let cells: [CAGradientLayer] = (0..<9).map { _ in
         let layer = CAGradientLayer()
         layer.type = .radial
@@ -194,24 +198,23 @@ final class PixelSpriteLayerView: NSView {
         layer.masksToBounds = false
         return layer
     }
+    /// One wide, soft halo behind the whole lit shape. Nine per-cell
+    /// shadows only give a tight rim; the reference's glow reaches half a
+    /// cell out and follows the shape, so this layer's shadow path is the
+    /// union of the lit cells and steps with the frames.
+    private let glow = CALayer()
     private var configuration: Configuration?
     private var lastSize: CGSize = .zero
-
-    /// A light blur over the whole sprite: it softens cell edges so lit
-    /// neighbours fuse into one shape and dim cells read as its penumbra,
-    /// the look of the reference's low-resolution sprite scaled up.
-    private static let blurFilterName = "pixelSpriteBlur"
+    private var cellRects: [CGRect] = Array(repeating: .zero, count: 9)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
         layer = CALayer()
         layer?.masksToBounds = false
-        if let blur = CIFilter(name: "CIGaussianBlur") {
-            blur.name = Self.blurFilterName
-            blur.setValue(0.6, forKey: kCIInputRadiusKey)
-            layer?.filters = [blur]
-        }
+        glow.masksToBounds = false
+        glow.shadowOffset = .zero
+        layer?.addSublayer(glow)
         cells.forEach { layer?.addSublayer($0) }
     }
 
@@ -237,20 +240,15 @@ final class PixelSpriteLayerView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        cells.forEach {
-            $0.shadowColor = newConfiguration.ramp.mid.cgColor
-            $0.shadowOffset = .zero
-        }
+        glow.shadowColor = newConfiguration.ramp.mid.cgColor
         updateGeometry()
         installFrameAnimations()
         CATransaction.commit()
     }
 
     func stopAnimations() {
-        cells.forEach {
-            $0.removeAnimation(forKey: Self.colorsKey)
-            $0.removeAnimation(forKey: Self.bloomKey)
-        }
+        cells.forEach { $0.removeAnimation(forKey: Self.colorsKey) }
+        glow.removeAnimation(forKey: Self.glowKey)
     }
 
     /// Cells are square and touch: the blob reads as one lit shape whose
@@ -265,47 +263,66 @@ final class PixelSpriteLayerView: NSView {
         let cell = footprint / 3
         let originX = (bounds.width - footprint) / 2
         let originY = (bounds.height - footprint) / 2
+        // Cell edges snap to device pixels and neighbours share an edge
+        // exactly, so no hairline seam can appear between two lit cells:
+        // that seam is what turned the blob back into nine grains.
+        let scale = window?.backingScaleFactor ?? 2
+        func snapped(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+        let xEdges = (0...3).map { snapped(originX + CGFloat($0) * cell) }
+        let yEdges = (0...3).map { snapped(originY + CGFloat($0) * cell) }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer?.setValue(cell * 0.2, forKeyPath: "filters.\(Self.blurFilterName).inputRadius")
         for row in 0..<3 {
             for column in 0..<3 {
                 let layer = cells[row * 3 + column]
-                layer.frame = CGRect(
-                    x: originX + CGFloat(column) * cell,
-                    y: originY + CGFloat(row) * cell,
-                    width: cell,
-                    height: cell
+                let rect = CGRect(
+                    x: xEdges[column],
+                    y: yEdges[row],
+                    width: xEdges[column + 1] - xEdges[column],
+                    height: yEdges[row + 1] - yEdges[row]
                 )
-                layer.shadowRadius = max(1, cell * 0.9)
-                layer.shadowPath = CGPath(
-                    rect: CGRect(origin: .zero, size: CGSize(width: cell, height: cell)),
-                    transform: nil
-                )
+                layer.frame = rect
+                cellRects[row * 3 + column] = rect
             }
         }
+        glow.frame = bounds
+        glow.shadowRadius = max(1.5, cell * 0.8)
+        glow.shadowOpacity = 0.9
+        // The frame animations carry paths in this geometry, so they must
+        // be rebuilt whenever it changes.
+        installFrameAnimations()
         CATransaction.commit()
     }
 
-    /// The fill a level is drawn with and how much it blooms. Every level
-    /// is flat: a gradient inside each cell would draw its edges, and the
-    /// reference's lit cells fuse into one shape. Off cells are clear and
-    /// cast nothing; dim cells are the deep tone; lit cells the core.
-    private func appearance(level: Int, ramp: PixelSpriteRamp) -> (colors: [CGColor], bloom: Float) {
+    /// The fill a level is drawn with. Every level is flat and no cell
+    /// casts a shadow of its own: a gradient or a rim inside each cell
+    /// would draw its edges, and the reference's lit cells fuse into one
+    /// shape under one halo. Off cells are clear; dim cells the deep tone;
+    /// lit cells the core.
+    private func fill(level: Int, ramp: PixelSpriteRamp) -> [CGColor] {
         switch level {
-        case 3: return ([ramp.high.cgColor, ramp.high.cgColor], 0.85)
-        case 2: return ([ramp.mid.cgColor, ramp.mid.cgColor], 0.45)
-        case 1: return ([ramp.shadow.cgColor, ramp.shadow.cgColor], 0)
+        case 3: return [ramp.high.cgColor, ramp.high.cgColor]
+        case 2: return [ramp.mid.cgColor, ramp.mid.cgColor]
+        case 1: return [ramp.shadow.cgColor, ramp.shadow.cgColor]
         default:
             let clear = CGColor(colorSpace: CGColorSpaceCreateDeviceRGB(), components: [0, 0, 0, 0])
                 ?? NSColor.clear.cgColor
-            return ([clear, clear], 0)
+            return [clear, clear]
         }
     }
 
+    /// The outline the halo follows: every lit cell of a frame, as one path.
+    private func glowPath(for frame: PixelSpriteFrames.Frame) -> CGPath {
+        let path = CGMutablePath()
+        for (index, level) in frame.enumerated() where level >= 2 {
+            path.addRect(cellRects[index])
+        }
+        return path
+    }
+
     private func installFrameAnimations() {
-        guard let configuration else { return }
+        guard let configuration, lastSize != .zero else { return }
         stopAnimations()
 
         let sequence = configuration.sequence
@@ -319,37 +336,35 @@ final class PixelSpriteLayerView: NSView {
         let mediaTime = shouldAnimate ? CACurrentMediaTime() : 0
         let keyTimes = (0..<frames.count).map { NSNumber(value: Double($0) / Double(frames.count)) }
 
+        glow.shadowPath = glowPath(for: resting)
+        if shouldAnimate {
+            let halo = CAKeyframeAnimation(keyPath: "shadowPath")
+            halo.values = frames.map { glowPath(for: $0) }
+            halo.keyTimes = keyTimes
+            halo.duration = period
+            halo.calculationMode = .discrete
+            halo.repeatCount = .infinity
+            halo.isRemovedOnCompletion = false
+            halo.beginTime = glow.convertTime(mediaTime, from: nil) - synchronizedPhase * period
+            glow.add(halo, forKey: Self.glowKey)
+        }
+
         for index in 0..<9 {
             let cell = cells[index]
-            let rest = appearance(level: resting[index], ramp: configuration.ramp)
-            cell.colors = rest.colors
-            cell.shadowOpacity = rest.bloom
+            cell.colors = fill(level: resting[index], ramp: configuration.ramp)
             guard shouldAnimate else { continue }
 
             // Discrete mode holds each frame and cuts to the next: the
             // pixel-art step that eased colour would smear away.
-            let looks = frames.map { appearance(level: $0[index], ramp: configuration.ramp) }
-            let localNow = cell.convertTime(mediaTime, from: nil)
-
             let colors = CAKeyframeAnimation(keyPath: "colors")
-            colors.values = looks.map(\.colors)
+            colors.values = frames.map { fill(level: $0[index], ramp: configuration.ramp) }
             colors.keyTimes = keyTimes
             colors.duration = period
             colors.calculationMode = .discrete
             colors.repeatCount = .infinity
             colors.isRemovedOnCompletion = false
-            colors.beginTime = localNow - synchronizedPhase * period
+            colors.beginTime = cell.convertTime(mediaTime, from: nil) - synchronizedPhase * period
             cell.add(colors, forKey: Self.colorsKey)
-
-            let bloom = CAKeyframeAnimation(keyPath: "shadowOpacity")
-            bloom.values = looks.map { NSNumber(value: $0.bloom) }
-            bloom.keyTimes = keyTimes
-            bloom.duration = period
-            bloom.calculationMode = .discrete
-            bloom.repeatCount = .infinity
-            bloom.isRemovedOnCompletion = false
-            bloom.beginTime = colors.beginTime
-            cell.add(bloom, forKey: Self.bloomKey)
         }
     }
 }

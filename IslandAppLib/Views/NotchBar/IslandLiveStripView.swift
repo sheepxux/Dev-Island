@@ -8,10 +8,12 @@ extension IslandLiveTint {
     /// none of them the orange that means waiting.
     var ramp: PixelSpriteRamp {
         switch self {
-        case .thinking: return PixelSpriteRamp(shadow: Color(hex: 0x6B4A22), mid: Color(hex: 0xE9C98C), high: Color(hex: 0xFFF4DE))
-        case .reading: return PixelSpriteRamp(shadow: Color(hex: 0x2B4A80), mid: Color(hex: 0x9CBCF6), high: Color(hex: 0xEDF4FF))
-        case .making: return PixelSpriteRamp(shadow: Color(hex: 0x7A4210), mid: Color(hex: 0xF2A84C), high: Color(hex: 0xFFE7BC))
-        case .running: return PixelSpriteRamp(shadow: Color(hex: 0x1E5A3C), mid: Color(hex: 0x7EDFA8), high: Color(hex: 0xE6FFF1))
+        // Pastels, the reference's register: a lit cell is a soft tint, its
+        // core only a step lighter, so the shape glows instead of blazing.
+        case .thinking: return PixelSpriteRamp(shadow: Color(hex: 0x5A3D3A), mid: Color(hex: 0xF0A49E), high: Color(hex: 0xFFC9C3))
+        case .reading: return PixelSpriteRamp(shadow: Color(hex: 0x33405E), mid: Color(hex: 0xA6C2F4), high: Color(hex: 0xD6E4FF))
+        case .making: return PixelSpriteRamp(shadow: Color(hex: 0x5E4426), mid: Color(hex: 0xF4BE78), high: Color(hex: 0xFFDDB0))
+        case .running: return PixelSpriteRamp(shadow: Color(hex: 0x27503C), mid: Color(hex: 0x98DDB4), high: Color(hex: 0xCDF5DD))
         }
     }
 }

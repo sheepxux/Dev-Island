@@ -107,7 +107,7 @@ public enum NotchMetrics {
     /// panel's 22, as its height is.
     public static let liveCornerRadius: CGFloat = 16
     /// The mark beside the status line, and its gap to the text.
-    public static let liveMarkSize: CGFloat = 12
+    public static let liveMarkSize: CGFloat = 13
     public static let liveMarkSpacing: CGFloat = 7
 
     /// Width of the live island around lines measuring `contentWidth`:

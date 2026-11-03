@@ -8,9 +8,11 @@ import SwiftUI
 /// a period just under a second, cells further along the travel direction
 /// lag by a fixed delay, the dark trough is nearly black, and the tone
 /// passes from a deep shadow through a warm middle to a near-white core.
-/// The "shapes" a viewer sees are the wave caught mid-travel. Each kind
-/// of work has its own direction and pace; the hue follows the work and
-/// cross-fades when it changes.
+/// The "shapes" a viewer sees are the wave caught mid-travel. Five
+/// states have five flows: idle shows no mark, thought crosses the grid
+/// diagonally, a tool call sweeps across, waiting pulses, done and
+/// failed hold still. Within a tool call only the hue says which kind of
+/// tool, and it cross-fades when the kind changes.
 enum PixelSpriteWave {
     /// A flow: which cells take part, how long each lags the first, the
     /// period of the wave and how deep its trough goes.
@@ -32,23 +34,9 @@ enum PixelSpriteWave {
         0.32, 0.16, 0.00,
     ], period: 0.88, floor: 0.0)
 
-    /// Reading: the light runs down the rows, the way eyes move down a file.
-    static let reading = Flow(delays: [
-        0.00, 0.00, 0.00,
-        0.22, 0.22, 0.22,
-        0.44, 0.44, 0.44,
-    ], period: 1.0, floor: 0.0)
-
-    /// Making: cells light in reading order, one after another, like
-    /// characters being typed.
-    static let making = Flow(delays: [
-        0.00, 0.09, 0.18,
-        0.27, 0.36, 0.45,
-        0.54, 0.63, 0.72,
-    ], period: 1.1, floor: 0.0)
-
-    /// A command: the light sweeps left to right, the pace of progress.
-    static let running = Flow(delays: [
+    /// Calling a tool: the light sweeps left to right, the pace of
+    /// progress. Every tool shares this flow; the hue says which kind.
+    static let tool = Flow(delays: [
         0.00, 0.16, 0.32,
         0.00, 0.16, 0.32,
         0.00, 0.16, 0.32,
@@ -70,12 +58,7 @@ enum PixelSpriteWave {
     static func flow(for state: BarState, tint: IslandLiveTint) -> Flow {
         switch state {
         case .running:
-            switch tint {
-            case .thinking: return thinking
-            case .reading: return reading
-            case .making: return making
-            case .running: return running
-            }
+            return tint == .thinking ? thinking : tool
         case .waiting: return waiting
         case .completed: return completed
         case .failed: return failed

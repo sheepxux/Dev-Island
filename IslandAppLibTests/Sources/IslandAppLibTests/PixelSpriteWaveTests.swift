@@ -2,19 +2,12 @@ import XCTest
 @testable import IslandAppLib
 
 /// The sprite's flows are authored data fitted to the reference clip;
-/// these keep them well formed and keep each loop reading as its own
-/// travelling light rather than a blink.
+/// these keep them well formed and keep the five states apart: thought
+/// and a tool call travel differently, waiting pulses, done holds still.
 final class PixelSpriteWaveTests: XCTestCase {
-    private let work: [(IslandLiveTint, PixelSpriteWave.Flow)] = [
-        (.thinking, PixelSpriteWave.thinking),
-        (.reading, PixelSpriteWave.reading),
-        (.making, PixelSpriteWave.making),
-        (.running, PixelSpriteWave.running),
-    ]
-
     func testEveryFlowHasNineCellsAndDelaysInsideItsPeriod() {
-        let all = work.map(\.1) + [PixelSpriteWave.waiting, PixelSpriteWave.completed,
-                                   PixelSpriteWave.failed, PixelSpriteWave.idle]
+        let all = [PixelSpriteWave.thinking, PixelSpriteWave.tool, PixelSpriteWave.waiting,
+                   PixelSpriteWave.completed, PixelSpriteWave.failed, PixelSpriteWave.idle]
         for flow in all {
             XCTAssertEqual(flow.delays.count, 9)
             XCTAssertTrue((0...1).contains(flow.floor))
@@ -25,15 +18,19 @@ final class PixelSpriteWaveTests: XCTestCase {
         }
     }
 
-    func testEachKindOfWorkTravelsItsOwnWayAndLightsEveryCell() {
-        for (tint, flow) in work {
-            XCTAssertEqual(PixelSpriteWave.flow(for: .running, tint: tint), flow)
-            XCTAssertGreaterThan(flow.period, 0)
-            XCTAssertTrue(flow.delays.allSatisfy { $0 != nil }, "\(tint) leaves cells dark")
-            XCTAssertEqual(flow.floor, 0, "\(tint): the trough is nearly black, as in the reference")
-            XCTAssertGreaterThan(Set(flow.delays.compactMap { $0 }).count, 2, "\(tint) blinks instead of travelling")
+    func testEveryToolKindSharesOneFlowAndOnlyThoughtDiffers() {
+        for tint in [IslandLiveTint.reading, .making, .running] {
+            XCTAssertEqual(PixelSpriteWave.flow(for: .running, tint: tint), PixelSpriteWave.tool,
+                           "\(tint): the kind of tool is told by hue, not by motion")
         }
-        XCTAssertEqual(Set(work.map { $0.1.delays }).count, work.count, "every kind of work flows differently")
+        XCTAssertEqual(PixelSpriteWave.flow(for: .running, tint: .thinking), PixelSpriteWave.thinking)
+        XCTAssertNotEqual(PixelSpriteWave.thinking.delays, PixelSpriteWave.tool.delays)
+        for flow in [PixelSpriteWave.thinking, PixelSpriteWave.tool] {
+            XCTAssertGreaterThan(flow.period, 0)
+            XCTAssertTrue(flow.delays.allSatisfy { $0 != nil }, "work lights every cell")
+            XCTAssertEqual(flow.floor, 0, "the trough is nearly black, as in the reference")
+            XCTAssertGreaterThan(Set(flow.delays.compactMap { $0 }).count, 2, "blinks instead of travelling")
+        }
     }
 
     func testThinkingEntersAtTheBottomRightAndLeavesAtTheTopLeft() {
@@ -45,32 +42,28 @@ final class PixelSpriteWaveTests: XCTestCase {
         }
     }
 
-    func testReadingRunsDownRowsAndACommandSweepsAcrossColumns() {
-        let reading = PixelSpriteWave.reading.delays.map { $0! }
-        for row in 0..<3 {
-            XCTAssertEqual(Set(reading[row * 3..<row * 3 + 3]).count, 1, "a whole row lights together")
-        }
-        XCTAssertLessThan(reading[0], reading[3])
-        XCTAssertLessThan(reading[3], reading[6])
-
-        let running = PixelSpriteWave.running.delays.map { $0! }
+    func testAToolCallSweepsAcrossColumns() {
+        let delays = PixelSpriteWave.tool.delays.map { $0! }
         for column in 0..<3 {
-            XCTAssertEqual(Set([running[column], running[3 + column], running[6 + column]]).count, 1)
+            XCTAssertEqual(Set([delays[column], delays[3 + column], delays[6 + column]]).count, 1, "a whole column lights together")
         }
-        XCTAssertLessThan(running[0], running[1])
-        XCTAssertLessThan(running[1], running[2])
+        XCTAssertLessThan(delays[0], delays[1])
+        XCTAssertLessThan(delays[1], delays[2])
     }
 
-    func testWaitingNeverGoesDarkAndIsSlowerThanAnyWork() {
+    func testWaitingNeverGoesDarkAndIsSlowerThanWork() {
         let waiting = PixelSpriteWave.waiting
+        XCTAssertEqual(PixelSpriteWave.flow(for: .waiting, tint: .reading), waiting)
         XCTAssertGreaterThan(waiting.floor, 0)
         XCTAssertEqual(waiting.delays[4], 0, "the pulse starts at the centre")
-        XCTAssertGreaterThan(waiting.period, work.map { $0.1.period }.max()!)
+        XCTAssertGreaterThan(waiting.period, max(PixelSpriteWave.thinking.period, PixelSpriteWave.tool.period))
     }
 
-    func testStillStatesHoldTheirSignatures() {
+    func testDoneAndFailedHoldStillOnTheirSignatures() {
         XCTAssertTrue(PixelSpriteWave.completed.isStill)
         XCTAssertTrue(PixelSpriteWave.failed.isStill)
+        XCTAssertEqual(PixelSpriteWave.flow(for: .completed, tint: .making), PixelSpriteWave.completed)
+        XCTAssertEqual(PixelSpriteWave.flow(for: .failed, tint: .making), PixelSpriteWave.failed)
         XCTAssertEqual(PixelSpriteWave.completed.delays.map { $0 != nil }, [false, true, false, true, true, true, false, true, false])
         XCTAssertEqual(PixelSpriteWave.failed.delays.map { $0 != nil }, [true, false, true, false, true, false, true, false, true])
         XCTAssertEqual(PixelSpriteWave.brightness(of: PixelSpriteWave.completed, cell: 4, time: 0.37), 1)

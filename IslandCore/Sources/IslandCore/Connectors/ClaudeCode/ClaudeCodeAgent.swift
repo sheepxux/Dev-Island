@@ -42,6 +42,9 @@ extension LocalAgentDescriptor {
         passiveHookGroups: [
             LocalAgentPassiveHookGroup(event: "PreToolUse", matcher: "", launcherEvent: "PreToolUseActivity"),
         ],
+        // Both fire on every tool call, so they take the launcher's short
+        // deadline: a stalled island must not be felt between tool calls.
+        activityHookEvents: ["PreToolUseActivity", "PostToolUse"],
         decodeActionRequest: { data in
             ClaudePermissionHook.decodeRequest(data)
                 ?? ClaudeQuestionHook.decodeRequest(data)

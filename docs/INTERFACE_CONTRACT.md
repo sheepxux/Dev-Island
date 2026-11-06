@@ -1,9 +1,33 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-01 | 版本: v7.2.11（Claude Code 当前工具活动数据管道；UI 绑定待数据层合并后另做）
+> 最后更新: 2026-11-06 | 版本: v7.2.12（终端判活结束失联会话；每次工具调用的活动 Hook 改用 0.5 秒时限）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## 终端判活与活动 Hook 时限（v7.2.12 新增）
+
+- **问题**：Hook 设计为 fail-open，Agent 被杀、崩溃或终端标签页被关闭时不会发出结束事件；
+  此前这类会话会以 Running/Waiting 留在岛上，直到 `LocalSessionTable.staleTTL`（24 小时）。
+- `TerminalSessionLiveness.verdict(forTTY:)` 只读元数据：对会话上报的 TTY 做 `lstat` 取设备号，
+  再用 `sysctl KERN_PROC_TTY` 取以它为控制终端的进程短名（`p_comm`）。设备不存在、没有进程、
+  或只剩固定 shell 名单（`login`、`zsh`、`bash`、`sh`、`fish`、`dash`、`ksh`、`tcsh`、`csh`、`nu`）
+  为 `vacant`；出现任何其他进程名为 `occupied`；设备名不合规、不是字符设备或内核查询失败为
+  `unknown`。僵尸进程不计。TTY 只接受 `tty` 开头、至多 16 字节的字母数字设备名，可带 `/dev/` 前缀。
+  不打开终端、不读内容、不读参数或环境、不落盘、不写日志。
+- `LocalAgentConnector.terminalLivenessCandidates(now:quietFor:)` 只返回上报过 TTY、状态为
+  running/waiting、且最后事件早于静默期的会话；`endSessionWithVacantTerminal(id:observedUpdatedAt:now:)`
+  仅当会话自观察以来未被任何事件触碰时，按 `.sessionEnd` 语义结束它，否则返回 `nil`。
+- `TaskStore` 每 30 秒（容差 10 秒）调用 `sweepVacantTerminals`：静默期 45 秒，需连续两次
+  `vacant` 才结束会话；`occupied`、`unknown`、被触碰或已消失都会清零计数。结束时撤回该会话
+  仍在等待的岛内请求，并按普通快照发布。睡眠或关停期间不执行。适用来源为
+  `usesTerminalFallback` 的 Hook 连接器，**不含** Codex（另有会话日志对账）、Hermes 与 OpenClaw
+  （原生观察者，不经终端）。没有 TTY 的桌面端会话不受影响。
+- **活动 Hook 时限**：`LocalAgentDescriptor.activityHookEvents` 声明"每次工具调用触发一次、只承载
+  展示活动"的启动器事件令牌（Claude Code：`PreToolUseActivity`、`PostToolUse`），不得与
+  `actionHookEvents` 相交。启动器对这些事件走独立分支 `send 0.5`，其余被动事件仍为 `send 2`，
+  同步决策事件不变。实测：App 未运行约 13 ms/次，运行中约 16 ms/次；进程被冻结时由每次 2 秒
+  降为 0.5 秒。超时只丢一次活动刷新，下一次事件自然纠正。
 
 ## Claude Code 当前工具活动（v7.2.11 新增）
 
@@ -15,7 +39,7 @@
 - Claude Code 连接器新增 `PostToolUse` 被动 Hook，并在 `PreToolUse` 下于既有
   `AskUserQuestion|ExitPlanMode` 同步组之外追加一个 `matcher: ""` 的被动组
   （`LocalAgentDescriptor.passiveHookGroups`，命令行 `--event PreToolUseActivity`）。两者都是
-  fire-and-forget：无 `timeout` / `statusMessage`，启动器走两秒 `-m 2` 被动分支，
+  fire-and-forget：无 `timeout` / `statusMessage`，启动器走 0.5 秒活动分支（v7.2.12，原为两秒被动分支），
   `|| true` 兜底，不得拖慢或阻塞 Claude Code。同步组的命令、matcher、100 秒 `timeout` 与
   `statusMessage` 不变；缺少被动组的旧安装呈现为 Update，卸载同时删除两组。
 - 启动器对每个请求附带 `X-Dev-Island-Hook-Mode: passive|action`。监听器对声明 `passive` 的
@@ -4201,6 +4225,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-10-25 | v7.2.7 | **共享本地用量与独立额度提醒**：新增 TaskStore 无内容 Codex 活动回调与公开共享用量 controller；默认关闭的展示/提醒、50/80/90 阈值、真实事件时间、活动合并至少 60 秒读盘间隔、15 分钟新鲜度、静默基线和内存周期去重；新周期只由新供应商数据确认，通知只到用量设置，不扩大账号或恢复声明 | `[S][contract] feat: shared local usage and quota alerts` |
 | 2026-10-25 | v7.2.8 | **一次性用量测试通知**：仅用户明确触发、独立权限动作、只声明交给 macOS、实际点击才标记打开；单 UUID 与独立测试标记限制通知数量，生命周期清理和旧回调精确移除避免恢复失效测试；无真实额度数据或偏好变更，无新增 Core/公开授权 API，验收证据另行记录 | `[S][contract] feat: explicit usage notification test` |
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
+| 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 
 
 ## 2026-10-06 Native request actions

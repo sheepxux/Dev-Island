@@ -722,6 +722,10 @@ extension LocalHooksInstaller {
     static let launcherActionTimeoutSeconds = Int(AgentActionRequest.defaultTimeout) + 5
     /// Seconds a lifecycle Hook may spend before it is abandoned fail-open.
     static let launcherPassiveTimeoutSeconds = 2
+    /// Seconds a per-tool-call activity Hook may spend. A healthy listener
+    /// answers in a few milliseconds; this only bounds what a frozen one can
+    /// cost the Agent on every single tool call.
+    static let launcherActivityTimeoutSeconds = "0.5"
 
     /// The launcher is a deterministic `sh` program. Its managed implementation
     /// can be upgraded while the vendor's already-reviewed command stays fixed.
@@ -736,7 +740,11 @@ extension LocalHooksInstaller {
             .filter { !$0.usesTerminalFallback }
             .map(\.endpointPath)
             .sorted()
+        let activityPatterns = commandDescriptors.flatMap { descriptor in
+            descriptor.activityHookEvents.sorted().map { "\(descriptor.endpointPath)/\($0)" }
+        }.sorted()
         let actionCase = actionPatterns.isEmpty ? "''" : actionPatterns.joined(separator: "|")
+        let activityCase = activityPatterns.isEmpty ? "''" : activityPatterns.joined(separator: "|")
         let plainCase = plainRoutes.isEmpty ? "''" : plainRoutes.joined(separator: "|")
         let terminalHeaders = "-H \"X-Dev-Island-Terminal-Bundle: ${__CFBundleIdentifier:-}\" "
             + "-H \"X-Dev-Island-Terminal-Program: ${TERM_PROGRAM:-}\" "
@@ -767,6 +775,8 @@ extension LocalHooksInstaller {
         case "$PORT" in ""|*[!0-9]*) exit 0 ;; esac
         MODE=\(passiveRequestModeValue)
         case "$ROUTE/$EVENT" in \(actionCase)) MODE=\(actionRequestModeValue) ;; esac
+        ACTIVITY=0
+        case "$ROUTE/$EVENT" in \(activityCase)) ACTIVITY=1 ;; esac
         TERMINAL=1
         case "$ROUTE" in \(plainCase)) TERMINAL=0 ;; esac
         send() {
@@ -783,6 +793,8 @@ extension LocalHooksInstaller {
           exit 0
         elif [ "$MODE" = \(actionRequestModeValue) ]; then
           send \(launcherActionTimeoutSeconds) 2>/dev/null || true
+        elif [ "$ACTIVITY" = 1 ]; then
+          send \(launcherActivityTimeoutSeconds) >/dev/null 2>&1 || true
         else
           send \(launcherPassiveTimeoutSeconds) >/dev/null 2>&1 || true
         fi

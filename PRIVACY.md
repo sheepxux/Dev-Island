@@ -21,7 +21,7 @@ Dev Island may process:
 - permission-request details, Claude Code questions, options, answers, and
   `ExitPlanMode` plan Markdown;
 - bounded terminal host, TTY, and tmux pane hints used only to return to an
-  active local CLI session;
+  active local CLI session and to notice when that terminal no longer runs it;
 - optional Codex rate-limit percentages, window lengths, reset times, and the
   provider event timestamp when you enable **Local Usage Insights**;
 - transient Codex Hook metadata returned by the on-device official App Server
@@ -454,7 +454,12 @@ empty or over-complex document must be continued in Claude Code instead of
 being approved from a partial island view. Normalized terminal/tmux jump hints
 are held only with the active
 in-memory session and are excluded from SQLite, logs, history, and copied
-diagnostics. When you click a tmux-backed task, Dev Island passes only the
+diagnostics. For a hook-only terminal session that has gone quiet, Dev
+Island asks macOS for the short names of the processes that still use the
+session's terminal, so a session whose Agent was killed or whose tab was closed
+does not stay on the island as running. Only those names are read, in memory;
+arguments, environment, and terminal contents are never read, and nothing is
+stored or logged. When you click a tmux-backed task, Dev Island passes only the
 validated socket and pane to a local trusted tmux executable without a shell,
 HOME, or unrelated inherited environment; stdout is memory-only, capped at
 4 KiB, and the command is forcibly bounded. Navigation cancellation is kept
@@ -1109,7 +1114,7 @@ App 会与用户选择的第三方服务通信。本说明会明确区分本机�
 
 Dev Island 可能处理 Agent/会话标识、任务标题、状态、阶段、时间、来源 URL、等待
 或进度消息，审批详情、Claude Code 问题、选项、回答与 `ExitPlanMode` 计划正文，以及
-只用于返回活跃本地 CLI 会话的有限终端宿主、TTY 与 tmux pane 提示。App 还会在本机
+只用于返回活跃本地 CLI 会话、以及判断该终端是否仍在运行它的有限终端宿主、TTY 与 tmux pane 提示。App 还会在本机
 偏好中保存两个布尔型启动健康标记，只记录上个进程是否启动并到达 AppKit 的正常退出
 回调；它不读取或上传 macOS 崩溃报告。状态菜单与空闲岛显示的“今天”汇总另外保存一个
 本地日期戳和一个有上限的当日允许次数；当日会话数与 Agent 运行时长按需从上述本地历史
@@ -1127,7 +1132,7 @@ Copilot CLI、预览版 Kimi Code CLI 与预览版 Hermes Agent 的本地 Hook �
 保存在内存中；用户批准
 计划后，Dev Island 才把 Claude Code 注入的原始计划输入原样返回，且不会记录或
 持久化这些内容。标准化终端/tmux 跳回提示只随活跃会话保存在内存中，不会进入
-SQLite、日志、历史页面或复制的诊断。点击 tmux 会话时只把已验证的 socket/pane 交给
+SQLite、日志、历史页面或复制的诊断。对已经静默的终端 Hook 会话，Dev Island 会向 macOS 查询仍在使用该终端的进程短名，使 Agent 被杀或标签页被关闭的会话不会一直以运行中留在岛上；只在内存中读取这些短名，不读参数、环境或终端内容，不保存也不写日志。点击 tmux 会话时只把已验证的 socket/pane 交给
 本机可信 tmux executable，不经过 shell，不继承 HOME 或无关环境；stdout 仅在内存中
 处理、上限 4 KiB，命令超时或异常时会被强制结束。导航取消状态只保存在内存中，
 阻止后续命令和备用跳转；不能撤销已提交给 tmux 或 macOS 的动作。点击任务通知

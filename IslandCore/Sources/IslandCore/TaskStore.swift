@@ -316,6 +316,10 @@ public final class TaskStore {
     /// Pacing for activity-only local refreshes (see `LocalActivityPublishThrottle`).
     private var localActivityThrottle = LocalActivityPublishThrottle()
     private var localActivityFlushTasks: [String: Task<Void, Never>] = [:]
+    /// Periodic check that live terminal sessions still have a terminal.
+    private var terminalLivenessTask: Task<Void, Never>?
+    /// Consecutive vacant verdicts per session; two are needed to end one.
+    private var vacantTerminalStrikes: [TaskIdentity: Int] = [:]
     private var hermesRecoveryTask: Task<Void, Never>?
     private var hermesSamplerWaitTask: Task<Void, Error>?
     private var hermesSamplerRunID: UUID?
@@ -900,6 +904,7 @@ public final class TaskStore {
         shutdownRequested = true
         localActionAdmission.withdraw()
         cancelAllLocalActivityFlushes()
+        stopTerminalLivenessSweep()
         invalidateCurrentOpenClawPluginActivity()
         cancelTaskNavigation()
         let navigationOperations = Array(taskNavigationOperations.values)
@@ -3117,6 +3122,7 @@ public final class TaskStore {
             }
             self.scheduleHermesDesktopRecovery()
         }
+        startTerminalLivenessSweep()
         let sources = LocalAgentRegistry.all.map(\.source).joined(separator: ", ")
         IslandLogger.store.info("Local hook pipeline started (\(sources))")
     }
@@ -3364,6 +3370,97 @@ public final class TaskStore {
         for task in localActivityFlushTasks.values { task.cancel() }
         localActivityFlushTasks = [:]
         localActivityThrottle = LocalActivityPublishThrottle()
+    }
+
+    // MARK: - Terminal liveness
+
+    /// Hook-only terminal Agents whose missing session end has no other
+    /// witness. Codex reconciles against its own session log; Hermes and
+    /// OpenClaw report through native observers rather than a terminal.
+    static let terminalLivenessSources: Set<String> = Set(
+        LocalAgentRegistry.all.filter(\.usesTerminalFallback).map(\.source)
+    ).subtracting(["codex", "hermes", "openclaw"])
+    /// How often live terminal sessions are checked.
+    static let terminalLivenessInterval: TimeInterval = 30
+    /// A session must have been silent this long before its terminal is
+    /// consulted; one that is still sending events is alive by definition.
+    static let terminalLivenessQuietPeriod: TimeInterval = 45
+    /// Consecutive vacant verdicts required, one interval apart, so a
+    /// terminal caught between two commands is never mistaken for an exit.
+    static let terminalLivenessRequiredStrikes = 2
+
+    private func startTerminalLivenessSweep() {
+        terminalLivenessTask?.cancel()
+        vacantTerminalStrikes = [:]
+        terminalLivenessTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(Self.terminalLivenessInterval), tolerance: .seconds(10))
+                } catch { return }
+                guard let self, !self.shutdownRequested else { return }
+                await self.sweepVacantTerminals()
+            }
+        }
+    }
+
+    private func stopTerminalLivenessSweep() {
+        terminalLivenessTask?.cancel()
+        terminalLivenessTask = nil
+        vacantTerminalStrikes = [:]
+    }
+
+    /// End live sessions whose terminal has nothing left but a shell: the
+    /// Agent was killed, crashed, or its tab was closed, and the session-end
+    /// event that should have removed the card never came. The session ends
+    /// the way that event would have ended it, including withdrawing any
+    /// request still waiting on it. Anything short of two consecutive
+    /// vacant verdicts on an untouched session leaves it alone.
+    internal func sweepVacantTerminals(
+        now: Date = .now,
+        verdict: @escaping @Sendable (String) -> TerminalSessionLiveness.Verdict = TerminalSessionLiveness.verdict(forTTY:)
+    ) async {
+        guard !shutdownRequested, !isSystemSleeping else { return }
+        guard tasks.contains(where: { task in
+            Self.terminalLivenessSources.contains(task.source)
+                && (task.status == .running || task.status == .waiting)
+                && task.jumpContext?.tty != nil
+        }) else {
+            vacantTerminalStrikes = [:]
+            return
+        }
+        var stillVacant: Set<TaskIdentity> = []
+        for source in Self.terminalLivenessSources.sorted() {
+            guard let connector = localConnectors[source] else { continue }
+            let candidates = await connector.terminalLivenessCandidates(
+                now: now, quietFor: Self.terminalLivenessQuietPeriod
+            )
+            guard !candidates.isEmpty else { continue }
+            let verdicts = await Task.detached(priority: .utility) {
+                candidates.map { verdict($0.tty) }
+            }.value
+            guard !shutdownRequested, !isSystemSleeping, localConnectors[source] === connector else { return }
+            for (candidate, verdict) in zip(candidates, verdicts) where verdict == .vacant {
+                let identity = TaskIdentity(source: source, id: candidate.id)
+                let strikes = (vacantTerminalStrikes[identity] ?? 0) + 1
+                guard strikes >= Self.terminalLivenessRequiredStrikes else {
+                    vacantTerminalStrikes[identity] = strikes
+                    stillVacant.insert(identity)
+                    continue
+                }
+                guard let receipt = await connector.endSessionWithVacantTerminal(
+                    id: candidate.id, observedUpdatedAt: candidate.updatedAt, now: now
+                ) else { continue }
+                guard !shutdownRequested, localConnectors[source] === connector else { return }
+                cancelActionRequests(for: identity)
+                cancelLocalActivityFlush(source: source)
+                localActivityThrottle.didPublish(source: source, now: .now)
+                IslandLogger.store.info("Ended a session whose terminal no longer runs its Agent")
+                await applyLocalSnapshot(source: source, receipt.tasks)
+            }
+        }
+        // A session that was occupied, unknown, touched or gone this round
+        // starts its count again.
+        vacantTerminalStrikes = vacantTerminalStrikes.filter { stillVacant.contains($0.key) }
     }
 
     // MARK: - Service lifecycle
@@ -3735,6 +3832,17 @@ extension TaskStore {
         store.tasks = tasks
         store.connectionStatus = connection
         store.apiKeyStatus = apiKey
+        return store
+    }
+
+    /// In-memory hook ingestion for the named Agents: no listener, timer,
+    /// installer or vendor process.
+    internal static func localHookFixture(sources: [String]) -> TaskStore {
+        let store = TaskStore(bootstrap: false)
+        for source in sources {
+            guard let descriptor = LocalAgentRegistry.descriptor(for: source) else { continue }
+            store.localConnectors[source] = LocalAgentConnector(descriptor: descriptor)
+        }
         return store
     }
 

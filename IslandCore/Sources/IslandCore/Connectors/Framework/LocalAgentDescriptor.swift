@@ -58,6 +58,11 @@ public struct LocalAgentDescriptor: Sendable {
     /// without widening the decision hook. Only `.nestedWithEmptyMatcher`
     /// configs can express two groups under one event.
     public let passiveHookGroups: [LocalAgentPassiveHookGroup]
+    /// Launcher-event tokens that fire once per tool call and carry only
+    /// display activity. The launcher gives them a much shorter deadline
+    /// than lifecycle events, so a frozen Dev Island costs the Agent that
+    /// deadline per hook instead of the passive two seconds.
+    public let activityHookEvents: Set<String>
     /// Unit used by this vendor for command-hook timeout values. Claude-style
     /// configs use seconds; Qwen Code's command hooks use milliseconds.
     public let actionHookTimeoutUnit: HookTimeoutUnit
@@ -104,6 +109,7 @@ public struct LocalAgentDescriptor: Sendable {
         actionHookEvents: Set<String> = [],
         hookMatchersByEvent: [String: String] = [:],
         passiveHookGroups: [LocalAgentPassiveHookGroup] = [],
+        activityHookEvents: Set<String> = [],
         actionHookTimeoutUnit: HookTimeoutUnit = .seconds,
         decodeActionRequest: (@Sendable (Data) -> AgentActionRequest?)? = nil,
         encodeActionResponse: (@Sendable (AgentActionResponse?) -> String)? = nil,
@@ -149,6 +155,9 @@ public struct LocalAgentDescriptor: Sendable {
                 "Passive hook group \(group.event) must not reuse the synchronous event token")
         }
         self.passiveHookGroups = passiveHookGroups
+        precondition(activityHookEvents.isDisjoint(with: actionHookEvents),
+                     "An event that waits for a decision cannot take the short activity deadline")
+        self.activityHookEvents = activityHookEvents
         self.actionHookTimeoutUnit = actionHookTimeoutUnit
         self.decodeActionRequest = decodeActionRequest
         self.encodeActionResponse = encodeActionResponse

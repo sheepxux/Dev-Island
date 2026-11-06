@@ -58,6 +58,13 @@ final class LocalHookLauncherTests: XCTestCase {
         XCTAssertTrue(script.contains("/usr/bin/curl --noproxy 127.0.0.1 -sf -m \"$1\""), "absolute curl, no PATH lookup")
         XCTAssertTrue(script.contains("send \(LocalHooksInstaller.launcherActionTimeoutSeconds) 2>/dev/null || true"))
         XCTAssertTrue(script.contains("send \(LocalHooksInstaller.launcherPassiveTimeoutSeconds) >/dev/null 2>&1 || true"))
+        // Per-tool-call activity takes its own, much shorter deadline.
+        XCTAssertTrue(script.contains("send \(LocalHooksInstaller.launcherActivityTimeoutSeconds) >/dev/null 2>&1 || true"))
+        XCTAssertTrue(script.contains(
+            "case \"$ROUTE/$EVENT\" in /hooks/claude-code/PostToolUse|/hooks/claude-code/PreToolUseActivity) ACTIVITY=1 ;; esac"))
+        for descriptor in LocalAgentRegistry.all {
+            XCTAssertTrue(descriptor.activityHookEvents.isDisjoint(with: descriptor.actionHookEvents), descriptor.source)
+        }
         XCTAssertFalse(script.contains(localHookTestAuthorization.headerValue))
         XCTAssertFalse(script.contains("7824"), "the port travels on the vendor line, never in the file")
     }
@@ -222,6 +229,54 @@ final class LocalHookLauncherTests: XCTestCase {
         )
         XCTAssertEqual(action.status, 0)
         XCTAssertEqual(action.stdout, "", "no listener means no decision text for the vendor")
+    }
+
+    /// A listener that accepts the connection and then never answers stands
+    /// in for a frozen Dev Island. Activity Hooks run on every tool call, so
+    /// they must give up almost at once; lifecycle Hooks keep their two
+    /// seconds.
+    func testActivityHooksGiveUpOnAStalledListenerFarSoonerThanLifecycleHooks() throws {
+        try installAuthorizationFile(in: home)
+        try LocalHookLauncher.ensureInstalled(at: launcherURL)
+
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(listener, 0)
+        defer { Darwin.close(listener) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = 0
+        address.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+        let bound = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(listener, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        XCTAssertEqual(bound, 0)
+        XCTAssertEqual(Darwin.listen(listener, 8), 0)
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(listener, $0, &length) }
+        }
+        let port = Int(UInt16(bigEndian: address.sin_port))
+
+        let activity = try runLauncher(
+            arguments: ["--route", "/hooks/claude-code", "--event", "PreToolUseActivity", "--port", "\(port)"],
+            payload: Data(#"{"hook_event_name":"PreToolUse","session_id":"stalled","tool_name":"Read"}"#.utf8),
+            homeDirectory: home
+        )
+        XCTAssertEqual(activity.status, 0)
+        XCTAssertEqual(activity.stdout, "")
+        XCTAssertLessThan(activity.seconds, 1.5, "a frozen island may cost a tool call half a second, not two")
+
+        let lifecycle = try runLauncher(
+            arguments: ["--route", "/hooks/claude-code", "--event", "SessionStart", "--port", "\(port)"],
+            payload: Data(#"{"hook_event_name":"SessionStart","session_id":"stalled"}"#.utf8),
+            homeDirectory: home
+        )
+        XCTAssertEqual(lifecycle.status, 0)
+        XCTAssertGreaterThan(lifecycle.seconds, 1.7, "lifecycle events keep the two-second passive deadline")
+        XCTAssertLessThan(lifecycle.seconds, 4)
     }
 
     func testLauncherRejectsMalformedArgumentsWithoutContactingAnything() throws {

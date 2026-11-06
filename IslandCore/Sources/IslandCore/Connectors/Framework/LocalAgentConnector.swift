@@ -279,6 +279,42 @@ public actor LocalAgentConnector: AgentConnector {
         return receipt(acceptedMutation: accepted, isActivityRefresh: accepted && isActivityRefresh)
     }
 
+    // MARK: - Terminal liveness
+
+    /// A live session that reported a terminal and has been quiet long
+    /// enough to be worth checking against that terminal.
+    public struct TerminalLivenessCandidate: Equatable, Sendable {
+        public let id: String
+        public let tty: String
+        public let updatedAt: Date
+    }
+
+    /// Running and waiting sessions with a reported TTY whose last event is
+    /// at least `quietFor` old. A session that is still sending events is
+    /// alive by definition and never a candidate.
+    public func terminalLivenessCandidates(now: Date = .now, quietFor: TimeInterval) -> [TerminalLivenessCandidate] {
+        table.snapshot().compactMap { task in
+            guard task.status == .running || task.status == .waiting,
+                  let tty = task.jumpContext?.tty,
+                  now.timeIntervalSince(task.updatedAt) >= quietFor else { return nil }
+            return TerminalLivenessCandidate(id: task.id, tty: tty, updatedAt: task.updatedAt)
+        }
+    }
+
+    /// End a session whose terminal no longer runs anything but a shell,
+    /// exactly as its missing session-end event would have. `nil` when any
+    /// event touched the session since it was observed: it is alive after
+    /// all, and the caller must leave it alone.
+    public func endSessionWithVacantTerminal(
+        id: String, observedUpdatedAt: Date, now: Date = .now
+    ) -> LocalAgentConnectorReceipt? {
+        guard let task = table.snapshot().first(where: { $0.id == id }),
+              task.status == .running || task.status == .waiting,
+              task.updatedAt == observedUpdatedAt else { return nil }
+        let receipt = applyWithReceipt(LocalAgentEvent(sessionId: id, action: .sessionEnd), now: now)
+        return receipt.acceptedMutation ? receipt : nil
+    }
+
     // MARK: - Generation guard
 
     /// Record the stop and decide whether it may repaint the session.

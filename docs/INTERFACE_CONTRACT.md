@@ -3903,7 +3903,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
   前半段写 marker 的命令仍会先执行，随后才 exit 2。Release 因此不能把“最终执行时自然报
   syntax error”当作无副作用保护；Ruby 虽会先整体编译，也进入同一预检闭包。
 - `verify-repository-script-syntax.rb` 必须递归覆盖 `scripts/` 下全部 `.sh` / `.rb`。当前闭包是
-  54 个 Bash 与 28 个 Ruby（包含验证器和夹具自身）；新增同扩展脚本必须自动进入，不维护
+  55 个 Bash 与 28 个 Ruby（包含验证器和夹具自身）；新增同扩展脚本必须自动进入，不维护
   容易漏项的手写列表。脚本总数最多 256，树最多 4,096 项，单文件最多 1 MiB。
 - `scripts/` 全目录树拒绝 symlink、特殊文件、错误 owner 与 group/other 可写目录；脚本使用
   `O_NOFOLLOW|O_NONBLOCK` descriptor，只接受当前用户、普通、单硬链接、不可 group/other 写、
@@ -3924,7 +3924,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 
 ## Swift 脚本 stdin-only Parse 闭包（v6.28.0 加固）
 
-- `scripts/` 全量闭包必须同时包含 `.swift`，当前总数为 54 Bash + 28 Ruby + 9 Swift。
+- `scripts/` 全量闭包必须同时包含 `.swift`，当前总数为 55 Bash + 28 Ruby + 10 Swift。
   `scripts/release/generate-sbom.swift` 会在 CI/tag 真实执行，其他品牌、菜单图标、声音与显示
   会话脚本也不得留在发布前语法盲区。
 - Swift 文件继续使用同一 descriptor owner/type/mode/nlink/size/UTF-8/NUL 与目录稳定性边界；

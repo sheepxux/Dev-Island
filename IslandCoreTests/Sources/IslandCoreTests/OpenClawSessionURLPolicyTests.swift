@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 @testable import IslandCore
@@ -144,7 +145,7 @@ final class OpenClawSessionURLPolicyTests: XCTestCase {
             try LocalHooksInstaller(.openClaw).install(configURL: config, allowOpenClawConversationAccess: true)
             let originalConfig = try Data(contentsOf: config)
             let expectedText = "OPENCLAW_STATE_DIR=\"\(profile.path)\"\n"
-                + "OPENCLAW_CONFIG_PATH=\"\(physical.resolvingSymlinksInPath().appendingPathComponent("openclaw.json").path)\"\n"
+                + "OPENCLAW_CONFIG_PATH=\"\(try physicalPath(physical))/openclaw.json\"\n"
             let expected = Data(expectedText.utf8)
             XCTAssertEqual(OpenClawSessionURLPolicy.defaultProfileDotEnv(homeDirectory: home), expected)
             try expected.write(to: dotenv)
@@ -188,6 +189,16 @@ final class OpenClawSessionURLPolicyTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: config), originalConfig)
             XCTAssertEqual(try Data(contentsOf: source), expected)
         }
+    }
+
+    /// The product writes the physical path the kernel reports. Foundation's
+    /// `resolvingSymlinksInPath()` strips `/private` from temporary paths on
+    /// some macOS releases and keeps it on others, so the expectation asks
+    /// the kernel directly instead of depending on the host's Foundation.
+    private func physicalPath(_ url: URL) throws -> String {
+        let resolved = try XCTUnwrap(Darwin.realpath(url.path, nil))
+        defer { Darwin.free(resolved) }
+        return String(cString: resolved)
     }
 
     func testDefaultProfileDotEnvRejectsPathsThatNeedEscaping() throws {

@@ -4821,8 +4821,7 @@ rg -q 'testCaptureSettingsLiveReadinessCheckFailed' "$VISUAL_SNAPSHOT_TESTS" \
   || fail "Settings live-readiness retry snapshot regression is missing"
 for invariant in \
   'case \.retry:[[:space:]]+return Palette\.Window\.stateRunning' \
-  'case \.retry:[[:space:]]+return \.ring' \
-  'case \.retry:[[:space:]]+return 0\.90'; do
+  'case \.retry:[[:space:]]+return "arrow\.clockwise\.circle"'; do
   rg -q "$invariant" "$SETTINGS_VIEW" \
     || fail "Settings readiness retry visual invariant missing: $invariant"
 done
@@ -4851,8 +4850,9 @@ for regression in \
 done
 for regression in \
   'testPrimaryInkClearsAAAOnEveryGround' \
-  'testSupportingCopyClearsAAAndIncreasedContrastGoesDarker' \
-  'testSemanticInkReadsAsTextOnTheBeigeGround'; do
+  'testSupportingCopyClearsAAOnEveryGround' \
+  'testIncreaseContrastStrengthensQuietInkAndRulesInBothAppearances' \
+  'testSemanticInkReadsAsTextOnCanvasAndGroups'; do
   rg -q "$regression" IslandAppLibTests/Sources/IslandAppLibTests/WindowPaletteTests.swift \
     || fail "Window palette contrast regression missing: $regression"
 done

@@ -1,12 +1,14 @@
 import Foundation
 
 /// Claude Code PermissionRequest wire contract.
-/// Source of truth (verified 2026-08-26):
+/// Source of truth (verified 2026-08-26; `permission_suggestions` and
+/// `updatedPermissions` verified 2026-11-07):
 /// https://code.claude.com/docs/en/hooks#permissionrequest
 enum ClaudePermissionHook {
     private static let codec = PermissionRequestHookCodec(
         source: "claude-code",
         displayName: "Claude Code",
+        offersSuggestedAllowRule: true,
         toolNamePresentation: { ClaudeToolNamePresentation.displayName($0) }
     )
 
@@ -19,6 +21,6 @@ enum ClaudePermissionHook {
     }
 
     static func response(forActionResponse response: AgentActionResponse?) -> String {
-        PermissionRequestHookCodec.response(forActionResponse: response)
+        PermissionRequestHookCodec.response(forActionResponse: response, acceptsPermissionUpdates: true)
     }
 }

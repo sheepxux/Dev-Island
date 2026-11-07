@@ -8,14 +8,20 @@ struct PermissionRequestHookCodec: Sendable {
     let source: String
     let displayName: String
     private let toolNamePresentation: @Sendable (String) -> String
+    /// Whether this vendor's documented contract lets a hook accept one of
+    /// its own `permission_suggestions` as `updatedPermissions`. Off unless
+    /// the vendor's documentation has been verified for it.
+    private let offersSuggestedAllowRule: Bool
 
     init(
         source: String,
         displayName: String,
+        offersSuggestedAllowRule: Bool = false,
         toolNamePresentation: @escaping @Sendable (String) -> String = { $0 }
     ) {
         self.source = source
         self.displayName = displayName
+        self.offersSuggestedAllowRule = offersSuggestedAllowRule
         self.toolNamePresentation = toolNamePresentation
     }
 
@@ -25,6 +31,7 @@ struct PermissionRequestHookCodec: Sendable {
         let toolName: String
         let toolInput: HookJSONValue
         let cwd: String?
+        let permissionSuggestions: HookJSONValue?
     }
 
     func decodeRequest(_ data: Data) -> AgentActionRequest? {
@@ -50,7 +57,10 @@ struct PermissionRequestHookCodec: Sendable {
             title: "Approve \(toolDisplayName)",
             message: reason ?? "\(displayName) wants to use \(toolDisplayName).",
             detail: detail,
-            fileChange: AgentFileChange(toolInput: object, workingDirectory: payload.cwd)
+            fileChange: AgentFileChange(toolInput: object, workingDirectory: payload.cwd),
+            suggestedAllowRule: offersSuggestedAllowRule
+                ? AgentPermissionRule.firstAllowRule(in: payload.permissionSuggestions)
+                : nil
         )
     }
 
@@ -60,12 +70,30 @@ struct PermissionRequestHookCodec: Sendable {
         response(forActionResponse: decision.map(AgentActionResponse.permission))
     }
 
-    static func response(forActionResponse response: AgentActionResponse?) -> String {
-        guard case .permission(let decision) = response else { return "{}" }
+    /// `acceptsPermissionUpdates` is true only for a vendor whose contract
+    /// documents `updatedPermissions`; anywhere else an accepted rule is
+    /// reduced to allowing this one request, never widened.
+    static func response(forActionResponse response: AgentActionResponse?,
+                         acceptsPermissionUpdates: Bool = false) -> String {
+        let decision: AgentActionDecision
+        var permissionUpdate: Any?
+        switch response {
+        case .permission(let value)?:
+            decision = value
+        case .permissionAllowingRule(let rule)?:
+            decision = .allow
+            permissionUpdate = acceptsPermissionUpdates ? rule.entryObject : nil
+        default:
+            return "{}"
+        }
         let behavior: [String: Any]
         switch decision {
         case .allow:
-            behavior = ["behavior": "allow"]
+            if let permissionUpdate {
+                behavior = ["behavior": "allow", "updatedPermissions": [permissionUpdate]]
+            } else {
+                behavior = ["behavior": "allow"]
+            }
         case .deny:
             behavior = [
                 "behavior": "deny",
@@ -134,6 +162,9 @@ enum HookJSONValue: Decodable, Sendable {
               ) else { return "" }
         return String(decoding: data, as: UTF8.self)
     }
+
+    /// The value as Foundation objects, for re-encoding a vendor entry.
+    var jsonObject: Any { foundationValue }
 
     private var foundationValue: Any {
         switch self {

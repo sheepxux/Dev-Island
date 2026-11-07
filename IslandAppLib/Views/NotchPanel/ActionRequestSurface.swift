@@ -19,6 +19,8 @@ struct ActionRequestSurface: View {
     /// shortcuts deterministic when several Agent sessions need attention.
     var isKeyboardPrimary: Bool = false
     let onDecision: (AgentActionDecision) -> Void
+    /// Allow, accepting the request's own suggested rule.
+    var onAcceptSuggestedRule: (AgentPermissionRule) -> Void = { _ in }
     var onAnswer: ([AgentQuestionAnswer]) -> Void = { _ in }
     var onDeferToAgent: () -> Void = {}
     var onQuestionDraftChange: (QuestionAnswerDraft) -> Void = { _ in }
@@ -45,6 +47,7 @@ struct ActionRequestSurface: View {
         initialPlanDocument: PlanMarkdownDocument? = nil,
         initialQuestionDraft: QuestionAnswerDraft? = nil,
         onDecision: @escaping (AgentActionDecision) -> Void,
+        onAcceptSuggestedRule: @escaping (AgentPermissionRule) -> Void = { _ in },
         onAnswer: @escaping ([AgentQuestionAnswer]) -> Void = { _ in },
         onDeferToAgent: @escaping () -> Void = {},
         onQuestionDraftChange: @escaping (QuestionAnswerDraft) -> Void = { _ in }
@@ -56,6 +59,7 @@ struct ActionRequestSurface: View {
         self.isLive = isLive
         self.isKeyboardPrimary = isKeyboardPrimary
         self.onDecision = onDecision
+        self.onAcceptSuggestedRule = onAcceptSuggestedRule
         self.onAnswer = onAnswer
         self.onDeferToAgent = onDeferToAgent
         self.onQuestionDraftChange = onQuestionDraftChange
@@ -361,6 +365,10 @@ struct ActionRequestSurface: View {
 
         queuedLabel
 
+        if let rule = request.suggestedAllowRule {
+            suggestedRuleAction(rule)
+        }
+
         HStack(spacing: IslandPillMetrics.pairSpacing) {
             Button { onDecision(.deny) } label: {
                 ActionDecisionLabel(
@@ -399,6 +407,36 @@ struct ActionRequestSurface: View {
                     modifiers: [.command],
                     enabled: isKeyboardPrimary
                 )
+        }
+    }
+
+    /// Allow this and every later request the rule matches. The rule and
+    /// where it is saved are printed beside the action, because the choice
+    /// outlives this request and the card is the only place it is shown.
+    private func suggestedRuleAction(_ rule: AgentPermissionRule) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Button { onAcceptSuggestedRule(rule) } label: {
+                ActionDecisionLabel(
+                    title: L10n.string("Always allow", language: language),
+                    shortcut: isKeyboardPrimary ? "⇧⌘↩" : nil
+                )
+            }
+                .buttonStyle(IslandPillButtonStyle(role: .secondary, fillsWidth: true))
+                .help(actionHelp("Allow this and later matching requests", shortcut: "⇧⌘↩"))
+                .accessibilityLabel(SuggestedRulePresentation.accessibilityLabel(rule, language: language))
+                .accessibilityHint(L10n.string("Allow this and later matching requests", language: language))
+                .actionRequestKeyboardShortcut(
+                    .return,
+                    modifiers: [.command, .shift],
+                    enabled: isKeyboardPrimary
+                )
+
+            Text(SuggestedRulePresentation.caption(rule, language: language))
+                .font(Typo.islandMeta(textSize))
+                .foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .accessibilityHidden(true)
         }
     }
 

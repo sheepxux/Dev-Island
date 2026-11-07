@@ -371,6 +371,7 @@ struct IslandRootView: View {
                 },
                 onTaskTap: handleTaskTap,
                 onActionDecision: decide,
+                onActionAcceptRule: acceptSuggestedRule,
                 onQuestionAnswer: answer,
                 onActionDefer: deferToAgent,
                 onSettingsTap: handleSettingsTap,
@@ -981,6 +982,15 @@ struct IslandRootView: View {
             return true
         }
         return store.respond(to: requestID, decision: decision)
+    }
+
+    private func acceptSuggestedRule(_ requestID: UUID, _ rule: AgentPermissionRule) -> Bool {
+        // The tour's example requests never carry a rule; should one, it is
+        // recorded as the plain allow the tour knows how to follow.
+        if coordinator.recordTutorialDemoResponse(.decision(requestID: requestID, .allow)) {
+            return true
+        }
+        return store.respond(to: requestID, acceptingSuggestedRule: rule)
     }
 
     private func answer(_ requestID: UUID, _ answers: [AgentQuestionAnswer]) -> Bool {

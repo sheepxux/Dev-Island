@@ -71,6 +71,9 @@ public struct AgentActionRequest: Identifiable, Hashable, Sendable {
     /// What a file-editing tool would change, when the request is one. The
     /// card shows this instead of the raw tool input kept in `detail`.
     public let fileChange: AgentFileChange?
+    /// An allow rule the Agent itself suggested for this request, which the
+    /// user may accept instead of allowing once. See `AgentPermissionRule`.
+    public let suggestedAllowRule: AgentPermissionRule?
     /// Structured choices for `.question` requests. Permission requests keep
     /// this empty so existing consumers do not need a parallel model.
     public let questions: [AgentQuestion]
@@ -89,6 +92,7 @@ public struct AgentActionRequest: Identifiable, Hashable, Sendable {
         message: String,
         detail: String? = nil,
         fileChange: AgentFileChange? = nil,
+        suggestedAllowRule: AgentPermissionRule? = nil,
         questions: [AgentQuestion] = [],
         planReview: AgentPlanReview? = nil,
         createdAt: Date = .now,
@@ -116,6 +120,7 @@ public struct AgentActionRequest: Identifiable, Hashable, Sendable {
             )
         }
         self.fileChange = fileChange
+        self.suggestedAllowRule = kind == .permission ? suggestedAllowRule : nil
         self.questions = Array(questions.prefix(Self.maximumQuestions))
         self.planReview = planReview
         let safeCreatedAt = createdAt.timeIntervalSinceReferenceDate.isFinite
@@ -293,6 +298,8 @@ public enum AgentActionDecision: String, Hashable, Sendable {
 /// structured answers intentionally cannot be confused at compile time.
 public enum AgentActionResponse: Hashable, Sendable {
     case permission(AgentActionDecision)
+    /// Allow, and accept the request's own `suggestedAllowRule`.
+    case permissionAllowingRule(AgentPermissionRule)
     case question(AgentQuestionSubmission)
     case planReview(AgentActionDecision, AgentPlanReview)
 }

@@ -42,6 +42,7 @@ struct NotchPanelView: View {
     var onAutomaticCollapseSuppressionChanged: (Bool) -> Void = { _ in }
     let onTaskTap: (AgentTask) -> Void
     var onActionDecision: (UUID, AgentActionDecision) -> Bool = { _, _ in false }
+    var onActionAcceptRule: (UUID, AgentPermissionRule) -> Bool = { _, _ in false }
     var onQuestionAnswer: (UUID, [AgentQuestionAnswer]) -> Bool = { _, _ in false }
     var onActionDefer: (UUID) -> Void = { _ in }
     let onSettingsTap: () -> Void
@@ -894,6 +895,7 @@ struct NotchPanelView: View {
             initialPlanDocument: initialPlanDocuments[request.id],
             initialQuestionDraft: questionDrafts[request.id],
             onDecision: { resolveDecision(request, decision: $0, for: request.taskIdentity) },
+            onAcceptSuggestedRule: { resolveAcceptedRule(request, rule: $0, for: request.taskIdentity) },
             onAnswer: { resolveAnswers(request, answers: $0, for: request.taskIdentity) },
             onDeferToAgent: { cancelPendingNavigation(); onActionDefer(request.id) },
             onQuestionDraftChange: { draft in
@@ -1113,6 +1115,21 @@ struct NotchPanelView: View {
             for: identity
         )
         guard onActionDecision(request.id, decision) else {
+            discardResponseReceipt(receipt)
+            return
+        }
+    }
+
+    private func resolveAcceptedRule(
+        _ request: AgentActionRequest,
+        rule: AgentPermissionRule,
+        for identity: TaskIdentity
+    ) {
+        let receipt = stageResponseReceipt(
+            ActionResponseReceiptPresentation.ruleAccepted(for: request, language: language),
+            for: identity
+        )
+        guard onActionAcceptRule(request.id, rule) else {
             discardResponseReceipt(receipt)
             return
         }

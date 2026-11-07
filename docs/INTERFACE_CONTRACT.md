@@ -1,9 +1,33 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-06 | 版本: v7.2.13（审批请求附带文件改动预览；终端判活与活动 Hook 时限见 v7.2.12）
+> 最后更新: 2026-11-07 | 版本: v7.2.14（Claude Code 审批可接受其自身建议的允许规则；文件改动预览见 v7.2.13）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## 始终允许：接受 Claude Code 自身建议的规则（v7.2.14 新增）
+
+- 依据：官方 [Hooks — PermissionRequest](https://code.claude.com/docs/en/hooks#permissionrequest)，
+  2026-11-07 获取的 `hooks.md` SHA-256 为 `55757f0fbe69bc20bb184c53c41f9d606e15bb4f8c3cd2a9b088c06b4357b906`。
+  输入可带可选 `permission_suggestions`；`decision.behavior: "allow"` 时可带 `updatedPermissions`，
+  文档明确"hook 可以把收到的某条 suggestion 原样作为 `updatedPermissions` 回传"。
+- `AgentActionRequest.suggestedAllowRule: AgentPermissionRule?`：仅 `kind == .permission` 保留；仅当
+  `PermissionRequestHookCodec(offersSuggestedAllowRule: true)`（目前只有 Claude Code）时从
+  `permission_suggestions` 中取**第一条** `type == "addRules"`、`behavior == "allow"`、`destination` 为
+  `session` / `localSettings` / `projectSettings` / `userSettings` 之一的条目。`rules` 1–8 条，
+  `toolName` 非空 ≤128 字符，`ruleContent` 可省略或为字符串 ≤512 字符；拒绝控制字符与双向/零宽
+  格式字符（用户看到的必须是原样文本）；原条目按 sortedKeys 重编码后 ≤4 KiB。`setMode`（含
+  `bypassPermissions`）、`replaceRules`、`removeRules`、`addDirectories`、deny/ask 规则**永不提供**。
+- 新响应 `AgentActionResponse.permissionAllowingRule(AgentPermissionRule)`。Claude Code 编码为
+  `{"behavior":"allow","updatedPermissions":[<原条目>]}`；Dev Island 从不自己拼规则、不改
+  `destination`，规则由 Claude Code 自己写入它指定的位置。共享 codec 在
+  `acceptsPermissionUpdates == false`（Codex、Qwen）时把该响应**降级为普通一次性允许**，从不放大。
+- `TaskStore.respond(to:acceptingSuggestedRule:)` 只接受与待处理请求自身 `suggestedAllowRule`
+  完全相等的规则；其他规则、无建议的请求、非权限请求、已解决或已过期请求都返回 `false`。
+  接受计入当日审批数。
+- 岛内审批卡在有建议时于"拒绝 / 仅允许一次"上方显示"始终允许"（主请求快捷键 ⇧⌘↩），
+  并在其下原样写明规则与保存位置（本次会话 / 本项目本地设置 / 本项目共享设置 / 所有项目）。
+  全局快捷键 ⌃⌥⌘Y 仍只是一次性允许。
 
 ## 审批请求的文件改动预览（v7.2.13 新增）
 
@@ -4246,6 +4270,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-07 | v7.2.14 | **始终允许**：`AgentActionRequest.suggestedAllowRule` 仅取 Claude Code `permission_suggestions` 中第一条 `addRules`+`allow` 条目（从不提供 `setMode`/bypass、替换/删除规则或加目录）；`AgentActionResponse.permissionAllowingRule` 原样回传为 `updatedPermissions`，Codex/Qwen 降级为一次性允许；`TaskStore.respond(to:acceptingSuggestedRule:)` 只接受请求自身的规则；岛内卡片写明规则与保存位置。 |
 
 
 ## 2026-10-06 Native request actions

@@ -52,7 +52,7 @@ extension LocalAgentDescriptor {
         },
         encodeActionResponse: { response in
             switch response {
-            case .permission:
+            case .permission, .permissionAllowingRule:
                 ClaudePermissionHook.response(forActionResponse: response)
             case .question:
                 ClaudeQuestionHook.response(for: response)

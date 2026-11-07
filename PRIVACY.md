@@ -18,7 +18,8 @@ Dev Island may process:
 - agent and session identifiers;
 - task titles, status, phase, timestamps, and source URLs;
 - waiting messages and progress messages;
-- permission-request details, Claude Code questions, options, answers, and
+- permission-request details, including the allow rule Claude Code suggests
+  for a request, Claude Code questions, options, answers, and
   `ExitPlanMode` plan Markdown;
 - bounded terminal host, TTY, and tmux pane hints used only to return to an
   active local CLI session and to notice when that terminal no longer runs it;
@@ -454,7 +455,11 @@ empty or over-complex document must be continued in Claude Code instead of
 being approved from a partial island view. Normalized terminal/tmux jump hints
 are held only with the active
 in-memory session and are excluded from SQLite, logs, history, and copied
-diagnostics. For a hook-only terminal session that has gone quiet, Dev
+diagnostics. When you press Always allow on a Claude Code approval, Dev
+Island returns the allow rule Claude Code itself suggested, unchanged, and
+Claude Code saves it to the place the card names (this session, the project's
+local or shared settings, or all your projects). Dev Island does not write the
+rule itself. For a hook-only terminal session that has gone quiet, Dev
 Island asks macOS for the short names of the processes that still use the
 session's terminal, so a session whose Agent was killed or whose tab was closed
 does not stay on the island as running. Only those names are read, in memory;
@@ -1132,7 +1137,7 @@ Copilot CLI、预览版 Kimi Code CLI 与预览版 Hermes Agent 的本地 Hook �
 保存在内存中；用户批准
 计划后，Dev Island 才把 Claude Code 注入的原始计划输入原样返回，且不会记录或
 持久化这些内容。标准化终端/tmux 跳回提示只随活跃会话保存在内存中，不会进入
-SQLite、日志、历史页面或复制的诊断。对已经静默的终端 Hook 会话，Dev Island 会向 macOS 查询仍在使用该终端的进程短名，使 Agent 被杀或标签页被关闭的会话不会一直以运行中留在岛上；只在内存中读取这些短名，不读参数、环境或终端内容，不保存也不写日志。点击 tmux 会话时只把已验证的 socket/pane 交给
+SQLite、日志、历史页面或复制的诊断。在 Claude Code 审批上选择"始终允许"时，Dev Island 把 Claude Code 自己建议的允许规则原样交回，由 Claude Code 保存到卡片写明的位置（本次会话、本项目的本地或共享设置、或你的所有项目）；Dev Island 不自行写入规则。对已经静默的终端 Hook 会话，Dev Island 会向 macOS 查询仍在使用该终端的进程短名，使 Agent 被杀或标签页被关闭的会话不会一直以运行中留在岛上；只在内存中读取这些短名，不读参数、环境或终端内容，不保存也不写日志。点击 tmux 会话时只把已验证的 socket/pane 交给
 本机可信 tmux executable，不经过 shell，不继承 HOME 或无关环境；stdout 仅在内存中
 处理、上限 4 KiB，命令超时或异常时会被强制结束。导航取消状态只保存在内存中，
 阻止后续命令和备用跳转；不能撤销已提交给 tmux 或 macOS 的动作。点击任务通知

@@ -862,6 +862,27 @@ public final class TaskStore {
         )
     }
 
+    /// Allow a permission request and accept the allow rule the Agent itself
+    /// suggested for it. Only the request's own suggestion is accepted: a
+    /// rule from anywhere else, or a request that carries none, is refused.
+    @discardableResult
+    public func respond(
+        to requestID: UUID,
+        acceptingSuggestedRule rule: AgentPermissionRule
+    ) -> Bool {
+        guard let request = pendingActionRequests.first(where: { $0.id == requestID }),
+              request.kind == .permission,
+              let suggested = request.suggestedAllowRule,
+              suggested == rule else {
+            return false
+        }
+        return finishActionRequest(
+            requestID,
+            response: .permissionAllowingRule(suggested),
+            restoreSession: true
+        )
+    }
+
     /// Answer a structured question request. The store revalidates and
     /// canonicalizes selections against the queued request so a stale or
     /// malformed UI submission can never be sent to the agent.
@@ -2605,7 +2626,7 @@ public final class TaskStore {
         continuation.resume(returning: admittedResponse)
 
         switch admittedResponse {
-        case .permission(.allow), .planReview(.allow, _):
+        case .permission(.allow), .permissionAllowingRule, .planReview(.allow, _):
             recordApprovalForToday()
         default:
             break

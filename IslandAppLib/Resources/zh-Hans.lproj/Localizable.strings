@@ -986,3 +986,10 @@
 "Added: %@" = "新增：%@";
 "Removed: %@" = "删除：%@";
 "Writes the whole file" = "写入整个文件";
+"Always allow" = "始终允许";
+"Always allowed" = "已设为始终允许";
+"Allow this and later matching requests" = "允许本次及之后匹配的请求";
+"Saves %@ for this session" = "在本次会话中记住 %@";
+"Saves %@ to this project's local settings" = "将 %@ 保存到本项目的本地设置";
+"Saves %@ to this project's shared settings" = "将 %@ 保存到本项目的共享设置";
+"Saves %@ for all your projects" = "为你的所有项目保存 %@";

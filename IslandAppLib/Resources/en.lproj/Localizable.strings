@@ -986,3 +986,10 @@
 "Added: %@" = "Added: %@";
 "Removed: %@" = "Removed: %@";
 "Writes the whole file" = "Writes the whole file";
+"Always allow" = "Always allow";
+"Always allowed" = "Always allowed";
+"Allow this and later matching requests" = "Allow this and later matching requests";
+"Saves %@ for this session" = "Saves %@ for this session";
+"Saves %@ to this project's local settings" = "Saves %@ to this project's local settings";
+"Saves %@ to this project's shared settings" = "Saves %@ to this project's shared settings";
+"Saves %@ for all your projects" = "Saves %@ for all your projects";

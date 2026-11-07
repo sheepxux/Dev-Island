@@ -200,6 +200,8 @@ public enum PerformanceFixture {
         switch response {
         case .permission(.allow):
             result = "allow"
+        case .permissionAllowingRule:
+            result = "allow-rule"
         case .permission(.deny):
             result = "deny"
         case .question:

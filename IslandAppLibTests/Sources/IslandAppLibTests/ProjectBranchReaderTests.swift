@@ -106,8 +106,10 @@ final class ProjectBranchReaderTests: XCTestCase {
         )
 
         XCTAssertNil(cache.branch(forTaskURL: "file:///tmp/a/"))
-        await waitUntil { resolutions.count == 1 }
-        XCTAssertEqual(cache.branch(forTaskURL: "file:///tmp/a/"), "main")
+        // Wait for the stored result, not the resolver call: the count moves
+        // on the background task before the value lands on the main actor.
+        // Asking again while the first lookup is in flight starts no second one.
+        await waitUntil { cache.branch(forTaskURL: "file:///tmp/a/") == "main" }
         XCTAssertEqual(resolutions.count, 1, "fresh entries are served from memory")
 
         clock = clock.addingTimeInterval(ProjectBranchCache.refreshInterval + 1)
@@ -118,8 +120,12 @@ final class ProjectBranchReaderTests: XCTestCase {
         XCTAssertEqual(resolutions.count, 2, "remote tasks never touch the resolver")
     }
 
+    /// The resolver runs on a utility-priority task, which a busy full-suite
+    /// run can starve for well over a second; the deadline only bounds a
+    /// genuine hang.
     private func waitUntil(_ condition: @escaping () -> Bool) async {
-        for _ in 0..<200 where !condition() {
+        let deadline = Date().addingTimeInterval(10)
+        while !condition(), Date() < deadline {
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
         XCTAssertTrue(condition())

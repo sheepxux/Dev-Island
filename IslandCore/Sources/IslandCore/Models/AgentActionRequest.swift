@@ -68,6 +68,9 @@ public struct AgentActionRequest: Identifiable, Hashable, Sendable {
     public let title: String
     public let message: String
     public let detail: String?
+    /// What a file-editing tool would change, when the request is one. The
+    /// card shows this instead of the raw tool input kept in `detail`.
+    public let fileChange: AgentFileChange?
     /// Structured choices for `.question` requests. Permission requests keep
     /// this empty so existing consumers do not need a parallel model.
     public let questions: [AgentQuestion]
@@ -85,6 +88,7 @@ public struct AgentActionRequest: Identifiable, Hashable, Sendable {
         title: String,
         message: String,
         detail: String? = nil,
+        fileChange: AgentFileChange? = nil,
         questions: [AgentQuestion] = [],
         planReview: AgentPlanReview? = nil,
         createdAt: Date = .now,
@@ -111,6 +115,7 @@ public struct AgentActionRequest: Identifiable, Hashable, Sendable {
                 maximumUTF8Bytes: Self.maximumDetailBytes
             )
         }
+        self.fileChange = fileChange
         self.questions = Array(questions.prefix(Self.maximumQuestions))
         self.planReview = planReview
         let safeCreatedAt = createdAt.timeIntervalSinceReferenceDate.isFinite

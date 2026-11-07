@@ -981,3 +981,8 @@
 "Second session: %@" = "第二个会话：%@";
 "Approvals and questions appear at the top of your screen when an Agent needs you." = "Agent 需要你时，审批和提问会出现在屏幕顶部。";
 "Working" = "工作中";
+"%lld more changed lines not shown" = "还有 %lld 行改动未显示";
+"%@: %lld lines added, %lld removed" = "%@：新增 %lld 行，删除 %lld 行";
+"Added: %@" = "新增：%@";
+"Removed: %@" = "删除：%@";
+"Writes the whole file" = "写入整个文件";

@@ -24,6 +24,7 @@ struct PermissionRequestHookCodec: Sendable {
         let sessionId: String
         let toolName: String
         let toolInput: HookJSONValue
+        let cwd: String?
     }
 
     func decodeRequest(_ data: Data) -> AgentActionRequest? {
@@ -48,7 +49,8 @@ struct PermissionRequestHookCodec: Sendable {
             kind: .permission,
             title: "Approve \(toolDisplayName)",
             message: reason ?? "\(displayName) wants to use \(toolDisplayName).",
-            detail: detail
+            detail: detail,
+            fileChange: AgentFileChange(toolInput: object, workingDirectory: payload.cwd)
         )
     }
 
@@ -84,7 +86,7 @@ struct PermissionRequestHookCodec: Sendable {
     }
 }
 
-private enum HookJSONValue: Decodable, Sendable {
+enum HookJSONValue: Decodable, Sendable {
     case object([String: HookJSONValue])
     case array([HookJSONValue])
     case string(String)

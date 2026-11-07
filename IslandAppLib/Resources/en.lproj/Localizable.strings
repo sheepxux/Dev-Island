@@ -981,3 +981,8 @@
 "Second session: %@" = "Second session: %@";
 "Approvals and questions appear at the top of your screen when an Agent needs you." = "Approvals and questions appear at the top of your screen when an Agent needs you.";
 "Working" = "Working";
+"%lld more changed lines not shown" = "%lld more changed lines not shown";
+"%@: %lld lines added, %lld removed" = "%@: %lld lines added, %lld removed";
+"Added: %@" = "Added: %@";
+"Removed: %@" = "Removed: %@";
+"Writes the whole file" = "Writes the whole file";

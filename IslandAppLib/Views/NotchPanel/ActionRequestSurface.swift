@@ -340,9 +340,12 @@ struct ActionRequestSurface: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                // The command is what is being approved, so it is set at full
-                // strength rather than as muted decoration.
-                if let detail = request.detail, !detail.isEmpty {
+                // A file edit shows what would change; anything else shows
+                // the command being approved, at full strength rather than as
+                // muted decoration.
+                if let change = request.fileChange {
+                    FileChangePreview(change: change, increasedContrast: usesIncreasedContrast)
+                } else if let detail = request.detail, !detail.isEmpty {
                     Text(detail)
                         .font(Typo.islandCode(textSize))
                         .foregroundStyle(Palette.textPrimary)
@@ -1065,7 +1068,7 @@ private struct ActionDecisionLabel: View {
 }
 
 /// Sunken wells for commands and plan text inside a request card.
-private struct IslandWell: ViewModifier {
+struct IslandWell: ViewModifier {
     let increasedContrast: Bool
 
     func body(content: Content) -> some View {

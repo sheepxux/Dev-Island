@@ -1,9 +1,28 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-06 | 版本: v7.2.12（终端判活结束失联会话；每次工具调用的活动 Hook 改用 0.5 秒时限）
+> 最后更新: 2026-11-06 | 版本: v7.2.13（审批请求附带文件改动预览；终端判活与活动 Hook 时限见 v7.2.12）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## 审批请求的文件改动预览（v7.2.13 新增）
+
+- `AgentActionRequest` 新增 `fileChange: AgentFileChange?`（初始化器参数默认 `nil`，既有调用不变）。
+  `PermissionRequestHookCodec` 按 `tool_input` 的**形状**而非工具名构造它，Claude Code、Codex 与
+  Qwen Code 共用：路径键 `file_path` / `notebook_path` / `path`，加上 `old_string`+`new_string`、
+  `edits[]`（每项 `old_string`+`new_string`，至多 32 项）或 `content` / `new_source`。其他输入
+  （如 `command`）不产生预览，仍只显示 `detail`。
+- `AgentFileChange` 只做展示：`kind`（`edit` / `write`）、`fileName`、`directory`（位于会话 `cwd`
+  内时为相对路径，否则保留末两级目录）、`lines`（`removed` / `added` / `context` / `separator`）、
+  `addedCount`、`removedCount`、`hiddenLineCount` 与 `summary`（如 `+3 −1`）。旧文本与新文本两端
+  相同的行是上下文，每侧至多保留 2 行；多处编辑之间用 `separator` 分隔。
+- 上限：至多 160 行，单行 240 字符后截断；路径至多 256 字符且不得含控制字符；行内控制字符替换为
+  空格。超出的改动行计入 `hiddenLineCount`，总数仍计入 `addedCount` / `removedCount`。
+- **不读磁盘上的文件**，因此没有行号；不新增数据流：预览与请求已携带的 `detail` 来自同一份
+  `tool_input`，随请求只存在于内存，不进入 SQLite、历史或日志。`detail` 仍保留原始渲染文本。
+- 岛内审批卡在 `fileChange` 存在时显示 `FileChangePreview`（文件名、目录、增删行数、带 `+` / `−`
+  标记的行），否则沿用命令文本框。标记本身承载含义，色带只是强化；VoiceOver 读出
+  "文件名：新增 N 行，删除 M 行" 与每行的"新增 / 删除"前缀。
 
 ## 终端判活与活动 Hook 时限（v7.2.12 新增）
 
@@ -4226,6 +4245,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-10-25 | v7.2.8 | **一次性用量测试通知**：仅用户明确触发、独立权限动作、只声明交给 macOS、实际点击才标记打开；单 UUID 与独立测试标记限制通知数量，生命周期清理和旧回调精确移除避免恢复失效测试；无真实额度数据或偏好变更，无新增 Core/公开授权 API，验收证据另行记录 | `[S][contract] feat: explicit usage notification test` |
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
+| 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
 
 
 ## 2026-10-06 Native request actions

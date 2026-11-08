@@ -24,6 +24,9 @@ struct ActionRequestSurface: View {
     var onAnswer: ([AgentQuestionAnswer]) -> Void = { _ in }
     var onDeferToAgent: () -> Void = {}
     var onQuestionDraftChange: (QuestionAnswerDraft) -> Void = { _ in }
+    /// Deny, or reject the plan, with the user's reason for the Agent.
+    var onDenyWithReason: (AgentDenialReason) -> Void = { _ in }
+    var onDenialDraftChange: (String?) -> Void = { _ in }
     private let initialQuestionDraft: QuestionAnswerDraft?
 
     @State private var questionDraft: QuestionAnswerDraft
@@ -31,6 +34,10 @@ struct ActionRequestSurface: View {
     @State private var isComposingAnswer = false
     @State private var answerFocusRequestID: UUID?
     @State private var planRenderingState = PlanMarkdownRenderingOperationState()
+    /// The reason being written; `nil` while the decision row shows.
+    @State private var denialDraft: String?
+    @State private var denialFocusRequestID: UUID?
+    @State private var isComposingDenial = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var accessibilityContrast
@@ -46,11 +53,14 @@ struct ActionRequestSurface: View {
         isKeyboardPrimary: Bool = false,
         initialPlanDocument: PlanMarkdownDocument? = nil,
         initialQuestionDraft: QuestionAnswerDraft? = nil,
+        initialDenialDraft: String? = nil,
         onDecision: @escaping (AgentActionDecision) -> Void,
         onAcceptSuggestedRule: @escaping (AgentPermissionRule) -> Void = { _ in },
         onAnswer: @escaping ([AgentQuestionAnswer]) -> Void = { _ in },
         onDeferToAgent: @escaping () -> Void = {},
-        onQuestionDraftChange: @escaping (QuestionAnswerDraft) -> Void = { _ in }
+        onQuestionDraftChange: @escaping (QuestionAnswerDraft) -> Void = { _ in },
+        onDenyWithReason: @escaping (AgentDenialReason) -> Void = { _ in },
+        onDenialDraftChange: @escaping (String?) -> Void = { _ in }
     ) {
         self.request = request
         self.contextTitle = contextTitle
@@ -63,7 +73,10 @@ struct ActionRequestSurface: View {
         self.onAnswer = onAnswer
         self.onDeferToAgent = onDeferToAgent
         self.onQuestionDraftChange = onQuestionDraftChange
+        self.onDenyWithReason = onDenyWithReason
+        self.onDenialDraftChange = onDenialDraftChange
         self.initialQuestionDraft = initialQuestionDraft
+        _denialDraft = State(initialValue: request.kind == .question ? nil : initialDenialDraft)
         _questionDraft = State(
             initialValue: QuestionAnswerDraft(questions: request.questions, restoring: initialQuestionDraft)
         )
@@ -113,6 +126,9 @@ struct ActionRequestSurface: View {
         .accessibilitySortPriority(isKeyboardPrimary ? 100 : 0)
         .onChange(of: request.id) { _, _ in
             answerFocusRequestID = nil
+            denialDraft = nil
+            denialFocusRequestID = nil
+            isComposingDenial = false
             questionDraft = QuestionAnswerDraft(questions: request.questions, restoring: initialQuestionDraft)
             questionPageOpacity = 1
             isComposingAnswer = false
@@ -133,11 +149,19 @@ struct ActionRequestSurface: View {
             answerFocusRequestID = nil
         }
         .onChange(of: isLive) { _, live in
-            if !live { answerFocusRequestID = nil }
+            if !live {
+                answerFocusRequestID = nil
+                denialFocusRequestID = nil
+            }
+        }
+        .onChange(of: denialDraft) { _, draft in
+            guard request.kind != .question else { return }
+            onDenialDraftChange(draft)
         }
         .task(id: request.id) { await renderPlanIfNeeded() }
         .onDisappear {
             answerFocusRequestID = nil
+            denialFocusRequestID = nil
             planRenderingState.invalidate()
             // Switching to a Codex form destroys this list row. Flush any
             // selection made in the same render cycle to its stable owner.
@@ -206,77 +230,83 @@ struct ActionRequestSurface: View {
 
             queuedLabel
 
-            HStack(spacing: 7) {
-                Button(L10n.string("Continue in Claude", language: language)) {
-                    onDeferToAgent()
-                }
-                    .buttonStyle(IslandPillButtonStyle(role: .secondary))
-                    .help(actionHelp(
-                        "Continue reviewing this plan in Claude Code",
-                        shortcut: "⌘O"
-                    ))
-                    .accessibilityLabel(
-                        L10n.string("Continue plan review in Claude Code", language: language)
-                    )
-                    .accessibilityHint(
-                        L10n.string(
-                            "Returns this review to Claude Code without deciding it here",
-                            language: language
+            if denialDraft != nil {
+                denialComposer
+            } else {
+                HStack(spacing: 7) {
+                    Button(L10n.string("Continue in Claude", language: language)) {
+                        onDeferToAgent()
+                    }
+                        .buttonStyle(IslandPillButtonStyle(role: .secondary))
+                        .help(actionHelp(
+                            "Continue reviewing this plan in Claude Code",
+                            shortcut: "⌘O"
+                        ))
+                        .accessibilityLabel(
+                            L10n.string("Continue plan review in Claude Code", language: language)
                         )
-                    )
-                    .actionRequestKeyboardShortcut(
-                        "o",
-                        modifiers: [.command],
-                        enabled: isKeyboardPrimary
-                    )
-
-                Spacer(minLength: 5)
-
-                Button { onDecision(.deny) } label: {
-                    ActionDecisionLabel(
-                        title: L10n.string("Reject", language: language),
-                        shortcut: isKeyboardPrimary ? "⌘D" : nil
-                    )
-                }
-                    .buttonStyle(IslandPillButtonStyle(role: .secondary))
-                    .disabled(!isPlanDecisionReady)
-                    .help(actionHelp("Reject this plan", shortcut: "⌘D"))
-                    .accessibilityHint(
-                        L10n.string(
-                            "Rejects this plan and lets Claude Code continue",
-                            language: language
+                        .accessibilityHint(
+                            L10n.string(
+                                "Returns this review to Claude Code without deciding it here",
+                                language: language
+                            )
                         )
-                    )
-                    .actionRequestKeyboardShortcut(
-                        "d",
-                        modifiers: [.command],
-                        enabled: isKeyboardPrimary && isPlanDecisionReady
-                    )
-
-                Button { onDecision(.allow) } label: {
-                    ActionDecisionLabel(
-                        title: L10n.string("Approve plan", language: language),
-                        shortcut: isKeyboardPrimary ? "⌘↩" : nil,
-                        isPrimary: true
-                    )
-                }
-                    .buttonStyle(IslandPillButtonStyle(role: .primary))
-                    .disabled(!isPlanDecisionReady)
-                    .help(actionHelp(
-                        "Approve this plan and let Claude Code continue",
-                        shortcut: "⌘↩"
-                    ))
-                    .accessibilityHint(
-                        L10n.string(
-                            "Approves this plan and lets Claude Code continue",
-                            language: language
+                        .actionRequestKeyboardShortcut(
+                            "o",
+                            modifiers: [.command],
+                            enabled: isKeyboardPrimary
                         )
-                    )
-                    .actionRequestKeyboardShortcut(
-                        .return,
-                        modifiers: [.command],
-                        enabled: isKeyboardPrimary && isPlanDecisionReady
-                    )
+
+                    Spacer(minLength: 5)
+
+                    Button { onDecision(.deny) } label: {
+                        ActionDecisionLabel(
+                            title: L10n.string("Reject", language: language),
+                            shortcut: isKeyboardPrimary ? "⌘D" : nil
+                        )
+                    }
+                        .buttonStyle(IslandPillButtonStyle(role: .secondary))
+                        .disabled(!isPlanDecisionReady)
+                        .help(actionHelp("Reject this plan", shortcut: "⌘D"))
+                        .accessibilityHint(
+                            L10n.string(
+                                "Rejects this plan and lets Claude Code continue",
+                                language: language
+                            )
+                        )
+                        .actionRequestKeyboardShortcut(
+                            "d",
+                            modifiers: [.command],
+                            enabled: isKeyboardPrimary && isPlanDecisionReady
+                        )
+
+                    Button { onDecision(.allow) } label: {
+                        ActionDecisionLabel(
+                            title: L10n.string("Approve plan", language: language),
+                            shortcut: isKeyboardPrimary ? "⌘↩" : nil,
+                            isPrimary: true
+                        )
+                    }
+                        .buttonStyle(IslandPillButtonStyle(role: .primary))
+                        .disabled(!isPlanDecisionReady)
+                        .help(actionHelp(
+                            "Approve this plan and let Claude Code continue",
+                            shortcut: "⌘↩"
+                        ))
+                        .accessibilityHint(
+                            L10n.string(
+                                "Approves this plan and lets Claude Code continue",
+                                language: language
+                            )
+                        )
+                        .actionRequestKeyboardShortcut(
+                            .return,
+                            modifiers: [.command],
+                            enabled: isKeyboardPrimary && isPlanDecisionReady
+                        )
+                }
+
+                denialEntry(enabled: isPlanDecisionReady)
             }
         } else {
             Text(L10n.string("This plan cannot be rendered safely.", language: language))
@@ -365,6 +395,16 @@ struct ActionRequestSurface: View {
 
         queuedLabel
 
+        if denialDraft != nil {
+            denialComposer
+        } else {
+            permissionDecisions
+            denialEntry(enabled: true)
+        }
+    }
+
+    @ViewBuilder
+    private var permissionDecisions: some View {
         if let rule = request.suggestedAllowRule {
             suggestedRuleAction(rule)
         }
@@ -408,6 +448,50 @@ struct ActionRequestSurface: View {
                     enabled: isKeyboardPrimary
                 )
         }
+    }
+
+    /// The aside under a decision row that opens the reason editor.
+    private func denialEntry(enabled: Bool) -> some View {
+        DenialReasonEntryButton(
+            title: DenialReasonPresentation.entryTitle(for: request.kind, agent: agentName, language: language),
+            shortcut: isKeyboardPrimary ? "⌥⌘D" : nil
+        ) {
+            guard isLive else { return }
+            denialDraft = ""
+            denialFocusRequestID = UUID()
+        }
+            .disabled(!isLive || !enabled)
+            .help(actionHelp(DenialReasonPresentation.entryHelpKey(for: request.kind), shortcut: "⌥⌘D"))
+            .actionRequestKeyboardShortcut(
+                "d",
+                modifiers: [.command, .option],
+                enabled: isKeyboardPrimary && isLive && enabled
+            )
+    }
+
+    private var denialComposer: some View {
+        DenialReasonComposer(
+            kind: request.kind,
+            agent: agentName,
+            draft: Binding(
+                get: { denialDraft ?? "" },
+                set: { if isLive { denialDraft = $0 } }
+            ),
+            focusRequestID: $denialFocusRequestID,
+            isLive: isLive,
+            isKeyboardPrimary: isKeyboardPrimary,
+            help: { actionHelp($0, shortcut: $1) },
+            onCompositionChange: { isComposingDenial = $0 },
+            onCancel: {
+                denialFocusRequestID = nil
+                denialDraft = nil
+            },
+            onSend: { reason in
+                guard isLive, !isComposingDenial else { return }
+                denialFocusRequestID = nil
+                onDenyWithReason(reason)
+            }
+        )
     }
 
     /// Allow this and every later request the rule matches. The rule and

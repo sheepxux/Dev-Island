@@ -294,12 +294,41 @@ public enum AgentActionDecision: String, Hashable, Sendable {
     case deny
 }
 
+/// What the user wrote when turning a request down, for the Agent to read
+/// so it can try another way. It is sent once with that one decision and is
+/// never stored, logged or shown anywhere else.
+public struct AgentDenialReason: Hashable, Sendable {
+    public static let maximumCharacters = 1_000
+    public static let maximumUTF8Bytes = 4_000
+
+    public let text: String
+
+    /// `nil` for a reason that is empty once outer whitespace is removed,
+    /// longer than the limits (refused, never cut short), or that carries a
+    /// control character other than a line break or tab.
+    public init?(_ raw: String) {
+        let text = raw.replacingOccurrences(of: "\r\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty,
+              text.count <= Self.maximumCharacters,
+              text.utf8.count <= Self.maximumUTF8Bytes,
+              text.unicodeScalars.allSatisfy({ scalar in
+                  scalar == "\n" || scalar == "\t" || !CharacterSet.controlCharacters.contains(scalar)
+              }) else { return nil }
+        self.text = text
+    }
+}
+
 /// Vendor-neutral result returned by the island. Permission decisions and
 /// structured answers intentionally cannot be confused at compile time.
 public enum AgentActionResponse: Hashable, Sendable {
     case permission(AgentActionDecision)
     /// Allow, and accept the request's own `suggestedAllowRule`.
     case permissionAllowingRule(AgentPermissionRule)
+    /// Deny, telling the Agent why.
+    case permissionDeniedWithReason(AgentDenialReason)
     case question(AgentQuestionSubmission)
     case planReview(AgentActionDecision, AgentPlanReview)
+    /// Reject the plan, telling Claude Code what to change.
+    case planRejectedWithReason(AgentPlanReview, AgentDenialReason)
 }

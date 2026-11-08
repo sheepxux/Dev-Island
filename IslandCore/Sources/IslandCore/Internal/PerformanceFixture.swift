@@ -204,12 +204,16 @@ public enum PerformanceFixture {
             result = "allow-rule"
         case .permission(.deny):
             result = "deny"
+        case .permissionDeniedWithReason:
+            result = "deny-reason"
         case .question:
             result = "submitted"
         case .planReview(.allow, _):
             result = "approve"
         case .planReview(.deny, _):
             result = "reject"
+        case .planRejectedWithReason:
+            result = "reject-reason"
         case nil:
             result = "nativeFallback"
         }

@@ -39,7 +39,18 @@ enum ClaudePlanReviewHook {
     }
 
     static func response(for response: AgentActionResponse?) -> String {
-        guard case .planReview(let decision, let review) = response else {
+        let decision: AgentActionDecision
+        let review: AgentPlanReview
+        var reason: AgentDenialReason?
+        switch response {
+        case .planReview(let value, let plan)?:
+            decision = value
+            review = plan
+        case .planRejectedWithReason(let plan, let value)?:
+            decision = .deny
+            review = plan
+            reason = value
+        default:
             return "{}"
         }
 
@@ -57,7 +68,11 @@ enum ClaudePlanReviewHook {
             }
             output["updatedInput"] = originalInput
         case .deny:
-            output["permissionDecisionReason"] = "Plan rejected in Dev Island."
+            // Shown to Claude for a deny, so the user's words tell it what
+            // to change before planning again.
+            output["permissionDecisionReason"] = reason.map {
+                "Plan rejected in Dev Island. The user said: \($0.text)"
+            } ?? "Plan rejected in Dev Island."
         }
 
         let body: [String: Any] = ["hookSpecificOutput": output]

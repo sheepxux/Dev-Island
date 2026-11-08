@@ -43,6 +43,7 @@ struct NotchPanelView: View {
     let onTaskTap: (AgentTask) -> Void
     var onActionDecision: (UUID, AgentActionDecision) -> Bool = { _, _ in false }
     var onActionAcceptRule: (UUID, AgentPermissionRule) -> Bool = { _, _ in false }
+    var onActionDenyWithReason: (UUID, AgentDenialReason) -> Bool = { _, _ in false }
     var onQuestionAnswer: (UUID, [AgentQuestionAnswer]) -> Bool = { _, _ in false }
     var onActionDefer: (UUID) -> Void = { _ in }
     let onSettingsTap: () -> Void
@@ -93,6 +94,7 @@ struct NotchPanelView: View {
     @State private var currentNativeReceiptObservation: NativeQuestionReceiptObservation?
     @State private var attentionQueue = IslandAttentionQueue()
     @State private var questionDrafts = QuestionAnswerDraftCache()
+    @State private var denialDrafts = DenialReasonDraftCache()
     @State private var receiptContentHeight: CGFloat = 0
     @State private var currentAttentionCount = 0
     @Namespace private var receiptViewport
@@ -225,6 +227,7 @@ struct NotchPanelView: View {
         }
         .onChange(of: pendingActionRequests, initial: true) { _, requests in
             questionDrafts.reconcile(requests)
+            denialDrafts.reconcile(requests)
         }
         .onChange(of: attentionPresentation.count, initial: true) { _, count in
             currentAttentionCount = count
@@ -805,8 +808,9 @@ struct NotchPanelView: View {
                         .id(IslandAttentionItem.ID.nativeQuestion(entry.id))
                     }
                     ForEach(grouped) { group in
-                        let showsHeading = group.title.map {
-                            grouped.count > 1 || group.tasks.count > 1 || group.tasks.first?.title != $0
+                        let showsHeading = group.title.map { title in
+                            grouped.count > 1 || group.tasks.count > 1
+                                || group.tasks.first.map(TaskCardPresentation.liveTitle(for:)) != title
                         } ?? (grouped.count > 1)
                         if let title = group.title,
                            showsHeading {
@@ -888,19 +892,23 @@ struct NotchPanelView: View {
                            isKeyboardPrimary: Bool) -> some View {
         ActionRequestSurface(
             request: request,
-            contextTitle: tasks.first { $0.identity == request.taskIdentity }?.title,
+            contextTitle: tasks.first { $0.identity == request.taskIdentity }
+                .map { TaskCardPresentation.sessionContext(for: $0, language: language) },
             additionalQueuedCount: requestPresentation.additionalCount(for: request.taskIdentity),
             isLive: isLive,
             isKeyboardPrimary: isLive && isKeyboardPrimary,
             initialPlanDocument: initialPlanDocuments[request.id],
             initialQuestionDraft: questionDrafts[request.id],
+            initialDenialDraft: denialDrafts[request.id],
             onDecision: { resolveDecision(request, decision: $0, for: request.taskIdentity) },
             onAcceptSuggestedRule: { resolveAcceptedRule(request, rule: $0, for: request.taskIdentity) },
             onAnswer: { resolveAnswers(request, answers: $0, for: request.taskIdentity) },
             onDeferToAgent: { cancelPendingNavigation(); onActionDefer(request.id) },
             onQuestionDraftChange: { draft in
                 questionDrafts.save(draft, for: request.id)
-            }
+            },
+            onDenyWithReason: { resolveDenial(request, reason: $0, for: request.taskIdentity) },
+            onDenialDraftChange: { denialDrafts.save($0, for: request.id) }
         )
     }
 
@@ -1133,6 +1141,22 @@ struct NotchPanelView: View {
             discardResponseReceipt(receipt)
             return
         }
+    }
+
+    private func resolveDenial(
+        _ request: AgentActionRequest,
+        reason: AgentDenialReason,
+        for identity: TaskIdentity
+    ) {
+        let receipt = stageResponseReceipt(
+            ActionResponseReceiptPresentation.denialWithReason(for: request, language: language),
+            for: identity
+        )
+        guard onActionDenyWithReason(request.id, reason) else {
+            discardResponseReceipt(receipt)
+            return
+        }
+        denialDrafts.save(nil, for: request.id)
     }
 
     private func resolveAnswers(

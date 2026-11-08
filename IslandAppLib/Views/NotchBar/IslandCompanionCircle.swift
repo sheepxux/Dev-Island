@@ -37,7 +37,7 @@ struct IslandCompanionCircle: View {
         .animation(Motion.colorTransition, value: task.status)
         .contentShape(Circle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.format("Second session: %@", language: language, task.title))
+        .accessibilityLabel(L10n.format("Second session: %@", language: language, TaskCardPresentation.liveTitle(for: task)))
         .accessibilityAddTraits(.isButton)
     }
 }

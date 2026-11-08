@@ -48,6 +48,17 @@ enum ActionResponseReceiptPresentation {
         snapshot(titleKey: "Always allowed", source: request.source, language: language)
     }
 
+    /// A denial that carried the user's words: the receipt says they went.
+    static func denialWithReason(
+        for request: AgentActionRequest,
+        language: DevIslandLanguage
+    ) -> ActionResponseReceiptSnapshot {
+        ActionResponseReceiptSnapshot(
+            title: L10n.string(request.kind == .planReview ? "Plan rejected" : "Request denied", language: language),
+            detail: L10n.format("Your reason was sent to %@", language: language, agentDisplayName(for: request.source))
+        )
+    }
+
     static func answersSent(
         for request: AgentActionRequest,
         language: DevIslandLanguage

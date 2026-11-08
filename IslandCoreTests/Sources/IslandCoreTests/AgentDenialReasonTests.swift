@@ -1,0 +1,150 @@
+import Foundation
+import XCTest
+@testable import IslandCore
+
+/// "Deny with a reason" sends the user's words to the Agent in the field each
+/// vendor documents for a denial, and nowhere else.
+final class AgentDenialReasonTests: XCTestCase {
+    private func reason(_ text: String) throws -> AgentDenialReason {
+        try XCTUnwrap(AgentDenialReason(text))
+    }
+
+    private func decision(in output: String) throws -> [String: Any] {
+        let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
+        let specific = try XCTUnwrap(root["hookSpecificOutput"] as? [String: Any])
+        return specific
+    }
+
+    func testAReasonIsTheUsersTextWithOuterSpaceRemoved() throws {
+        XCTAssertEqual(try reason("  Use the staging database instead.\n").text, "Use the staging database instead.")
+        XCTAssertEqual(try reason("First line\r\n\tsecond line").text, "First line\n\tsecond line")
+    }
+
+    func testEmptyOversizedOrControlTextIsRefusedRatherThanCut() {
+        XCTAssertNil(AgentDenialReason(""))
+        XCTAssertNil(AgentDenialReason(" \n\t "))
+        XCTAssertNil(AgentDenialReason(String(repeating: "a", count: AgentDenialReason.maximumCharacters + 1)))
+        XCTAssertNotNil(AgentDenialReason(String(repeating: "a", count: AgentDenialReason.maximumCharacters)))
+        // 500 characters of eleven-byte emoji fit the character limit but
+        // not the byte budget.
+        XCTAssertNil(AgentDenialReason(String(repeating: "👩‍💻", count: 500)))
+        XCTAssertNil(AgentDenialReason("stop\u{0007}now"))
+        XCTAssertNil(AgentDenialReason("stop\u{0000}now"))
+    }
+
+    func testClaudeCodeReadsTheReasonAsTheDenyMessage() throws {
+        let sent = try reason(#"Don't touch "prod". Run it against staging\nfirst."#)
+        let output = ClaudePermissionHook.response(forActionResponse: .permissionDeniedWithReason(sent))
+        let body = try XCTUnwrap(try decision(in: output)["decision"] as? [String: Any])
+        XCTAssertEqual(body["behavior"] as? String, "deny")
+        XCTAssertEqual(body["message"] as? String, "Denied in Dev Island. The user said: \(sent.text)",
+                       "the user's words arrive exactly, quotes and all")
+        XCTAssertNil(body["updatedPermissions"])
+        XCTAssertNil(body["interrupt"], "a reason lets Claude Code try another way rather than stopping it")
+    }
+
+    func testAPlainDenyKeepsItsFixedMessage() throws {
+        let output = ClaudePermissionHook.response(forActionResponse: .permission(.deny))
+        let body = try XCTUnwrap(try decision(in: output)["decision"] as? [String: Any])
+        XCTAssertEqual(body["message"] as? String, "Denied in Dev Island.")
+    }
+
+    func testCodexAndQwenUseTheirDocumentedDenyMessage() throws {
+        let sent = try reason("Use the existing script in scripts/ci.")
+        for output in [
+            CodexPermissionHook.response(forActionResponse: .permissionDeniedWithReason(sent)),
+            QwenPermissionHook.response(forActionResponse: .permissionDeniedWithReason(sent)),
+        ] {
+            let body = try XCTUnwrap(try decision(in: output)["decision"] as? [String: Any])
+            XCTAssertEqual(body["behavior"] as? String, "deny")
+            XCTAssertEqual(body["message"] as? String, "Denied in Dev Island. The user said: \(sent.text)")
+            XCTAssertEqual(Set(body.keys), ["behavior", "message"], "Codex fails closed on any other field")
+        }
+    }
+
+    func testARejectedPlanTellsClaudeWhatToChange() throws {
+        let review = try XCTUnwrap(AgentPlanReview(
+            markdown: "# Plan\n\n1. Rewrite the parser",
+            originalInputJSON: Data(##"{"plan":"# Plan\n\n1. Rewrite the parser"}"##.utf8)
+        ))
+        let sent = try reason("Keep the parser; add a test for the bug first.")
+        let output = ClaudePlanReviewHook.response(for: .planRejectedWithReason(review, sent))
+        let specific = try decision(in: output)
+        XCTAssertEqual(specific["hookEventName"] as? String, "PreToolUse")
+        XCTAssertEqual(specific["permissionDecision"] as? String, "deny")
+        XCTAssertEqual(specific["permissionDecisionReason"] as? String,
+                       "Plan rejected in Dev Island. The user said: \(sent.text)")
+        XCTAssertNil(specific["updatedInput"], "a rejected plan never echoes its input")
+
+        let plain = try decision(in: ClaudePlanReviewHook.response(for: .planReview(.deny, review)))
+        XCTAssertEqual(plain["permissionDecisionReason"] as? String, "Plan rejected in Dev Island.")
+    }
+
+    func testClaudeCodeRoutesEachReasonToItsOwnHook() throws {
+        let encode = try XCTUnwrap(LocalAgentDescriptor.claudeCode.encodeActionResponse)
+        let sent = try reason("Not now.")
+        XCTAssertTrue(encode(.permissionDeniedWithReason(sent)).contains(#""hookEventName":"PermissionRequest""#))
+        let review = try XCTUnwrap(AgentPlanReview(markdown: "Plan", originalInputJSON: Data(#"{"plan":"Plan"}"#.utf8)))
+        XCTAssertTrue(encode(.planRejectedWithReason(review, sent)).contains(#""hookEventName":"PreToolUse""#))
+    }
+
+    func testAReasonNeverReachesAQuestionHook() throws {
+        let sent = try reason("Not now.")
+        XCTAssertEqual(ClaudeQuestionHook.response(for: .permissionDeniedWithReason(sent)), "{}")
+    }
+}
+
+/// The store sends a reason only with the request it was written for.
+@MainActor
+final class DenialReasonStoreTests: XCTestCase {
+    private let session = "11111111-1111-4111-8111-111111111111"
+
+    func testDenyingAPermissionWithAReasonResolvesWithIt() async throws {
+        let store = TaskStore.mock(tasks: [])
+        let request = AgentActionRequest(source: "claude-code", sessionId: session,
+                                         kind: .permission, title: "Approve Bash", message: "Deploy")
+        let pending = Task { await store.awaitActionResponse(for: request) }
+        await waitUntilPending(store, request.id)
+
+        let sent = try XCTUnwrap(AgentDenialReason("Deploy from CI, not from here."))
+        XCTAssertTrue(store.respond(to: request.id, denyingWith: sent))
+        let response = await pending.value
+        XCTAssertEqual(response, .permissionDeniedWithReason(sent))
+        XCTAssertFalse(store.respond(to: request.id, denyingWith: sent), "only once")
+    }
+
+    func testRejectingAPlanWithAReasonKeepsThePlan() async throws {
+        let store = TaskStore.mock(tasks: [])
+        let review = try XCTUnwrap(AgentPlanReview(markdown: "Plan", originalInputJSON: Data(#"{"plan":"Plan"}"#.utf8)))
+        let request = AgentActionRequest(source: "claude-code", sessionId: session, kind: .planReview,
+                                         title: "Review", message: "Ready", planReview: review)
+        let pending = Task { await store.awaitActionResponse(for: request) }
+        await waitUntilPending(store, request.id)
+
+        let sent = try XCTUnwrap(AgentDenialReason("Split it into two PRs."))
+        XCTAssertTrue(store.respond(to: request.id, denyingWith: sent))
+        let response = await pending.value
+        XCTAssertEqual(response, .planRejectedWithReason(review, sent))
+    }
+
+    func testAQuestionCannotBeDeniedWithAReason() async throws {
+        let store = TaskStore.mock(tasks: [])
+        let request = AgentActionRequest(
+            source: "claude-code", sessionId: session, kind: .question, title: "Q", message: "Q",
+            questions: [AgentQuestion(question: "Which?", header: "Pick", options: [.init(label: "A"), .init(label: "B")])]
+        )
+        let pending = Task { await store.awaitActionResponse(for: request) }
+        await waitUntilPending(store, request.id)
+
+        XCTAssertFalse(store.respond(to: request.id, denyingWith: try XCTUnwrap(AgentDenialReason("No"))))
+        XCTAssertTrue(store.respond(to: request.id, answers: [AgentQuestionAnswer(question: "Which?", selectedLabels: ["A"])]))
+        _ = await pending.value
+    }
+
+    private func waitUntilPending(_ store: TaskStore, _ id: UUID) async {
+        let deadline = Date().addingTimeInterval(5)
+        while !store.pendingActionRequests.contains(where: { $0.id == id }), Date() < deadline {
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+    }
+}

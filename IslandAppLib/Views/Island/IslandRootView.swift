@@ -372,6 +372,7 @@ struct IslandRootView: View {
                 onTaskTap: handleTaskTap,
                 onActionDecision: decide,
                 onActionAcceptRule: acceptSuggestedRule,
+                onActionDenyWithReason: denyWithReason,
                 onQuestionAnswer: answer,
                 onActionDefer: deferToAgent,
                 onSettingsTap: handleSettingsTap,
@@ -991,6 +992,14 @@ struct IslandRootView: View {
             return true
         }
         return store.respond(to: requestID, acceptingSuggestedRule: rule)
+    }
+
+    private func denyWithReason(_ requestID: UUID, _ reason: AgentDenialReason) -> Bool {
+        // The tour follows a plain denial; the reason only matters to an Agent.
+        if coordinator.recordTutorialDemoResponse(.decision(requestID: requestID, .deny)) {
+            return true
+        }
+        return store.respond(to: requestID, denyingWith: reason)
     }
 
     private func answer(_ requestID: UUID, _ answers: [AgentQuestionAnswer]) -> Bool {

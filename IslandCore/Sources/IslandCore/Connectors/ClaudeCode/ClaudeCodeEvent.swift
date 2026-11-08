@@ -50,6 +50,10 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
     /// Optional on older Claude Code versions; used only to reject a child
     /// stop from a different observed prompt, never to order UUID values.
     public let promptId: String?
+    /// `UserPromptSubmit` text, and the session's custom name when the user
+    /// set one. Read only to title the live session; never retained raw.
+    let prompt: LenientHookText?
+    let sessionTitle: LenientHookText?
 
     public init(
         hookEventName: Kind,
@@ -62,7 +66,9 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
         agentType: String? = nil,
         promptId: String? = nil,
         toolInput: ClaudeToolInputSummary? = nil,
-        toolResponse: ClaudeToolResponseSummary? = nil
+        toolResponse: ClaudeToolResponseSummary? = nil,
+        prompt: String? = nil,
+        sessionTitle: String? = nil
     ) {
         self.hookEventName = hookEventName
         self.sessionId = sessionId
@@ -75,5 +81,19 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
         self.promptId = promptId
         self.toolInput = toolInput
         self.toolResponse = toolResponse
+        self.prompt = prompt.map(LenientHookText.init)
+        self.sessionTitle = sessionTitle.map(LenientHookText.init)
+    }
+}
+
+/// A text field that never fails the event around it: a value of another
+/// type decodes as absent instead of dropping a lifecycle event.
+struct LenientHookText: Decodable, Hashable, Sendable {
+    let value: String?
+
+    init(_ value: String) { self.value = value }
+
+    init(from decoder: Decoder) throws {
+        value = try? decoder.singleValueContainer().decode(String.self)
     }
 }

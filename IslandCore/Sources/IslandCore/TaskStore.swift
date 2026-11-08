@@ -862,6 +862,33 @@ public final class TaskStore {
         )
     }
 
+    /// Deny a permission request or reject a plan, and tell the Agent why.
+    /// Questions have no denial; they are answered or returned instead.
+    @discardableResult
+    public func respond(
+        to requestID: UUID,
+        denyingWith reason: AgentDenialReason
+    ) -> Bool {
+        guard let request = pendingActionRequests.first(where: { $0.id == requestID }) else {
+            return false
+        }
+        let response: AgentActionResponse
+        switch request.kind {
+        case .permission:
+            response = .permissionDeniedWithReason(reason)
+        case .planReview:
+            guard let review = request.planReview else { return false }
+            response = .planRejectedWithReason(review, reason)
+        case .question:
+            return false
+        }
+        return finishActionRequest(
+            requestID,
+            response: response,
+            restoreSession: true
+        )
+    }
+
     /// Allow a permission request and accept the allow rule the Agent itself
     /// suggested for it. Only the request's own suggestion is accepted: a
     /// rule from anywhere else, or a request that carries none, is refused.

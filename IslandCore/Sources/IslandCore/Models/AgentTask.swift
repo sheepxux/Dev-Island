@@ -38,6 +38,10 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
     /// Transient like `jumpContext`: Codable omits it and SQLite never writes
     /// it, so file names and command text never enter persistent history.
     public var currentActivity: AgentToolActivity? = nil
+    /// The session's name or first prompt line, while it is live. Transient
+    /// like `currentActivity`, so prompt text never enters persistent history;
+    /// `title` keeps naming the project.
+    public var sessionTitle: AgentSessionTitle? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id, source, title, status, currentPhase, createdAt, updatedAt
@@ -56,7 +60,8 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
         waitingMessage: String? = nil,
         jumpContext: SessionJumpContext? = nil,
         parentIdentity: TaskIdentity? = nil,
-        currentActivity: AgentToolActivity? = nil
+        currentActivity: AgentToolActivity? = nil,
+        sessionTitle: AgentSessionTitle? = nil
     ) {
         self.id = id
         self.source = source
@@ -69,6 +74,7 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
         self.waitingMessage = waitingMessage
         self.jumpContext = jumpContext
         self.currentActivity = currentActivity
+        self.sessionTitle = sessionTitle
         if let parentIdentity, parentIdentity.source == source,
            parentIdentity.id != id,
            LocalAgentEvent.validSessionId(parentIdentity.id) != nil {

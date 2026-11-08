@@ -52,11 +52,11 @@ extension LocalAgentDescriptor {
         },
         encodeActionResponse: { response in
             switch response {
-            case .permission, .permissionAllowingRule:
+            case .permission, .permissionAllowingRule, .permissionDeniedWithReason:
                 ClaudePermissionHook.response(forActionResponse: response)
             case .question:
                 ClaudeQuestionHook.response(for: response)
-            case .planReview:
+            case .planReview, .planRejectedWithReason:
                 ClaudePlanReviewHook.response(for: response)
             case nil:
                 "{}"
@@ -103,7 +103,20 @@ extension ClaudeCodeEvent {
             default: return LocalAgentEvent(sessionId: id, action: .ignored)
             }
         }
-        return LocalAgentEvent(sessionId: id, cwd: cwd, toolActivity: toolActivity, action: action)
+        return LocalAgentEvent(sessionId: id, cwd: cwd, toolActivity: toolActivity,
+                               sessionTitle: liveSessionTitle, action: action)
+    }
+
+    /// A name the user set always wins; otherwise a prompt may title it.
+    private var liveSessionTitle: AgentSessionTitle? {
+        switch hookEventName {
+        case .sessionStart:
+            return AgentSessionTitle(named: sessionTitle?.value)
+        case .userPromptSubmit:
+            return AgentSessionTitle(named: sessionTitle?.value) ?? AgentSessionTitle(prompt: prompt?.value)
+        default:
+            return nil
+        }
     }
 
     private var isToolEvent: Bool {

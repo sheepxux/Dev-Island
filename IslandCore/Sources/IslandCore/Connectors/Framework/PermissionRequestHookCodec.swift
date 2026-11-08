@@ -77,12 +77,16 @@ struct PermissionRequestHookCodec: Sendable {
                          acceptsPermissionUpdates: Bool = false) -> String {
         let decision: AgentActionDecision
         var permissionUpdate: Any?
+        var reason: AgentDenialReason?
         switch response {
         case .permission(let value)?:
             decision = value
         case .permissionAllowingRule(let rule)?:
             decision = .allow
             permissionUpdate = acceptsPermissionUpdates ? rule.entryObject : nil
+        case .permissionDeniedWithReason(let value)?:
+            decision = .deny
+            reason = value
         default:
             return "{}"
         }
@@ -95,9 +99,11 @@ struct PermissionRequestHookCodec: Sendable {
                 behavior = ["behavior": "allow"]
             }
         case .deny:
+            // Every verified vendor documents `message` on a deny; Claude
+            // Code reads it as the reason the call was refused.
             behavior = [
                 "behavior": "deny",
-                "message": "Denied in Dev Island.",
+                "message": denialMessage(reason),
             ]
         }
         let body: [String: Any] = [
@@ -111,6 +117,14 @@ struct PermissionRequestHookCodec: Sendable {
             options: [.sortedKeys, .withoutEscapingSlashes]
         ) else { return "{}" }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+extension PermissionRequestHookCodec {
+    /// The deny message, with the user's own words when they gave any.
+    static func denialMessage(_ reason: AgentDenialReason?) -> String {
+        guard let reason else { return "Denied in Dev Island." }
+        return "Denied in Dev Island. The user said: \(reason.text)"
     }
 }
 

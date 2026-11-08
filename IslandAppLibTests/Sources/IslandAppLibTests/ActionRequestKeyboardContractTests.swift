@@ -142,6 +142,116 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
         XCTAssertTrue(answers.isEmpty)
     }
 
+    func testOptionCommandDOpensTheReasonEditorAndNothingDecidesWhileWriting() {
+        var decisions: [AgentActionDecision] = []
+        var reasons: [AgentDenialReason] = []
+        var drafts: [String?] = []
+        let request = permissionRequest(session: "deny-reason")
+        let host = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                onDecision: { decisions.append($0) },
+                onDenyWithReason: { reasons.append($0) },
+                onDenialDraftChange: { drafts.append($0) }
+            )
+        )
+
+        XCTAssertTrue(host.perform(optionCommandD(in: host.window)))
+        host.settle()
+        XCTAssertEqual(drafts.last, .some(""), "the editor opened")
+        XCTAssertTrue(decisions.isEmpty)
+
+        // The decision row is gone while a reason is written: neither Deny
+        // nor Allow once can fire, and an empty reason cannot be sent.
+        _ = host.perform(commandD(in: host.window))
+        _ = host.perform(commandReturn(in: host.window))
+        XCTAssertTrue(decisions.isEmpty)
+        XCTAssertTrue(reasons.isEmpty)
+
+        XCTAssertTrue(host.perform(escape(in: host.window)), "Escape cancels the editor")
+        host.settle()
+        XCTAssertEqual(drafts.last, .some(nil))
+        XCTAssertTrue(decisions.isEmpty, "cancelling never decides")
+
+        XCTAssertTrue(host.perform(commandD(in: host.window)))
+        XCTAssertEqual(decisions, [.deny])
+    }
+
+    func testARestoredReasonNeverAllowsOrDeniesByShortcut() {
+        var decisions: [AgentActionDecision] = []
+        var reasons: [AgentDenialReason] = []
+        let request = permissionRequest(session: "restored-reason")
+        let host = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                initialDenialDraft: "Run it against staging first.",
+                onDecision: { decisions.append($0) },
+                onDenyWithReason: { reasons.append($0) }
+            )
+        )
+
+        _ = host.perform(commandReturn(in: host.window))
+        _ = host.perform(commandD(in: host.window))
+        _ = host.perform(optionCommandD(in: host.window))
+        XCTAssertTrue(decisions.isEmpty)
+        XCTAssertTrue(reasons.isEmpty, "only the focused editor or the send button sends")
+    }
+
+    func testSecondaryAndUnrenderedRequestsDoNotOpenTheReasonEditor() throws {
+        var drafts: [String?] = []
+        let secondary = permissionRequest(session: "secondary-reason")
+        let secondaryHost = host(
+            ActionRequestSurface(
+                request: secondary,
+                now: secondary.createdAt,
+                isKeyboardPrimary: false,
+                onDecision: { _ in },
+                onDenialDraftChange: { drafts.append($0) }
+            )
+        )
+        XCTAssertFalse(secondaryHost.perform(optionCommandD(in: secondaryHost.window)))
+
+        let plan = try planReviewRequest()
+        let planHost = host(
+            ActionRequestSurface(
+                request: plan,
+                now: plan.createdAt,
+                isKeyboardPrimary: true,
+                onDecision: { _ in },
+                onDenialDraftChange: { drafts.append($0) }
+            )
+        )
+        XCTAssertFalse(planHost.perform(optionCommandD(in: planHost.window)),
+                       "a plan cannot be rejected before it can be read")
+        planHost.settle()
+        XCTAssertTrue(drafts.isEmpty)
+    }
+
+    func testARenderedPlanOpensTheReasonEditor() throws {
+        var drafts: [String?] = []
+        var decisions: [AgentActionDecision] = []
+        let request = try planReviewRequest()
+        let host = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                initialPlanDocument: .render(try XCTUnwrap(request.planReview).markdown),
+                onDecision: { decisions.append($0) },
+                onDenialDraftChange: { drafts.append($0) }
+            )
+        )
+        XCTAssertTrue(host.perform(optionCommandD(in: host.window)))
+        host.settle()
+        XCTAssertEqual(drafts.last, .some(""))
+        _ = host.perform(commandReturn(in: host.window))
+        XCTAssertTrue(decisions.isEmpty, "Approve plan is not reachable while writing feedback")
+    }
+
     private func permissionRequest(session: String) -> AgentActionRequest {
         AgentActionRequest(
             source: "codex",
@@ -227,6 +337,12 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
         func perform(_ event: NSEvent) -> Bool {
             window.performKeyEquivalent(with: event)
         }
+
+        /// Let SwiftUI apply a state change before the next key arrives.
+        func settle() {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            hostingView.layoutSubtreeIfNeeded()
+        }
     }
 
     private func host<Content: View>(
@@ -261,6 +377,21 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
             keyCode: 31,
             window: window
         )
+    }
+
+    private func optionCommandD(in window: NSWindow) -> NSEvent {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [.command, .option],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: "∂",
+            charactersIgnoringModifiers: "d",
+            isARepeat: false,
+            keyCode: 2
+        )!
     }
 
     private func escape(in window: NSWindow) -> NSEvent {

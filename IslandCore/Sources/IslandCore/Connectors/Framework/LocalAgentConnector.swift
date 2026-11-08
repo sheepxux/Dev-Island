@@ -200,6 +200,7 @@ public actor LocalAgentConnector: AgentConnector {
                 task.currentPhase = nil
                 task.waitingMessage = nil
                 task.currentActivity = event.toolActivity
+                task.sessionTitle = AgentSessionTitle.merging(task.sessionTitle, with: event.sessionTitle)
             }
             accepted = true
 

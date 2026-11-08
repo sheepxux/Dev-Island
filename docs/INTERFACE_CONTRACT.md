@@ -1,9 +1,43 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-07 | 版本: v7.2.14（Claude Code 审批可接受其自身建议的允许规则；文件改动预览见 v7.2.13）
+> 最后更新: 2026-11-07 | 版本: v7.2.15（拒绝或驳回计划时可附理由；Claude Code 会话以其名称或首条提示词为标题；始终允许见 v7.2.14）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## 拒绝附理由与会话标题（v7.2.15 新增）
+
+- 依据：官方 [Hooks](https://code.claude.com/docs/en/hooks)（2026-11-07 获取的 `hooks.md` SHA-256 同 v7.2.14，
+  `55757f0fbe69bc20bb184c53c41f9d606e15bb4f8c3cd2a9b088c06b4357b906`）：`PermissionRequest` 的 `decision.message`
+  "For `deny` only: tells Claude why the permission was denied"；`PreToolUse` 的 `permissionDecisionReason`
+  "For `deny`, shown to Claude"；`UserPromptSubmit` 输入带 `prompt`，`SessionStart`/`UserPromptSubmit` 在用户
+  设过自定义名称时带 `session_title`。Codex 官方 Hooks 文档的 PermissionRequest 拒绝示例同样使用 `message`，
+  并声明 `updatedInput`/`updatedPermissions`/`interrupt` 会失败关闭。
+- 新类型 `AgentDenialReason`：用户写给 Agent 的理由。去掉首尾空白、`\r\n` 归一为 `\n`；为空、超过
+  1,000 字符或 4,000 UTF-8 字节、或含换行/制表符以外的控制字符时为 `nil`（**拒绝而不截断**）。只随这一次
+  决定发送一次，不保存、不记日志、不进入通知或诊断。
+- 新响应 `AgentActionResponse.permissionDeniedWithReason(AgentDenialReason)` 与
+  `.planRejectedWithReason(AgentPlanReview, AgentDenialReason)`。权限请求（Claude Code、Codex、Qwen 共用 codec）
+  编码为 `{"behavior":"deny","message":"Denied in Dev Island. The user said: <理由>"}`，不带 `interrupt`，
+  也不带其他字段；计划驳回编码为 `permissionDecision: "deny"` +
+  `permissionDecisionReason: "Plan rejected in Dev Island. The user said: <理由>"`，从不回传 `updatedInput`。
+  无理由的拒绝/驳回保持原固定文案。
+- `TaskStore.respond(to:denyingWith:)`：仅对待处理的 `.permission` 与 `.planReview` 请求生效；问题请求、
+  已解决或已过期请求返回 `false`。不计入当日审批数。
+- 岛内审批卡在决定按钮下方提供"拒绝并告诉 <Agent> 原因…"（计划为"拒绝并说明要改什么…"，主请求快捷键
+  ⌥⌘D；计划未渲染完成前不可用）。展开后决定行被替换为理由编辑框 + "取消"（esc）+ "拒绝并发送"
+  （编辑框内 ⌘↩）；编辑期间"仅允许一次 / 始终允许 / 批准计划"均不可达，⌘↩ 只在编辑框聚焦时发送理由。
+  草稿按请求保存在内存中，请求结束即丢弃。
+- 新类型 `AgentSessionTitle`（`text` + `origin: .named | .prompt`）与 `AgentTask.sessionTitle`、
+  `LocalAgentEvent.sessionTitle`。Claude Code 的 `session_title` 产生 `.named`（总是覆盖）；否则
+  `UserPromptSubmit.prompt` 的第一行产生 `.prompt`（只填补空缺，后续提示词不再改标题）。只读取提示词前
+  16 KiB；跳过 `<pasted_content …>` 粘贴块；以 `<` 开头（Agent 自己注入的消息）、无参数斜杠命令、
+  "continue"/"继续" 不产生标题；去除控制/双向/零宽字符，折叠空白，≤80 字符 / 320 UTF-8 字节，截断处加
+  "…"。子代理事件不产生标题；字段类型异常时按缺失处理，从不丢弃事件。
+- `sessionTitle` 与 `currentActivity` 一样**仅存内存**：`AgentTask` 的 Codable 键不含它，SQLite、历史、
+  导出、诊断、日志与系统通知都不出现；持久化的 `title` 仍是项目文件夹名，会话结束即丢弃。面板行优先显示
+  它（有标题的单个会话也会显示项目标题行），审批卡头部显示"项目 · 会话标题"；收起的刘海栏仍显示项目名。
+  Codex 继续使用其被动监控已有的首条用户消息标题。
 
 ## 始终允许：接受 Claude Code 自身建议的规则（v7.2.14 新增）
 
@@ -4270,6 +4304,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-07 | v7.2.15 | **拒绝附理由与会话标题**：`AgentDenialReason`（≤1,000 字符 / 4,000 字节，拒绝而不截断）经新响应 `permissionDeniedWithReason` / `planRejectedWithReason` 写入各家文档化的 `message` / `permissionDecisionReason`，`TaskStore.respond(to:denyingWith:)` 仅对权限与计划请求生效；`AgentSessionTitle` 取 Claude Code `session_title` 或首条提示词首行（≤80 字符，跳过粘贴块与 Agent 注入消息），仅存内存，不进入 SQLite/历史/通知。 |
 | 2026-11-07 | v7.2.14 | **始终允许**：`AgentActionRequest.suggestedAllowRule` 仅取 Claude Code `permission_suggestions` 中第一条 `addRules`+`allow` 条目（从不提供 `setMode`/bypass、替换/删除规则或加目录）；`AgentActionResponse.permissionAllowingRule` 原样回传为 `updatedPermissions`，Codex/Qwen 降级为一次性允许；`TaskStore.respond(to:acceptingSuggestedRule:)` 只接受请求自身的规则；岛内卡片写明规则与保存位置。 |
 
 

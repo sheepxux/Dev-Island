@@ -225,11 +225,27 @@ struct TaskCard: View {
 }
 
 enum TaskCardPresentation {
-    /// Folder-only session titles are common with local hooks. When the
-    /// heading already names that folder, a stable short reference makes
-    /// adjacent sessions distinguishable without inventing a task name.
+    /// The live session's own name or first prompt line, else its title.
+    static func liveTitle(for task: AgentTask) -> String {
+        task.sessionTitle?.text ?? task.title
+    }
+
+    /// Project and session in one line, for a surface that names a single
+    /// session without a heading above it.
+    static func sessionContext(for task: AgentTask, language: DevIslandLanguage = .current) -> String {
+        guard let session = task.sessionTitle?.text else { return task.title }
+        let project = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !project.isEmpty else { return session }
+        return L10n.format("%@ · %@", language: language, project, session)
+    }
+
+    /// A live session's name or first prompt wins. Otherwise folder-only
+    /// titles are common with local hooks: when the heading already names
+    /// that folder, a stable short reference makes adjacent sessions
+    /// distinguishable without inventing a task name.
     static func title(for task: AgentTask, projectContextTitle: String?,
                       language: DevIslandLanguage = .current) -> String {
+        if let session = task.sessionTitle?.text { return session }
         let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let context = projectContextTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
               !context.isEmpty, title == context else { return task.title }

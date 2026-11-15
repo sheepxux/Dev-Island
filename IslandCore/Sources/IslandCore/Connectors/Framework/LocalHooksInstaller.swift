@@ -726,6 +726,12 @@ extension LocalHooksInstaller {
     /// answers in a few milliseconds; this only bounds what a frozen one can
     /// cost the Agent on every single tool call.
     static let launcherActivityTimeoutSeconds = "0.5"
+    /// Every environment variable the launcher copies into a header.
+    static let launcherHintVariables = [
+        "__CFBundleIdentifier", "TERM_PROGRAM", "TERM", "TMUX", "TMUX_PANE",
+        "ITERM_SESSION_ID", "WARP_FOCUS_URL", "WEZTERM_PANE", "WEZTERM_UNIX_SOCKET",
+        "KITTY_WINDOW_ID", "KITTY_LISTEN_ON", "KITTY_PID",
+    ]
 
     /// The launcher is a deterministic `sh` program. Its managed implementation
     /// can be upgraded while the vendor's already-reviewed command stays fixed.
@@ -752,6 +758,28 @@ extension LocalHooksInstaller {
             + "-H \"X-Dev-Island-Tmux: ${TMUX:-}\" "
             + "-H \"X-Dev-Island-Tmux-Pane: ${TMUX_PANE:-}\" "
             + "-H \"X-Dev-Island-Agent-PID: ${PPID:-}\" "
+            // What the terminal itself calls this tab or pane, for jumping
+            // back to exactly it. Each is unset outside its own terminal.
+            + "-H \"X-Dev-Island-ITerm-Session: ${ITERM_SESSION_ID:-}\" "
+            + "-H \"X-Dev-Island-Warp-Focus: ${WARP_FOCUS_URL:-}\" "
+            + "-H \"X-Dev-Island-WezTerm-Pane: ${WEZTERM_PANE:-}\" "
+            + "-H \"X-Dev-Island-WezTerm-Socket: ${WEZTERM_UNIX_SOCKET:-}\" "
+            + "-H \"X-Dev-Island-Kitty-Window: ${KITTY_WINDOW_ID:-}\" "
+            + "-H \"X-Dev-Island-Kitty-Listen: ${KITTY_LISTEN_ON:-}\" "
+            + "-H \"X-Dev-Island-Kitty-PID: ${KITTY_PID:-}\" "
+            // kitty sets no TERM_PROGRAM; its TERM is how it is known.
+            + "-H \"X-Dev-Island-Term: ${TERM:-}\" "
+            // GNU screen and Zellij, like tmux, keep the environment of the
+            // tab their server was started in. Only a fixed word leaves the
+            // shell, never the session or socket name.
+            + "-H \"X-Dev-Island-Multiplexer: ${STY:+screen}${ZELLIJ:+zellij}\" "
+        // curl sends -H text byte for byte, so a hint holding a line break
+        // could end the header block and start a request of its own. Any
+        // hint with a control character is dropped before it is used. The
+        // names are constants and no process is spawned.
+        let hintGuards = Self.launcherHintVariables
+            .map { "case \"${\($0):-}\" in *[[:cntrl:]]*) \($0)= ;; esac" }
+            .joined(separator: "\n")
         let commonHeaders = "-H 'Content-Type: application/json' "
             + "-H '\(requestHeaderName): \(requestHeaderValue)' "
             + "-H \"\(requestModeHeaderName): ${MODE}\" "
@@ -780,6 +808,7 @@ extension LocalHooksInstaller {
         case "$ROUTE/$EVENT" in \(activityCase)) ACTIVITY=1 ;; esac
         TERMINAL=1
         case "$ROUTE" in \(plainCase)) TERMINAL=0 ;; esac
+        \(hintGuards)
         send() {
           if [ "$TERMINAL" = 1 ]; then
             /usr/bin/curl --noproxy 127.0.0.1 -sf -m "$1" -X POST "http://127.0.0.1:${PORT}${ROUTE}" \(commonHeaders)\(terminalHeaders)--data-binary @-

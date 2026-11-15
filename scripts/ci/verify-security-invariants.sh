@@ -3776,7 +3776,16 @@ for header in \
   X-Dev-Island-TTY \
   X-Dev-Island-Tmux \
   X-Dev-Island-Tmux-Pane \
-  X-Dev-Island-Agent-PID; do
+  X-Dev-Island-Agent-PID \
+  X-Dev-Island-ITerm-Session \
+  X-Dev-Island-Warp-Focus \
+  X-Dev-Island-WezTerm-Pane \
+  X-Dev-Island-WezTerm-Socket \
+  X-Dev-Island-Kitty-Window \
+  X-Dev-Island-Kitty-Listen \
+  X-Dev-Island-Kitty-PID \
+  X-Dev-Island-Term \
+  X-Dev-Island-Multiplexer; do
   rg -q "$header" "$LOCAL_HOOKS_INSTALLER" \
     && rg -q "$header" "$LOCAL_HOOK_SERVER" \
     || fail "Terminal header is not both captured and consumed: $header"

@@ -1021,6 +1021,113 @@ final class LocalHookServerActionTests: XCTestCase {
         await server.stop()
     }
 
+    /// Variables the test runner may itself carry, cleared so the launcher
+    /// sees only what a test sets.
+    private var noMultiplexerOrTerminalHints: [String: String] {
+        ["TMUX": "", "TMUX_PANE": "", "STY": "", "ZELLIJ": "", "TERM": "xterm-256color",
+         "ITERM_SESSION_ID": "", "WARP_FOCUS_URL": "", "WEZTERM_PANE": "", "WEZTERM_UNIX_SOCKET": "",
+         "KITTY_WINDOW_ID": "", "KITTY_LISTEN_ON": "", "KITTY_PID": ""]
+    }
+
+    func testManagedHookCommandCarriesTheTerminalsOwnTabIdentifierEndToEnd() async throws {
+        let probe = LocalEventProbe()
+        let port = try availableLoopbackPort()
+        let server = makeLocalHookServer(port: port)
+        await server.start(agents: [.geminiCLI], onEvent: { source, event in
+            Task { await probe.record(source: source, event: event) }
+        })
+        do {
+            let deadline = Date().addingTimeInterval(4)
+            while await server.statusSnapshot() != .listening && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let session = "w0t2p1:1B2C3D4E-5F60-4789-A0B1-C2D3E4F5A6B7"
+            try runManagedHookCommand(
+                LocalHooksInstaller(.geminiCLI).hookCommand(port: port),
+                payload: geminiPermissionPayload(),
+                environment: noMultiplexerOrTerminalHints.merging([
+                    "__CFBundleIdentifier": "com.googlecode.iterm2",
+                    "TERM_PROGRAM": "iTerm.app",
+                    "ITERM_SESSION_ID": session,
+                ]) { _, new in new }
+            )
+            while await probe.count == 0 && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let lastInITerm = await probe.last
+            let inITerm = try XCTUnwrap(lastInITerm)
+            XCTAssertEqual(inITerm.event.jumpContext?.terminalTab, .iTermSession(session))
+
+            // The same shell inside GNU screen: the identifier is stale.
+            try runManagedHookCommand(
+                LocalHooksInstaller(.geminiCLI).hookCommand(port: port),
+                payload: geminiPermissionPayload(),
+                environment: noMultiplexerOrTerminalHints.merging([
+                    "__CFBundleIdentifier": "com.googlecode.iterm2",
+                    "TERM_PROGRAM": "iTerm.app",
+                    "ITERM_SESSION_ID": session,
+                    "STY": "4242.pts-0.host",
+                ]) { _, new in new }
+            )
+            while await probe.count < 2 && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let lastInScreen = await probe.last
+            let inScreen = try XCTUnwrap(lastInScreen)
+            XCTAssertEqual(inScreen.event.jumpContext?.terminalBundleIdentifier, "com.googlecode.iterm2")
+            XCTAssertNil(inScreen.event.jumpContext?.terminalTab)
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+
+    func testAHintHoldingALineBreakCannotForgeARequest() async throws {
+        let probe = LocalEventProbe()
+        let port = try availableLoopbackPort()
+        let server = makeLocalHookServer(port: port)
+        await server.start(agents: [.geminiCLI], onEvent: { source, event in
+            Task { await probe.record(source: source, event: event) }
+        })
+        do {
+            let deadline = Date().addingTimeInterval(4)
+            while await server.statusSnapshot() != .listening && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            // curl sends -H text byte for byte: without the launcher's guard
+            // this value would end the header block and carry a body of its own.
+            let forged = #"{"session_id":"forged-session","hook_event_name":"Notification","notification_type":"ToolPermission","message":"x"}"#
+            try runManagedHookCommand(
+                LocalHooksInstaller(.geminiCLI).hookCommand(port: port),
+                payload: geminiPermissionPayload(),
+                environment: noMultiplexerOrTerminalHints.merging([
+                    "__CFBundleIdentifier": "com.github.wez.wezterm",
+                    "TERM_PROGRAM": "WezTerm",
+                    "WEZTERM_PANE": "7\r\nContent-Length: \(forged.utf8.count)\r\n\r\n\(forged)",
+                    "WEZTERM_UNIX_SOCKET": "/tmp/gui-sock-1",
+                    "TMUX_PANE": "%9\rX-Dev-Island-Tmux: /tmp/x,1,0",
+                ]) { _, new in new }
+            )
+            while await probe.count == 0 && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            let count = await probe.count
+            XCTAssertEqual(count, 1, "one hook, one request")
+            let lastDelivered = await probe.last
+            let delivered = try XCTUnwrap(lastDelivered)
+            XCTAssertEqual(delivered.event.sessionId, "gemini-http", "the real payload, not the smuggled one")
+            XCTAssertNil(delivered.event.jumpContext?.tmuxPane)
+            XCTAssertNil(delivered.event.jumpContext?.terminalTab, "a hint with a control character is dropped whole")
+            XCTAssertEqual(delivered.event.jumpContext?.terminalBundleIdentifier, "com.github.wez.wezterm")
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+
     func testGeminiPreviewHTTPRouteDeliversObserveOnlyWaitingEvent() async throws {
         let probe = LocalEventProbe()
         let port = try availableLoopbackPort()

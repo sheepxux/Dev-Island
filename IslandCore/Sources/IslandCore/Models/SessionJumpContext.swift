@@ -12,6 +12,9 @@ public struct SessionJumpContext: Codable, Hashable, Sendable {
     public let tty: String?
     public let tmuxSocketPath: String?
     public let tmuxPane: String?
+    /// The exact tab or pane in the hosting terminal, when that terminal
+    /// names one and offers a way to focus it without system permission.
+    public let terminalTab: TerminalTabTarget?
 
     public init?(
         terminalBundleIdentifier: String? = nil,
@@ -20,10 +23,29 @@ public struct SessionJumpContext: Codable, Hashable, Sendable {
         tmuxEnvironment: String? = nil,
         tmuxPane: String? = nil
     ) {
+        self.init(terminalBundleIdentifier: terminalBundleIdentifier, terminalProgram: terminalProgram,
+                  tty: tty, tmuxEnvironment: tmuxEnvironment, tmuxPane: tmuxPane, reportedTab: .init())
+    }
+
+    init?(
+        terminalBundleIdentifier: String?,
+        terminalProgram: String?,
+        tty: String?,
+        tmuxEnvironment: String?,
+        tmuxPane: String?,
+        reportedTab: TerminalTabTarget.Reported
+    ) {
         let program = Self.safeToken(terminalProgram, maximumLength: 64)
         let explicitBundle = Self.safeBundleIdentifier(terminalBundleIdentifier)
-        self.terminalBundleIdentifier = explicitBundle
-            ?? program.flatMap(Self.bundleIdentifier(forTerminalProgram:))
+        // kitty sets no TERM_PROGRAM, and a kitty started from another
+        // terminal's shell inherits that terminal's variables. Its own TERM
+        // and ids say where the shell really runs. A kitty variant that
+        // named itself is left as it is.
+        let hostedByKitty = TerminalTabTarget.isHostedByKitty(reportedTab)
+            && explicitBundle?.hasPrefix(TerminalTabTarget.kittyBundleIdentifier) != true
+        self.terminalBundleIdentifier = hostedByKitty
+            ? TerminalTabTarget.kittyBundleIdentifier
+            : explicitBundle ?? program.flatMap(Self.bundleIdentifier(forTerminalProgram:))
         self.terminalProgram = program
         self.tty = Self.safeTTY(tty)
 
@@ -31,6 +53,16 @@ public struct SessionJumpContext: Codable, Hashable, Sendable {
         let socket = pane.flatMap { _ in Self.safeTmuxSocket(from: tmuxEnvironment) }
         self.tmuxSocketPath = socket
         self.tmuxPane = socket == nil ? nil : pane
+        // Inside tmux, GNU screen or Zellij the terminal's variables are
+        // those of the tab the multiplexer's server was started in, not of
+        // the tab showing this pane, so any sign of one means they cannot
+        // be trusted.
+        let insideMultiplexer = Self.trimmed(tmuxEnvironment, maximumLength: 1_024) != nil
+            || Self.trimmed(tmuxPane, maximumLength: 24) != nil
+            || Self.trimmed(reportedTab.multiplexer, maximumLength: 64) != nil
+        self.terminalTab = insideMultiplexer
+            ? nil
+            : TerminalTabTarget(reported: reportedTab, hostBundleIdentifier: self.terminalBundleIdentifier)
 
         guard self.terminalBundleIdentifier != nil
             || self.terminalProgram != nil
@@ -117,6 +149,7 @@ public struct SessionJumpContext: Codable, Hashable, Sendable {
         case "iterm.app", "iterm2": return "com.googlecode.iterm2"
         case "ghostty": return "com.mitchellh.ghostty"
         case "warpterminal", "warp": return "dev.warp.Warp-Stable"
+        // Only when the user sets it in kitty.conf; kitty itself does not.
         case "kitty": return "net.kovidgoyal.kitty"
         case "alacritty": return "org.alacritty"
         case "wezterm": return "com.github.wez.wezterm"

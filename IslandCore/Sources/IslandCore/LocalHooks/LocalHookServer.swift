@@ -1130,7 +1130,18 @@ public actor LocalHookServer {
             terminalProgram: header("X-Dev-Island-Terminal-Program", from: headers),
             tty: header("X-Dev-Island-TTY", from: headers),
             tmuxEnvironment: header("X-Dev-Island-Tmux", from: headers),
-            tmuxPane: header("X-Dev-Island-Tmux-Pane", from: headers)
+            tmuxPane: header("X-Dev-Island-Tmux-Pane", from: headers),
+            reportedTab: TerminalTabTarget.Reported(
+                iTermSessionID: header("X-Dev-Island-ITerm-Session", from: headers),
+                warpFocusURL: header("X-Dev-Island-Warp-Focus", from: headers),
+                wezTermPane: header("X-Dev-Island-WezTerm-Pane", from: headers),
+                wezTermSocket: header("X-Dev-Island-WezTerm-Socket", from: headers),
+                kittyWindow: header("X-Dev-Island-Kitty-Window", from: headers),
+                kittyListenOn: header("X-Dev-Island-Kitty-Listen", from: headers),
+                kittyProcess: header("X-Dev-Island-Kitty-PID", from: headers),
+                term: header("X-Dev-Island-Term", from: headers),
+                multiplexer: header("X-Dev-Island-Multiplexer", from: headers)
+            )
         )
     }
 

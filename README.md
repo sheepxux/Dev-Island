@@ -109,8 +109,17 @@ Managed terminal Hooks retain a bounded host/tmux hint only while a session is
 live. Task clicks prefer the terminal that emitted the event and can select the
 original tmux window and pane without shell interpolation or Accessibility
 permission. The local tmux command has a strict output/deadline/process-group
-boundary and does not inherit HOME. Ordinary non-tmux tab selection remains an
-explicit future opt-in.
+boundary and does not inherit HOME. In iTerm2, Warp, WezTerm and kitty a click
+also selects the exact tab or pane, for Agents connected through the managed
+hook command, using the identifier the terminal itself gave the session and
+the terminal's own session link or bundled command-line tool; this needs no
+Automation or Accessibility permission. Two limits: kitty needs a unix listen
+socket with remote control allowed (`listen_on` in kitty.conf, not password
+mode), and WezTerm selects the tab inside its window but cannot raise that
+window, so with several WezTerm windows another one may come forward. Sessions
+inside tmux, GNU screen or Zellij, and OpenCode and Hermes sessions, keep the
+earlier behaviour. Exact tab selection in Terminal and Ghostty needs Automation
+consent and remains an explicit opt-in that is not available yet.
 The evidence-backed implementation depth for every connector is documented in
 the [Agent capability matrix](docs/AGENT_CAPABILITY_MATRIX.md).
 Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi Code CLI, OpenCode, Hermes Agent
@@ -361,7 +370,12 @@ Dev Island 在本机调用 OpenAI 签名的 Codex App Server，只有每个精�
 受管终端 Hook 只在活跃会话期间保留有限的宿主与 tmux 跳回提示；点击任务会优先激活
 真正发出事件的终端，并可在不调用 shell、不申请辅助功能权限的前提下选择原 tmux
 window 与 pane。本机 tmux 命令具有严格的输出、截止时间和进程组边界，也不会继承 HOME。
-普通非 tmux 标签页的精确选择仍保留为未来的显式授权能力。
+在 iTerm2、Warp、WezTerm 与 kitty 中，对通过托管 Hook 命令连接的 Agent，点击还会选中会话所在的那个
+标签页或分屏：使用终端自己交给会话的标识，以及终端自带的会话链接或随附命令行工具，不需要"自动化"或
+辅助功能权限。两点限制：kitty 需要配置 unix 监听 socket 并允许远程控制（kitty.conf 的 `listen_on`，
+不支持密码模式）；WezTerm 只能在所属窗口内选中标签页、无法把该窗口提到最前，因此开着多个 WezTerm
+窗口时来到前台的可能是另一个窗口。tmux、GNU screen、Zellij 内的会话，以及 OpenCode 与 Hermes 的会话
+保持原有行为。Terminal 与 Ghostty 的标签页精确选择需要"自动化"授权，仍保留为尚未开放的显式授权能力。
 每个连接器已经验证到什么深度、依据是什么，详见
 [Agent 能力矩阵](docs/AGENT_CAPABILITY_MATRIX.md)。
 Gemini CLI、Qwen Code、GitHub Copilot CLI、Kimi Code CLI、OpenCode、Hermes Agent 与 OpenClaw 会一直

@@ -476,7 +476,18 @@ and at most three of its ancestors, in memory only, so that a session whose
 Agent is still running is not ended just because its terminal is gone. When you click a tmux-backed task, Dev Island passes only the
 validated socket and pane to a local trusted tmux executable without a shell,
 HOME, or unrelated inherited environment; stdout is memory-only, capped at
-4 KiB, and the command is forcibly bounded. Navigation cancellation is kept
+4 KiB, and the command is forcibly bounded. In iTerm2, Warp, WezTerm and kitty
+the managed hook also reports the identifier that terminal gave the session's
+tab or pane (and, for WezTerm and kitty, the path of that terminal's own local
+control socket), the value of `TERM`, and a fixed word when the shell runs
+inside GNU screen or Zellij. They are kept in memory with the live session
+only. On a click Dev Island hands the identifier to the running terminal: as
+the terminal's own session link addressed to that app, or, for WezTerm and
+kitty, through the command-line tool inside the terminal's bundle to the
+reported control socket, which must be a socket of the current user and is
+matched against the running terminal's process id. That selects the session's
+tab. No Automation or Accessibility permission is used, nothing leaves this
+Mac, and terminal contents are never read. Navigation cancellation is kept
 only in memory and stops further commands or fallback actions; it cannot undo
 actions already submitted to tmux or macOS. Clicking a task notification can
 leave the current question editor while keeping its existing in-memory draft;
@@ -1148,7 +1159,12 @@ Copilot CLI、预览版 Kimi Code CLI 与预览版 Hermes Agent 的本地 Hook �
 持久化这些内容。标准化终端/tmux 跳回提示只随活跃会话保存在内存中，不会进入
 SQLite、日志、历史页面或复制的诊断。在 Claude Code 审批上选择"始终允许"时，Dev Island 把 Claude Code 自己建议的允许规则原样交回，由 Claude Code 保存到卡片写明的位置（本次会话、本项目的本地或共享设置、或你的所有项目）；Dev Island 不自行写入规则。拒绝请求或驳回计划时附上的理由只随这一次决定发送给对应 Agent 一次，不保存、不写日志、不出现在通知中。Claude Code 会话进行期间，岛上可能以你给会话起的名称或它看到的第一条提示词的第一行（最多 80 个字符）作为标题；该标题只随活跃会话保存在内存中，不进入 SQLite、历史、导出、日志或通知。对已经静默的终端 Hook 会话，Dev Island 会向 macOS 查询仍在使用该终端的进程短名，使 Agent 被杀或标签页被关闭的会话不会一直以运行中留在岛上；只在内存中读取这些短名，不读参数、环境或终端内容，不保存也不写日志。托管 Hook 还会上报它所在的进程号；Dev Island 只在内存中读取该进程及至多三级祖先的短名、父进程号与启动时间，用于在终端已消失但 Agent 仍在运行时不误结束会话。点击 tmux 会话时只把已验证的 socket/pane 交给
 本机可信 tmux executable，不经过 shell，不继承 HOME 或无关环境；stdout 仅在内存中
-处理、上限 4 KiB，命令超时或异常时会被强制结束。导航取消状态只保存在内存中，
+处理、上限 4 KiB，命令超时或异常时会被强制结束。在 iTerm2、Warp、WezTerm 与 kitty 中，托管 Hook 还会上报
+该终端交给会话所在标签页或分屏的标识（WezTerm 与 kitty 另含该终端自身本地控制 socket 的路径）、`TERM` 的值，
+以及当 shell 运行在 GNU screen 或 Zellij 内时的一个固定词，只随活跃会话保存在内存中。点击时 Dev Island
+把标识交给正在运行的终端：以终端自己的会话链接投递给该应用；对 WezTerm 与 kitty，则通过终端应用包内自带的
+命令行工具发往所上报的控制 socket，该 socket 必须属于当前用户，并与正在运行的终端的进程号核对。由此选中
+会话所在的标签页。不使用"自动化"或辅助功能权限，数据不离开本机，也不读取终端内容。导航取消状态只保存在内存中，
 阻止后续命令和备用跳转；不能撤销已提交给 tmux 或 macOS 的动作。点击任务通知
 可以离开当前问题编辑器，原有草稿仍留在内存中；不会发送答案或标记原生会话已读。
 

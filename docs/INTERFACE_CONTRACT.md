@@ -1,9 +1,66 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-15 | 版本: v7.2.16（复审修复：审批卡只在能交代全部输入时显示文件预览、快捷键暂扣、终端判活加进程见证；拒绝附理由与会话标题见 v7.2.15）
+> 最后更新: 2026-11-15 | 版本: v7.2.17（iTerm2、Warp、WezTerm、kitty 的标签页精确跳转，无需系统权限；复审修复见 v7.2.16）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## 终端标签页精确跳转：无需系统权限的四家（v7.2.17 新增）
+
+- 依据（2026-11-14 核对，均为厂商一手资料）：iTerm2 [URL scheme](https://iterm2.com/documentation-url-scheme.html)
+  "Brings a specific session to the front…The sessionid parameter takes the value of the session's
+  ITERM_SESSION_ID"（处理器自 v3.5.0 起存在，只匹配无斜杠的 `iterm2:reveal`）；Warp 更新日志 2026.05.27 与源码
+  `focus_env.rs` 的 `WARP_FOCUS_URL`（公开 URI 文档尚未收录）；WezTerm
+  [`cli activate-pane`](https://wezterm.org/cli/cli/activate-pane.html) 与 `WEZTERM_UNIX_SOCKET`；kitty
+  [remote control](https://sw.kovidgoyal.net/kitty/remote-control/) 的 `focus-window --match id:`。
+  **四家终端均未在开发机安装，未做真机验证**；验证范围是校验、参数、顺序与桩工具进程测试。
+- 托管启动器新增 9 个可选请求头：`X-Dev-Island-ITerm-Session`（`ITERM_SESSION_ID`）、
+  `X-Dev-Island-Warp-Focus`（`WARP_FOCUS_URL`）、`X-Dev-Island-WezTerm-Pane` / `-WezTerm-Socket`
+  （`WEZTERM_PANE` / `WEZTERM_UNIX_SOCKET`）、`X-Dev-Island-Kitty-Window` / `-Kitty-Listen` / `-Kitty-PID`
+  （`KITTY_WINDOW_ID` / `KITTY_LISTEN_ON` / `KITTY_PID`）、`X-Dev-Island-Term`（`TERM`），以及
+  `X-Dev-Island-Multiplexer`（`STY` / `ZELLIJ` 存在时只发固定词 `screen` / `zellij`，不发其值）。
+  启动器内容变更由监听器启动时自动修复，无需重新连接。只有托管启动器发送这些头：OpenCode 插件与 Hermes
+  原生观察者不发送，它们的会话没有标签页目标。
+- **启动器头注入防护**：curl 按字节发送 `-H` 文本，含换行的环境变量值可结束头部并夹带另一个请求。启动器在
+  使用前对 `launcherHintVariables` 中的每个变量执行 `case "${NAME:-}" in *[[:cntrl:]]*) NAME= ;; esac`，
+  含任何控制字符的提示整体丢弃；不派生进程。此前的 4 个终端头同样受保护。
+- 新类型 `TerminalTabTarget`（`iTermSession` / `warpSession` / `wezTermPane` / `kittyWindow`）与
+  `SessionJumpContext.terminalTab`。只读取**宿主终端自己的**标识（按 `terminalBundleIdentifier` 判定），
+  其他终端继承来的变量一律不信；出现任何 tmux、GNU screen 或 Zellij 迹象时为 `nil`（复用器内的变量属于
+  其 server 启动时的标签页）。kitty 不设置 `TERM_PROGRAM`：当 `TERM == "xterm-kitty"` 且带有合法的
+  `KITTY_WINDOW_ID` 与 `KITTY_PID` 时，宿主判定为 kitty（即便继承了别的终端的包标识；自称
+  `net.kovidgoyal.kitty…` 的变体保持原样）。校验：iTerm `w<1–6 位>t<…>p<…>:<UUID>` ≤64 字节；Warp `<warp|warppreview|warposs|warpdev|
+  warplocal>://session/<32 位小写十六进制>`，不接受其他任何 URL 形态；WezTerm/kitty 的 id 为 1–9 位数字，
+  socket 为已规范化的绝对路径 ≤900 字节且无控制字符；kitty 只接受 `unix:` 地址且必须带 `KITTY_PID`。
+  与 `jumpContext` 其余字段一样仅存内存，不进入 SQLite、历史、日志或诊断。
+- `TerminalTabNavigator`（内部）在点击时只面向**承载该会话的终端、且它仍在运行**。进程级绑定只对 WezTerm
+  与 kitty 成立（见下）；iTerm2 与 Warp 的链接投递给该应用包，由 Launch Services 选定接收进程：
+  - iTerm2：版本 ≥3.5 且应用包声明了 `iterm2` scheme 时，打开 `iterm2:reveal?sessionid=<值>`。
+  - Warp：应用包声明了该链接的 scheme 时原样打开（各渠道 scheme 不同，Stable 不接 Preview 的链接）。
+  - 两者都用 `NSWorkspace.open(_:withApplicationAt:)` 投递给该应用包，`createsNewApplicationInstance = false`、
+    `promptsUserIfNeeded = false`，不经默认处理程序，不另起新实例（复用正在运行的那一个）。投递前用
+    `NSRunningApplication(processIdentifier:)` 重新确认进程仍在；若终端恰在确认与投递之间退出，Launch
+    Services 会重新启动它，该次结果不计为成功。终端在 Hook 之后重启过时，链接会交给新进程，新进程不认识
+    该会话标识而忽略它。
+  - WezTerm：socket 文件名必须是 `gui-sock-<正在运行的 WezTerm pid>`，运行包内
+    `wezterm cli --no-auto-start activate-pane --pane-id <N>`，环境带 `WEZTERM_UNIX_SOCKET`。
+    **已知限制**：该命令只在窗格所属窗口内切换标签页与窗格，WezTerm 没有无需权限的方式把那个 OS 窗口
+    提到最前；开着多个 WezTerm 窗口时，随后的 App 激活带到前台的可能是另一个窗口。
+  - kitty：`KITTY_PID` 必须等于正在运行的 kitty pid，运行包内
+    `kitten @ --to unix:<socket> --use-password=never focus-window --match id:<N>`。需要用户配置 unix 监听
+    socket（kitty.conf 的 `listen_on unix:…` 或 `--listen-on`）并允许远程控制（`yes` / `socket` /
+    `socket-only`）；只开 `allow_remote_control` 而无监听 socket 时没有目标，仅激活 App。
+    `allow_remote_control password` 模式不支持（有 socket 但请求被拒，仅激活 App）。
+  - WezTerm / kitty 的 socket 只按上述文件名 / pid 规则与"当前用户所有的 socket"校验，不另行确认由该进程持有。
+  - 同一终端有多个进程时（`TerminalTabTarget.hostProcessIdentifier`：kitty 的 `KITTY_PID`、WezTerm socket
+    名中的 pid），被询问并被激活的是标识所指的那个进程；该 pid 只在已匹配包标识的进程之间做选择。
+  - 工具取自应用包 `Contents/MacOS/`，解析符号链接后仍须位于该目录内，为 root 或当前用户所有、组/其他不可写的
+    可执行普通文件；socket 必须是当前用户所有的 socket。经 `BoundedChildProcess` 运行：仅参数、不经 shell、
+    2 秒截止、输出 ≤4 KiB、独立进程组；子进程只继承 PATH、TMPDIR、HOME 与语言环境。
+- 顺序（`SourceAppResolver.activateAppAwaitingHandoff` 新增 `selectTab` 注入点）：仅当解析出的宿主就是会话
+  上报的终端时才执行；有 tmux 精确目标时只选 tmux 窗格、不选标签页；标签页步骤的成败**不影响**随后的 App
+  激活；取消后既不执行该步骤也不激活。不使用"自动化"（Apple Events 授权）或辅助功能权限。
+- 仍未开放：Terminal.app 与 Ghostty 的标签页选择需要"自动化"授权；VS Code 系与 Zed 只能到窗口。
 
 ## 复审修复：审批安全、快捷键、预览与判活（v7.2.16）
 
@@ -2351,8 +2408,9 @@ v6.78 追加 pre-cancelled zero-ownership 边界：
   无关环境；参数数组不经过 shell。查询 stdout 在运行中持续排空且最多 4 KiB，每个命令
   使用 2 秒 monotonic deadline 和独立进程组，超时、管道超限或异常先 TERM 再 KILL 整组；
   无 tmux 或切换失败时仍退回宿主 App 激活
-- 普通非 tmux tab 的精确选择仍未开放：这需要用户明确授权终端 Automation 或
-  Accessibility，不应为一次任务点击静默申请
+- 普通非 tmux tab 的精确选择：iTerm2、Warp、WezTerm、kitty 自 v7.2.17 起使用终端自带机制，无需系统权限；
+  Terminal.app 与 Ghostty 仍未开放，这需要用户明确授权终端 Automation 或 Accessibility，不应为一次任务
+  点击静默申请
 
 ---
 
@@ -4372,6 +4430,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-15 | v7.2.17 | **终端标签页精确跳转（无需系统权限的四家）**：`TerminalTabTarget` 与 `SessionJumpContext.terminalTab`；启动器新增 7 个可选请求头，只信宿主终端自己的标识，tmux 内不信；iTerm2（≥3.5）与 Warp 经各自的会话链接、WezTerm 与 kitty 经应用包内自带工具，均只面向正在运行且承载该会话的终端进程；`SourceAppResolver` 新增 `selectTab` 注入点，成败不影响 App 激活。启动器丢弃含控制字符的提示（防头注入）；GNU screen / Zellij 内不信标识；kitty 按 `TERM` 识别；多进程时选标识所指进程。已知限制：WezTerm 无法把所属窗口提到最前，kitty 需 unix 监听 socket 且不支持密码模式，OpenCode 与 Hermes 会话无标签页目标。四家终端未做真机验证。 |
 | 2026-11-15 | v7.2.16 | **复审修复**（17 处，均有回归测试）：文件预览只在输入全部键可交代时出现并标明"全部替换"，不再静默丢弃第 32 项之后的编辑，CRLF 分行，长行在差异处取窗，行与路径加字节上限；阅读区按卡片其余部分让出高度；理由入口改 ⌘R、编辑框不绑定 Esc、聚焦即可发送；`RequestShortcutHold` 在请求自行离开时暂扣快捷键，系统级快捷键同样保护（`TaskStore.frontActionRequestLeftUnattendedAt`）；在另一张卡片的编辑框里按 ⌘↩ 不再处理最早的请求；`AgentDenialReason` 允许格式字符但要求有可见字符；只改行尾或无可见改动的编辑不再显示为"无变化"的预览；带标题的事件不被合并、提示词在字符边界截断；启动器上报 `X-Dev-Island-Agent-PID`，判活多一个只能保留会话的进程见证。 |
 | 2026-11-07 | v7.2.15 | **拒绝附理由与会话标题**：`AgentDenialReason`（≤1,000 字符 / 4,000 字节，拒绝而不截断）经新响应 `permissionDeniedWithReason` / `planRejectedWithReason` 写入各家文档化的 `message` / `permissionDecisionReason`，`TaskStore.respond(to:denyingWith:)` 仅对权限与计划请求生效；`AgentSessionTitle` 取 Claude Code `session_title` 或首条提示词首行（≤80 字符，跳过粘贴块与 Agent 注入消息），仅存内存，不进入 SQLite/历史/通知。 |
 | 2026-11-07 | v7.2.14 | **始终允许**：`AgentActionRequest.suggestedAllowRule` 仅取 Claude Code `permission_suggestions` 中第一条 `addRules`+`allow` 条目（从不提供 `setMode`/bypass、替换/删除规则或加目录）；`AgentActionResponse.permissionAllowingRule` 原样回传为 `updatedPermissions`，Codex/Qwen 降级为一次性允许；`TaskStore.respond(to:acceptingSuggestedRule:)` 只接受请求自身的规则；岛内卡片写明规则与保存位置。 |

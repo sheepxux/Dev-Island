@@ -5,9 +5,11 @@ import AppKit
 ///
 /// Managed Hooks now provide a bounded host hint, so CLI tasks can prefer the
 /// terminal that actually emitted the event. tmux sessions additionally select
-/// their original window and pane before the host app is activated. Ordinary
-/// terminal tabs still fall back to app-level activation because selecting a
-/// tab would require terminal-specific Automation or Accessibility permission.
+/// their original window and pane before the host app is activated, and
+/// terminals that name their own tab and can focus it without system
+/// permission (iTerm2, Warp, WezTerm, kitty) are asked to. In any other
+/// terminal a tab still falls back to app-level activation, because selecting
+/// it would require Automation or Accessibility permission.
 enum SourceAppResolver {
 
     /// Terminal emulators that commonly host CLI agents, ordered by how
@@ -102,6 +104,15 @@ enum SourceAppResolver {
                     TmuxSessionNavigator.selectOriginalPane(context, isCancelled: { cancellation.isCancelled })
                 }.value
             },
+            selectTab: { context, host, cancellation in
+                // Addressed to the very process that is still running.
+                guard let application = NSWorkspace.shared.runningApplications.first(where: {
+                    $0.bundleIdentifier == host.bundleIdentifier
+                        && $0.processIdentifier == host.processIdentifier && !$0.isTerminated
+                }), let terminal = TerminalTabNavigator.host(for: application) else { return false }
+                return await TerminalTabNavigator.select(context, host: terminal,
+                                                         isCancelled: { cancellation.isCancelled })
+            },
             activateHost: { host in
                 guard let app = NSWorkspace.shared.runningApplications.first(where: {
                     $0.bundleIdentifier == host.bundleIdentifier
@@ -113,14 +124,17 @@ enum SourceAppResolver {
     }
 
     /// Inert seam for completion, cancellation and fallback checks. Selecting
-    /// a pane does not prove which terminal viewer is visible. Even when the
-    /// selection fails, the unchanged live request may still activate its host.
+    /// a pane or a tab does not prove which terminal viewer is visible. Even
+    /// when the selection fails, the unchanged live request may still
+    /// activate its host.
     @MainActor
     static func activateAppAwaitingHandoff(
         for task: AgentTask,
         cancellation: TaskNavigationCancellation,
         runningApplications: [HostApplication],
         selectPane: @Sendable (SessionJumpContext, TaskNavigationCancellation) async -> Bool,
+        selectTab: @MainActor (SessionJumpContext, HostApplication, TaskNavigationCancellation) async -> Bool
+            = { _, _, _ in false },
         activateHost: @MainActor (HostApplication) -> Bool
     ) async -> Bool {
         guard !cancellation.isCancelled, !Task.isCancelled,
@@ -129,11 +143,25 @@ enum SourceAppResolver {
                 running: Set(runningApplications.map(\.bundleIdentifier)),
                 preferredTerminalBundleIdentifier: task.jumpContext?.terminalBundleIdentifier
               ),
-              let host = runningApplications.first(where: { $0.bundleIdentifier == bundleID })
+              let firstHost = runningApplications.first(where: { $0.bundleIdentifier == bundleID })
         else { return false }
-        if bundleID == task.jumpContext?.terminalBundleIdentifier,
-           let context = task.jumpContext, context.hasPreciseTmuxTarget {
-            _ = await selectPane(context, cancellation)
+        // Several processes of one terminal can run at once. When the
+        // session's own identifier names its process, that one is asked and
+        // activated. The pid only chooses among processes that already carry
+        // the resolved bundle identifier.
+        let namedProcess = bundleID == task.jumpContext?.terminalBundleIdentifier
+            ? task.jumpContext?.terminalTab?.hostProcessIdentifier : nil
+        let host = namedProcess.flatMap { pid in
+            runningApplications.first(where: { $0.bundleIdentifier == bundleID && $0.processIdentifier == pid })
+        } ?? firstHost
+        if bundleID == task.jumpContext?.terminalBundleIdentifier, let context = task.jumpContext {
+            if context.hasPreciseTmuxTarget {
+                _ = await selectPane(context, cancellation)
+            } else if context.terminalTab != nil {
+                // Only the terminal that hosted the session is asked, and
+                // its answer never decides whether the app comes forward.
+                _ = await selectTab(context, host, cancellation)
+            }
         }
         guard !cancellation.isCancelled, !Task.isCancelled else { return false }
         return activateHost(host)

@@ -194,7 +194,7 @@ require_documented '仅在 macOS 报告该目录发生变化' PRIVACY.md "Chines
 require_documented 'one FSEvents subscription' docs/DATA_FLOW_INVENTORY.md "Event-driven Codex monitoring data flow"
 require_documented 'expectedVersion' docs/codex-integration-field-notes.md "Codex trust concurrent-edit boundary"
 
-require_documented '版本: v7\.2\.17' docs/INTERFACE_CONTRACT.md "Current interface-contract version"
+require_documented '版本: v7\.2\.18' docs/INTERFACE_CONTRACT.md "Current interface-contract version"
 require_documented 'session\.active_list' PRIVACY.md "Hermes Desktop runtime recovery"
 require_documented 'Hermes Desktop recovery read' docs/DATA_FLOW_INVENTORY.md "Hermes Desktop recovery data boundary"
 require_documented 'no raw-payload fallback' PRIVACY.md "Hermes sender failure boundary"

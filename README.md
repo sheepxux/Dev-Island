@@ -118,8 +118,23 @@ socket with remote control allowed (`listen_on` in kitty.conf, not password
 mode), and WezTerm selects the tab inside its window but cannot raise that
 window, so with several WezTerm windows another one may come forward. Sessions
 inside tmux, GNU screen or Zellij, and OpenCode and Hermes sessions, keep the
-earlier behaviour. Exact tab selection in Terminal and Ghostty needs Automation
-consent and remains an explicit opt-in that is not available yet.
+earlier behaviour.
+
+Terminal and Ghostty can select a tab only through Apple events, so exact tab
+selection there is off by default. Turn on Settings › General › Island › Jump
+to the Exact Terminal Tab and macOS asks, once for each terminal, whether Dev
+Island may control it. That consent is macOS's own and covers everything the
+terminal's scripting interface offers; Dev Island sends only two fixed scripts
+that read each tab's terminal device (in Ghostty also its id and folder) and
+select the session's tab. They never read what a tab shows, type into one or
+run anything. Terminal tabs are matched by device. A Ghostty that reports
+each tab's device is matched by device as well; the released 1.3.1 does not
+yet, and is matched by folder, which is a guess: only when every tab reports its folder and exactly one is in the
+session's folder, so a session started in another folder than its tab's shell
+is not found. The scripts run on the app's main thread and give the terminal
+one second for each answer. Sessions inside tmux, GNU screen or Zellij are not
+looked for this way. While the switch is off Dev
+Island neither checks for that consent nor sends those terminals anything.
 The evidence-backed implementation depth for every connector is documented in
 the [Agent capability matrix](docs/AGENT_CAPABILITY_MATRIX.md).
 Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi Code CLI, OpenCode, Hermes Agent
@@ -375,7 +390,16 @@ window 与 pane。本机 tmux 命令具有严格的输出、截止时间和进�
 辅助功能权限。两点限制：kitty 需要配置 unix 监听 socket 并允许远程控制（kitty.conf 的 `listen_on`，
 不支持密码模式）；WezTerm 只能在所属窗口内选中标签页、无法把该窗口提到最前，因此开着多个 WezTerm
 窗口时来到前台的可能是另一个窗口。tmux、GNU screen、Zellij 内的会话，以及 OpenCode 与 Hermes 的会话
-保持原有行为。Terminal 与 Ghostty 的标签页精确选择需要"自动化"授权，仍保留为尚未开放的显式授权能力。
+保持原有行为。
+
+Terminal 与 Ghostty 只能通过 Apple 事件选中标签页，因此这两家的精确跳转默认关闭。打开
+设置 › 通用 › 灵动岛 › 跳转到确切的终端标签页 后，macOS 会就每个终端询问一次是否允许 Dev Island 控制它。
+该同意由 macOS 给出，覆盖该终端脚本接口提供的一切；Dev Island 只发送两段固定脚本：读取各标签页的终端设备
+（Ghostty 另含 id 与所在文件夹），然后选中会话所在的标签页，不读取标签页显示的内容，不输入，也不执行任何东西。
+Terminal 按设备匹配；会报告各标签页设备的 Ghostty 同样按设备匹配，已发布的 1.3.1 尚不报告，改按文件夹匹配，这只是推断：仅当每个标签页
+都报告了文件夹、且恰有一个位于会话文件夹时才选中，因此在标签页 shell 所在目录之外启动的会话找不到。脚本在
+App 主线程运行，每次询问给终端 1 秒。tmux、GNU screen、Zellij 内的会话不走这条路径。开关关闭时，Dev Island 既不查询该授权，
+也不向这两家终端发送任何内容。
 每个连接器已经验证到什么深度、依据是什么，详见
 [Agent 能力矩阵](docs/AGENT_CAPABILITY_MATRIX.md)。
 Gemini CLI、Qwen Code、GitHub Copilot CLI、Kimi Code CLI、OpenCode、Hermes Agent 与 OpenClaw 会一直

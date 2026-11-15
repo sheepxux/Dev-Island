@@ -343,9 +343,9 @@ final class TerminalTabJumpSequenceTests: XCTestCase {
             let result = await SourceAppResolver.activateAppAwaitingHandoff(
                 for: try task(), cancellation: TaskNavigationCancellation(), runningApplications: [host],
                 selectPane: { _, _ in XCTFail("no tmux here"); return false },
-                selectTab: { context, asked, _ in
+                selectTab: { task, asked, _ in
                     XCTAssertEqual(asked, self.host)
-                    XCTAssertNotNil(context.terminalTab)
+                    XCTAssertNotNil(task.jumpContext?.terminalTab)
                     order.append("tab")
                     return selected
                 },

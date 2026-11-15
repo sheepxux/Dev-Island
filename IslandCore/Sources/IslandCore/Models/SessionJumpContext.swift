@@ -15,6 +15,10 @@ public struct SessionJumpContext: Codable, Hashable, Sendable {
     /// The exact tab or pane in the hosting terminal, when that terminal
     /// names one and offers a way to focus it without system permission.
     public let terminalTab: TerminalTabTarget?
+    /// The shell ran inside tmux, GNU screen or Zellij. The terminal tab
+    /// showing it is then not the one its variables, its device or its
+    /// folder would point at, so no tab is looked for by any of them.
+    public let isInsideMultiplexer: Bool
 
     public init?(
         terminalBundleIdentifier: String? = nil,
@@ -60,6 +64,7 @@ public struct SessionJumpContext: Codable, Hashable, Sendable {
         let insideMultiplexer = Self.trimmed(tmuxEnvironment, maximumLength: 1_024) != nil
             || Self.trimmed(tmuxPane, maximumLength: 24) != nil
             || Self.trimmed(reportedTab.multiplexer, maximumLength: 64) != nil
+        self.isInsideMultiplexer = insideMultiplexer
         self.terminalTab = insideMultiplexer
             ? nil
             : TerminalTabTarget(reported: reportedTab, hostBundleIdentifier: self.terminalBundleIdentifier)

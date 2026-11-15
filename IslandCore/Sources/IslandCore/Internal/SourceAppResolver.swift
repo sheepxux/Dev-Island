@@ -7,9 +7,10 @@ import AppKit
 /// terminal that actually emitted the event. tmux sessions additionally select
 /// their original window and pane before the host app is activated, and
 /// terminals that name their own tab and can focus it without system
-/// permission (iTerm2, Warp, WezTerm, kitty) are asked to. In any other
-/// terminal a tab still falls back to app-level activation, because selecting
-/// it would require Automation or Accessibility permission.
+/// permission (iTerm2, Warp, WezTerm, kitty) are asked to. Terminal and
+/// Ghostty can only be asked through Apple events, which happens only after
+/// the user turned `TerminalAutomation` on and allowed it in macOS. In any
+/// other terminal a tab still falls back to app-level activation.
 enum SourceAppResolver {
 
     /// Terminal emulators that commonly host CLI agents, ordered by how
@@ -104,14 +105,24 @@ enum SourceAppResolver {
                     TmuxSessionNavigator.selectOriginalPane(context, isCancelled: { cancellation.isCancelled })
                 }.value
             },
-            selectTab: { context, host, cancellation in
+            selectTab: { task, host, cancellation in
                 // Addressed to the very process that is still running.
-                guard let application = NSWorkspace.shared.runningApplications.first(where: {
-                    $0.bundleIdentifier == host.bundleIdentifier
-                        && $0.processIdentifier == host.processIdentifier && !$0.isTerminated
-                }), let terminal = TerminalTabNavigator.host(for: application) else { return false }
-                return await TerminalTabNavigator.select(context, host: terminal,
-                                                         isCancelled: { cancellation.isCancelled })
+                guard let context = task.jumpContext,
+                      let application = NSWorkspace.shared.runningApplications.first(where: {
+                          $0.bundleIdentifier == host.bundleIdentifier
+                              && $0.processIdentifier == host.processIdentifier && !$0.isTerminated
+                      }) else { return false }
+                if context.terminalTab != nil {
+                    guard let terminal = TerminalTabNavigator.host(for: application) else { return false }
+                    return await TerminalTabNavigator.select(context, host: terminal,
+                                                             isCancelled: { cancellation.isCancelled })
+                }
+                // Terminal and Ghostty: only when the user opted in.
+                return await TerminalAutomationNavigator.select(
+                    task, hostBundleIdentifier: host.bundleIdentifier,
+                    hostProcessIdentifier: host.processIdentifier,
+                    isCancelled: { cancellation.isCancelled }
+                )
             },
             activateHost: { host in
                 guard let app = NSWorkspace.shared.runningApplications.first(where: {
@@ -133,7 +144,7 @@ enum SourceAppResolver {
         cancellation: TaskNavigationCancellation,
         runningApplications: [HostApplication],
         selectPane: @Sendable (SessionJumpContext, TaskNavigationCancellation) async -> Bool,
-        selectTab: @MainActor (SessionJumpContext, HostApplication, TaskNavigationCancellation) async -> Bool
+        selectTab: @MainActor (AgentTask, HostApplication, TaskNavigationCancellation) async -> Bool
             = { _, _, _ in false },
         activateHost: @MainActor (HostApplication) -> Bool
     ) async -> Bool {
@@ -157,10 +168,12 @@ enum SourceAppResolver {
         if bundleID == task.jumpContext?.terminalBundleIdentifier, let context = task.jumpContext {
             if context.hasPreciseTmuxTarget {
                 _ = await selectPane(context, cancellation)
-            } else if context.terminalTab != nil {
+            } else if context.terminalTab != nil
+                        || (!context.isInsideMultiplexer
+                            && TerminalAutomation.supportedBundleIdentifiers.contains(bundleID)) {
                 // Only the terminal that hosted the session is asked, and
                 // its answer never decides whether the app comes forward.
-                _ = await selectTab(context, host, cancellation)
+                _ = await selectTab(task, host, cancellation)
             }
         }
         guard !cancellation.isCancelled, !Task.isCancelled else { return false }

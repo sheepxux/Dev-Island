@@ -1,9 +1,63 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-15 | 版本: v7.2.17（iTerm2、Warp、WezTerm、kitty 的标签页精确跳转，无需系统权限；复审修复见 v7.2.16）
+> 最后更新: 2026-11-15 | 版本: v7.2.18（Terminal 与 Ghostty 的标签页精确跳转，用户开启的"自动化"，默认关闭；无需系统权限的四家见 v7.2.17）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## Terminal 与 Ghostty 的标签页精确跳转：用户开启的"自动化"（v7.2.18 新增）
+
+- **默认关闭**。设置 › 通用 › 灵动岛 的开关"跳转到确切的终端标签页"写入 `UserDefaults` 键
+  `island.terminalTabAutomation`（缺省 `false`，只有存入的布尔 `true` 才算开启）。关闭时既不向 macOS 查询授权，
+  也不向任何终端发送 Apple 事件；设置页同样只在开关打开时读取授权状态。
+- 开启后由 macOS 对每个终端各询问一次是否允许 Dev Island 控制它。**该同意由系统给出且粒度粗**：它覆盖该终端
+  脚本字典提供的一切（Ghostty 的字典含 `input text`、`send key`、`perform action` 等），而不只是选标签页；用户可在
+  系统设置 › 隐私与安全性 › 自动化 中撤回。Dev Island 实际发送的只有 `TerminalAutomationNavigator` 中的两段常量
+  脚本，测试逐行固定了其中面向终端的语句。
+- `TerminalAutomation`（public）：`preferenceKey`、`supportedBundleIdentifiers`（`com.apple.Terminal`、
+  `com.mitchellh.ghostty`）、`Permission`（`granted` / `denied` / `undetermined` / `notRunning` / `unknown`）、
+  `permission(forProcess:)` 与 `permission(forBundleIdentifier:)`（`AEDeterminePermissionToAutomateTarget`，
+  `askUserIfNeeded = false`，**从不弹窗**；在独立线程执行，1 秒未返回记为 `unknown`，点击不再等它）、
+  `requestPermissionForRunningTerminals()`（打开开关时对正在运行的受支持终端逐个请求；每个终端之前重新读取
+  开关，用户在第一个提示期间又关掉开关时不再询问下一个；同一终端进程同一时间至多一个请求）、`systemSettingsURL`。
+- Terminal：`focustab(设备)` 读取每个窗口的 `id` 与其各标签页的 `tty`，找到与会话设备相同的标签页后设
+  `selected`，窗口已最小化则还原，再设 `frontmost`。**只按设备匹配**；会话没有上报 TTY 时不询问。
+- Ghostty：`listterminals()` 读取每个 terminal 的 `id`、`working directory` 与 `tty`（`tty` 在已发布的 1.3.1 中
+  不存在，上游主干已加入；读取失败时留空），至多 512 个；`focusterminal(id)` 执行 `focus`，该命令本身会把
+  Ghostty 带到前台。匹配规则：只要有任一 terminal 报告了设备，就只按设备匹配且必须唯一，文件夹不得顶替；
+  全部不报告设备时，仅当**每个 terminal 都报告了文件夹、且恰有一个**位于会话文件夹才选中。文件夹比较前统一为
+  绝对路径并解析符号链接。**按文件夹只是推断**：会话在其标签页 shell 所在目录之外启动时（子目录、worktree）
+  找不到；此时若恰有另一个标签页独处于会话文件夹，被选中的是那个标签页。
+- 两段脚本不读取标签页显示的内容、历史或标题，不输入，不执行、关闭或新建任何东西。上报的值作为 Apple 事件的
+  参数传入（`ascr` / `psbr` 子程序事件），绝不拼入脚本文本；设备限定为 `/dev/tty` 加字母数字，文件夹不发送。
+  读到的设备、文件夹与 id 只用于这一次比较，不保存、不记录。
+- **主线程与时限**：`NSAppleScript` 只能在主线程运行，脚本期间 App 界面停顿。对终端的每次询问至多等 1 秒，
+  任何一次超时即终止脚本（`try` 不吞超时），所以终端停止应答时停顿约 1 秒后只激活 App。没有总时限：终端很慢
+  但仍在应答时，耗时随窗口与标签页数增长（Terminal 每窗口 2 次询问，Ghostty 每个 terminal 3 次）。已编译脚本按
+  终端进程缓存，终端重启后重新编译。
+- 顺序（沿用 `selectTab` 注入点，其签名改为接收 `AgentTask`）：仅当解析出的宿主就是会话上报的终端、它是
+  Terminal 或 Ghostty、且会话不在 tmux、GNU screen 或 Zellij 内（新增 `SessionJumpContext.isInsideMultiplexer`：
+  复用器内的设备是复用器自己的，显示它的那个标签页的文件夹则是复用器启动处）。先查授权（不弹窗）：`granted`
+  才运行脚本；`undetermined` 时让 macOS 在后台询问，**本次点击不等待**、只激活 App；`denied` / `notRunning` /
+  `unknown` 只激活 App。每次发送前重新确认该进程仍在且仍是该终端——脚本按包标识寻址，终端若已退出会被重新
+  启动。成败不影响随后的 App 激活；取消后不再发送。
+- 设置中开关打开时显示"终端访问权限"一行：每个终端的当前状态（已允许 / 未允许 / 尚未询问 / 未运行 / 无法检查）；
+  仅在被拒绝时提供"打开系统设置"，因为 macOS 不会再次询问。较慢的旧读取不会覆盖较新的结果。
+- 声明：`Info.plist` 新增 `NSAppleEventsUsageDescription`，并随 `en` / `zh-Hans` 的 `InfoPlist.strings` 本地化
+  （英文须与 `Info.plist` 一致，由测试固定）；发布签名新增 `scripts/release/DevIsland.entitlements`，其中只有
+  `com.apple.security.automation.apple-events`。加固运行时下没有它 macOS 连询问都不会出现；它本身不授予任何
+  访问。`release.yml` 签名后校验该权利存在，"Codesign with Developer ID" 步骤的固定哈希随之更新。本地 ad-hoc
+  构建不启用加固运行时，无需该权利。
+- **已知限制**：TTY 设备名会被系统复用，会话的标签页关闭后若新标签页拿到同一设备，被选中的是新标签页；
+  读取与选中之间的几毫秒内有标签页关闭时，按位置的引用可能落到相邻标签页；Ghostty 在报告设备之前只能按文件夹
+  推断；同一终端有多个进程时，查询授权的是首个匹配进程，脚本则由系统按包标识投递；终端在运行中自我升级后，
+  AppleScript 自身的术语缓存是否更新未验证，新属性可能要到 Dev Island 重启后才可见；OpenCode 会话不带设备，
+  Hermes CLI 会话带设备、同样按设备匹配。
+- **验证范围**：脚本用到的每个术语都已对照本机 Terminal（macOS 27.2）与 Ghostty 1.3.1 的脚本定义文件（sdef）
+  由测试核对；两段脚本对这两份字典编译通过，但编译只说明语法，因为 AppleScript 把未知单词当作变量接受。
+  步骤顺序、授权分支、匹配规则与参数传递由测试覆盖，测试不向其他应用发送 Apple 事件。**未做真机验证**：真实
+  选中标签页需要用户在 macOS 提示中点"允许"；Terminal 的 `tty` 取值格式、`selected` / `frontmost` 的实际效果、
+  Ghostty 的 `focus` 效果与其 `tty` 的取值格式均未实测。
 
 ## 终端标签页精确跳转：无需系统权限的四家（v7.2.17 新增）
 
@@ -59,8 +113,9 @@
     2 秒截止、输出 ≤4 KiB、独立进程组；子进程只继承 PATH、TMPDIR、HOME 与语言环境。
 - 顺序（`SourceAppResolver.activateAppAwaitingHandoff` 新增 `selectTab` 注入点）：仅当解析出的宿主就是会话
   上报的终端时才执行；有 tmux 精确目标时只选 tmux 窗格、不选标签页；标签页步骤的成败**不影响**随后的 App
-  激活；取消后既不执行该步骤也不激活。不使用"自动化"（Apple Events 授权）或辅助功能权限。
-- 仍未开放：Terminal.app 与 Ghostty 的标签页选择需要"自动化"授权；VS Code 系与 Zed 只能到窗口。
+  激活；取消后既不执行该步骤也不激活。这四家不使用"自动化"（Apple Events 授权）或辅助功能权限。
+- Terminal.app 与 Ghostty 的标签页选择需要"自动化"授权，自 v7.2.18 起作为默认关闭的显式开关提供（见上节）；
+  VS Code 系与 Zed 只能到窗口。
 
 ## 复审修复：审批安全、快捷键、预览与判活（v7.2.16）
 
@@ -2409,8 +2464,8 @@ v6.78 追加 pre-cancelled zero-ownership 边界：
   使用 2 秒 monotonic deadline 和独立进程组，超时、管道超限或异常先 TERM 再 KILL 整组；
   无 tmux 或切换失败时仍退回宿主 App 激活
 - 普通非 tmux tab 的精确选择：iTerm2、Warp、WezTerm、kitty 自 v7.2.17 起使用终端自带机制，无需系统权限；
-  Terminal.app 与 Ghostty 仍未开放，这需要用户明确授权终端 Automation 或 Accessibility，不应为一次任务
-  点击静默申请
+  Terminal.app 与 Ghostty 自 v7.2.18 起经用户在设置中明确开启的 Automation 授权提供，默认关闭；开关关闭时
+  不查询也不申请授权，不为一次任务点击静默申请
 
 ---
 
@@ -4430,6 +4485,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-15 | v7.2.18 | **Terminal 与 Ghostty 的标签页精确跳转（用户开启的"自动化"）**：默认关闭的设置开关 `island.terminalTabAutomation`，关闭时不查询授权也不发送 Apple 事件（设置页亦然）；`TerminalAutomation`（授权查询从不弹窗、1 秒截止；打开开关时才让 macOS 询问，逐个终端并在每个之前重读开关）；`TerminalAutomationNavigator` 的两段常量脚本只读取各标签页的设备（Ghostty 另含 id 与文件夹）并选中会话的标签页，上报的值作为事件参数传入、不拼入脚本；每次询问 1 秒超时且超时即终止，脚本在主线程运行、无总时限；Terminal 只按设备匹配，Ghostty 报告设备时只按设备、否则仅当每个 terminal 都报告文件夹且恰有一个在会话文件夹时匹配；新增 `SessionJumpContext.isInsideMultiplexer`，复用器内不询问；`selectTab` 注入点改为接收 `AgentTask`；`Info.plist` 新增并本地化 `NSAppleEventsUsageDescription`，发布签名新增仅含 `com.apple.security.automation.apple-events` 的权利文件并在签名后校验。系统同意粒度粗（覆盖终端的整个脚本字典）。已知限制：TTY 复用、Ghostty 按文件夹只是推断、脚本期间主线程停顿。术语已对照两家终端的 sdef 核对，未做真机验证。独立复审发现的 8 处问题已在提交前修复。 |
 | 2026-11-15 | v7.2.17 | **终端标签页精确跳转（无需系统权限的四家）**：`TerminalTabTarget` 与 `SessionJumpContext.terminalTab`；启动器新增 7 个可选请求头，只信宿主终端自己的标识，tmux 内不信；iTerm2（≥3.5）与 Warp 经各自的会话链接、WezTerm 与 kitty 经应用包内自带工具，均只面向正在运行且承载该会话的终端进程；`SourceAppResolver` 新增 `selectTab` 注入点，成败不影响 App 激活。启动器丢弃含控制字符的提示（防头注入）；GNU screen / Zellij 内不信标识；kitty 按 `TERM` 识别；多进程时选标识所指进程。已知限制：WezTerm 无法把所属窗口提到最前，kitty 需 unix 监听 socket 且不支持密码模式，OpenCode 与 Hermes 会话无标签页目标。四家终端未做真机验证。 |
 | 2026-11-15 | v7.2.16 | **复审修复**（17 处，均有回归测试）：文件预览只在输入全部键可交代时出现并标明"全部替换"，不再静默丢弃第 32 项之后的编辑，CRLF 分行，长行在差异处取窗，行与路径加字节上限；阅读区按卡片其余部分让出高度；理由入口改 ⌘R、编辑框不绑定 Esc、聚焦即可发送；`RequestShortcutHold` 在请求自行离开时暂扣快捷键，系统级快捷键同样保护（`TaskStore.frontActionRequestLeftUnattendedAt`）；在另一张卡片的编辑框里按 ⌘↩ 不再处理最早的请求；`AgentDenialReason` 允许格式字符但要求有可见字符；只改行尾或无可见改动的编辑不再显示为"无变化"的预览；带标题的事件不被合并、提示词在字符边界截断；启动器上报 `X-Dev-Island-Agent-PID`，判活多一个只能保留会话的进程见证。 |
 | 2026-11-07 | v7.2.15 | **拒绝附理由与会话标题**：`AgentDenialReason`（≤1,000 字符 / 4,000 字节，拒绝而不截断）经新响应 `permissionDeniedWithReason` / `planRejectedWithReason` 写入各家文档化的 `message` / `permissionDecisionReason`，`TaskStore.respond(to:denyingWith:)` 仅对权限与计划请求生效；`AgentSessionTitle` 取 Claude Code `session_title` 或首条提示词首行（≤80 字符，跳过粘贴块与 Agent 注入消息），仅存内存，不进入 SQLite/历史/通知。 |

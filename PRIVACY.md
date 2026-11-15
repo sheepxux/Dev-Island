@@ -487,7 +487,21 @@ kitty, through the command-line tool inside the terminal's bundle to the
 reported control socket, which must be a socket of the current user and is
 matched against the running terminal's process id. That selects the session's
 tab. No Automation or Accessibility permission is used, nothing leaves this
-Mac, and terminal contents are never read. Navigation cancellation is kept
+Mac, and terminal contents are never read. Terminal and Ghostty are
+different: they can select a tab only through Apple events, which macOS
+guards with its Automation consent. This is off unless you turn on Jump to
+the Exact Terminal Tab in Settings. While it is off, Dev Island neither asks
+macOS about that consent nor sends those terminals anything. When it is on,
+macOS asks you once for each terminal; its consent covers everything that
+terminal's scripting interface offers, not only tab selection, and you can
+withdraw it in System Settings › Privacy & Security › Automation. Dev Island
+sends two fixed scripts and nothing else. They read each tab's terminal
+device and, in Ghostty, each terminal's id and working folder; Dev Island
+compares those in memory with the session's own device and folder and selects
+the matching tab. The scripts do not read what a tab shows, its history or
+its title, do not type, and do not run, close or create anything. What they
+read is used for that one comparison and is not stored, logged or sent
+anywhere. Navigation cancellation is kept
 only in memory and stops further commands or fallback actions; it cannot undo
 actions already submitted to tmux or macOS. Clicking a task notification can
 leave the current question editor while keeping its existing in-memory draft;
@@ -908,8 +922,11 @@ turn one dirty-worktree QA session into a clean commercial Release claim.
 The Security gate additionally scans bounded UTF-8 App, QA, CI, Release, and
 workflow source locally for commands or APIs that could mutate the
 maintainer's macOS login-session preferences, terminate unrelated processes,
-change launch-service state, or invoke AppleScript. The scan does not execute
-source, access the network, or inspect installed-App or user content. It is a
+change launch-service state, or run the `osascript` command. The App's own
+opt-in tab selection in Terminal and Ghostty, described above, runs its two
+fixed scripts in-process and is not what this scan looks for. The scan does
+not execute source, access the network, or inspect installed-App or user
+content. It is a
 repository safeguard, not a runtime sandbox for external automation or manual
 actions; system-toggle QA therefore remains restricted to an isolated macOS
 test account or VM.
@@ -1164,7 +1181,14 @@ SQLite、日志、历史页面或复制的诊断。在 Claude Code 审批上选�
 以及当 shell 运行在 GNU screen 或 Zellij 内时的一个固定词，只随活跃会话保存在内存中。点击时 Dev Island
 把标识交给正在运行的终端：以终端自己的会话链接投递给该应用；对 WezTerm 与 kitty，则通过终端应用包内自带的
 命令行工具发往所上报的控制 socket，该 socket 必须属于当前用户，并与正在运行的终端的进程号核对。由此选中
-会话所在的标签页。不使用"自动化"或辅助功能权限，数据不离开本机，也不读取终端内容。导航取消状态只保存在内存中，
+会话所在的标签页。不使用"自动化"或辅助功能权限，数据不离开本机，也不读取终端内容。Terminal 与 Ghostty 不同：
+它们只能通过 Apple 事件选中标签页，而这受 macOS 的"自动化"授权保护。除非你在设置中打开"跳转到确切的终端
+标签页"，否则该功能处于关闭状态；关闭时 Dev Island 既不向 macOS 查询该授权，也不向这两家终端发送任何内容。
+打开后，macOS 会就每个终端询问你一次；该同意覆盖该终端脚本接口提供的一切，而不只是选标签页，你可以在
+系统设置 › 隐私与安全性 › 自动化 中撤回。Dev Island 只发送两段固定脚本：读取各标签页的终端设备，在 Ghostty 中
+另读取各终端的 id 与工作文件夹；Dev Island 在内存中把它们与会话自己的设备和文件夹比较，并选中相符的标签页。
+脚本不读取标签页显示的内容、历史或标题，不输入，也不执行、关闭或新建任何东西。读到的信息只用于这一次比较，
+不保存、不记录，也不发送到任何地方。导航取消状态只保存在内存中，
 阻止后续命令和备用跳转；不能撤销已提交给 tmux 或 macOS 的动作。点击任务通知
 可以离开当前问题编辑器，原有草稿仍留在内存中；不会发送答案或标记原生会话已读。
 
@@ -1643,8 +1667,9 @@ proof 不存在证明。`explicit_island_deny`、`neutral_timeout_fallback`、`s
 receipt 也不会把单次 dirty-worktree QA 会话变成 clean 商业 Release 声明。
 
 Security gate 还会在本机对有界 UTF-8 的 App、QA、CI、Release 与 workflow 源码进行静态扫描，
-拒绝可能修改维护者 macOS 登录会话偏好、终止无关进程、改变 launch-service 状态或调用
-AppleScript 的命令/API。扫描不执行源码、不访问网络，也不检查已安装 App 或用户内容。它是仓库
+拒绝可能修改维护者 macOS 登录会话偏好、终止无关进程、改变 launch-service 状态或运行
+`osascript` 命令的命令/API。App 自身在 Terminal 与 Ghostty 中由用户开启的标签页选择（见上文）在进程内运行
+两段固定脚本，不属于这项扫描的对象。扫描不执行源码、不访问网络，也不检查已安装 App 或用户内容。它是仓库
 防护而不是外部自动化或人工操作的运行时沙箱，因此系统开关 QA 仍只允许在隔离 macOS 测试账户
 或 VM 中进行。
 

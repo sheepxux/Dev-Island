@@ -323,11 +323,20 @@ jobs:
             -i app.devisland.Island.HookPayload \
             "${APP}/Contents/Helpers/IslandHookPayload"
 
+          # Only the main executable carries an entitlement, and only this
+          # one: without it the hardened runtime keeps macOS from even asking
+          # the user whether Dev Island may select a tab in Terminal or
+          # Ghostty. It grants nothing by itself. The file holds no XML
+          # comment on purpose; signed entitlements are parsed strictly.
           codesign --force --options runtime \
+            --entitlements scripts/release/DevIsland.entitlements \
             --sign "${SIGNING_IDENTITY}" \
             -i app.devisland.Island \
             --timestamp \
             "${APP}"
+          SIGNED_ENTITLEMENTS="$(codesign -d --entitlements :- "${APP}" 2>/dev/null)"
+          grep -Fq 'com.apple.security.automation.apple-events' <<<"${SIGNED_ENTITLEMENTS}" \
+            || { echo "::error::Signed App is missing the Apple Events entitlement"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "${APP}"
           codesign -dv --verbose=4 "${APP}" 2>build/app-signature-metadata.txt
           if ! grep -Fqx "TeamIdentifier=${APPLE_TEAM_ID}" build/app-signature-metadata.txt; then

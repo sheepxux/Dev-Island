@@ -1014,3 +1014,12 @@
 "Your reason has a character that cannot be sent. Remove it and try again." = "Your reason has a character that cannot be sent. Remove it and try again.";
 "The request you were answering is gone. Click here to use shortcuts again." = "The request you were answering is gone. Click here to use shortcuts again.";
 "Shortcuts are paused while a reply is being written on another card." = "Shortcuts are paused while a reply is being written on another card.";
+"Jump to the Exact Terminal Tab" = "Jump to the Exact Terminal Tab";
+"In Terminal and Ghostty, select the tab a session runs in when you click it. macOS asks once for each terminal whether Dev Island may control it. Dev Island only reads each tab's device and folder to find the session's tab, then selects it." = "In Terminal and Ghostty, select the tab a session runs in when you click it. macOS asks once for each terminal whether Dev Island may control it. Dev Island only reads each tab's device and folder to find the session's tab, then selects it.";
+"Terminal Access" = "Terminal Access";
+"Access allowed" = "Access allowed";
+"Access not allowed" = "Access not allowed";
+"Not asked yet" = "Not asked yet";
+"Not running" = "Not running";
+"Could not check" = "Could not check";
+"%@: %@" = "%@: %@";

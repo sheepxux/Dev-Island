@@ -1014,3 +1014,12 @@
 "Your reason has a character that cannot be sent. Remove it and try again." = "理由里有无法发送的字符，请删除后重试。";
 "The request you were answering is gone. Click here to use shortcuts again." = "你正在回复的请求已失效。点击这里恢复快捷键。";
 "Shortcuts are paused while a reply is being written on another card." = "正在另一张卡片上书写回复，快捷键已暂停。";
+"Jump to the Exact Terminal Tab" = "跳转到确切的终端标签页";
+"In Terminal and Ghostty, select the tab a session runs in when you click it. macOS asks once for each terminal whether Dev Island may control it. Dev Island only reads each tab's device and folder to find the session's tab, then selects it." = "在 Terminal 和 Ghostty 中，点击会话时选中它所在的标签页。macOS 会就每个终端询问一次是否允许 Dev Island 控制它。Dev Island 只读取各标签页的终端设备和所在目录来找到会话的标签页，然后选中它。";
+"Terminal Access" = "终端访问权限";
+"Access allowed" = "已允许";
+"Access not allowed" = "未允许";
+"Not asked yet" = "尚未询问";
+"Not running" = "未运行";
+"Could not check" = "无法检查";
+"%@: %@" = "%@：%@";

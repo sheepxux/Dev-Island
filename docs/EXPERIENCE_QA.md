@@ -48,7 +48,8 @@ Reduce Motion / Increase Contrast 人工验收继续保留为明确未完成项�
 
 仓库 Security gate 现在把该约束扩大到整个可执行源码面：对 `.sh`、`.rb`、`.swift` 与 workflow
 YAML 做本地、有界 UTF-8 静态扫描，拒绝 `defaults` 写入/删除、进程级终止、`launchctl` 状态修改、
-AppleScript、全局 CFPreferences 写入以及直接修改 universal-access preference 文件。五类攻击
+`osascript` 命令、全局 CFPreferences 写入以及直接修改 universal-access preference 文件（App 在 Terminal 与
+Ghostty 中由用户开启的标签页选择在进程内运行两段固定脚本，不经该命令，不在此扫描之列）。五类攻击
 夹具证明这些入口会被拒绝；扫描不执行源码、不读取用户数据，也不把“静态未发现”冒充对外部
 自动化或人工操作的运行时沙箱。因此真实系统开关验收仍必须在隔离账户或 VM 中完成。
 

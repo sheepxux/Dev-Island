@@ -3563,6 +3563,12 @@ private struct GeneralSection: View {
     private var globalDecisionShortcutsEnabled = true
     @AppStorage(IslandExpandedTextSize.preferenceKey)
     private var expandedTextSize = IslandExpandedTextSize.standard.rawValue
+    @AppStorage(TerminalAutomation.preferenceKey)
+    private var terminalTabAutomationEnabled = false
+    @State private var terminalAutomationEntries: [TerminalAutomationPresentation.Entry] = []
+    /// Counts the reads of macOS's answer, so a slow one cannot overwrite a
+    /// newer one.
+    @State private var terminalAutomationRefresh = 0
     @Environment(\.devIslandLanguage) private var language
 
     private var selectedLanguage: DevIslandLanguage {
@@ -3623,16 +3629,75 @@ private struct GeneralSection: View {
                     )
                 }
 
+                SettingsToggleRow(
+                    title: "Jump to the Exact Terminal Tab",
+                    subtitle: "In Terminal and Ghostty, select the tab a session runs in when you click it. macOS asks once for each terminal whether Dev Island may control it. Dev Island only reads each tab's device and folder to find the session's tab, then selects it.",
+                    isOn: $terminalTabAutomationEnabled
+                )
+                .onChange(of: terminalTabAutomationEnabled) { _, enabled in
+                    // Turning it on is the moment to let macOS ask, while
+                    // the user knows why it is asking.
+                    refreshTerminalAutomation(lettingMacOSAsk: enabled)
+                }
+
+                if terminalTabAutomationEnabled {
+                    terminalAutomationRow
+                }
+
                 if !canObserveGlobalKeys {
                     escShortcutRow
                 }
             }
+        }
+        .task {
+            refreshTerminalAutomation()
         }
         // The user grants the permission in System Settings, so re-read it
         // whenever they come back to us rather than caching it for the
         // lifetime of the window.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             canObserveGlobalKeys = InputPermissions.canObserveGlobalKeys
+            refreshTerminalAutomation()
+        }
+    }
+
+    /// Reads what macOS decided for each terminal, which it is asked only
+    /// while the feature is on. With `lettingMacOSAsk`, macOS then shows
+    /// its prompt for each running terminal it has not asked about, and the
+    /// row is read again once those are answered.
+    private func refreshTerminalAutomation(lettingMacOSAsk: Bool = false) {
+        terminalAutomationRefresh += 1
+        let refresh = terminalAutomationRefresh
+        let enabled = terminalTabAutomationEnabled
+        Task { @MainActor in
+            let entries = await TerminalAutomationPresentation.currentEntries(isEnabled: enabled)
+            if refresh == terminalAutomationRefresh { terminalAutomationEntries = entries }
+            guard enabled, lettingMacOSAsk else { return }
+            await TerminalAutomation.requestPermissionForRunningTerminals()
+            refreshTerminalAutomation()
+        }
+    }
+
+    /// What macOS has decided for each terminal. A refusal can only be
+    /// changed in System Settings, so the way there is offered only then.
+    private var terminalAutomationRow: some View {
+        LabeledContent {
+            if TerminalAutomationPresentation.needsSystemSettings(terminalAutomationEntries),
+               let url = TerminalAutomation.systemSettingsURL {
+                Button {
+                    NSWorkspace.shared.open(url)
+                } label: {
+                    Text(L10n.string("Open System Settings", language: language))
+                }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.string("Terminal Access", language: language))
+                Text(TerminalAutomationPresentation.summary(terminalAutomationEntries, language: language))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

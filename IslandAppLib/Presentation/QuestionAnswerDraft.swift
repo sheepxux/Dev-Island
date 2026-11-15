@@ -18,6 +18,13 @@ struct QuestionAnswerDraftCache {
         guard liveQuestions[id] == draft.questions else { return }
         drafts[id] = draft
     }
+
+    /// Whether a question on a card other than `id` is being answered in its
+    /// text editor. While one is, Command-Return belongs to that editor, so
+    /// no other card may bind it.
+    func hasFreeTextOpen(otherThan id: UUID) -> Bool {
+        drafts.contains { $0.key != id && $0.value.isWritingFreeText }
+    }
 }
 
 /// Pure, deterministic draft state for a progressive AskUserQuestion flow.
@@ -61,6 +68,11 @@ struct QuestionAnswerDraft: Equatable {
 
     var isLastQuestion: Bool {
         !questions.isEmpty && currentIndex == questions.count - 1
+    }
+
+    /// The question on screen is being answered in the text editor.
+    var isWritingFreeText: Bool {
+        currentQuestion.map(isFreeText(for:)) ?? false
     }
 
     func hasAnswer(for question: AgentQuestion) -> Bool {

@@ -74,6 +74,8 @@ public actor LocalAgentConnector: AgentConnector {
     private let displayName: String
 
     private var table: LocalSessionTable
+    /// The Agent process last seen behind each session's hooks.
+    private var agentProcesses: [String: AgentProcessIdentity] = [:]
     /// Latest generation seen per session (from its prompt event).
     private var currentGeneration: [String: String] = [:]
     /// Generations replaced by a newer prompt; their stops are stale.
@@ -274,6 +276,10 @@ public actor LocalAgentConnector: AgentConnector {
             }
         }
 
+        if let process = event.agentProcess, table.contains(id: id) {
+            agentProcesses[id] = process
+        }
+
         // Capacity eviction can remove the just-applied or another session.
         // Do not retain generation guard state for anything no longer visible.
         pruneBookkeeping(now: now)
@@ -288,6 +294,9 @@ public actor LocalAgentConnector: AgentConnector {
         public let id: String
         public let tty: String
         public let updatedAt: Date
+        /// The Agent process behind the session's hooks, when one was
+        /// reported. While it lives, a vacant terminal ends nothing.
+        public let agentProcess: AgentProcessIdentity?
     }
 
     /// Running and waiting sessions with a reported TTY whose last event is
@@ -298,7 +307,8 @@ public actor LocalAgentConnector: AgentConnector {
             guard task.status == .running || task.status == .waiting,
                   let tty = task.jumpContext?.tty,
                   now.timeIntervalSince(task.updatedAt) >= quietFor else { return nil }
-            return TerminalLivenessCandidate(id: task.id, tty: tty, updatedAt: task.updatedAt)
+            return TerminalLivenessCandidate(id: task.id, tty: tty, updatedAt: task.updatedAt,
+                                             agentProcess: agentProcesses[task.id])
         }
     }
 
@@ -335,6 +345,7 @@ public actor LocalAgentConnector: AgentConnector {
     private func pruneBookkeeping(now: Date) {
         let owners = table.snapshot()
         let live = Set(owners.map(\.id))
+        agentProcesses = agentProcesses.filter { live.contains($0.key) }
         currentGeneration = currentGeneration.filter { live.contains($0.key) }
         supersededGenerations = supersededGenerations.filter { live.contains($0.key) }
         stoppedGenerations = stoppedGenerations.filter { live.contains($0.key) }

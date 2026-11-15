@@ -24,6 +24,30 @@ final class GlobalDecisionShortcutPolicyTests: XCTestCase {
         )
     }
 
+    func testAChordJustAfterTheFrontRequestLeftOnItsOwnShowsTheIslandInstead() {
+        // The press was aimed at the request that expired, not at the one
+        // that took its place.
+        let promoted = permission("b")
+        let left = Date(timeIntervalSince1970: 1_800_000_000)
+        for shortcut in [GlobalDecisionShortcut.allow, .deny] {
+            XCTAssertEqual(
+                GlobalDecisionShortcutPolicy.action(for: shortcut, in: [promoted], frontLeftUnattendedAt: left,
+                                                    now: left.addingTimeInterval(0.2)),
+                .revealIsland(promoted.taskIdentity)
+            )
+        }
+        XCTAssertEqual(
+            GlobalDecisionShortcutPolicy.action(for: .allow, in: [promoted], frontLeftUnattendedAt: left,
+                                                now: left.addingTimeInterval(GlobalDecisionShortcutPolicy.unattendedDepartureGrace)),
+            .respond(requestID: promoted.id, decision: .allow),
+            "after the grace the chord decides again"
+        )
+        XCTAssertEqual(
+            GlobalDecisionShortcutPolicy.action(for: .allow, in: [promoted], frontLeftUnattendedAt: nil),
+            .respond(requestID: promoted.id, decision: .allow)
+        )
+    }
+
     func testFrontPermissionRequestOwnsBothChords() {
         let first = permission("a")
         let second = permission("b")

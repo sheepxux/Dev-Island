@@ -66,9 +66,12 @@ actor LocalHookEventDelivery {
         var isPassive: Bool { completion == nil }
 
         /// Child activity, ordered observations, ownership receipts, and
-        /// session removal have effects beyond the visible owner state.
+        /// session removal have effects beyond the visible owner state. So
+        /// does an event that titles its session: the title is taken once,
+        /// from the first prompt, and a later event cannot stand in for it.
         var isReplaceableState: Bool {
             guard isPassive, receiptPermit == nil, let event,
+                  event.sessionTitle == nil,
                   event.generationId == nil,
                   !event.rejectsSupersededGenerationRestart,
                   event.runtimeOrigin == nil,
@@ -1008,6 +1011,14 @@ public actor LocalHookServer {
                     $0.withJumpContext(
                         descriptor.usesTerminalFallback
                             ? Self.sessionJumpContext(from: request.headers)
+                            : nil
+                    ).withAgentProcess(
+                        // Read now, while the launcher and whatever started
+                        // it are still running.
+                        descriptor.usesTerminalFallback
+                            ? AgentProcessWitness.identity(
+                                forReportedParent: Self.header("X-Dev-Island-Agent-PID", from: request.headers)
+                            )
                             : nil
                     ).resolvingOpenClawPluginBuild(expected: receiptPermit?.expectedBuild)
                 }

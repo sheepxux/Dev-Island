@@ -23,6 +23,25 @@ final class ClaudePassiveHookDeliveryTests: XCTestCase {
         }
     }
 
+    func testAQueuedPromptThatTitlesItsSessionIsNotReplacedByTheNextEvent() async throws {
+        try await withHeldDelivery { fixture in
+            let prompt = try XCTUnwrap(ClaudeCodeEvent(
+                hookEventName: .userPromptSubmit, sessionId: "owner", prompt: "Fix the login bug"
+            ).normalized)
+            let stop = try XCTUnwrap(ClaudeCodeEvent(hookEventName: .stop, sessionId: "owner").normalized)
+            await fixture.delivery.enqueuePassive(source: ClaudePassiveDeliveryFixture.source, event: prompt)
+            await fixture.delivery.enqueuePassive(source: ClaudePassiveDeliveryFixture.source, event: stop)
+
+            let tasks = try await fixture.flush()
+            let owner = try XCTUnwrap(tasks.first { $0.id == "owner" })
+            XCTAssertEqual(owner.sessionTitle?.text, "Fix the login bug",
+                           "the title is taken once, so the event that carries it must arrive")
+            XCTAssertEqual(owner.status, .completed)
+            let events = await fixture.probe.eventsForOwner()
+            XCTAssertEqual(events.map(\.action), [.running, .completed(phase: nil)])
+        }
+    }
+
     func testQueuedParentEndCannotBeReplacedByChildStop() async throws {
         try await withHeldDelivery { fixture in
             await fixture.seedOwnerAndChild()

@@ -1008,3 +1008,9 @@
 "Your reason is too long. Shorten it before sending." = "Your reason is too long. Shorten it before sending.";
 "Go back without sending" = "Go back without sending";
 "Your reason was sent to %@" = "Your reason was sent to %@";
+"Replaces every occurrence in the file" = "Replaces every occurrence in the file";
+"%lld of these edits replace every occurrence" = "%lld of these edits replace every occurrence";
+"in %@" = "in %@";
+"Your reason has a character that cannot be sent. Remove it and try again." = "Your reason has a character that cannot be sent. Remove it and try again.";
+"The request you were answering is gone. Click here to use shortcuts again." = "The request you were answering is gone. Click here to use shortcuts again.";
+"Shortcuts are paused while a reply is being written on another card." = "Shortcuts are paused while a reply is being written on another card.";

@@ -142,7 +142,7 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
         XCTAssertTrue(answers.isEmpty)
     }
 
-    func testOptionCommandDOpensTheReasonEditorAndNothingDecidesWhileWriting() {
+    func testCommandROpensTheReasonEditorAndNothingDecidesWhileWriting() {
         var decisions: [AgentActionDecision] = []
         var reasons: [AgentDenialReason] = []
         var drafts: [String?] = []
@@ -158,7 +158,7 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
             )
         )
 
-        XCTAssertTrue(host.perform(optionCommandD(in: host.window)))
+        XCTAssertTrue(host.perform(commandR(in: host.window)))
         host.settle()
         XCTAssertEqual(drafts.last, .some(""), "the editor opened")
         XCTAssertTrue(decisions.isEmpty)
@@ -170,11 +170,47 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
         XCTAssertTrue(decisions.isEmpty)
         XCTAssertTrue(reasons.isEmpty)
 
-        XCTAssertTrue(host.perform(escape(in: host.window)), "Escape cancels the editor")
+        // In the island Escape always and only collapses the panel (the app
+        // takes it before any view does), so the editor must not bind it.
+        XCTAssertFalse(host.perform(escape(in: host.window)))
         host.settle()
-        XCTAssertEqual(drafts.last, .some(nil))
-        XCTAssertTrue(decisions.isEmpty, "cancelling never decides")
+        XCTAssertEqual(drafts.last, .some(""), "the draft is kept for when the panel reopens")
+        XCTAssertTrue(decisions.isEmpty)
+    }
 
+    func testChordsOnDOtherThanCommandDAreNeverBound() {
+        var decisions: [AgentActionDecision] = []
+        var drafts: [String?] = []
+        let request = permissionRequest(session: "dock-chord")
+        let host = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                onDecision: { decisions.append($0) },
+                onDenialDraftChange: { drafts.append($0) }
+            )
+        )
+        // Option-Command-D turns Dock hiding on and off system-wide.
+        XCTAssertFalse(host.perform(optionCommandD(in: host.window)))
+        host.settle()
+        XCTAssertTrue(drafts.isEmpty)
+        XCTAssertTrue(decisions.isEmpty)
+    }
+
+    func testOpeningTheReasonEditorLeavesPlainRejectAndApproveOnThePlanCard() throws {
+        // A second chord on the same letter once swallowed Command-D here.
+        var decisions: [AgentActionDecision] = []
+        let request = try planReviewRequest()
+        let host = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                initialPlanDocument: .render(try XCTUnwrap(request.planReview).markdown),
+                onDecision: { decisions.append($0) }
+            )
+        )
         XCTAssertTrue(host.perform(commandD(in: host.window)))
         XCTAssertEqual(decisions, [.deny])
     }
@@ -196,7 +232,7 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
 
         _ = host.perform(commandReturn(in: host.window))
         _ = host.perform(commandD(in: host.window))
-        _ = host.perform(optionCommandD(in: host.window))
+        _ = host.perform(commandR(in: host.window))
         XCTAssertTrue(decisions.isEmpty)
         XCTAssertTrue(reasons.isEmpty, "only the focused editor or the send button sends")
     }
@@ -213,7 +249,7 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
                 onDenialDraftChange: { drafts.append($0) }
             )
         )
-        XCTAssertFalse(secondaryHost.perform(optionCommandD(in: secondaryHost.window)))
+        XCTAssertFalse(secondaryHost.perform(commandR(in: secondaryHost.window)))
 
         let plan = try planReviewRequest()
         let planHost = host(
@@ -225,7 +261,7 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
                 onDenialDraftChange: { drafts.append($0) }
             )
         )
-        XCTAssertFalse(planHost.perform(optionCommandD(in: planHost.window)),
+        XCTAssertFalse(planHost.perform(commandR(in: planHost.window)),
                        "a plan cannot be rejected before it can be read")
         planHost.settle()
         XCTAssertTrue(drafts.isEmpty)
@@ -245,11 +281,60 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
                 onDenialDraftChange: { drafts.append($0) }
             )
         )
-        XCTAssertTrue(host.perform(optionCommandD(in: host.window)))
+        XCTAssertTrue(host.perform(commandR(in: host.window)))
         host.settle()
         XCTAssertEqual(drafts.last, .some(""))
         _ = host.perform(commandReturn(in: host.window))
         XCTAssertTrue(decisions.isEmpty, "Approve plan is not reachable while writing feedback")
+    }
+
+    func testCommandReturnInAnotherCardsAnswerEditorNeverDecidesTheOldestRequest() throws {
+        // SwiftUI resolves a bound shortcut before the focused editor is
+        // asked, so the panel must leave the oldest card unbound while an
+        // answer is being written on another one.
+        var decisions: [AgentActionDecision] = []
+        var answers: [[AgentQuestionAnswer]] = []
+        let oldest = permissionRequest(session: "oldest")
+        let asking = questionRequest()
+        let question = try XCTUnwrap(asking.questions.first)
+        var draft = QuestionAnswerDraft(questions: asking.questions)
+        draft.useFreeText(in: question)
+        draft.setText("Run both, unit tests first.", in: question)
+        var cache = QuestionAnswerDraftCache()
+        cache.reconcile([oldest, asking])
+        cache.save(draft, for: asking.id)
+        // The gate NotchPanelView applies to the oldest request's card.
+        let oldestOwnsShortcuts = !cache.hasFreeTextOpen(otherThan: oldest.id)
+        XCTAssertFalse(oldestOwnsShortcuts)
+
+        let host = host(
+            VStack(spacing: 2) {
+                ActionRequestSurface(
+                    request: oldest,
+                    now: oldest.createdAt,
+                    isKeyboardPrimary: oldestOwnsShortcuts,
+                    onDecision: { decisions.append($0) }
+                )
+                ActionRequestSurface(
+                    request: asking,
+                    now: asking.createdAt,
+                    isKeyboardPrimary: false,
+                    initialQuestionDraft: draft,
+                    onDecision: { _ in XCTFail("A question never emits a permission decision") },
+                    onAnswer: { answers.append($0) }
+                )
+            },
+            size: NSSize(width: 420, height: 720)
+        )
+        host.settle()
+        func descendants(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(descendants) }
+        let editor = try XCTUnwrap(descendants(host.hostingView).compactMap { $0 as? NativeQuestionNSTextView }.first)
+        XCTAssertTrue(host.window.makeFirstResponder(editor))
+
+        _ = host.perform(commandReturn(in: host.window))
+        XCTAssertTrue(decisions.isEmpty, "the oldest request was not what the user was answering")
+        XCTAssertEqual(answers.count, 1, "the focused editor sends for its own card")
+        XCTAssertEqual(answers.first?.first?.freeText, "Run both, unit tests first.")
     }
 
     private func permissionRequest(session: String) -> AgentActionRequest {
@@ -375,6 +460,15 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
             characters: "o",
             modifiers: [.command],
             keyCode: 31,
+            window: window
+        )
+    }
+
+    private func commandR(in window: NSWindow) -> NSEvent {
+        keyEvent(
+            characters: "r",
+            modifiers: [.command],
+            keyCode: 15,
             window: window
         )
     }

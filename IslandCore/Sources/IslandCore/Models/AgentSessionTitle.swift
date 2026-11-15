@@ -79,9 +79,18 @@ public struct AgentSessionTitle: Hashable, Sendable {
         }
     }
 
-    private static func prefix(_ raw: String) -> String {
-        guard raw.utf8.count > maximumScannedUTF8Bytes else { return raw }
-        return String(decoding: raw.utf8.prefix(maximumScannedUTF8Bytes), as: UTF8.self)
+    /// The start of the prompt, cut between characters. A line the cut went
+    /// through is incomplete and is dropped, unless it is the only line, in
+    /// which case it is far longer than a title and gets its ellipsis.
+    private static func prefix(_ raw: String) -> Substring {
+        let utf8 = raw.utf8
+        guard utf8.count > maximumScannedUTF8Bytes else { return raw[...] }
+        var end = utf8.index(utf8.startIndex, offsetBy: maximumScannedUTF8Bytes)
+        // Step back off continuation bytes, then to a whole character.
+        while end > utf8.startIndex, utf8[end] & 0xC0 == 0x80 { utf8.formIndex(before: &end) }
+        let window = raw[..<raw.rangeOfComposedCharacterSequence(at: end).lowerBound]
+        guard let lastBreak = window.lastIndex(where: \.isNewline) else { return window }
+        return window[..<lastBreak]
     }
 
     /// One line of plain text: no control, bidirectional or zero-width

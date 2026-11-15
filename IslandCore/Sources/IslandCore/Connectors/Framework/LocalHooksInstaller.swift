@@ -751,6 +751,7 @@ extension LocalHooksInstaller {
             + "-H \"X-Dev-Island-TTY: $(/bin/ps -o tty= -p $$ | /usr/bin/tr -d '[:space:]')\" "
             + "-H \"X-Dev-Island-Tmux: ${TMUX:-}\" "
             + "-H \"X-Dev-Island-Tmux-Pane: ${TMUX_PANE:-}\" "
+            + "-H \"X-Dev-Island-Agent-PID: ${PPID:-}\" "
         let commonHeaders = "-H 'Content-Type: application/json' "
             + "-H '\(requestHeaderName): \(requestHeaderValue)' "
             + "-H \"\(requestModeHeaderName): ${MODE}\" "

@@ -38,6 +38,10 @@ struct ActionRequestSurface: View {
     @State private var denialDraft: String?
     @State private var denialFocusRequestID: UUID?
     @State private var isComposingDenial = false
+    /// How tall the reading area may be so that the whole card, decisions
+    /// included, fits the session list. Everything else on the card is
+    /// measured and the reading area gets what is left.
+    @State private var readingCap = ActionRequestReadingMetrics.maximumHeight
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var accessibilityContrast
@@ -107,6 +111,18 @@ struct ActionRequestSurface: View {
         .padding(.horizontal, TaskCardMetrics.horizontalPadding)
         .padding(.top, 11)
         .padding(.bottom, 12)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: ActionRequestLayoutKey.self,
+                    value: ActionRequestLayout(card: proxy.size.height, reader: 0)
+                )
+            }
+        }
+        .onPreferenceChange(ActionRequestLayoutKey.self) { layout in
+            let cap = ActionRequestReadingMetrics.cap(for: layout)
+            if abs(cap - readingCap) > 0.5 { readingCap = cap }
+        }
         // The one thing in the panel that asks for something is raised off
         // it: a lighter step plus a ring, since shadows vanish on black.
         .background { card.fill(Palette.islandRaised) }
@@ -152,6 +168,10 @@ struct ActionRequestSurface: View {
             if !live {
                 answerFocusRequestID = nil
                 denialFocusRequestID = nil
+                // An editor opened and left empty closes with the panel.
+                if denialDraft?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
+                    denialDraft = nil
+                }
             }
         }
         .onChange(of: denialDraft) { _, draft in
@@ -174,7 +194,7 @@ struct ActionRequestSurface: View {
     @ViewBuilder
     private var planReviewContent: some View {
         if request.planReview != nil {
-            ActionRequestReadingArea {
+            ActionRequestReadingArea(maximumHeight: readingCap) {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(request.title)
@@ -361,7 +381,7 @@ struct ActionRequestSurface: View {
 
     @ViewBuilder
     private var permissionContent: some View {
-        ActionRequestReadingArea {
+        ActionRequestReadingArea(maximumHeight: readingCap) {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(request.title)
@@ -454,17 +474,21 @@ struct ActionRequestSurface: View {
     private func denialEntry(enabled: Bool) -> some View {
         DenialReasonEntryButton(
             title: DenialReasonPresentation.entryTitle(for: request.kind, agent: agentName, language: language),
-            shortcut: isKeyboardPrimary ? "⌥⌘D" : nil
+            shortcut: isKeyboardPrimary ? "⌘R" : nil
         ) {
             guard isLive else { return }
             denialDraft = ""
             denialFocusRequestID = UUID()
         }
             .disabled(!isLive || !enabled)
-            .help(actionHelp(DenialReasonPresentation.entryHelpKey(for: request.kind), shortcut: "⌥⌘D"))
+            .help(actionHelp(DenialReasonPresentation.entryHelpKey(for: request.kind), shortcut: "⌘R"))
+            // Command-R, for "reason". A chord on D is not available:
+            // Option-Command-D belongs to macOS (it turns Dock hiding on and
+            // off), and SwiftUI does not tell Shift-Command-D from the
+            // Command-D that denies outright.
             .actionRequestKeyboardShortcut(
-                "d",
-                modifiers: [.command, .option],
+                "r",
+                modifiers: [.command],
                 enabled: isKeyboardPrimary && isLive && enabled
             )
     }
@@ -479,8 +503,6 @@ struct ActionRequestSurface: View {
             ),
             focusRequestID: $denialFocusRequestID,
             isLive: isLive,
-            isKeyboardPrimary: isKeyboardPrimary,
-            help: { actionHelp($0, shortcut: $1) },
             onCompositionChange: { isComposingDenial = $0 },
             onCancel: {
                 denialFocusRequestID = nil
@@ -515,19 +537,26 @@ struct ActionRequestSurface: View {
                     enabled: isKeyboardPrimary
                 )
 
-            Text(SuggestedRulePresentation.caption(rule, language: language))
-                .font(Typo.islandMeta(textSize))
-                .foregroundStyle(Palette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .accessibilityHidden(true)
+            // The rule is shown whole, never shortened; a long one scrolls
+            // in place so it cannot push the decisions out of the list.
+            ActionRequestReadingArea(
+                maximumHeight: ActionRequestReadingMetrics.captionMaximumHeight,
+                countsTowardReadingCap: false
+            ) {
+                Text(SuggestedRulePresentation.caption(rule, language: language))
+                    .font(Typo.islandMeta(textSize))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .accessibilityHidden(true)
+            }
         }
     }
 
     @ViewBuilder
     private var questionContent: some View {
         if let question = currentQuestion {
-            ActionRequestReadingArea(identity: question.id) {
+            ActionRequestReadingArea(identity: question.id, maximumHeight: readingCap) {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 3) {
                         // Amber already marks the card once, in its header.
@@ -910,9 +939,11 @@ struct ActionRequestSurface: View {
                 ),
                 focusRequestID: $answerFocusRequestID,
                 isEditable: isLive,
-                submissionEnabled: isLive && isKeyboardPrimary && questionDraft.hasAnswer(for: question),
-                // Consume the key even in a non-primary form so it cannot
-                // fall through and decide another session's request.
+                // The focused editor continues or sends for its own card,
+                // whichever card owns the panel's other shortcuts. The panel
+                // unbinds those while this editor is open, because SwiftUI
+                // resolves a bound shortcut before the editor is asked.
+                submissionEnabled: isLive && questionDraft.hasAnswer(for: question),
                 shortcutEnabled: isLive,
                 accessibilityLabel: L10n.string("Your reply", language: language),
                 accessibilityHelp: L10n.string(
@@ -1057,8 +1088,46 @@ private extension View {
 
 /// Short requests keep their natural height; long prose, options and commands
 /// scroll together inside the card while its action row remains stationary.
+/// Heights that keep a request card inside the session list.
+enum ActionRequestReadingMetrics {
+    /// The reading area on a card with nothing unusual below it.
+    static let maximumHeight: CGFloat = 210
+    /// Below this the request can no longer be read; the list scrolls instead.
+    static let minimumHeight: CGFloat = 60
+    /// About three lines of rule text under Always allow.
+    static let captionMaximumHeight: CGFloat = 46
+
+    /// What is left for the reading area once the rest of the card (header,
+    /// decisions, a rule, a reason being written) has taken its share of
+    /// the list's height.
+    static func cap(for layout: ActionRequestLayout,
+                    listHeight: CGFloat = NotchMetrics.panelTaskListMaxHeight) -> CGFloat {
+        guard layout.card > 0, layout.reader > 0, layout.card >= layout.reader else { return maximumHeight }
+        let rest = layout.card - layout.reader
+        return min(maximumHeight, max(minimumHeight, listHeight - 4 - rest))
+    }
+}
+
+/// The measured height of a request card and of the reading area inside it.
+struct ActionRequestLayout: Equatable {
+    var card: CGFloat
+    var reader: CGFloat
+}
+
+struct ActionRequestLayoutKey: PreferenceKey {
+    static var defaultValue = ActionRequestLayout(card: 0, reader: 0)
+    static func reduce(value: inout ActionRequestLayout, nextValue: () -> ActionRequestLayout) {
+        let next = nextValue()
+        value = ActionRequestLayout(card: max(value.card, next.card), reader: max(value.reader, next.reader))
+    }
+}
+
 struct ActionRequestReadingArea<Content: View>: View {
     var identity: String? = nil
+    var maximumHeight: CGFloat = ActionRequestReadingMetrics.maximumHeight
+    /// False for a small scrolling aside that is part of the card's fixed
+    /// footer rather than the request being read.
+    var countsTowardReadingCap = true
     @ViewBuilder let content: () -> Content
     @State private var contentHeight: CGFloat?
 
@@ -1074,9 +1143,19 @@ struct ActionRequestReadingArea<Content: View>: View {
                 }
         }
         .scrollIndicators(.visible)
-        .frame(height: min(contentHeight ?? 210, 210))
+        .frame(height: min(contentHeight ?? maximumHeight, maximumHeight))
         .onPreferenceChange(ActionRequestReadingHeightKey.self) {
             if $0 > 0 { contentHeight = $0 }
+        }
+        .background {
+            if countsTowardReadingCap {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: ActionRequestLayoutKey.self,
+                        value: ActionRequestLayout(card: 0, reader: proxy.size.height)
+                    )
+                }
+            }
         }
         // A question owns its reading position, while its selections live in
         // the outer draft. Both Next and Back begin with the whole new prompt.

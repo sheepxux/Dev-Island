@@ -52,6 +52,18 @@ enum DenialReasonPresentation {
         draft.count > AgentDenialReason.maximumCharacters
             || draft.utf8.count > AgentDenialReason.maximumUTF8Bytes
     }
+
+    /// Why a draft with text in it cannot be sent, in words for the user.
+    /// `nil` for an empty draft (nothing to explain) and for one that can go.
+    static func problem(with draft: String, language: DevIslandLanguage) -> String? {
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              reason(from: draft) == nil else { return nil }
+        if isTooLong(draft) {
+            return L10n.string("Your reason is too long. Shorten it before sending.", language: language)
+        }
+        return L10n.string("Your reason has a character that cannot be sent. Remove it and try again.",
+                           language: language)
+    }
 }
 
 /// Reasons being written, kept by request while the card's row may be
@@ -70,6 +82,19 @@ struct DenialReasonDraftCache {
     mutating func save(_ draft: String?, for id: UUID) {
         drafts[id] = draft
     }
+
+    /// Whether a reason is being written on a card other than `id`. While
+    /// one is, Command-Return belongs to that editor, so no other card may
+    /// bind it to Allow.
+    func hasOpenDraft(otherThan id: UUID) -> Bool {
+        drafts.keys.contains { $0 != id }
+    }
+
+    /// An editor that was opened and left empty is not worth keeping open
+    /// across a closed panel, where it would go on holding the shortcuts.
+    mutating func discardEmpty() {
+        drafts = drafts.filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
 }
 
 /// The editor that replaces a card's decision row while a reason is being
@@ -80,8 +105,6 @@ struct DenialReasonComposer: View {
     @Binding var draft: String
     @Binding var focusRequestID: UUID?
     let isLive: Bool
-    let isKeyboardPrimary: Bool
-    let help: (String, String) -> String
     var onCompositionChange: (Bool) -> Void = { _ in }
     let onCancel: () -> Void
     let onSend: (AgentDenialReason) -> Void
@@ -100,7 +123,9 @@ struct DenialReasonComposer: View {
                 text: $draft,
                 focusRequestID: $focusRequestID,
                 isEditable: isLive,
-                submissionEnabled: isLive && isKeyboardPrimary && reason != nil,
+                // The focused editor sends for its own card, whichever card
+                // owns the panel's other shortcuts.
+                submissionEnabled: isLive && reason != nil,
                 // Consume ⌘Return even when it cannot send, so it never falls
                 // through to another session's request.
                 shortcutEnabled: isLive,
@@ -112,22 +137,29 @@ struct DenialReasonComposer: View {
             Text(L10n.string("Return for a new line · ⌘Return to send", language: language))
                 .font(Typo.islandMeta(textSize))
                 .foregroundStyle(Palette.textTertiary)
-            if DenialReasonPresentation.isTooLong(draft) {
-                Text(L10n.string("Your reason is too long. Shorten it before sending.", language: language))
+            if let problem = DenialReasonPresentation.problem(with: draft, language: language) {
+                Text(problem)
                     .font(Typo.islandMeta(textSize))
                     .foregroundStyle(Palette.stateFailed)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
 
         HStack(spacing: IslandPillMetrics.pairSpacing) {
-            cancelButton
+            // Escape is not bound here: in the island it always and only
+            // collapses the panel, and the draft is kept for when it reopens.
+            Button(action: onCancel) {
+                Text(L10n.string("Cancel", language: language))
+            }
+                .buttonStyle(IslandPillButtonStyle(role: .secondary, fillsWidth: true))
+                .help(L10n.string("Go back without sending", language: language))
 
             // Writing a reason already chose to deny, so sending it is this
             // row's main action.
             Button { if let reason { onSend(reason) } } label: {
                 HStack(spacing: 6) {
                     Text(DenialReasonPresentation.sendTitle(for: kind, language: language))
-                    if isKeyboardPrimary {
+                    if isLive {
                         Text(verbatim: "⌘↩")
                             .font(Typo.islandNumeric)
                             .foregroundStyle(Palette.islandActionShortcut)
@@ -137,32 +169,8 @@ struct DenialReasonComposer: View {
             }
                 .buttonStyle(IslandPillButtonStyle(role: .primary, fillsWidth: true))
                 .disabled(!isLive || reason == nil)
-                .help(help(DenialReasonPresentation.sendHelpKey(for: kind), "⌘↩"))
+                .help(L10n.string(DenialReasonPresentation.sendHelpKey(for: kind), language: language) + " (⌘↩)")
                 .accessibilityHint(L10n.string(DenialReasonPresentation.sendHelpKey(for: kind), language: language))
-        }
-    }
-}
-
-private extension DenialReasonComposer {
-    @ViewBuilder
-    var cancelButton: some View {
-        let button = Button(action: onCancel) {
-            HStack(spacing: 6) {
-                Text(L10n.string("Cancel", language: language))
-                if isKeyboardPrimary {
-                    Text(verbatim: "esc")
-                        .font(Typo.islandNumeric)
-                        .foregroundStyle(Palette.textSecondary)
-                        .accessibilityHidden(true)
-                }
-            }
-        }
-            .buttonStyle(IslandPillButtonStyle(role: .secondary, fillsWidth: true))
-            .help(L10n.string("Go back without sending", language: language))
-        if isKeyboardPrimary {
-            button.keyboardShortcut(.escape, modifiers: [])
-        } else {
-            button
         }
     }
 }

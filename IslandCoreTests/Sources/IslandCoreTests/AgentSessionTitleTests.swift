@@ -61,6 +61,27 @@ final class AgentSessionTitleTests: XCTestCase {
         XCTAssertEqual(AgentSessionTitle(prompt: huge)?.text, "Summarize this log")
     }
 
+    func testALineTheScanLimitCutsThroughNeverBecomesTheTitle() throws {
+        let limit = AgentSessionTitle.maximumScannedUTF8Bytes
+        let open = "<pasted_content id=\"p\">\n", close = "\n</pasted_content id=\"p\">\n"
+        for question in ["修复登录页面的错误", "Fix the login page error"] {
+            for slack in 1...6 {
+                let filler = String(repeating: "x", count: limit - open.utf8.count - close.utf8.count - slack)
+                let title = AgentSessionTitle(prompt: open + filler + close + question)
+                XCTAssertNil(title, "a fragment of “\(question)” (\(slack) bytes kept) must not title the session")
+            }
+        }
+
+        // A whole line before the cut still titles the session.
+        XCTAssertEqual(AgentSessionTitle(prompt: "Summarize this\n" + String(repeating: "y", count: limit * 2))?.text,
+                       "Summarize this")
+        // One enormous line is its own title: cut between characters, with an ellipsis.
+        let single = try XCTUnwrap(AgentSessionTitle(prompt: String(repeating: "修", count: limit))?.text)
+        XCTAssertTrue(single.hasSuffix("…"))
+        XCTAssertFalse(single.contains("\u{FFFD}"))
+        XCTAssertLessThanOrEqual(single.count, AgentSessionTitle.maximumCharacters)
+    }
+
     func testANameReplacesAnythingAndAPromptOnlyFillsAGap() throws {
         let first = try XCTUnwrap(AgentSessionTitle(prompt: "Fix the login bug"))
         let second = try XCTUnwrap(AgentSessionTitle(prompt: "Now add a test"))

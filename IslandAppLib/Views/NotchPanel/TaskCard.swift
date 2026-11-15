@@ -18,6 +18,9 @@ struct TaskCard: View {
     var isLive: Bool = true
     /// Set only when a visible project heading already supplies this context.
     var projectContextTitle: String? = nil
+    /// For a row with no project heading above it: the title carries the
+    /// project as well as the session, so two sessions stay tellable apart.
+    var namesProject = false
     let onTap: () -> Void
 
     @State private var isHovering = false
@@ -50,8 +53,7 @@ struct TaskCard: View {
                     )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(TaskCardPresentation.title(for: task, projectContextTitle: projectContextTitle,
-                                                    language: language))
+                    Text(visibleTitle)
                         .font(Typo.islandTitle(textSize))
                         .foregroundStyle(Palette.textPrimary)
                         .lineLimit(2)
@@ -184,10 +186,16 @@ struct TaskCard: View {
         branchCache.branch(forTaskURL: task.taskURL)
     }
 
+    private var visibleTitle: String {
+        namesProject
+            ? TaskCardPresentation.sessionContext(for: task, language: language)
+            : TaskCardPresentation.title(for: task, projectContextTitle: projectContextTitle, language: language)
+    }
+
     private func accessibilitySummary(at referenceDate: Date) -> String {
-        let visibleTitle = TaskCardPresentation.title(for: task, projectContextTitle: projectContextTitle,
-                                                      language: language)
-        let accessibleTitle = visibleTitle == task.title ? task.title
+        let visibleTitle = visibleTitle
+        // A title that already names the project is not followed by it again.
+        let accessibleTitle = visibleTitle == task.title || namesProject ? visibleTitle
             : [visibleTitle, task.title].joined(separator: L10n.string(", ", language: language))
         let details = [projectBranch, displayedPhase == statusLabel ? nil : displayedPhase]
             .compactMap { $0 }

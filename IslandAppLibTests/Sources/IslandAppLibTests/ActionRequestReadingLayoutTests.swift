@@ -116,6 +116,71 @@ final class ActionRequestReadingLayoutTests: XCTestCase {
         }
     }
 
+    /// A request whose command fills the reading area and that carries a
+    /// suggested rule: the card with the most below its reader.
+    private func longCommandRequest(rules: Int) throws -> AgentActionRequest {
+        let command = (1...40).map { "git commit --argument-\($0) 'a long commit message'" }.joined(separator: " \\\n")
+        let payload: [String: Any] = [
+            "hook_event_name": "PermissionRequest",
+            "session_id": "11111111-1111-4111-8111-111111111111",
+            "cwd": "/Users/dev/Code/app",
+            "tool_name": "Bash",
+            "tool_input": ["command": command, "description": "Commit the staged changes"],
+            "permission_suggestions": [[
+                "type": "addRules", "behavior": "allow", "destination": "localSettings",
+                "rules": (1...rules).map { ["toolName": "Bash", "ruleContent": "git commit --with-a-long-rule-number-\($0):*"] },
+            ]],
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        return try XCTUnwrap(LocalAgentDescriptor.claudeCode.decodeActionRequest?(data))
+    }
+
+    func testALongCommandWithASuggestedRuleKeepsEveryDecisionInsideTheList() throws {
+        for rules in [1, 8] {
+            let request = try longCommandRequest(rules: rules)
+            XCTAssertNotNil(request.suggestedAllowRule)
+            let host = Host(request: request, size: .standard)
+            defer { host.close() }
+            host.layout()
+            let body = try host.readerFrame()
+            let footer = host.footerFrames(below: body)
+            XCTAssertGreaterThanOrEqual(footer.count, 3, "Always allow, Deny and Allow once")
+            for frame in footer {
+                XCTAssertLessThanOrEqual(frame.maxY, Host.cardTop + NotchMetrics.panelTaskListMaxHeight,
+                                         "with \(rules) rule(s) a decision sits below the visible list")
+            }
+            XCTAssertGreaterThanOrEqual(body.height, ActionRequestReadingMetrics.minimumHeight - 1,
+                                        "the command stays readable")
+            XCTAssertLessThan(body.height, ActionRequestReadingMetrics.maximumHeight,
+                              "the reading area gave up height for what is below it")
+        }
+    }
+
+    func testWritingAReasonKeepsItsButtonsInsideTheList() throws {
+        let request = try longCommandRequest(rules: 1)
+        let reason = (1...8).map { "第 \($0) 行理由。" }.joined(separator: "\n")
+        let host = Host(request: request, size: .standard, denialDraft: reason)
+        defer { host.close() }
+        host.layout()
+        let body = try host.readerFrame()
+        let footer = host.footerFrames(below: body).filter { $0.height == IslandPillMetrics.height }
+        XCTAssertEqual(footer.count, 2, "Cancel and Deny and send; the decision row is replaced")
+        for frame in footer {
+            XCTAssertLessThanOrEqual(frame.maxY, Host.cardTop + NotchMetrics.panelTaskListMaxHeight)
+        }
+    }
+
+    func testTheReadingCapLeavesRoomForTheRestOfTheCard() {
+        let full = ActionRequestReadingMetrics.maximumHeight
+        XCTAssertEqual(ActionRequestReadingMetrics.cap(for: .init(card: 0, reader: 0)), full, "nothing measured yet")
+        XCTAssertEqual(ActionRequestReadingMetrics.cap(for: .init(card: 313, reader: 210), listHeight: 320), full)
+        XCTAssertEqual(ActionRequestReadingMetrics.cap(for: .init(card: 404, reader: 210), listHeight: 320), 122)
+        XCTAssertEqual(ActionRequestReadingMetrics.cap(for: .init(card: 700, reader: 210), listHeight: 320),
+                       ActionRequestReadingMetrics.minimumHeight, "never below what can be read")
+        // The cap depends only on what is outside the reader, so it settles.
+        XCTAssertEqual(ActionRequestReadingMetrics.cap(for: .init(card: 316, reader: 122), listHeight: 320), 122)
+    }
+
     private final class PageModel: ObservableObject {
         @Published var draft: QuestionAnswerDraft
         init(_ questions: [AgentQuestion]) { draft = .init(questions: questions) }
@@ -166,7 +231,11 @@ final class ActionRequestReadingLayoutTests: XCTestCase {
         let view: NSHostingView<AnyView>
         var decisions = 0
 
-        init(request: AgentActionRequest, size: IslandExpandedTextSize, draft: QuestionAnswerDraft? = nil) {
+        /// The padding above the card inside this host.
+        static let cardTop: CGFloat = 12
+
+        init(request: AgentActionRequest, size: IslandExpandedTextSize, draft: QuestionAnswerDraft? = nil,
+             denialDraft: String? = nil) {
             _ = NSApplication.shared
             view = NSHostingView(rootView: AnyView(EmptyView()))
             view.frame = NSRect(x: 0, y: 0, width: 420, height: 380)
@@ -176,6 +245,7 @@ final class ActionRequestReadingLayoutTests: XCTestCase {
             view.rootView = AnyView(LocalizedAppRoot(language: .simplifiedChinese) {
                 ActionRequestSurface(request: request, now: request.createdAt, isLive: false,
                     initialQuestionDraft: draft,
+                    initialDenialDraft: denialDraft,
                     onDecision: { [weak self] _ in self?.decisions += 1 },
                     onAnswer: { [weak self] _ in self?.decisions += 1 })
                     .environment(\.islandExpandedTextSize, size)

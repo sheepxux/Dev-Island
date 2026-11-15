@@ -3775,9 +3775,11 @@ for header in \
   X-Dev-Island-Terminal-Program \
   X-Dev-Island-TTY \
   X-Dev-Island-Tmux \
-  X-Dev-Island-Tmux-Pane; do
-  rg -q "$header" "$LOCAL_HOOKS_INSTALLER" "$LOCAL_HOOK_SERVER" \
-    || fail "Terminal jump header is not captured and consumed: $header"
+  X-Dev-Island-Tmux-Pane \
+  X-Dev-Island-Agent-PID; do
+  rg -q "$header" "$LOCAL_HOOKS_INSTALLER" \
+    && rg -q "$header" "$LOCAL_HOOK_SERVER" \
+    || fail "Terminal header is not both captured and consumed: $header"
 done
 for invariant in \
   'safeBundleIdentifier' \

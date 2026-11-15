@@ -138,6 +138,8 @@ final class ClaudeHooksInstallerTests: XCTestCase {
         let command = try XCTUnwrap(handler["command"] as? String)
         XCTAssertTrue(command.contains("--route /hooks/claude-code --event PreToolUse --port 7824"))
         XCTAssertTrue(LocalHooksInstaller.launcherScript().contains("/hooks/claude-code/PreToolUse"))
+        XCTAssertTrue(LocalHooksInstaller.launcherScript().contains(#"-H "X-Dev-Island-Agent-PID: ${PPID:-}""#),
+                      "the launcher names the process it ran under, as a witness for the liveness sweep")
         XCTAssertEqual(handler["timeout"] as? Int, 100)
         XCTAssertEqual(handler["statusMessage"] as? String, "Waiting for Dev Island")
     }

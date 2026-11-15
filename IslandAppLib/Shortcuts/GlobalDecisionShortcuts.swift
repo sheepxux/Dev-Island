@@ -69,15 +69,26 @@ public enum GlobalDecisionShortcutAction: Equatable, Sendable {
 /// or answers a question blindly: those reveal the island instead so the user
 /// actually sees what they are agreeing to.
 public enum GlobalDecisionShortcutPolicy {
+    /// How long after the front request left on its own a chord shows the
+    /// island instead of deciding: the press was aimed at the request that
+    /// is gone, not at the one that took its place.
+    public static let unattendedDepartureGrace: TimeInterval = RequestShortcutHold.graceSeconds
+
     public static func action(
         for shortcut: GlobalDecisionShortcut,
-        in requests: [AgentActionRequest]
+        in requests: [AgentActionRequest],
+        frontLeftUnattendedAt: Date? = nil,
+        now: Date = .now
     ) -> GlobalDecisionShortcutAction {
         guard let front = requests.first else {
             return .revealIsland(nil)
         }
         switch front.kind {
         case .permission:
+            if let left = frontLeftUnattendedAt,
+               abs(now.timeIntervalSince(left)) < unattendedDepartureGrace {
+                return .revealIsland(front.taskIdentity)
+            }
             return .respond(requestID: front.id, decision: shortcut.decision)
         case .question, .planReview:
             return .revealIsland(front.taskIdentity)
@@ -231,7 +242,10 @@ public final class GlobalDecisionShortcutService {
 
     func handle(_ shortcut: GlobalDecisionShortcut) {
         let store = TaskStore.shared
-        switch GlobalDecisionShortcutPolicy.action(for: shortcut, in: store.pendingActionRequests) {
+        switch GlobalDecisionShortcutPolicy.action(
+            for: shortcut, in: store.pendingActionRequests,
+            frontLeftUnattendedAt: store.frontActionRequestLeftUnattendedAt
+        ) {
         case let .respond(requestID, decision):
             guard let request = store.pendingActionRequests.first(where: { $0.id == requestID }),
                   store.respond(to: requestID, decision: decision) else { return }

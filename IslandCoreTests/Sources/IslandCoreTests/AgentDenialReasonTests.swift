@@ -32,6 +32,28 @@ final class AgentDenialReasonTests: XCTestCase {
         XCTAssertNil(AgentDenialReason("stop\u{0000}now"))
     }
 
+    func testEmojiSequencesAndScriptsWrittenWithFormatCharactersAreOrdinaryText() {
+        for text in ["Not from here 🙅‍♂️", "👩‍💻 use the staging branch 🏳️‍🌈", "نمی‌خواهم",
+                     "a path\u{200B}copied with a zero-width space", "soft\u{00AD}hyphen"] {
+            XCTAssertEqual(AgentDenialReason(text)?.text, text, text)
+        }
+        XCTAssertEqual(AgentDenialReason("one\rtwo")?.text, "one\ntwo", "an old Mac line ending is a line break")
+        XCTAssertNil(AgentDenialReason("bell\u{0007}"), "real control codes are still refused")
+        XCTAssertNil(AgentDenialReason("escape\u{001B}[31m"))
+    }
+
+    func testAReasonNeedsSomethingTheUserCanSee() {
+        for invisible in ["\u{200D}", "\u{200C}", "\u{FEFF}", "\u{2060}", "\u{00AD}", "\u{200E}", "\u{202E}",
+                          " \u{200D} \u{200D}\n", "\u{FE0F}", "\u{E0041}\u{E0042}"] {
+            XCTAssertNil(AgentDenialReason(invisible), "\(Array(invisible.unicodeScalars)) reads as nothing")
+        }
+        // Invisible tag characters can spell text of their own.
+        XCTAssertNil(AgentDenialReason("use staging\u{E0072}\u{E006D}"))
+        // In a flag they are part of what is seen.
+        let england = "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
+        XCTAssertEqual(AgentDenialReason("not from \(england)")?.text, "not from \(england)")
+    }
+
     func testClaudeCodeReadsTheReasonAsTheDenyMessage() throws {
         let sent = try reason(#"Don't touch "prod". Run it against staging\nfirst."#)
         let output = ClaudePermissionHook.response(forActionResponse: .permissionDeniedWithReason(sent))
@@ -125,6 +147,48 @@ final class DenialReasonStoreTests: XCTestCase {
         XCTAssertTrue(store.respond(to: request.id, denyingWith: sent))
         let response = await pending.value
         XCTAssertEqual(response, .planRejectedWithReason(review, sent))
+    }
+
+    func testTheStoreNotesWhenTheFrontRequestLeavesOnItsOwn() async throws {
+        let store = TaskStore.mock(tasks: [])
+        func request(_ session: String) -> AgentActionRequest {
+            AgentActionRequest(source: "claude-code", sessionId: session, kind: .permission,
+                               title: "Approve Bash", message: "Run")
+        }
+        let front = request("11111111-1111-4111-8111-111111111111")
+        let behind = request("22222222-2222-4222-8222-222222222222")
+        let third = request("33333333-3333-4333-8333-333333333333")
+        let waits = [front, behind, third].map { request in Task { await store.awaitActionResponse(for: request) } }
+        for request in [front, behind, third] { await waitUntilPending(store, request.id) }
+        XCTAssertNil(store.frontActionRequestLeftUnattendedAt)
+
+        // A request behind the front leaving changes nothing at the front.
+        waits[1].cancel()
+        _ = await waits[1].value
+        XCTAssertNil(store.frontActionRequestLeftUnattendedAt)
+
+        // The user answering the front request is not it leaving on its own.
+        XCTAssertTrue(store.respond(to: front.id, decision: .allow))
+        _ = await waits[0].value
+        XCTAssertNil(store.frontActionRequestLeftUnattendedAt)
+
+        // The new front request is withdrawn by its Agent.
+        let before = Date()
+        waits[2].cancel()
+        _ = await waits[2].value
+        let left = try XCTUnwrap(store.frontActionRequestLeftUnattendedAt)
+        XCTAssertGreaterThanOrEqual(left, before)
+    }
+
+    func testHandingARequestBackIsTheUsersDoing() async throws {
+        let store = TaskStore.mock(tasks: [])
+        let request = AgentActionRequest(source: "claude-code", sessionId: session, kind: .permission,
+                                         title: "Approve Bash", message: "Run")
+        let pending = Task { await store.awaitActionResponse(for: request) }
+        await waitUntilPending(store, request.id)
+        XCTAssertTrue(store.deferActionRequestToAgent(request.id))
+        _ = await pending.value
+        XCTAssertNil(store.frontActionRequestLeftUnattendedAt)
     }
 
     func testAQuestionCannotBeDeniedWithAReason() async throws {

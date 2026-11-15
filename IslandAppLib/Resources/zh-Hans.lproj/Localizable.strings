@@ -1008,3 +1008,9 @@
 "Your reason is too long. Shorten it before sending." = "理由太长，请缩短后再发送。";
 "Go back without sending" = "返回，不发送";
 "Your reason was sent to %@" = "你的理由已发送给 %@";
+"Replaces every occurrence in the file" = "替换文件中所有匹配之处";
+"%lld of these edits replace every occurrence" = "其中 %lld 处编辑会替换所有匹配之处";
+"in %@" = "位于 %@";
+"Your reason has a character that cannot be sent. Remove it and try again." = "理由里有无法发送的字符，请删除后重试。";
+"The request you were answering is gone. Click here to use shortcuts again." = "你正在回复的请求已失效。点击这里恢复快捷键。";
+"Shortcuts are paused while a reply is being written on another card." = "正在另一张卡片上书写回复，快捷键已暂停。";

@@ -71,10 +71,13 @@ struct FileChangePreview: View {
             }
             .font(Typo.islandNumeric)
 
-            if change.kind == .write {
-                Text(L10n.string("Writes the whole file", language: language))
+            if let note = FileChangePresentation.note(change, language: language) {
+                // A whole-file write is plain from the rows. A replacement of
+                // every occurrence is not: the rows show one, so it is marked.
+                Text(note)
                     .font(Typo.islandMeta(textSize))
-                    .foregroundStyle(Palette.textSecondary)
+                    .foregroundStyle(change.kind == .write ? Palette.textSecondary : Palette.stateWaiting)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -146,10 +149,31 @@ enum FileChangePresentation {
         L10n.format("%lld more changed lines not shown", language: language, Int64(count))
     }
 
-    /// "Metrics.swift: 2 lines added, 1 removed"
+    /// What the rows alone do not say: that the whole file is written, or
+    /// that an edit applies to every occurrence of its old text.
+    static func note(_ change: AgentFileChange, language: DevIslandLanguage = .current) -> String? {
+        if change.kind == .write {
+            return L10n.string("Writes the whole file", language: language)
+        }
+        guard change.editsReplacingEveryOccurrence > 0 else { return nil }
+        if change.editsReplacingEveryOccurrence == change.editCount {
+            return L10n.string("Replaces every occurrence in the file", language: language)
+        }
+        return L10n.format("%lld of these edits replace every occurrence", language: language,
+                           Int64(change.editsReplacingEveryOccurrence))
+    }
+
+    /// "Metrics.swift: 2 lines added, 1 removed, in Sources", then the note.
+    /// Where the file is and what kind of change it is are part of what is
+    /// being approved, so VoiceOver hears them with the totals.
     static func accessibilitySummary(_ change: AgentFileChange, language: DevIslandLanguage = .current) -> String {
-        L10n.format("%@: %lld lines added, %lld removed", language: language,
-                    change.fileName, Int64(change.addedCount), Int64(change.removedCount))
+        var parts = [L10n.format("%@: %lld lines added, %lld removed", language: language,
+                                 change.fileName, Int64(change.addedCount), Int64(change.removedCount))]
+        if let directory = change.directory {
+            parts.append(L10n.format("in %@", language: language, directory))
+        }
+        if let note = note(change, language: language) { parts.append(note) }
+        return parts.joined(separator: L10n.string(", ", language: language))
     }
 
     static func accessibilityLabel(_ line: AgentFileChange.Line, language: DevIslandLanguage = .current) -> String {

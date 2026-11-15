@@ -305,15 +305,32 @@ public struct AgentDenialReason: Hashable, Sendable {
 
     /// `nil` for a reason that is empty once outer whitespace is removed,
     /// longer than the limits (refused, never cut short), or that carries a
-    /// control character other than a line break or tab.
+    /// control code other than a line break or tab. Format characters are
+    /// ordinary text here: emoji sequences and several scripts are written
+    /// with them. What the user cannot see must not travel as their words,
+    /// though, so a reason needs a visible character and may not carry tag
+    /// characters outside a flag.
     public init?(_ raw: String) {
         let text = raw.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty,
+              // Something must be there to read: a draft of only zero-width,
+              // joiner or direction characters is as empty as one of spaces.
+              text.unicodeScalars.contains(where: {
+                  !$0.properties.isWhitespace && !$0.properties.isDefaultIgnorableCodePoint
+              }),
               text.count <= Self.maximumCharacters,
               text.utf8.count <= Self.maximumUTF8Bytes,
               text.unicodeScalars.allSatisfy({ scalar in
-                  scalar == "\n" || scalar == "\t" || !CharacterSet.controlCharacters.contains(scalar)
+                  scalar == "\n" || scalar == "\t" || scalar.properties.generalCategory != .control
+              }),
+              // Tag characters are invisible and can spell text of their
+              // own. They belong only in a flag sequence, after its flag.
+              text.allSatisfy({ character in
+                  let scalars = character.unicodeScalars
+                  return scalars.first?.value == 0x1F3F4
+                      || !scalars.contains { (0xE0000...0xE007F).contains($0.value) }
               }) else { return nil }
         self.text = text
     }

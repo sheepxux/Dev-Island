@@ -123,6 +123,13 @@ public final class TaskStore {
     // MARK: - Public state (observed by C's SwiftUI views)
 
     public private(set) var tasks: [AgentTask] = []
+    /// When the request at the front of `pendingActionRequests` last left
+    /// without the user answering it or handing it back (it expired, was
+    /// answered in the Agent, or its session ended). The request behind it
+    /// is now at the front, and a decision chord already on its way was not
+    /// meant for it.
+    @ObservationIgnored public private(set) var frontActionRequestLeftUnattendedAt: Date?
+
     /// User decisions currently blocking a local agent. The array preserves
     /// arrival order so the island can present a stable attention queue.
     public private(set) var pendingActionRequests: [AgentActionRequest] = [] {
@@ -936,7 +943,7 @@ public final class TaskStore {
     /// subsequent lifecycle event.
     @discardableResult
     public func deferActionRequestToAgent(_ requestID: UUID) -> Bool {
-        finishActionRequest(requestID, response: nil, restoreSession: false)
+        finishActionRequest(requestID, response: nil, restoreSession: false, returnedByUser: true)
     }
 
     /// Graceful app shutdown. The synchronous prefix detaches every ingress
@@ -2631,7 +2638,8 @@ public final class TaskStore {
     private func finishActionRequest(
         _ requestID: UUID,
         response: AgentActionResponse?,
-        restoreSession: Bool
+        restoreSession: Bool,
+        returnedByUser: Bool = false
     ) -> Bool {
         guard let continuation = actionContinuations.removeValue(forKey: requestID) else {
             return false
@@ -2643,6 +2651,9 @@ public final class TaskStore {
         // continuation, before publishing any successful-decision effects.
         let responseIsCurrent = response == nil || request.map { $0.expiresAt > .now } == true
         let admittedResponse = responseIsCurrent ? response : nil
+        if pendingActionRequests.first?.id == requestID, admittedResponse == nil, !returnedByUser {
+            frontActionRequestLeftUnattendedAt = .now
+        }
         pendingActionRequests.removeAll(where: { $0.id == requestID })
         actionTimeoutTasks.removeValue(forKey: requestID)?.cancel()
         #if DEV_ISLAND_PERFORMANCE_QA
@@ -3465,7 +3476,8 @@ public final class TaskStore {
     /// vacant verdicts on an untouched session leaves it alone.
     internal func sweepVacantTerminals(
         now: Date = .now,
-        verdict: @escaping @Sendable (String) -> TerminalSessionLiveness.Verdict = TerminalSessionLiveness.verdict(forTTY:)
+        verdict: @escaping @Sendable (String) -> TerminalSessionLiveness.Verdict = TerminalSessionLiveness.verdict(forTTY:),
+        agentIsAlive: @escaping @Sendable (AgentProcessIdentity) -> Bool = AgentProcessWitness.isAlive
     ) async {
         guard !shutdownRequested, !isSystemSleeping else { return }
         guard tasks.contains(where: { task in
@@ -3484,7 +3496,15 @@ public final class TaskStore {
             )
             guard !candidates.isEmpty else { continue }
             let verdicts = await Task.detached(priority: .utility) {
-                candidates.map { verdict($0.tty) }
+                candidates.map { candidate -> TerminalSessionLiveness.Verdict in
+                    let terminal = verdict(candidate.tty)
+                    // An Agent that outlived its terminal (disowned, or
+                    // ignoring the hangup) is still a live session.
+                    if terminal == .vacant, let process = candidate.agentProcess, agentIsAlive(process) {
+                        return .occupied
+                    }
+                    return terminal
+                }
             }.value
             guard !shutdownRequested, !isSystemSleeping, localConnectors[source] === connector else { return }
             for (candidate, verdict) in zip(candidates, verdicts) where verdict == .vacant {

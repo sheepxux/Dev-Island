@@ -72,6 +72,10 @@ public struct LocalAgentEvent: Sendable, Equatable {
     /// and memory-only, like `toolActivity`.
     public let sessionTitle: AgentSessionTitle?
     public let action: Action
+    /// The Agent process the managed launcher ran under, resolved by the
+    /// listener while the hook was still in flight. Memory-only evidence for
+    /// the terminal-liveness sweep; it never changes a session by itself.
+    var agentProcess: AgentProcessIdentity?
     var openClawLoadedStorage: OpenClawLoadedStorageIdentity?
     var openClawPluginBuildLabel: OpenClawPluginBuildLabel?
     var openClawPluginBuildStatus: OpenClawPluginBuildStatus = .unversioned
@@ -119,9 +123,16 @@ public struct LocalAgentEvent: Sendable, Equatable {
             sessionTitle: sessionTitle,
             action: action
         )
+        result.agentProcess = agentProcess
         result.openClawLoadedStorage = openClawLoadedStorage
         result.openClawPluginBuildLabel = openClawPluginBuildLabel
         result.openClawPluginBuildStatus = openClawPluginBuildStatus
+        return result
+    }
+
+    func withAgentProcess(_ process: AgentProcessIdentity?) -> Self {
+        var result = self
+        result.agentProcess = process
         return result
     }
 

@@ -1,9 +1,76 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-07 | 版本: v7.2.15（拒绝或驳回计划时可附理由；Claude Code 会话以其名称或首条提示词为标题；始终允许见 v7.2.14）
+> 最后更新: 2026-11-15 | 版本: v7.2.16（复审修复：审批卡只在能交代全部输入时显示文件预览、快捷键暂扣、终端判活加进程见证；拒绝附理由与会话标题见 v7.2.15）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## 复审修复：审批安全、快捷键、预览与判活（v7.2.16）
+
+对 v7.2.12–v7.2.15 四次提交做了对抗式复审，确认 17 处缺陷，本节是修复后的现行契约；与之冲突的旧条目已在
+原处改写。
+
+**文件改动预览只在能交代全部输入时出现**
+- `AgentFileChange` 仅当 `tool_input` 的**全部**顶层键都属于
+  `file_path` / `path` / `old_string` / `new_string` / `edits` / `content` / `replace_all` / `description`
+  时才构造，且必须恰好有一个路径键、恰好一种形状（`old_string`+`new_string`、`edits[]`、`content` 三选一）；
+  `edits[]` 每项只允许 `old_string` / `new_string` / `replace_all`。带有其他键的输入（MCP 工具的
+  `owner`/`repo`/`branch`、`mode`、`expected_replacements`、NotebookEdit 的 `notebook_path`/`cell_id`/
+  `edit_mode` 等）**不产生预览**，审批卡照旧显示原始输入 `detail`。预览取代原始输入，因此宁可不显示，
+  也不显示不完整的内容。
+- `replace_all` 必须是布尔值（否则无预览）。新增 `editCount` 与 `editsReplacingEveryOccurrence`：任一编辑
+  为"全部替换"时，卡片在文件名下以提醒色写明"替换文件中所有匹配之处"（部分编辑如此时写明数量），
+  VoiceOver 同样读出。行数仍是单次出现的行数。
+- `edits[]` 不再只读前 32 项：全部计入 `addedCount` / `removedCount`，显示不下的计入 `hiddenLineCount`。
+- 换行按 `Character.isNewline` 切分，CRLF、单独 CR 与 LF 各算一次行尾。行只显示文本、不显示行尾，
+  因此一次编辑的新旧两侧必须只用**同一种**行尾，否则无预览（如 CRLF 改 LF）。只有一侧以行尾结束时，
+  该行尾保留为一个空的末行，显示为新增或删除的一行。行是否相同按 **UTF-8 字节**比较（规范等价的
+  不同字符算改动）。任何一处编辑若没有任何新增/删除行（新旧相同、或差异无法用行表示），整个请求无预览。
+- 删除行与新增行**逐行配对**：与它在改动块顶部或底部等距的那一行（行数相等时即同一行），取共享前缀更长者。
+  成对的行超过 240 字符或 960 UTF-8 字节时，窗口取在两者**首个差异处**之前至多 40 字符且至多 240 字节处，
+  被截的一侧加"…"，差异本身总在窗口内。路径另有 1,024 字节上限（一个字符可带任意多组合符号）。
+- VoiceOver 摘要为"文件名：新增 N 行，删除 M 行，位于 <目录>，<整文件写入或全部替换的说明>"。
+
+**审批卡布局与快捷键**
+- 审批卡测量"卡片高度 − 阅读区高度"，把阅读区上限设为
+  `min(210, max(60, panelTaskListMaxHeight − 4 − 其余部分))`（`ActionRequestReadingMetrics.cap`），
+  使"始终允许"、其规则说明、"拒绝 / 仅允许一次"与理由入口在长命令下仍全部位于 320 pt 列表内。规则说明
+  原样显示、不截断，超过约三行时在原位滚动。
+- 理由入口的快捷键为 **⌘R**。`⌥⌘D` 是 macOS 的"开关程序坞隐藏"；SwiftUI 无法区分 `⇧⌘D` 与直接拒绝的
+  `⌘D`，两者都不得绑定。
+- 理由编辑框**不绑定 Esc**：`Esc` 仍然永远只收起岛（草稿保留，重新展开后仍在）。"取消"只能点击。
+- 聚焦的理由编辑框、问题的自由文本编辑框都对**自己所在的卡片**响应 ⌘↩，不论该卡是否为主请求。
+  SwiftUI 会先解析已绑定的快捷键、后询问聚焦的编辑框，因此任一卡片上有打开的理由草稿
+  （`DenialReasonDraftCache.hasOpenDraft(otherThan:)`）或处于自由文本作答的问题
+  （`QuestionAnswerDraftCache.hasFreeTextOpen(otherThan:)`）时，其他所有卡片都不绑定面板快捷键，
+  并在列表顶部写明"正在另一张卡片上书写回复，快捷键已暂停"。打开后留空的理由编辑框随面板收起而关闭。
+- **快捷键暂扣**（`RequestShortcutHold`）：请求不是由用户在面板内处理而离开队列时（过期、在 Agent 侧
+  已回答、会话结束），所有审批卡暂不绑定面板快捷键。普通情况暂扣 2 秒；若离开的请求正在被书写
+  （理由草稿打开，或问题处于自由文本作答），则一直暂扣到用户点击列表顶部的那行说明、在面板内作答
+  （含"在 Claude 中继续"）或收起后重新展开面板为止；面板内的其他点击不解除暂扣（它可能正落在消失的
+  编辑框原处）。用户在面板内或用系统级快捷键作答导致的离开不暂扣，连续处理多个请求仍然即时。
+- 系统级快捷键 `⌃⌥⌘Y` / `⌃⌥⌘N` 同样受保护：`TaskStore.frontActionRequestLeftUnattendedAt` 记录队首请求
+  最近一次**自行离开**的时间（过期、Agent 侧撤回或会话结束；用户作答或"在 Claude 中继续"不算）。
+  `GlobalDecisionShortcutPolicy.action(for:in:frontLeftUnattendedAt:now:)` 在其后 2 秒内只展开岛、不作决定。
+- `AgentDenialReason` 只拒绝真正的控制码（Unicode 类别 Cc，换行与制表符除外）；格式字符（ZWJ 表情、
+  波斯语 ZWNJ、零宽空格等）是普通文本。但用户看不见的内容不能当作用户的话发出：理由必须至少有一个
+  可见字符（既非空白也非 default-ignorable），且标签字符（U+E0000–U+E007F）只允许出现在旗帜序列中。
+  单独的 CR 归一为换行。草稿非空却无法发送时，编辑框下方写明原因。
+
+**会话标题**
+- 携带 `sessionTitle` 的事件不参与被动队列合并（`isReplaceableState` 为 `false`），按序送达。
+- 提示词只读前 16 KiB，切点落在字符边界；被切断的最后一行丢弃（整段只有一行时保留并加"…"），
+  标题中不会出现 U+FFFD 或半行文本。
+- 没有项目标题行的"等待中"会话行显示"项目 · 会话标题"。
+
+**终端判活的进程见证**
+- 托管启动器新增请求头 `X-Dev-Island-Agent-PID: $PPID`。监听器在 Hook 仍在进行时用
+  `sysctl KERN_PROC_PID` 读取该进程及至多 3 级祖先的短名、父进程号与启动时间，取最近的非 shell 进程为
+  `AgentProcessIdentity`（pid + 启动时间），仅存内存，随会话丢弃。
+- `sweepVacantTerminals` 在终端判定为 `vacant` 时，若该进程仍存在且启动时间相同，则视为 `occupied`
+  （不结束、清零计数）。见证**只能保留会话，不能结束会话**：读不到、是短命辅助进程或已退出时，
+  完全按 v7.2.12 的终端规则处理。已知未解决：标签页保持打开且提示符带常驻辅助进程时，被杀的 Agent
+  仍只能等 24 小时 TTL。
 
 ## 拒绝附理由与会话标题（v7.2.15 新增）
 
@@ -14,7 +81,7 @@
   设过自定义名称时带 `session_title`。Codex 官方 Hooks 文档的 PermissionRequest 拒绝示例同样使用 `message`，
   并声明 `updatedInput`/`updatedPermissions`/`interrupt` 会失败关闭。
 - 新类型 `AgentDenialReason`：用户写给 Agent 的理由。去掉首尾空白、`\r\n` 归一为 `\n`；为空、超过
-  1,000 字符或 4,000 UTF-8 字节、或含换行/制表符以外的控制字符时为 `nil`（**拒绝而不截断**）。只随这一次
+  1,000 字符或 4,000 UTF-8 字节、或含换行/制表符以外的控制码（类别 Cc；格式字符允许，见 v7.2.16）时为 `nil`（**拒绝而不截断**）。只随这一次
   决定发送一次，不保存、不记日志、不进入通知或诊断。
 - 新响应 `AgentActionResponse.permissionDeniedWithReason(AgentDenialReason)` 与
   `.planRejectedWithReason(AgentPlanReview, AgentDenialReason)`。权限请求（Claude Code、Codex、Qwen 共用 codec）
@@ -25,7 +92,7 @@
 - `TaskStore.respond(to:denyingWith:)`：仅对待处理的 `.permission` 与 `.planReview` 请求生效；问题请求、
   已解决或已过期请求返回 `false`。不计入当日审批数。
 - 岛内审批卡在决定按钮下方提供"拒绝并告诉 <Agent> 原因…"（计划为"拒绝并说明要改什么…"，主请求快捷键
-  ⌥⌘D；计划未渲染完成前不可用）。展开后决定行被替换为理由编辑框 + "取消"（esc）+ "拒绝并发送"
+  ⌘R，v7.2.16 起；计划未渲染完成前不可用）。展开后决定行被替换为理由编辑框 + "取消" + "拒绝并发送"
   （编辑框内 ⌘↩）；编辑期间"仅允许一次 / 始终允许 / 批准计划"均不可达，⌘↩ 只在编辑框聚焦时发送理由。
   草稿按请求保存在内存中，请求结束即丢弃。
 - 新类型 `AgentSessionTitle`（`text` + `origin: .named | .prompt`）与 `AgentTask.sessionTitle`、
@@ -67,20 +134,20 @@
 
 - `AgentActionRequest` 新增 `fileChange: AgentFileChange?`（初始化器参数默认 `nil`，既有调用不变）。
   `PermissionRequestHookCodec` 按 `tool_input` 的**形状**而非工具名构造它，Claude Code、Codex 与
-  Qwen Code 共用：路径键 `file_path` / `notebook_path` / `path`，加上 `old_string`+`new_string`、
-  `edits[]`（每项 `old_string`+`new_string`，至多 32 项）或 `content` / `new_source`。其他输入
-  （如 `command`）不产生预览，仍只显示 `detail`。
+  Qwen Code 共用：路径键 `file_path` 或 `path`，加上 `old_string`+`new_string`、
+  `edits[]`（每项 `old_string`+`new_string`）或 `content`。其他输入（如 `command`），以及带有这些键
+  之外任何键的输入，不产生预览，仍只显示 `detail`（完整规则见 v7.2.16）。
 - `AgentFileChange` 只做展示：`kind`（`edit` / `write`）、`fileName`、`directory`（位于会话 `cwd`
   内时为相对路径，否则保留末两级目录）、`lines`（`removed` / `added` / `context` / `separator`）、
   `addedCount`、`removedCount`、`hiddenLineCount` 与 `summary`（如 `+3 −1`）。旧文本与新文本两端
   相同的行是上下文，每侧至多保留 2 行；多处编辑之间用 `separator` 分隔。
-- 上限：至多 160 行，单行 240 字符后截断；路径至多 256 字符且不得含控制字符；行内控制字符替换为
+- 上限：至多 160 行，单行至多 240 字符的窗口（v7.2.16 起成对改动行在差异处取窗）；路径至多 256 字符且不得含控制字符；行内控制字符替换为
   空格。超出的改动行计入 `hiddenLineCount`，总数仍计入 `addedCount` / `removedCount`。
 - **不读磁盘上的文件**，因此没有行号；不新增数据流：预览与请求已携带的 `detail` 来自同一份
   `tool_input`，随请求只存在于内存，不进入 SQLite、历史或日志。`detail` 仍保留原始渲染文本。
 - 岛内审批卡在 `fileChange` 存在时显示 `FileChangePreview`（文件名、目录、增删行数、带 `+` / `−`
   标记的行），否则沿用命令文本框。标记本身承载含义，色带只是强化；VoiceOver 读出
-  "文件名：新增 N 行，删除 M 行" 与每行的"新增 / 删除"前缀。
+  "文件名：新增 N 行，删除 M 行"、所在目录与说明（v7.2.16）以及每行的"新增 / 删除"前缀。
 
 ## 终端判活与活动 Hook 时限（v7.2.12 新增）
 
@@ -1187,14 +1254,15 @@ v6.92 的只读监控以 1 秒 / 3 秒定时轮询驱动，违反“稳态不设
   到达顺序，其他 Waiting 与 Running 按创建顺序稳定显示。
 - Waiting/Running 的 `updatedAt`、阶段文字或持续时间刷新不得改变行顺序；Failed 与
   Completed 已终止实时进度，仍按状态转换时间展示最新结果。
-- 面板级键盘快捷键只属于 `pendingActionRequests` 中最早的未解决请求；解决后下一项
-  自然接管。`⌘↩` 执行当前主要动作，`⌘D` 只用于存在拒绝语义的审批/Plan Review，
+- 面板级键盘快捷键只属于 `pendingActionRequests` 中最早的未解决请求；用户在面板内解决后下一项
+  自然接管（请求自行离开时先暂扣，见 v7.2.16 的 `RequestShortcutHold`）。`⌘↩` 执行当前主要动作，`⌘D` 只用于存在拒绝语义的审批/Plan Review，
   `⌘O` 只用于回到 Claude Code 的问题/Plan Review；`Esc` 永远只收起岛，不得作出
   Allow、Deny、Approve、Reject 或 Submit 决策。
 - 系统级快捷键（v6.87.0）：`⌃⌥⌘Y` / `⌃⌥⌘N` 通过 Carbon `RegisterEventHotKey` 注册，
   不依赖辅助功能授权，在任何 App 前台时都作用于 `pendingActionRequests.first`。
   只有 `.permission` 请求可被快捷键直接 Allow / Deny；`.question` 与 `.planReview`
   只会展开岛并高亮该会话，不得盲目 Approve、Reject 或 Submit。队列为空时快捷键只展开岛。
+  队首请求自行离开后的 2 秒内，快捷键同样只展开岛（v7.2.16）。
   快捷键成功交付决策后必须发布 `islandGlobalDecisionApplied`，面板据此显示与岛内点击相同的
   回执。开关键 `island.shortcuts.globalDecisions` 默认开启，关闭后立即注销热键。
 - 项目分支标签（v6.87.0）：本地会话的 TaskCard 在 Agent 名之后显示项目当前 git 分支。
@@ -4304,6 +4372,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-15 | v7.2.16 | **复审修复**（17 处，均有回归测试）：文件预览只在输入全部键可交代时出现并标明"全部替换"，不再静默丢弃第 32 项之后的编辑，CRLF 分行，长行在差异处取窗，行与路径加字节上限；阅读区按卡片其余部分让出高度；理由入口改 ⌘R、编辑框不绑定 Esc、聚焦即可发送；`RequestShortcutHold` 在请求自行离开时暂扣快捷键，系统级快捷键同样保护（`TaskStore.frontActionRequestLeftUnattendedAt`）；在另一张卡片的编辑框里按 ⌘↩ 不再处理最早的请求；`AgentDenialReason` 允许格式字符但要求有可见字符；只改行尾或无可见改动的编辑不再显示为"无变化"的预览；带标题的事件不被合并、提示词在字符边界截断；启动器上报 `X-Dev-Island-Agent-PID`，判活多一个只能保留会话的进程见证。 |
 | 2026-11-07 | v7.2.15 | **拒绝附理由与会话标题**：`AgentDenialReason`（≤1,000 字符 / 4,000 字节，拒绝而不截断）经新响应 `permissionDeniedWithReason` / `planRejectedWithReason` 写入各家文档化的 `message` / `permissionDecisionReason`，`TaskStore.respond(to:denyingWith:)` 仅对权限与计划请求生效；`AgentSessionTitle` 取 Claude Code `session_title` 或首条提示词首行（≤80 字符，跳过粘贴块与 Agent 注入消息），仅存内存，不进入 SQLite/历史/通知。 |
 | 2026-11-07 | v7.2.14 | **始终允许**：`AgentActionRequest.suggestedAllowRule` 仅取 Claude Code `permission_suggestions` 中第一条 `addRules`+`allow` 条目（从不提供 `setMode`/bypass、替换/删除规则或加目录）；`AgentActionResponse.permissionAllowingRule` 原样回传为 `updatedPermissions`，Codex/Qwen 降级为一次性允许；`TaskStore.respond(to:acceptingSuggestedRule:)` 只接受请求自身的规则；岛内卡片写明规则与保存位置。 |
 

@@ -95,6 +95,7 @@ struct NotchPanelView: View {
     @State private var attentionQueue = IslandAttentionQueue()
     @State private var questionDrafts = QuestionAnswerDraftCache()
     @State private var denialDrafts = DenialReasonDraftCache()
+    @State private var shortcutHold = RequestShortcutHold()
     @State private var receiptContentHeight: CGFloat = 0
     @State private var currentAttentionCount = 0
     @Namespace private var receiptViewport
@@ -187,11 +188,14 @@ struct NotchPanelView: View {
         // A decision made with the system-wide shortcut never passes through
         // the in-panel buttons, so mirror the same short receipt here.
         .onReceive(NotificationCenter.default.publisher(for: .islandGlobalDecisionApplied)) { note in
-            guard isLive,
-                  let request = note.userInfo?[GlobalDecisionShortcutService.requestUserInfoKey]
+            guard let request = note.userInfo?[GlobalDecisionShortcutService.requestUserInfoKey]
                     as? AgentActionRequest,
                   let decision = note.userInfo?[GlobalDecisionShortcutService.decisionUserInfoKey]
                     as? AgentActionDecision else { return }
+            // The user answered it, with the system-wide chord: the next
+            // request may take over the panel's shortcuts at once.
+            shortcutHold.noteAnsweredHere(request.id)
+            guard isLive else { return }
             _ = stageResponseReceipt(
                 ActionResponseReceiptPresentation.decision(
                     for: request,
@@ -225,14 +229,28 @@ struct NotchPanelView: View {
         .onChange(of: openClawReceiptEntries.map { OpenClawApprovalPresentationEntry($0).identity }, initial: true) { _, _ in
             openClawReceiptState.reconcile(openClawPresentationEntries)
         }
-        .onChange(of: pendingActionRequests, initial: true) { _, requests in
+        .onChange(of: pendingActionRequests, initial: true) { previous, requests in
+            // Before the drafts go: a request that left while it was being
+            // written to must not hand its Command-Return to the next card.
+            shortcutHold.observe(previous: previous.map(\.id), current: requests.map(\.id)) { id in
+                denialDrafts[id] != nil || questionDrafts[id]?.isWritingFreeText == true
+            }
             questionDrafts.reconcile(requests)
             denialDrafts.reconcile(requests)
+        }
+        .task(id: shortcutHold.graceToken) {
+            guard let token = shortcutHold.graceToken else { return }
+            try? await Task.sleep(for: .seconds(RequestShortcutHold.graceSeconds))
+            guard !Task.isCancelled else { return }
+            shortcutHold.endGrace(token)
         }
         .onChange(of: attentionPresentation.count, initial: true) { _, count in
             currentAttentionCount = count
         }
         .onChange(of: isLive) { _, live in
+            // Closing the panel and opening it again is a fresh look at it.
+            shortcutHold.endOnInteraction()
+            if !live { denialDrafts.discardEmpty() }
             if live {
                 if showsUsageInsights { AgentUsageController.shared.refreshPresentationClock() }
                 responseReceipts = responseReceipts.filter { !$0.value.isCompleting }
@@ -762,6 +780,14 @@ struct NotchPanelView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 2) {
                     Color.clear.frame(height: 0).id(IslandSessionRevealTargets.ListAnchor.start)
+                    if shortcutHold.explainsItself, !attention.items.isEmpty {
+                        shortcutHoldNotice
+                    } else if isWritingOnAnotherCard(than: attention.items.first) {
+                        shortcutNotice(L10n.string(
+                            "Shortcuts are paused while a reply is being written on another card.",
+                            language: language
+                        ))
+                    }
                     ForEach(attention.items) { item in
                         VStack(spacing: 0) {
                             switch item {
@@ -794,7 +820,8 @@ struct NotchPanelView: View {
                         .id(item.id)
                     }
                     ForEach(waiting, id: \.identity) { task in
-                        taskRow(task, excludingChildren: separateRows)
+                        // These rows sit under no project heading.
+                        taskRow(task, excludingChildren: separateRows, namesProject: true)
                             .id(IslandSessionRevealTargets.TaskAnchor(task))
                     }
                     ForEach(fallbackQuestions) { entry in
@@ -896,14 +923,24 @@ struct NotchPanelView: View {
                 .map { TaskCardPresentation.sessionContext(for: $0, language: language) },
             additionalQueuedCount: requestPresentation.additionalCount(for: request.taskIdentity),
             isLive: isLive,
-            isKeyboardPrimary: isLive && isKeyboardPrimary,
+            // No card binds the panel's shortcuts while they are on hold, or
+            // while a reason is being written on another card: there
+            // Command-Return belongs to that editor.
+            isKeyboardPrimary: isLive && isKeyboardPrimary && !shortcutHold.isActive
+                && !denialDrafts.hasOpenDraft(otherThan: request.id)
+                && !questionDrafts.hasFreeTextOpen(otherThan: request.id),
             initialPlanDocument: initialPlanDocuments[request.id],
             initialQuestionDraft: questionDrafts[request.id],
             initialDenialDraft: denialDrafts[request.id],
             onDecision: { resolveDecision(request, decision: $0, for: request.taskIdentity) },
             onAcceptSuggestedRule: { resolveAcceptedRule(request, rule: $0, for: request.taskIdentity) },
             onAnswer: { resolveAnswers(request, answers: $0, for: request.taskIdentity) },
-            onDeferToAgent: { cancelPendingNavigation(); onActionDefer(request.id) },
+            onDeferToAgent: {
+                cancelPendingNavigation()
+                shortcutHold.noteAnsweredHere(request.id)
+                shortcutHold.endOnInteraction()
+                onActionDefer(request.id)
+            },
             onQuestionDraftChange: { draft in
                 questionDrafts.save(draft, for: request.id)
             },
@@ -912,15 +949,59 @@ struct NotchPanelView: View {
         )
     }
 
+    /// Shown only when a request left while it was being written to, the one
+    /// case where missing shortcuts would otherwise be a puzzle.
+    private var shortcutHoldNotice: some View {
+        Button { shortcutHold.endOnInteraction() } label: {
+            shortcutNotice(L10n.string(
+                "The request you were answering is gone. Click here to use shortcuts again.",
+                language: language
+            ))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointingHandCursor()
+    }
+
+    private func shortcutNotice(_ text: String) -> some View {
+        Text(text)
+            .font(Typo.islandMeta(textSize))
+            .foregroundStyle(Palette.stateWaiting)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, TaskCardMetrics.horizontalPadding)
+            .padding(.vertical, 6)
+    }
+
+    /// The oldest request has lost its shortcuts to an editor open on some
+    /// other card, possibly one scrolled out of sight. Say so.
+    private func isWritingOnAnotherCard(than first: IslandAttentionItem?) -> Bool {
+        guard isLive, case .action(let request)? = first else { return false }
+        return denialDrafts.hasOpenDraft(otherThan: request.id)
+            || questionDrafts.hasFreeTextOpen(otherThan: request.id)
+    }
+
+    /// The user answered this request in the panel, so the next one may take
+    /// over the shortcuts at once.
+    private func answeringHere(_ request: AgentActionRequest, _ send: () -> Bool) -> Bool {
+        shortcutHold.noteAnsweredHere(request.id)
+        shortcutHold.endOnInteraction()
+        guard send() else {
+            shortcutHold.forgetAnswer(request.id)
+            return false
+        }
+        return true
+    }
+
     private var familyPresentation: TaskFamilyPresentation {
         presentationFamilies ?? TaskFamilyPresentation(tasks: tasks)
     }
 
     private func taskRow(_ task: AgentTask, excludingChildren: Set<TaskIdentity> = [],
-                         projectContextTitle: String? = nil) -> some View {
+                         projectContextTitle: String? = nil, namesProject: Bool = false) -> some View {
         VStack(spacing: 0) {
             TaskCard(task: task, isHighlighted: task.identity == highlightedTask,
-                     isLive: isLive, projectContextTitle: projectContextTitle,
+                     isLive: isLive, projectContextTitle: projectContextTitle, namesProject: namesProject,
                      onTap: { cancelPendingNavigation(); onTaskTap(task) })
             if let checklist = codexTaskChecklists[task.identity] {
                 TaskChecklistView(task: task, checklist: checklist, isLive: isLive)
@@ -1122,7 +1203,7 @@ struct NotchPanelView: View {
             ),
             for: identity
         )
-        guard onActionDecision(request.id, decision) else {
+        guard answeringHere(request, { onActionDecision(request.id, decision) }) else {
             discardResponseReceipt(receipt)
             return
         }
@@ -1137,7 +1218,7 @@ struct NotchPanelView: View {
             ActionResponseReceiptPresentation.ruleAccepted(for: request, language: language),
             for: identity
         )
-        guard onActionAcceptRule(request.id, rule) else {
+        guard answeringHere(request, { onActionAcceptRule(request.id, rule) }) else {
             discardResponseReceipt(receipt)
             return
         }
@@ -1152,7 +1233,7 @@ struct NotchPanelView: View {
             ActionResponseReceiptPresentation.denialWithReason(for: request, language: language),
             for: identity
         )
-        guard onActionDenyWithReason(request.id, reason) else {
+        guard answeringHere(request, { onActionDenyWithReason(request.id, reason) }) else {
             discardResponseReceipt(receipt)
             return
         }
@@ -1171,7 +1252,7 @@ struct NotchPanelView: View {
             ),
             for: identity
         )
-        guard onQuestionAnswer(request.id, answers) else {
+        guard answeringHere(request, { onQuestionAnswer(request.id, answers) }) else {
             discardResponseReceipt(receipt)
             return
         }

@@ -194,7 +194,12 @@ require_documented '仅在 macOS 报告该目录发生变化' PRIVACY.md "Chines
 require_documented 'one FSEvents subscription' docs/DATA_FLOW_INVENTORY.md "Event-driven Codex monitoring data flow"
 require_documented 'expectedVersion' docs/codex-integration-field-notes.md "Codex trust concurrent-edit boundary"
 
-require_documented '版本: v7\.2\.20' docs/INTERFACE_CONTRACT.md "Current interface-contract version"
+require_documented '版本: v7\.2\.21' docs/INTERFACE_CONTRACT.md "Current interface-contract version"
+require_documented 'only when you press Install for that editor' PRIVACY.md "Editor extension is installed only on request"
+require_documented 'asks macOS, not the editor' PRIVACY.md "Editor terminal match is decided by the kernel"
+require_documented '只有当你在设置里为某个编辑器点.安装.时' PRIVACY.md "Editor extension is installed only on request (zh-Hans)"
+require_documented 'Exact terminal jump in editors built on VS Code' docs/DATA_FLOW_INVENTORY.md "Editor terminal jump data flow"
+require_documented 'devisland\.terminal-jump' docs/INTERFACE_CONTRACT.md "Editor extension identity"
 require_documented 'Claude Code Usage is off by default' PRIVACY.md "Opt-in Claude Code usage processing"
 require_documented 'Claude Code 用量默认关闭' PRIVACY.md "Opt-in Claude Code usage processing (zh-Hans)"
 require_documented 'does not read Claude Code.s' PRIVACY.md "Claude Code usage reads no credential"

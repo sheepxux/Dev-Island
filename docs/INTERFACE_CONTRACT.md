@@ -1,9 +1,113 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-16 | 版本: v7.2.20（稳定性修复：被杀的 Agent 不再因终端仍在使用而滞留；输入法组字时 Esc 归输入法；Claude Code 用量见 v7.2.19）
+> 最后更新: 2026-11-16 | 版本: v7.2.21（编辑器内置终端的精确跳转：由用户安装到编辑器里的小扩展；稳定性修复见 v7.2.20，Claude Code 用量见 v7.2.19）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## 编辑器内置终端的精确跳转：由用户安装的编辑器扩展（v7.2.21 新增）
+
+- **问题**：基于 VS Code 的编辑器（VS Code、Cursor、Windsurf 等）不向外部提供列出或聚焦内置终端的途径，点击在其中运行的会话
+  此前只能把编辑器带到前台。只有编辑器内部的扩展能做到。
+- **扩展**（`EditorTerminalExtension`）：标识 `devisland.terminal-jump`，版本 `1.0.0`，纯 JavaScript、无依赖、无构建步骤，
+  源码就在 Swift 常量 `EditorTerminalExtension.source` 里，安装包、测试运行的文件与此处描述的是同一份字节。
+  `extensionKind` 为 `ui`（在本机运行），`activationEvents` 为 `onStartupFinished`，不贡献任何命令、设置、视图或菜单，
+  仅在 macOS 上工作。它只做两件事：
+  - 每个编辑器窗口在 `~/Library/Application Support/island-app/editors/` 下开一个 Unix 套接字，文件名是 16 位十六进制加 `.sock`；
+    文件夹必须属于当前用户且他人不可写（否则不启动），套接字权限 0600；窗口关闭时删除。崩溃窗口留下的套接字由之后启动的窗口清除，
+    但只清除属于当前用户、已存在满 1 分钟且拒绝连接的那些（刚启动的窗口，其套接字也会短暂地拒绝连接）。
+    每个窗口每 30 秒检查一次自己的套接字文件，不在了就另开一个。套接字路径超过 103 字节（个人文件夹路径超过 34 字节）时扩展不启动，
+    设置页会说明。
+  - 经该套接字应答两种请求，一行 JSON 请求、一行 JSON 应答、随即断开（请求上限 4 KiB，每个连接 2 秒）：
+    `{"v":1,"op":"list"}` → `{"v":1,"remote":null|名称,"workspace":路径|null,"terminals":[{"pid":N},…]}`；
+    `{"v":1,"op":"focus","pid":N}` → `{"v":1,"ok":true|false}`，为真时已对该终端调用 `show(false)`。其余一律 `{"v":1,"error":"unsupported"}`。
+    `terminals` 是各内置终端的 shell 进程号（至多 256 个；300 毫秒内说不出进程号的终端被略过）；`workspace` 是该窗口的工作区文件，
+    或唯一的那个文件夹，多个零散文件夹或没有文件夹时为 `null`；`remote` 非 `null` 表示远程窗口。
+  - 它不读取终端显示的内容，不向终端输入，不读写任何文件（套接字除外），不读取设置或环境变量，不启动进程，不发起网络请求。
+    源码只 `require` `vscode`、`net`、`fs`、`os`、`path`、`crypto`，测试逐项核对。
+- **App 端**（`EditorTerminalNavigator.select(_:hostProcessIdentifier:environment:isCancelled:)`）：
+  - 只在会话上报了 TTY、不在 tmux / screen / Zellij 内时进行；会话的终端设备号由 `lstat("/dev/ttysNNN")` 取得。
+  - 列出套接字文件夹（必须是当前用户的真实目录且他人不可写；只看至多 256 个目录项，只认符合命名、属于当前用户的套接字，至多 32 个）。
+  - 对每个套接字：非阻塞连接，用 `LOCAL_PEERPID` 向内核取对端进程号，**对端必须是即将被激活的那个编辑器进程或其后代**
+    （沿父进程向上至多 8 步），**并且没有控制终端**（编辑器自己的辅助进程没有，而在它的内置终端里启动的任何东西都有），
+    否则不发送任何内容；每次请求（含连接、收发）时限 0.8 秒，一次点击问遍所有窗口的总时限 2 秒（找到的那个窗口的 `focus` 另给足时限），
+    计时用只进不退的时钟，应答上限 64 KiB。
+  - 应答里的进程号只是候选。哪个 shell 是会话的，由内核决定：`sysctl KERN_PROC_PID` 取该进程的控制终端设备号，
+    与会话的设备号相等才算；`remote` 不是显式 `null` 的窗口直接跳过（它的进程号不属于本机）。
+  - 找到后向同一窗口发送 `focus`；`ok` 为真即成功。这时才去看该窗口报告的 `workspace`：只接受存在的目录或 `.code-workspace` 文件，
+    并且**必须已经是真实路径**（`realpath` 的结果与它逐字节相同）；这一步在另一个线程上做，0.3 秒没有结果就放弃，
+    所以失去响应的卷不会卡住跳转。
+  - **把正确的窗口带到前台**：扩展无法前置自己的窗口。App 用 `NSWorkspace.open(_:withApplicationAt:configuration:)`
+    让该编辑器打开这个窗口已经打开着的文件夹或工作区文件，编辑器会聚焦已有的那个窗口。之所以只用真实路径：macOS 交给应用的
+    是解析掉所有符号链接之后的路径，而编辑器按窗口打开时的原始路径找窗口；经符号链接打开的窗口（`/tmp/x`、个人文件夹里的链接）
+    对不上，编辑器会在同一个文件夹上再开一个窗口。没有可用路径时只激活编辑器，此时前置的是编辑器最近使用的窗口。
+  - 全程在后台线程执行，不影响 App 是否被激活：`selectTab` 的结果从不决定宿主是否前置。
+- **接入点**：`SourceAppResolver.mayBeEditor(_:)` 把"不是已知终端模拟器"的宿主视为可能的编辑器；`activateAppAwaitingHandoff`
+  在会话有 TTY、不在复用器内、且宿主可能是编辑器时调用 `selectTab`。`selectTab` 的顺序：终端自报标签页 → Terminal / Ghostty 的自动化 → 编辑器。
+  没有装扩展的应用只多看一次空文件夹。
+- **安装与移除**（`EditorExtensionInstaller`）：**只在用户按下设置里的按钮时进行**，并且由编辑器自己完成。
+  - 发现：从固定的 bundle id 列表（VS Code、VS Code Insiders、Cursor、Windsurf、VSCodium、Trae、TRAE SOLO、Kiro）中找出已安装的，
+    读取其 `Contents/Resources/app/product.json` 的 `nameShort`、`applicationName`、`dataFolderName`；命令行工具必须是应用包内
+    `bin/<applicationName>` 的真实普通文件（不接受指向包外的链接），属主是系统或当前用户，他人不可写且可执行；
+    数据文件夹名只接受单个隐藏文件夹名。
+  - 安装包：`EditorTerminalExtension.vsix` 是 Swift 生成的 zip（条目不压缩、固定日期，输出确定），写到
+    `~/Library/Application Support/island-app/editor-extension/dev-island-terminal-jump-1.0.0.vsix`。
+  - 安装：运行 `<工具> --install-extension <该文件> --force`；移除：`<工具> --uninstall-extension devisland.terminal-jump`。
+    工具只拿到 `HOME`、`PATH`、`LANG`、`USER`、`LOGNAME`、`TMPDIR`，无标准输入，输出不读取。工具是一个脚本，会把编辑器自己的程序
+    作为子进程启动；它被放在独立的进程组里运行，120 秒未结束时终止的是整个进程组。
+    安装进的是编辑器的**默认配置文件**（未传 `--profile`）；使用其他配置文件的窗口不会加载它。
+    已安装版本低于当前版本时，按钮变为"更新"，做的事与安装相同。
+  - 是否已安装：读编辑器扩展文件夹里的 `extensions.json`（编辑器自己的已安装清单）；卸载后扩展的文件夹还会留一阵，
+    但已不在清单里。没有这份清单的编辑器才按文件夹与 `.obsolete` 判断。
+  - Dev Island 不向编辑器的文件夹复制任何东西，不改编辑器的设置。未列出的编辑器可由用户用"从 VSIX 安装"手动安装同一个文件。
+- **设置**：设置 › 通用 新增"编辑器终端"一组。每个找到的编辑器一行：状态与一个按钮（安装 / 更新 / 移除）；另有"显示扩展文件"。
+  状态有：未安装；已移除但已打开的窗口在重新加载前仍会应答；已安装；已安装，正在运行；已安装但还没有窗口应答
+  （需重新加载窗口，使用其他配置文件的窗口需另行安装）；已安装，有可用更新。个人文件夹路径太长时另有一行说明。
+  打开设置页只读取状态：读编辑器的清单，并向各窗口发一次 `list`；安装或移除完成后立即读一次，3 秒后再读一次。
+- **公开 API**：
+
+  ```swift
+  public enum EditorTerminalExtension {
+      public static let identifier: String        // "devisland.terminal-jump"
+      public static let version: String
+      public static let displayName: String
+      public static var vsixFileName: String { get }
+      public static var vsix: Data { get }
+  }
+  public enum EditorExtensionInstaller {
+      public struct Editor: Equatable, Sendable, Identifiable { public let bundleIdentifier, name: String; public let applicationURL: URL }
+      public enum State: Equatable, Sendable { case notInstalled, installed(version: String) }
+      public enum InstallError: Error, Equatable { case editorRefused, packageUnavailable }
+      @MainActor public static func installedEditors() -> [Editor]
+      public static func state(of editor: Editor) -> State
+      public static func isOutdated(_ version: String) -> Bool
+      public static func socketPathFits(homeDirectory: URL = …) -> Bool
+      public static func isListening(processIdentifier: pid_t) -> Bool   // 会阻塞，勿在主线程调用
+      public static func writePackage(homeDirectory: URL? = nil) throws -> URL
+      public static func install(in editor: Editor) async throws
+      public static func uninstall(from editor: Editor) async throws
+  }
+  // IslandAppLib
+  @MainActor public final class EditorTerminalJumpModel {
+      public var rows: [Row] { get }; public var busy: Set<String> { get }
+      public var failures: [String: Failure] { get }; public var packageFailed: Bool { get }
+      public func refresh(); public func install(_ identifier: String); public func remove(_ identifier: String); public func revealPackage()
+  }
+  ```
+- **已知限制**：
+  - 远程窗口（SSH、容器、WSL）里的终端不在本机，不支持。
+  - tmux、GNU screen、Zellij 内的会话不走这条路径（会话的设备是复用器的）。
+  - 只有打开了单个文件夹或已保存工作区、并且是按真实路径打开的窗口能被准确前置；其余情况（没有文件夹、多个零散文件夹、
+    经符号链接打开）终端已在它的窗口里显示，但前置的可能是另一个窗口。即使能准确前置，编辑器也可能先短暂显示最近使用的窗口。
+  - 安装后已经打开的编辑器窗口可能要重新加载才开始应答；使用非默认配置文件的窗口需要在那个配置文件里另行安装。
+  - 移除后，已经打开的窗口里的扩展在重新加载前继续应答。**删除 Dev Island 不会移除扩展**，它会留在编辑器里继续监听；
+    应先在设置里移除，或在编辑器的扩展视图里卸载。
+  - 同一个编辑器同时运行多个进程时，只询问被激活的那一个。
+  - 同一用户的其他进程也能连接该套接字，得到 shell 进程号（`ps` 同样可见）、窗口打开的文件夹路径，并能让某个终端显示出来。
+    反过来，App 只理会属于该编辑器且没有控制终端的进程；这样的进程若是恶意的，可以让 App 请编辑器打开任意一个已存在的文件夹或工作区文件。
+  - 不是基于 VS Code 的编辑器（Zed、JetBrains 系列）不支持。Antigravity 的应用包布局不同，未列入一键安装。
+  - **验证程度**：安装包已用本机 Cursor 与 Windsurf 自带的命令行工具在临时目录里安装并卸载成功；扩展源码在 Node 里配合仿制的编辑器接口、
+    真实套接字、真实伪终端与真实的 App 端代码做了端到端测试。**没有在真实的编辑器窗口里运行过**，也没有验证"打开已打开的文件夹会聚焦原窗口"这一编辑器行为。
 
 ## 稳定性修复：被杀的 Agent 与输入法组字时的 Esc（v7.2.20）
 
@@ -4671,6 +4775,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-16 | v7.2.21 | **编辑器内置终端的精确跳转**：新增由用户安装的编辑器扩展 `devisland.terminal-jump`（`EditorTerminalExtension`，源码内嵌、纯 JavaScript、无依赖），每个编辑器窗口在 `~/Library/Application Support/island-app/editors/` 开一个仅当前用户可达的套接字，只应答"列出各终端的 shell 进程号"与"显示运行该进程的终端"；`EditorTerminalNavigator` 用内核核对对端进程属于即将激活的编辑器、并用内核判定哪个 shell 位于会话的终端设备上，再通过让编辑器打开该窗口已打开的文件夹（仅限真实路径，否则编辑器会另开一个窗口）来前置正确的窗口；对端还必须没有控制终端；`EditorExtensionInstaller` 只在用户按下按钮时、经编辑器自带的命令行工具（独立进程组，超时即整组终止）安装、更新或移除，以编辑器的 `extensions.json` 判断是否已安装，装入的是默认配置文件；`SourceAppResolver.mayBeEditor` 与 `selectTab` 的第三条分支；设置 › 通用 新增"编辑器终端"。安装包经 Cursor 与 Windsurf 的真实安装器验证，扩展未在真实编辑器窗口里运行过。 |
 | 2026-11-16 | v7.2.20 | **稳定性修复**：(1) 被杀的 Agent 不再因终端仍在使用而滞留到 24 小时 TTL：`AgentProcessWitness.state(of:)` 区分存活、确已退出与未能查询，`isEstablished` 要求进程在被 Hook 上报时已运行至少 120 秒（长于任何一次 Hook），巡检看到进程存活满 120 秒也算确立（多数 Agent 在一轮任务中间不发 Hook）；`TaskStore.agentIsGone` 在终端为 `occupied` / `unknown` 时仅凭已确立且确已退出的见证进程计入，内核未回答一律不计入，计数绑定会话的 `updatedAt`、中间有事件即重计；`TerminalLivenessCandidate` 新增 `agentProcessIsEstablished`，`sweepVacantTerminals` 的注入点由 `agentIsAlive` 改为三态 `agentState`；没有上报终端的会话仍不参与。(2) 输入法组字时 Esc 归输入法：`IslandEscapeKeyPolicy` 在第一响应者有 marked text 时放行这次 Esc、不收起岛；别的 App 里组字时仍会收起。两项均未做真机验证。 |
 | 2026-11-16 | v7.2.19 | **Claude Code 用量（经状态栏命令）**：默认关闭的开关 `devIsland.usage.claudeStatusLineEnabled`；`ClaudeStatusLineInstaller` 只在用户操作时改 `~/.claude/settings.json` 的 `statusLine.command`，已有状态栏被包装后照常运行、不等待 Dev Island、Dev Island 不在时仍运行，关闭即还原，绝不自动加回；启动器新增 `/usage/claude-code` 路由，应答只输出至多 120 字节的可打印 ASCII；监听端新增同名 POST 路由（与 Hook 相同的来源校验，256 KiB 上限，关闭时不保留不应答）；`ClaudeStatusLineReport` 只解码两个限额窗口、会话标识与 API 累计用时，`ClaudeUsageAccumulator` 把多会话上报合并为一份 `AgentUsageSnapshot(provider: .claudeCode)`，闲置会话的重复上报不能降低数字，未被新响应证实的变化不触发提醒；设置文件与连接 Hook 时一样整体重写；启动器参数循环不再因缺少取值而空转；`AgentUsageSnapshot.Provider` 新增 `claudeCode`；`UsageAlertPolicy.Alert` 新增 `provider`，提醒与通知槽位按供应方分开；新增 `ClaudeUsageController` 与设置页、岛摘要的 Claude Code 分组。不读取凭据、不联网、不写盘。已知限制：仅终端会话、仅 Pro/Max/Ultra、数字以最近一次响应为准、无账号身份；真实 Claude Code 会话未做真机验证。 |
 | 2026-11-15 | v7.2.18 | **Terminal 与 Ghostty 的标签页精确跳转（用户开启的"自动化"）**：默认关闭的设置开关 `island.terminalTabAutomation`，关闭时不查询授权也不发送 Apple 事件（设置页亦然）；`TerminalAutomation`（授权查询从不弹窗、1 秒截止；打开开关时才让 macOS 询问，逐个终端并在每个之前重读开关）；`TerminalAutomationNavigator` 的两段常量脚本只读取各标签页的设备（Ghostty 另含 id 与文件夹）并选中会话的标签页，上报的值作为事件参数传入、不拼入脚本；每次询问 1 秒超时且超时即终止，脚本在主线程运行、无总时限；Terminal 只按设备匹配，Ghostty 报告设备时只按设备、否则仅当每个 terminal 都报告文件夹且恰有一个在会话文件夹时匹配；新增 `SessionJumpContext.isInsideMultiplexer`，复用器内不询问；`selectTab` 注入点改为接收 `AgentTask`；`Info.plist` 新增并本地化 `NSAppleEventsUsageDescription`，发布签名新增仅含 `com.apple.security.automation.apple-events` 的权利文件并在签名后校验。系统同意粒度粗（覆盖终端的整个脚本字典）。已知限制：TTY 复用、Ghostty 按文件夹只是推断、脚本期间主线程停顿。术语已对照两家终端的 sdef 核对，未做真机验证。独立复审发现的 8 处问题已在提交前修复。 |

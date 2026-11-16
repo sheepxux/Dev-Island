@@ -27,6 +27,14 @@ enum SourceAppResolver {
         "com.apple.Terminal",            // Terminal.app (last: everyone has it)
     ]
 
+    /// A host that is none of the terminal emulators above may be an editor
+    /// with terminals of its own. Whether it is one, and whether it has the
+    /// extension that can show a terminal, is found out by asking; an app
+    /// that has no such windows costs one look at an empty folder.
+    static func mayBeEditor(_ bundleIdentifier: String) -> Bool {
+        !terminalCandidates.contains(bundleIdentifier)
+    }
+
     /// Candidate bundle IDs per task source, most specific first — driven
     /// by the agent's registry row (own app first, then terminals when its
     /// CLI sessions live in one). Sources without a registry entry (manus
@@ -117,12 +125,33 @@ enum SourceAppResolver {
                     return await TerminalTabNavigator.select(context, host: terminal,
                                                              isCancelled: { cancellation.isCancelled })
                 }
-                // Terminal and Ghostty: only when the user opted in.
-                return await TerminalAutomationNavigator.select(
-                    task, hostBundleIdentifier: host.bundleIdentifier,
-                    hostProcessIdentifier: host.processIdentifier,
-                    isCancelled: { cancellation.isCancelled }
-                )
+                if TerminalAutomation.supportedBundleIdentifiers.contains(host.bundleIdentifier) {
+                    // Terminal and Ghostty: only when the user opted in.
+                    return await TerminalAutomationNavigator.select(
+                        task, hostBundleIdentifier: host.bundleIdentifier,
+                        hostProcessIdentifier: host.processIdentifier,
+                        isCancelled: { cancellation.isCancelled }
+                    )
+                }
+                // An editor: its windows are asked, if it has the extension.
+                let selection = await Task.detached(priority: .userInitiated) {
+                    EditorTerminalNavigator.select(context, hostProcessIdentifier: host.processIdentifier,
+                                                   isCancelled: { cancellation.isCancelled })
+                }.value
+                guard let selection else { return false }
+                // The terminal now shows in its window. Opening the folder
+                // that window has open is how an editor is told which of its
+                // windows to bring forward.
+                if let workspace = selection.workspace, let editor = application.bundleURL,
+                   !cancellation.isCancelled, !application.isTerminated {
+                    let configuration = NSWorkspace.OpenConfiguration()
+                    configuration.activates = true
+                    configuration.promptsUserIfNeeded = false
+                    configuration.createsNewApplicationInstance = false
+                    _ = try? await NSWorkspace.shared.open([workspace], withApplicationAt: editor,
+                                                           configuration: configuration)
+                }
+                return true
             },
             activateHost: { host in
                 guard let app = NSWorkspace.shared.runningApplications.first(where: {
@@ -170,7 +199,8 @@ enum SourceAppResolver {
                 _ = await selectPane(context, cancellation)
             } else if context.terminalTab != nil
                         || (!context.isInsideMultiplexer
-                            && TerminalAutomation.supportedBundleIdentifiers.contains(bundleID)) {
+                            && (TerminalAutomation.supportedBundleIdentifiers.contains(bundleID)
+                                || (context.tty != nil && mayBeEditor(bundleID)))) {
                 // Only the terminal that hosted the session is asked, and
                 // its answer never decides whether the app comes forward.
                 _ = await selectTab(task, host, cancellation)

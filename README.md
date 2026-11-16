@@ -120,6 +120,20 @@ window, so with several WezTerm windows another one may come forward. Sessions
 inside tmux, GNU screen or Zellij, and OpenCode and Hermes sessions, keep the
 earlier behaviour.
 
+In editors built on VS Code (VS Code, Cursor, Windsurf and others), a click can
+show the very terminal a session runs in once you install a small extension
+from Settings › General › Editor Terminals. Dev Island installs it with the
+editor's own command-line tool, only when you press Install. The extension
+tells Dev Island which shell process each terminal runs and shows one when
+asked, over a socket only your user can reach; it reads nothing a terminal
+shows and makes no network request. The window is brought forward by having
+the editor open the folder that window already has open, so a window with no
+folder, or one opened through a symbolic link, may not be the one that comes
+to the front. Remote windows and sessions inside tmux are not supported. The
+extension is installed into the editor's default profile. Remove it in
+Settings before deleting Dev Island, since deleting the app leaves it in the
+editor. It has not been exercised in a real editor window yet.
+
 Terminal and Ghostty can select a tab only through Apple events, so exact tab
 selection there is off by default. Turn on Settings › General › Island › Jump
 to the Exact Terminal Tab and macOS asks, once for each terminal, whether Dev
@@ -408,6 +422,13 @@ window 与 pane。本机 tmux 命令具有严格的输出、截止时间和进�
 不支持密码模式）；WezTerm 只能在所属窗口内选中标签页、无法把该窗口提到最前，因此开着多个 WezTerm
 窗口时来到前台的可能是另一个窗口。tmux、GNU screen、Zellij 内的会话，以及 OpenCode 与 Hermes 的会话
 保持原有行为。
+
+在基于 VS Code 的编辑器（VS Code、Cursor、Windsurf 等）里，只要在 设置 › 通用 › 编辑器终端 安装一个小扩展，
+点击会话就能显示它所在的那个终端。Dev Island 只在你点“安装”时、用编辑器自带的命令行工具安装它。扩展经一个只有
+当前用户能访问的本地套接字，告诉 Dev Island 每个终端运行的是哪个 shell 进程，并在被要求时显示其中一个；它不读取终端
+显示的任何内容，也不发起网络请求。把窗口带到前台靠的是让编辑器打开该窗口已经打开着的文件夹，所以没有打开文件夹、
+或经符号链接打开的窗口，未必是被带到前台的那个。远程窗口和 tmux 内的会话不支持。扩展装入的是编辑器的默认配置文件。
+删除 Dev Island 之前请先在设置里移除扩展，否则它会留在编辑器里。目前还没有在真实的编辑器窗口里验证过。
 
 Terminal 与 Ghostty 只能通过 Apple 事件选中标签页，因此这两家的精确跳转默认关闭。打开
 设置 › 通用 › 灵动岛 › 跳转到确切的终端标签页 后，macOS 会就每个终端询问一次是否允许 Dev Island 控制它。

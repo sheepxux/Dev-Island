@@ -3647,6 +3647,7 @@ private struct GeneralSection: View {
     /// Counts the reads of macOS's answer, so a slow one cannot overwrite a
     /// newer one.
     @State private var terminalAutomationRefresh = 0
+    @State private var editorTerminals = EditorTerminalJumpModel()
     @Environment(\.devIslandLanguage) private var language
 
     private var selectedLanguage: DevIslandLanguage {
@@ -3726,9 +3727,12 @@ private struct GeneralSection: View {
                     escShortcutRow
                 }
             }
+
+            editorTerminalsSection
         }
         .task {
             refreshTerminalAutomation()
+            editorTerminals.refresh()
         }
         // The user grants the permission in System Settings, so re-read it
         // whenever they come back to us rather than caching it for the
@@ -3736,6 +3740,74 @@ private struct GeneralSection: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             canObserveGlobalKeys = InputPermissions.canObserveGlobalKeys
             refreshTerminalAutomation()
+            editorTerminals.refresh()
+        }
+    }
+
+    /// One row for each editor found on this Mac, with what is there and
+    /// the one thing that can be done about it. Nothing is installed or
+    /// removed except by these buttons.
+    private var editorTerminalsSection: some View {
+        Section {
+            SettingsRowLabel(title: EditorTerminalJumpPresentation.title,
+                             subtitle: EditorTerminalJumpPresentation.subtitle)
+            if !editorTerminals.socketPathFits {
+                Text(L10n.string(EditorTerminalJumpPresentation.pathTooLong, language: language))
+                    .font(.callout)
+                    .foregroundStyle(Palette.Window.attentionText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if editorTerminals.rows.isEmpty {
+                Text(L10n.string(EditorTerminalJumpPresentation.noEditors, language: language))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(editorTerminals.rows) { row in
+                LabeledContent {
+                    if editorTerminals.busy.contains(row.id) {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button(L10n.string(EditorTerminalJumpPresentation.actionTitle(row), language: language)) {
+                            switch EditorTerminalJumpPresentation.action(row) {
+                            case .install, .update: editorTerminals.install(row.id)
+                            case .remove: editorTerminals.remove(row.id)
+                            }
+                        }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.editor.name)
+                        Text(L10n.string(EditorTerminalJumpPresentation.status(row), language: language))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let failure = editorTerminals.failures[row.id] {
+                            Text(L10n.string(EditorTerminalJumpPresentation.message(failure), language: language))
+                                .font(.callout)
+                                .foregroundStyle(Palette.Window.attentionText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            LabeledContent {
+                Button(L10n.string(EditorTerminalJumpPresentation.showPackage, language: language)) {
+                    editorTerminals.revealPackage()
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.string(EditorTerminalJumpPresentation.manualTitle, language: language))
+                    Text(L10n.string(EditorTerminalJumpPresentation.manualSubtitle, language: language))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if editorTerminals.packageFailed {
+                        Text(L10n.string(EditorTerminalJumpPresentation.packageFailed, language: language))
+                            .font(.callout)
+                            .foregroundStyle(Palette.Window.attentionText)
+                    }
+                }
+            }
         }
     }
 

@@ -505,7 +505,27 @@ compares those in memory with the session's own device and folder and selects
 the matching tab. The scripts do not read what a tab shows, its history or
 its title, do not type, and do not run, close or create anything. What they
 read is used for that one comparison and is not stored, logged or sent
-anywhere. Navigation cancellation is kept
+anywhere. Editors built on VS Code keep their terminals to themselves, so
+showing a session's terminal there needs an extension inside the editor.
+Dev Island installs one only when you press Install for that editor in
+Settings, by running the editor's own command-line tool with a package it
+writes to its own folder; it copies nothing into the editor's folders and
+changes none of its settings, and Remove undoes it the same way. Each window
+of an editor with the extension opens a socket in a folder only your user can
+enter. Over it Dev Island receives the process ids of the shells that
+window's terminals run, whether the window is a remote one, and the path of
+the folder or workspace file the window has open, and it sends the process id
+of the one terminal to show. Dev Island asks macOS, not the editor, which of
+those shells sits on the session's terminal, and answers only to a process
+that belongs to the editor being activated. The extension reads nothing a
+terminal shows, types nothing, opens no files and makes no network request,
+and nothing received this way is stored or logged. While Settings is open it
+asks each window the same question to show whether the extension is running.
+Other processes running as you could connect to the same socket, learn the
+same three things, and make one of the editor's terminals come to the front.
+Deleting Dev Island does not remove the extension from an editor: remove it
+first in Settings, or from the editor's Extensions view.
+Navigation cancellation is kept
 only in memory and stops further commands or fallback actions; it cannot undo
 actions already submitted to tmux or macOS. Clicking a task notification can
 leave the current question editor while keeping its existing in-memory draft;
@@ -1232,7 +1252,15 @@ SQLite、日志、历史页面或复制的诊断。在 Claude Code 审批上选�
 系统设置 › 隐私与安全性 › 自动化 中撤回。Dev Island 只发送两段固定脚本：读取各标签页的终端设备，在 Ghostty 中
 另读取各终端的 id 与工作文件夹；Dev Island 在内存中把它们与会话自己的设备和文件夹比较，并选中相符的标签页。
 脚本不读取标签页显示的内容、历史或标题，不输入，也不执行、关闭或新建任何东西。读到的信息只用于这一次比较，
-不保存、不记录，也不发送到任何地方。导航取消状态只保存在内存中，
+不保存、不记录，也不发送到任何地方。基于 VS Code 的编辑器不向外部开放它的终端，要显示会话所在的终端，
+必须有一个在编辑器内部的扩展。只有当你在设置里为某个编辑器点“安装”时，Dev Island 才会安装它：把安装包写到自己的
+文件夹，再运行该编辑器自带的命令行工具；它不向编辑器的文件夹复制任何东西，也不改编辑器的设置，“移除”以同样的方式撤销。
+装了扩展的编辑器，每个窗口会在一个只有当前用户能进入的文件夹里开一个套接字。Dev Island 经它收到该窗口各终端的 shell
+进程号、该窗口是否为远程窗口、以及窗口打开的文件夹或工作区文件的路径，并发出要显示的那个终端的进程号。哪个 shell 位于
+会话的终端上，Dev Island 问的是 macOS 而不是编辑器；它也只理会属于即将被激活的那个编辑器的进程。扩展不读取终端显示的
+任何内容，不输入，不打开文件，不发起网络请求；经此收到的信息不保存、不记录。设置页打开时，会向各窗口问同样的问题，
+用来显示扩展是否在运行。以你的身份运行的其他进程同样可以连接这个套接字，得知这三样信息，并让编辑器的某个终端显示到前面。
+删除 Dev Island 不会把扩展从编辑器里移除：请先在设置里移除，或在编辑器的扩展视图里卸载。导航取消状态只保存在内存中，
 阻止后续命令和备用跳转；不能撤销已提交给 tmux 或 macOS 的动作。点击任务通知
 可以离开当前问题编辑器，原有草稿仍留在内存中；不会发送答案或标记原生会话已读。
 

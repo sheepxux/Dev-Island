@@ -3951,6 +3951,61 @@ for regression in \
     || fail "Claude Code usage controller regression missing: $regression"
 done
 
+# The editor extension answers two questions over a socket only this user
+# can reach. Its whole source is embedded, and both sides must stay as
+# narrow as they are: nothing a terminal shows, no process started by the
+# extension, no network, and no answer taken on the editor's word alone.
+EDITOR_EXTENSION="IslandCore/Sources/IslandCore/Editors/EditorTerminalExtension.swift"
+EDITOR_NAVIGATOR="IslandCore/Sources/IslandCore/Editors/EditorTerminalNavigator.swift"
+EDITOR_INSTALLER="IslandCore/Sources/IslandCore/Editors/EditorExtensionInstaller.swift"
+EDITOR_TESTS="IslandCoreTests/Sources/IslandCoreTests/EditorTerminalJumpTests.swift"
+for file in "$EDITOR_EXTENSION" "$EDITOR_NAVIGATOR" "$EDITOR_INSTALLER" "$EDITOR_TESTS"; do
+  test -s "$file" || fail "Editor terminal jump artifact missing: $file"
+done
+if rg -n "child_process|require\('https?'\)|require\('dgram'\)|fetch\(|eval\(|new Function|sendText|onDidWriteTerminalData|shellIntegration|getConfiguration|clipboard|process\.env|readFile|writeFile" \
+  "$EDITOR_EXTENSION"; then
+  fail "The editor extension must not read terminals, files or settings, start processes, or reach the network"
+fi
+if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger' "$EDITOR_EXTENSION" "$EDITOR_NAVIGATOR" "$EDITOR_INSTALLER"; then
+  fail "Editor terminal jump must not log, persist or reach the network"
+fi
+for invariant in \
+  'LOCAL_PEERPID' \
+  'environment\.descends\(peer, hostProcessIdentifier\)' \
+  'environment\.controllingTerminal\(peer\) == nil' \
+  'utf8\.elementsEqual\(path\.utf8\)' \
+  'POSIX_SPAWN_SETPGROUP' \
+  'Date\.now\(\) - info\.ctimeMs > ABANDONED_AFTER_MS' \
+  'environment\.controllingTerminal\(\$0\) == device' \
+  '!window\.isRemote' \
+  '!context\.isInsideMultiplexer' \
+  'information\.st_uid == geteuid\(\)' \
+  '\(information\.st_mode & 0o022\) == 0' \
+  '\(info\.mode & 0o022\) !== 0' \
+  'info\.uid !== process\.getuid\(\)' \
+  'fs\.chmodSync\(candidate, 0o600\)' \
+  'resolved\.hasPrefix\(bundle \+ "/"\)' \
+  '"--install-extension", package\.path, "--force"'; do
+  rg -q -- "$invariant" "$EDITOR_EXTENSION" "$EDITOR_NAVIGATOR" "$EDITOR_INSTALLER" \
+    || fail "Editor terminal jump invariant missing: $invariant"
+done
+for regression in \
+  'testTheSourceReachesForNothingBeyondItsSocket' \
+  'testOnlyThisUsersSocketsInAFolderNobodyElseCanWriteToAreAsked' \
+  'testAWindowThatDoesNotAnswerProperlyIsGivenUpOn' \
+  'testTheWindowThatHasTheSessionsTerminalShowsIt' \
+  'testAWindowIsNotAskedForAnotherEditorOrASessionInsideAMultiplexer' \
+  'testTheExtensionStaysOutOfAFolderOthersCanWriteTo' \
+  'testAWorkspaceIsOpenedOnlyByItsRealPath' \
+  'testACrashedWindowsSocketIsClearedOnlyOnceItIsOld' \
+  'testGivingUpOnAToolEndsWhatItStarted' \
+  'testTheExtensionAnswersOnlyTheTwoRequestsItKnows' \
+  'testAnApplicationThatIsNotLaidOutAsExpectedIsNotAnEditor' \
+  'testInstallingAndRemovingAreAskedOfTheEditorsOwnTool'; do
+  rg -q "$regression" "$EDITOR_TESTS" \
+    || fail "Editor terminal jump regression missing: $regression"
+done
+
 for file in "$CLAUDE_PLAN_HOOK" "$CLAUDE_PLAN_TESTS" "$LOCAL_ACTION_TESTS"; do
   test -s "$file" || fail "Claude plan-review security artifact missing: $file"
 done

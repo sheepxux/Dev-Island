@@ -826,13 +826,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// trusted for Accessibility — see `InputPermissions`. The local one
     /// covers the case where our own app happens to be active, needs no
     /// authorization, and consumes the event so Esc doesn't also reach
-    /// whatever view is focused.
+    /// whatever view is focused. The one Esc it leaves alone is the one an
+    /// input method is waiting for: see `IslandEscapeKeyPolicy`.
     private func installPanelEventMonitors() {
         guard panelEventMonitors.isEmpty else { return }
 
-        // 53 = Escape (kVK_Escape).
         if let escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { event in
-            if event.keyCode == 53 {
+            if event.keyCode == IslandEscapeKeyPolicy.escapeKeyCode {
                 Task { @MainActor in IslandCoordinator.shared.collapse() }
             }
         }) {
@@ -840,9 +840,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         if let localEscMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { event in
-            guard event.keyCode == 53 else { return event }
-            Task { @MainActor in IslandCoordinator.shared.collapse() }
-            return nil
+            // Local monitors run on the main thread.
+            MainActor.assumeIsolated {
+                IslandEscapeKeyPolicy.localMonitorResult(for: event, keyWindow: NSApp.keyWindow) {
+                    Task { @MainActor in IslandCoordinator.shared.collapse() }
+                }
+            }
         }) {
             panelEventMonitors.append(localEscMonitor)
         }

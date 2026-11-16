@@ -74,7 +74,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
     public let action: Action
     /// The Agent process the managed launcher ran under, resolved by the
     /// listener while the hook was still in flight. Memory-only evidence for
-    /// the terminal-liveness sweep; it never changes a session by itself.
+    /// the terminal-liveness sweep, which is the only thing that acts on it.
     var agentProcess: AgentProcessIdentity?
     var openClawLoadedStorage: OpenClawLoadedStorageIdentity?
     var openClawPluginBuildLabel: OpenClawPluginBuildLabel?

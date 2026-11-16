@@ -74,8 +74,14 @@ public actor LocalAgentConnector: AgentConnector {
     private let displayName: String
 
     private var table: LocalSessionTable
-    /// The Agent process last seen behind each session's hooks.
-    private var agentProcesses: [String: AgentProcessIdentity] = [:]
+    /// The Agent process last seen behind each session's hooks, and whether
+    /// it had already been running long enough, when a hook reported it,
+    /// for its exit to count as the session's end.
+    private struct AgentWitness {
+        let identity: AgentProcessIdentity
+        let isEstablished: Bool
+    }
+    private var agentProcesses: [String: AgentWitness] = [:]
     /// Latest generation seen per session (from its prompt event).
     private var currentGeneration: [String: String] = [:]
     /// Generations replaced by a newer prompt; their stops are stale.
@@ -277,7 +283,13 @@ public actor LocalAgentConnector: AgentConnector {
         }
 
         if let process = event.agentProcess, table.contains(id: id) {
-            agentProcesses[id] = process
+            // The same process stays established once it was; another one
+            // starts over.
+            let already = agentProcesses[id].map { $0.identity == process && $0.isEstablished } ?? false
+            agentProcesses[id] = AgentWitness(
+                identity: process,
+                isEstablished: already || AgentProcessWitness.isEstablished(process, reportedAt: now)
+            )
         }
 
         // Capacity eviction can remove the just-applied or another session.
@@ -289,7 +301,8 @@ public actor LocalAgentConnector: AgentConnector {
     // MARK: - Terminal liveness
 
     /// A live session that reported a terminal and has been quiet long
-    /// enough to be worth checking against that terminal.
+    /// enough to be worth checking against that terminal and its Agent
+    /// process.
     public struct TerminalLivenessCandidate: Equatable, Sendable {
         public let id: String
         public let tty: String
@@ -297,25 +310,42 @@ public actor LocalAgentConnector: AgentConnector {
         /// The Agent process behind the session's hooks, when one was
         /// reported. While it lives, a vacant terminal ends nothing.
         public let agentProcess: AgentProcessIdentity?
+        /// Whether that process's exit may end the session by itself. See
+        /// `AgentProcessWitness.establishedAge`.
+        public let agentProcessIsEstablished: Bool
     }
 
     /// Running and waiting sessions with a reported TTY whose last event is
     /// at least `quietFor` old. A session that is still sending events is
-    /// alive by definition and never a candidate.
+    /// alive by definition and never a candidate. Nor is one that reported
+    /// no terminal: how a host without one keeps its processes is not known
+    /// here, so a process that ended there is not read as a session ending.
     public func terminalLivenessCandidates(now: Date = .now, quietFor: TimeInterval) -> [TerminalLivenessCandidate] {
         table.snapshot().compactMap { task in
             guard task.status == .running || task.status == .waiting,
                   let tty = task.jumpContext?.tty,
                   now.timeIntervalSince(task.updatedAt) >= quietFor else { return nil }
+            let witness = agentProcesses[task.id]
             return TerminalLivenessCandidate(id: task.id, tty: tty, updatedAt: task.updatedAt,
-                                             agentProcess: agentProcesses[task.id])
+                                             agentProcess: witness?.identity,
+                                             agentProcessIsEstablished: witness?.isEstablished ?? false)
         }
     }
 
-    /// End a session whose terminal no longer runs anything but a shell,
-    /// exactly as its missing session-end event would have. `nil` when any
-    /// event touched the session since it was observed: it is alive after
-    /// all, and the caller must leave it alone.
+    /// The sweep saw this session's process alive when it was already older
+    /// than any hook may run. That makes it the Agent's as surely as a hook
+    /// reporting it at that age would. Ignored when the session has since
+    /// reported another process.
+    public func establishAgentProcess(id: String, _ process: AgentProcessIdentity) {
+        guard let witness = agentProcesses[id], witness.identity == process, !witness.isEstablished else { return }
+        agentProcesses[id] = AgentWitness(identity: process, isEstablished: true)
+    }
+
+    /// End a session whose Agent is gone (its terminal runs nothing but a
+    /// shell, or its own established process has exited) exactly as its
+    /// missing session-end event would have. `nil` when any event touched
+    /// the session since it was observed: it is alive after all, and the
+    /// caller must leave it alone.
     public func endSessionWithVacantTerminal(
         id: String, observedUpdatedAt: Date, now: Date = .now
     ) -> LocalAgentConnectorReceipt? {

@@ -326,7 +326,20 @@ public final class TaskStore {
     /// Periodic check that live terminal sessions still have a terminal.
     private var terminalLivenessTask: Task<Void, Never>?
     /// Consecutive vacant verdicts per session; two are needed to end one.
-    private var vacantTerminalStrikes: [TaskIdentity: Int] = [:]
+    /// Findings in a row that a session's Agent is gone, and the session's
+    /// last event when they began. An event in between starts them over.
+    private struct LivenessStrikes {
+        let count: Int
+        let observedUpdatedAt: Date
+    }
+    /// What one sweep read for one quiet session.
+    private struct LivenessReading: Sendable {
+        let agentIsGone: Bool
+        /// Set when the session's process was seen alive at an age no
+        /// helper reaches, and so is now known to be its Agent.
+        let established: AgentProcessIdentity?
+    }
+    private var vacantTerminalStrikes: [TaskIdentity: LivenessStrikes] = [:]
     private var hermesRecoveryTask: Task<Void, Never>?
     private var hermesSamplerWaitTask: Task<Void, Error>?
     private var hermesSamplerRunID: UUID?
@@ -3468,16 +3481,24 @@ public final class TaskStore {
         vacantTerminalStrikes = [:]
     }
 
-    /// End live sessions whose terminal has nothing left but a shell: the
-    /// Agent was killed, crashed, or its tab was closed, and the session-end
-    /// event that should have removed the card never came. The session ends
-    /// the way that event would have ended it, including withdrawing any
-    /// request still waiting on it. Anything short of two consecutive
-    /// vacant verdicts on an untouched session leaves it alone.
+    /// End live sessions whose Agent is gone: it was killed, crashed, or
+    /// its tab was closed, and the session-end event that should have
+    /// removed the card never came. The session ends the way that event
+    /// would have ended it, including withdrawing any request still waiting
+    /// on it.
+    ///
+    /// Two things count as the Agent being gone. A terminal with nothing
+    /// left but a shell, unless the Agent's process is still alive. And,
+    /// whatever the terminal shows, the exit of the Agent's own process
+    /// when that process is an established witness: a terminal that still
+    /// runs a prompt helper, or something the user started afterwards,
+    /// says nothing about an Agent that was killed in it. Anything short of
+    /// two consecutive such findings on an untouched session leaves it
+    /// alone, and a question the kernel did not answer is never a finding.
     internal func sweepVacantTerminals(
         now: Date = .now,
         verdict: @escaping @Sendable (String) -> TerminalSessionLiveness.Verdict = TerminalSessionLiveness.verdict(forTTY:),
-        agentIsAlive: @escaping @Sendable (AgentProcessIdentity) -> Bool = AgentProcessWitness.isAlive
+        agentState: @escaping @Sendable (AgentProcessIdentity) -> AgentProcessWitness.State = AgentProcessWitness.state(of:)
     ) async {
         guard !shutdownRequested, !isSystemSleeping else { return }
         guard tasks.contains(where: { task in
@@ -3495,23 +3516,40 @@ public final class TaskStore {
                 now: now, quietFor: Self.terminalLivenessQuietPeriod
             )
             guard !candidates.isEmpty else { continue }
-            let verdicts = await Task.detached(priority: .utility) {
-                candidates.map { candidate -> TerminalSessionLiveness.Verdict in
-                    let terminal = verdict(candidate.tty)
-                    // An Agent that outlived its terminal (disowned, or
-                    // ignoring the hangup) is still a live session.
-                    if terminal == .vacant, let process = candidate.agentProcess, agentIsAlive(process) {
-                        return .occupied
-                    }
-                    return terminal
+            let readings = await Task.detached(priority: .utility) {
+                candidates.map { candidate -> LivenessReading in
+                    let agent = candidate.agentProcess.map(agentState)
+                    // Many Agents send no hook while a turn runs, so their
+                    // last hook finds the process still young. Seen alive
+                    // here at an age no helper reaches, it is established
+                    // all the same.
+                    let lasted = agent == .alive && !candidate.agentProcessIsEstablished
+                        && candidate.agentProcess.map { AgentProcessWitness.isEstablished($0, reportedAt: now) } == true
+                    return LivenessReading(
+                        agentIsGone: TaskStore.agentIsGone(
+                            terminal: verdict(candidate.tty),
+                            agent: agent,
+                            agentIsEstablished: candidate.agentProcessIsEstablished
+                        ),
+                        established: lasted ? candidate.agentProcess : nil
+                    )
                 }
             }.value
             guard !shutdownRequested, !isSystemSleeping, localConnectors[source] === connector else { return }
-            for (candidate, verdict) in zip(candidates, verdicts) where verdict == .vacant {
+            for (candidate, reading) in zip(candidates, readings) {
+                if let process = reading.established {
+                    await connector.establishAgentProcess(id: candidate.id, process)
+                }
+            }
+            guard !shutdownRequested, !isSystemSleeping, localConnectors[source] === connector else { return }
+            for (candidate, reading) in zip(candidates, readings) where reading.agentIsGone {
                 let identity = TaskIdentity(source: source, id: candidate.id)
-                let strikes = (vacantTerminalStrikes[identity] ?? 0) + 1
+                // Only findings about the same untouched session add up.
+                let earlier = vacantTerminalStrikes[identity]
+                let strikes = (earlier?.observedUpdatedAt == candidate.updatedAt ? earlier?.count ?? 0 : 0) + 1
                 guard strikes >= Self.terminalLivenessRequiredStrikes else {
-                    vacantTerminalStrikes[identity] = strikes
+                    vacantTerminalStrikes[identity] = LivenessStrikes(count: strikes,
+                                                                      observedUpdatedAt: candidate.updatedAt)
                     stillVacant.insert(identity)
                     continue
                 }
@@ -3522,13 +3560,32 @@ public final class TaskStore {
                 cancelActionRequests(for: identity)
                 cancelLocalActivityFlush(source: source)
                 localActivityThrottle.didPublish(source: source, now: .now)
-                IslandLogger.store.info("Ended a session whose terminal no longer runs its Agent")
+                IslandLogger.store.info("Ended a session whose Agent is gone")
                 await applyLocalSnapshot(source: source, receipt.tasks)
             }
         }
-        // A session that was occupied, unknown, touched or gone this round
+        // A session that was alive, unknown, touched or removed this round
         // starts its count again.
         vacantTerminalStrikes = vacantTerminalStrikes.filter { stillVacant.contains($0.key) }
+    }
+
+    /// One reading of one quiet session. `agent` is `nil` when the session
+    /// reported no process.
+    nonisolated static func agentIsGone(
+        terminal: TerminalSessionLiveness.Verdict,
+        agent: AgentProcessWitness.State?,
+        agentIsEstablished: Bool
+    ) -> Bool {
+        if terminal == .vacant {
+            // An Agent that outlived its terminal (disowned, or ignoring
+            // the hangup) is still a live session, and one the kernel
+            // would not answer about may be.
+            return agent == nil || agent == .gone
+        }
+        // The terminal is in use or cannot be read. Only the Agent's own
+        // process having exited says the session is over, and only a
+        // process known to be the Agent's.
+        return agentIsEstablished && agent == .gone
     }
 
     // MARK: - Service lifecycle

@@ -15,14 +15,17 @@ import Foundation
 /// The check is metadata-only. It reads the device node's type and number
 /// and the short process names attached to that terminal; it never opens
 /// the terminal, reads its contents, or looks at arguments or environment.
-/// Every doubt resolves to `.unknown`, which callers must treat as alive.
+/// Every doubt resolves to `.unknown`, which is never by itself a reason to
+/// end a session. Neither is `.occupied`. For both, the only thing that can
+/// still end the session is the Agent's own process having exited; see
+/// `AgentProcessWitness`.
 public enum TerminalSessionLiveness {
     public enum Verdict: Equatable, Sendable {
         /// Something other than a shell is attached to the terminal.
         case occupied
         /// The device is gone, or only shells waiting at a prompt remain.
         case vacant
-        /// Could not tell. Never a reason to end a session.
+        /// Could not tell. The terminal says nothing either way.
         case unknown
     }
 

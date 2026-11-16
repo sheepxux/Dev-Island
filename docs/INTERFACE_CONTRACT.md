@@ -1,9 +1,78 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-16 | 版本: v7.2.19（Claude Code 用量：经 Claude Code 的状态栏命令接收 5 小时与每周限额，默认关闭；Terminal 与 Ghostty 的标签页精确跳转见 v7.2.18）
+> 最后更新: 2026-11-16 | 版本: v7.2.20（稳定性修复：被杀的 Agent 不再因终端仍在使用而滞留；输入法组字时 Esc 归输入法；Claude Code 用量见 v7.2.19）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## 稳定性修复：被杀的 Agent 与输入法组字时的 Esc（v7.2.20）
+
+**被杀的 Agent 不再因终端仍在使用而滞留**
+
+- **问题**：终端判活（v7.2.12）只看会话所在终端是否还有 shell 以外的进程。标签页保持打开、提示符带常驻辅助进程，
+  或用户在同一标签页里又启动了别的程序（包括新的 Agent 会话）时，终端一直是 `occupied`，被杀或崩溃的 Agent 的会话
+  连同它仍在等待的请求会留到 `LocalSessionTable.staleTTL`（24 小时）。进程见证（v7.2.15）此前只能保留会话，不能结束会话。
+- **规则**：`TaskStore.agentIsGone(terminal:agent:agentIsEstablished:)` 给出一次判定是否算"Agent 已不在"：
+  - 终端为 `vacant`：没有见证，或见证进程确已退出，才算。见证仍然存活不算（与此前一致）；
+    内核未能回答（`.unknown`）也不算（此前按"不在"处理，现在收紧）。
+  - 终端为 `occupied` 或 `unknown`：只有**已确立**的见证进程**确已退出**才算。
+  - 其余一律不算。连续两次判定都算、且两次针对的是同一个未被任何事件触碰的会话（计数绑定会话的 `updatedAt`，
+    中间来过事件就从头计），才按 `.sessionEnd` 语义结束会话并撤回其请求。静默期 45 秒、周期 30 秒（容差 10 秒）不变，
+    即 Agent 被杀后大约半分钟到两分钟。
+- **已确立**（`AgentProcessWitness.isEstablished(_:reportedAt:)`）：该进程被看到时已经运行了至少
+  `AgentProcessWitness.establishedAge`（120 秒）。"被看到"有两种：Hook 上报它的那一刻；或巡检发现它仍然存活的那一刻
+  （`LocalAgentConnector.establishAgentProcess(id:_:)`）。后一种是必要的：Gemini、Copilot、Kimi、Qwen 在一轮任务中间不发 Hook，
+  Claude Code 等待提示时也不发，它们的最后一次 Hook 往往落在进程刚启动的时候。120 秒长于任何一次 Hook 的最长等待（95 秒），
+  为某一次 Hook 临时启动的辅助进程活不到这个岁数，它的退出不结束任何会话。连接器按会话记录见证是否已确立：
+  同一进程（pid 与启动时间都相同）一旦确立即保持，换了进程重新计。
+- **确已退出**（`AgentProcessWitness.state(of:)` → `.alive` / `.gone` / `.unknown`）：该 pid 已不存在、只剩待回收的僵尸、
+  或 pid 相同但启动时间不同（pid 被复用）为 `.gone`；`sysctl` 调用本身失败为 `.unknown`，**永不**作为结束会话的依据。
+  内核对不存在的 pid 返回成功且无条目，据此区分"不存在"与"查询失败"。
+- **范围不变**：仍只检查上报过 TTY 的 running / waiting 会话，来源仍是 `terminalLivenessSources`（不含 Codex、Hermes、OpenClaw）。
+  没有上报终端的会话（桌面端宿主）不参与：此处不了解这类宿主如何保留进程，不把它的进程结束读作会话结束。
+- **API 变更**：
+  ```swift
+  public enum AgentProcessWitness {
+      public enum State: Equatable, Sendable { case alive, gone, unknown }
+      public static let establishedAge: TimeInterval            // 120
+      public static func isEstablished(_ identity: AgentProcessIdentity, reportedAt: Date) -> Bool
+      public static func state(of identity: AgentProcessIdentity) -> State
+      public static func isAlive(_ identity: AgentProcessIdentity) -> Bool   // 保留
+  }
+  public struct LocalAgentConnector.TerminalLivenessCandidate {
+      public let agentProcessIsEstablished: Bool                 // 新增
+  }
+  public actor LocalAgentConnector {
+      public func establishAgentProcess(id: String, _ process: AgentProcessIdentity)   // 仅当会话仍上报这个进程
+  }
+  // TaskStore（内部）：sweepVacantTerminals(now:verdict:agentState:)，原 agentIsAlive 注入点改为三态的 agentState
+  ```
+- 仍然只读元数据（pid、短名、父进程号、启动时间），不读参数、环境或终端内容，不落盘。
+- **已知限制**：
+  - 进程从未在运行满 120 秒之后被看到（既没有那时的 Hook，也没有被巡检看到存活）就被杀、且终端仍在使用时，
+    仍要等终端空出来或 24 小时 TTL。巡检只看静默超过 45 秒的会话，所以大致是启动后两到三分钟内被杀的 Agent。
+  - 会话在同一终端被新进程接续时，新进程的第一个带见证的 Hook 会更新见证。在那之前，若旧进程已退出且会话静默超过 45 秒并经过两个周期，
+    会话会先被结束，随后由新事件重新建立；新进程的事件若读不出见证（内核查询失败），旧见证会一直保留，同样可能如此。
+  - 规则假定 Hook 由 Agent 进程自己（经 shell）启动，见证就是会话自己的进程。若某个 Agent 改由另一个常驻进程运行 Hook，
+    该进程重启会让仍然存活的会话被结束。当前支持的各家终端 Agent 不是这样。
+  - 进程年龄按墙上时钟算，包含睡眠时间和时钟向前的调整；跨越睡眠的进程可能提前被视为已确立。对真正的 Agent 进程这无害。
+  - 未用真实被杀的 Agent 做真机验证。
+
+**输入法组字时，Esc 归输入法**
+
+- **问题**：岛展开且 Dev Island 为活动 App 时，本地按键监视器会吞掉所有 Esc 并收起岛。在理由编辑框或答案编辑框里用输入法
+  组字时按 Esc 取消候选，岛却被收起，组字状态还留在编辑框里。
+- **规则**（`IslandEscapeKeyPolicy.collapsesIsland(firstResponder:)`）：键盘焦点所在的响应者是 `NSTextInputClient`
+  且 `hasMarkedText()` 为真时，这次 Esc **原样放行**，由输入法处理（拼音等输入法会丢弃候选，已写的文字不变），岛不收起；
+  下一次 Esc（没有组字）照常收起。监视器的全部行为在 `IslandEscapeKeyPolicy.localMonitorResult(for:keyWindow:collapse:)`。
+  其余情况不变：`Esc` 仍然只收起岛，绝不作出 Allow、Deny、Approve、Reject 或 Submit 决策。
+- 适用于 Dev Island 自己窗口里的所有文本输入（岛内编辑框、设置窗口的文本框），因为判断看的是按键事件所在窗口的第一响应者。
+- **已知限制**：
+  - 别的 App 为活动 App 时，全局监视器看不到那个 App 是否在组字，Esc 仍会收起已展开的岛。
+  - 只认 marked text。有候选窗但没有 marked text 的情形（联想候选、长按重音弹窗）Esc 仍会收起岛。
+  - 会"先上屏再把 Esc 转交给 App"的输入法（如韩文两套式、死键）放行后，Esc 会走窗口自己的取消动作：岛的窗口没有取消动作，
+    也没有不带 ⌘ 的决策快捷键，所以不会作出任何决定；历史窗口的"完成"按钮会被触发，与岛收起时按 Esc 的效果相同。
+  - 测试用真实 `NSTextView` 的 marked text 驱动，不代替真实系统输入法的验收。
 
 ## Claude Code 用量：经状态栏命令接收限额（v7.2.19 新增）
 
@@ -266,6 +335,7 @@
 - 理由入口的快捷键为 **⌘R**。`⌥⌘D` 是 macOS 的"开关程序坞隐藏"；SwiftUI 无法区分 `⇧⌘D` 与直接拒绝的
   `⌘D`，两者都不得绑定。
 - 理由编辑框**不绑定 Esc**：`Esc` 仍然永远只收起岛（草稿保留，重新展开后仍在）。"取消"只能点击。
+  例外仅有输入法组字时的那一次 Esc，它归输入法（v7.2.20）。
 - 聚焦的理由编辑框、问题的自由文本编辑框都对**自己所在的卡片**响应 ⌘↩，不论该卡是否为主请求。
   SwiftUI 会先解析已绑定的快捷键、后询问聚焦的编辑框，因此任一卡片上有打开的理由草稿
   （`DenialReasonDraftCache.hasOpenDraft(otherThan:)`）或处于自由文本作答的问题
@@ -295,9 +365,9 @@
   `sysctl KERN_PROC_PID` 读取该进程及至多 3 级祖先的短名、父进程号与启动时间，取最近的非 shell 进程为
   `AgentProcessIdentity`（pid + 启动时间），仅存内存，随会话丢弃。
 - `sweepVacantTerminals` 在终端判定为 `vacant` 时，若该进程仍存在且启动时间相同，则视为 `occupied`
-  （不结束、清零计数）。见证**只能保留会话，不能结束会话**：读不到、是短命辅助进程或已退出时，
-  完全按 v7.2.12 的终端规则处理。已知未解决：标签页保持打开且提示符带常驻辅助进程时，被杀的 Agent
-  仍只能等 24 小时 TTL。
+  （不结束、清零计数）。v7.2.15 时见证只能保留会话、不能结束会话；**自 v7.2.20 起**，已确立的见证进程确已退出
+  可以在终端仍被占用时结束会话（见 v7.2.20 一节），当时记录的"被杀的 Agent 只能等 24 小时 TTL"由此解决。
+  读不到或尚未确立的见证仍完全按 v7.2.12 的终端规则处理。
 
 ## 拒绝附理由与会话标题（v7.2.15 新增）
 
@@ -390,7 +460,8 @@
   running/waiting、且最后事件早于静默期的会话；`endSessionWithVacantTerminal(id:observedUpdatedAt:now:)`
   仅当会话自观察以来未被任何事件触碰时，按 `.sessionEnd` 语义结束它，否则返回 `nil`。
 - `TaskStore` 每 30 秒（容差 10 秒）调用 `sweepVacantTerminals`：静默期 45 秒，需连续两次
-  `vacant` 才结束会话；`occupied`、`unknown`、被触碰或已消失都会清零计数。结束时撤回该会话
+  `vacant` 才结束会话；`occupied`、`unknown`、被触碰或已消失都会清零计数（v7.2.20 起，`occupied` / `unknown`
+  且已确立的见证进程确已退出时也计入）。结束时撤回该会话
   仍在等待的岛内请求，并按普通快照发布。睡眠或关停期间不执行。适用来源为
   `usesTerminalFallback` 的 Hook 连接器，**不含** Codex（另有会话日志对账）、Hermes 与 OpenClaw
   （原生观察者，不经终端）。没有 TTY 的桌面端会话不受影响。
@@ -1484,7 +1555,7 @@ v6.92 的只读监控以 1 秒 / 3 秒定时轮询驱动，违反“稳态不设
 - 面板级键盘快捷键只属于 `pendingActionRequests` 中最早的未解决请求；用户在面板内解决后下一项
   自然接管（请求自行离开时先暂扣，见 v7.2.16 的 `RequestShortcutHold`）。`⌘↩` 执行当前主要动作，`⌘D` 只用于存在拒绝语义的审批/Plan Review，
   `⌘O` 只用于回到 Claude Code 的问题/Plan Review；`Esc` 永远只收起岛，不得作出
-  Allow、Deny、Approve、Reject 或 Submit 决策。
+  Allow、Deny、Approve、Reject 或 Submit 决策（输入法组字时的那一次 Esc 原样交给输入法，岛不收起，v7.2.20）。
 - 系统级快捷键（v6.87.0）：`⌃⌥⌘Y` / `⌃⌥⌘N` 通过 Carbon `RegisterEventHotKey` 注册，
   不依赖辅助功能授权，在任何 App 前台时都作用于 `pendingActionRequests.first`。
   只有 `.permission` 请求可被快捷键直接 Allow / Deny；`.question` 与 `.planReview`
@@ -4600,6 +4671,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-16 | v7.2.20 | **稳定性修复**：(1) 被杀的 Agent 不再因终端仍在使用而滞留到 24 小时 TTL：`AgentProcessWitness.state(of:)` 区分存活、确已退出与未能查询，`isEstablished` 要求进程在被 Hook 上报时已运行至少 120 秒（长于任何一次 Hook），巡检看到进程存活满 120 秒也算确立（多数 Agent 在一轮任务中间不发 Hook）；`TaskStore.agentIsGone` 在终端为 `occupied` / `unknown` 时仅凭已确立且确已退出的见证进程计入，内核未回答一律不计入，计数绑定会话的 `updatedAt`、中间有事件即重计；`TerminalLivenessCandidate` 新增 `agentProcessIsEstablished`，`sweepVacantTerminals` 的注入点由 `agentIsAlive` 改为三态 `agentState`；没有上报终端的会话仍不参与。(2) 输入法组字时 Esc 归输入法：`IslandEscapeKeyPolicy` 在第一响应者有 marked text 时放行这次 Esc、不收起岛；别的 App 里组字时仍会收起。两项均未做真机验证。 |
 | 2026-11-16 | v7.2.19 | **Claude Code 用量（经状态栏命令）**：默认关闭的开关 `devIsland.usage.claudeStatusLineEnabled`；`ClaudeStatusLineInstaller` 只在用户操作时改 `~/.claude/settings.json` 的 `statusLine.command`，已有状态栏被包装后照常运行、不等待 Dev Island、Dev Island 不在时仍运行，关闭即还原，绝不自动加回；启动器新增 `/usage/claude-code` 路由，应答只输出至多 120 字节的可打印 ASCII；监听端新增同名 POST 路由（与 Hook 相同的来源校验，256 KiB 上限，关闭时不保留不应答）；`ClaudeStatusLineReport` 只解码两个限额窗口、会话标识与 API 累计用时，`ClaudeUsageAccumulator` 把多会话上报合并为一份 `AgentUsageSnapshot(provider: .claudeCode)`，闲置会话的重复上报不能降低数字，未被新响应证实的变化不触发提醒；设置文件与连接 Hook 时一样整体重写；启动器参数循环不再因缺少取值而空转；`AgentUsageSnapshot.Provider` 新增 `claudeCode`；`UsageAlertPolicy.Alert` 新增 `provider`，提醒与通知槽位按供应方分开；新增 `ClaudeUsageController` 与设置页、岛摘要的 Claude Code 分组。不读取凭据、不联网、不写盘。已知限制：仅终端会话、仅 Pro/Max/Ultra、数字以最近一次响应为准、无账号身份；真实 Claude Code 会话未做真机验证。 |
 | 2026-11-15 | v7.2.18 | **Terminal 与 Ghostty 的标签页精确跳转（用户开启的"自动化"）**：默认关闭的设置开关 `island.terminalTabAutomation`，关闭时不查询授权也不发送 Apple 事件（设置页亦然）；`TerminalAutomation`（授权查询从不弹窗、1 秒截止；打开开关时才让 macOS 询问，逐个终端并在每个之前重读开关）；`TerminalAutomationNavigator` 的两段常量脚本只读取各标签页的设备（Ghostty 另含 id 与文件夹）并选中会话的标签页，上报的值作为事件参数传入、不拼入脚本；每次询问 1 秒超时且超时即终止，脚本在主线程运行、无总时限；Terminal 只按设备匹配，Ghostty 报告设备时只按设备、否则仅当每个 terminal 都报告文件夹且恰有一个在会话文件夹时匹配；新增 `SessionJumpContext.isInsideMultiplexer`，复用器内不询问；`selectTab` 注入点改为接收 `AgentTask`；`Info.plist` 新增并本地化 `NSAppleEventsUsageDescription`，发布签名新增仅含 `com.apple.security.automation.apple-events` 的权利文件并在签名后校验。系统同意粒度粗（覆盖终端的整个脚本字典）。已知限制：TTY 复用、Ghostty 按文件夹只是推断、脚本期间主线程停顿。术语已对照两家终端的 sdef 核对，未做真机验证。独立复审发现的 8 处问题已在提交前修复。 |
 | 2026-11-15 | v7.2.17 | **终端标签页精确跳转（无需系统权限的四家）**：`TerminalTabTarget` 与 `SessionJumpContext.terminalTab`；启动器新增 7 个可选请求头，只信宿主终端自己的标识，tmux 内不信；iTerm2（≥3.5）与 Warp 经各自的会话链接、WezTerm 与 kitty 经应用包内自带工具，均只面向正在运行且承载该会话的终端进程；`SourceAppResolver` 新增 `selectTab` 注入点，成败不影响 App 激活。启动器丢弃含控制字符的提示（防头注入）；GNU screen / Zellij 内不信标识；kitty 按 `TERM` 识别；多进程时选标识所指进程。已知限制：WezTerm 无法把所属窗口提到最前，kitty 需 unix 监听 socket 且不支持密码模式，OpenCode 与 Hermes 会话无标签页目标。四家终端未做真机验证。 |

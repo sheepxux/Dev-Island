@@ -3886,6 +3886,71 @@ for regression in \
     || fail "Local usage regression missing: $regression"
 done
 
+# Claude Code usage arrives through Claude Code's own status line command.
+# It must stay opt-in, in memory, credential-free and unlogged, and must
+# never take a status line it was not asked to take.
+CLAUDE_USAGE="IslandCore/Sources/IslandCore/Usage/ClaudeStatusLineUsage.swift"
+CLAUDE_STATUS_LINE="IslandCore/Sources/IslandCore/Connectors/ClaudeCode/ClaudeStatusLineInstaller.swift"
+CLAUDE_USAGE_CONTROLLER="IslandAppLib/Usage/ClaudeUsageController.swift"
+CLAUDE_USAGE_TESTS="IslandCoreTests/Sources/IslandCoreTests/ClaudeStatusLineUsageTests.swift"
+CLAUDE_USAGE_CONTROLLER_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/ClaudeUsageControllerTests.swift"
+for file in \
+  "$CLAUDE_USAGE" \
+  "$CLAUDE_STATUS_LINE" \
+  "$CLAUDE_USAGE_CONTROLLER" \
+  "$CLAUDE_USAGE_TESTS" \
+  "$CLAUDE_USAGE_CONTROLLER_TESTS"; do
+  test -s "$file" || fail "Claude Code usage privacy artifact missing: $file"
+done
+if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger|FileManager|FileHandle|contentsOf|write\(to' \
+  "$CLAUDE_USAGE"; then
+  fail "Claude Code usage must remain in memory, credential-free, and unlogged"
+fi
+if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger|AppLogger' "$CLAUDE_USAGE_CONTROLLER"; then
+  fail "Claude Code usage controller must not log, persist or reach the network"
+fi
+if rg -n 'URLSession|KeychainStore|\.credentials|oauth' -i "$CLAUDE_STATUS_LINE" "$CLAUDE_USAGE"; then
+  fail "Claude Code usage must never touch Claude Code credentials or an account API"
+fi
+for invariant in \
+  'Non-usage content fields are never modeled' \
+  'guard enabled else \{ return \("", nil\) \}' \
+  'if !enabled \{ accumulator\.reset\(\) \}' \
+  'maximumBytes = 256 \* 1_024' \
+  'guard claudeUsage\.isEnabled' \
+  'devIsland\.usage\.claudeStatusLineEnabled' \
+  'claudeEnabledKey: false' \
+  "LC_ALL=C /usr/bin/tr -cd ' -~'"; do
+  rg -q -- "$invariant" "$CLAUDE_USAGE" "$CLAUDE_STATUS_LINE" "$LOCAL_HOOKS_INSTALLER" \
+      "$LOCAL_HOOK_SERVER" "$USAGE_PREFERENCES" \
+    || fail "Claude Code usage invariant missing: $invariant"
+done
+for regression in \
+  'testReadsOnlyTheTwoLimitsAndWhatTellsANewResponseFromARepeat' \
+  'testAnIdleSessionRepeatingOldNumbersCanNeitherLowerThemNorMakeThemLookCurrent' \
+  'testWhileItIsOffTheStoreKeepsNothingAndAnswersNothing' \
+  'testAnExistingStatusLineIsWrappedAndComesBackExactly' \
+  'testAStatusLineDevIslandShouldNotTouchIsLeftByteForByte' \
+  'testTheWrapperRunsTheUsersCommandUnchangedAndDoesNotWaitForDevIsland' \
+  'testTheShellRunsEveryWrappedCommandAsItRanItBare' \
+  'testASessionIsShownOnlyTheWindowsItReportedItself' \
+  'testChangesNoNewResponseConfirmedAreCounted' \
+  'testWithDevIslandGoneTheUsersStatusLineStillRuns' \
+  'testClaudeCodesStatusLineReachesTheIslandThroughTheRealLauncher' \
+  'testTheLauncherPrintsOnlyAShortPrintableLineWhoeverAnswers'; do
+  rg -q "$regression" "$CLAUDE_USAGE_TESTS" \
+    || fail "Claude Code usage regression missing: $regression"
+done
+for regression in \
+  'testItIsOffUntilAskedAndTouchesNothingOfClaudeCodes' \
+  'testTurningItOnInstallsFirstAndListensOnlyOnceThatWorked' \
+  'testSessionsAlreadyRunningWhenListeningBeginsAnnounceNothing' \
+  'testEachProvidersAlertsFollowItsOwnSwitch' \
+  'testAStatusLineThatWasTakenBackIsReportedAndNeverRetakenUnasked'; do
+  rg -q "$regression" "$CLAUDE_USAGE_CONTROLLER_TESTS" \
+    || fail "Claude Code usage controller regression missing: $regression"
+done
+
 for file in "$CLAUDE_PLAN_HOOK" "$CLAUDE_PLAN_TESTS" "$LOCAL_ACTION_TESTS"; do
   test -s "$file" || fail "Claude plan-review security artifact missing: $file"
 done

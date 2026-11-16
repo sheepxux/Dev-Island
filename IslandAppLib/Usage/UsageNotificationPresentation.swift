@@ -13,11 +13,23 @@ enum UsageNotificationPresentation {
         return reset > now
     }
 
+    static func providerName(_ provider: AgentUsageSnapshot.Provider) -> String {
+        switch provider {
+        case .codex: return "Codex"
+        case .claudeCode: return "Claude Code"
+        }
+    }
+
     static func title(for alert: UsageAlertPolicy.Alert, language: DevIslandLanguage) -> String {
-        switch alert.kind {
-        case .approachingLimit: return L10n.string("Codex usage is nearing its limit", language: language)
-        case .exhausted: return L10n.string("Codex usage limit reached", language: language)
-        case .resetConfirmed: return L10n.string("New Codex quota window detected", language: language)
+        switch (alert.provider, alert.kind) {
+        case (.codex, .approachingLimit): return L10n.string("Codex usage is nearing its limit", language: language)
+        case (.codex, .exhausted): return L10n.string("Codex usage limit reached", language: language)
+        case (.codex, .resetConfirmed): return L10n.string("New Codex quota window detected", language: language)
+        case (.claudeCode, .approachingLimit):
+            return L10n.string("Claude Code usage is nearing its limit", language: language)
+        case (.claudeCode, .exhausted): return L10n.string("Claude Code usage limit reached", language: language)
+        case (.claudeCode, .resetConfirmed):
+            return L10n.string("New Claude Code usage window detected", language: language)
         }
     }
 

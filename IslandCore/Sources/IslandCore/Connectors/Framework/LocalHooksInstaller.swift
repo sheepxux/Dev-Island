@@ -726,6 +726,11 @@ extension LocalHooksInstaller {
     /// answers in a few milliseconds; this only bounds what a frozen one can
     /// cost the Agent on every single tool call.
     static let launcherActivityTimeoutSeconds = "0.5"
+    /// Seconds Claude Code's status line may wait for the island. Claude
+    /// Code shows nothing until the command exits.
+    static let statusLineTimeoutSeconds = 1
+    /// The island's answer is a line such as `5h 24% | 7d 41%`.
+    static let statusLineMaximumOutputBytes = 120
     /// Every environment variable the launcher copies into a header.
     static let launcherHintVariables = [
         "__CFBundleIdentifier", "TERM_PROGRAM", "TERM", "TMUX", "TMUX_PANE",
@@ -793,12 +798,22 @@ extension LocalHooksInstaller {
         ROUTE=""; EVENT=""; PORT=""
         while [ $# -gt 0 ]; do
           case "$1" in
-            --route) ROUTE="$2"; shift 2 ;;
-            --event) EVENT="$2"; shift 2 ;;
-            --port) PORT="$2"; shift 2 ;;
+            --route) shift; [ $# -gt 0 ] && { ROUTE="$1"; shift; } ;;
+            --event) shift; [ $# -gt 0 ] && { EVENT="$1"; shift; } ;;
+            --port) shift; [ $# -gt 0 ] && { PORT="$1"; shift; } ;;
             *) shift ;;
           esac
         done
+        # Claude Code's status line: its JSON goes to the island, which
+        # answers with one short line of the limits. Only printable ASCII
+        # and at most \(statusLineMaximumOutputBytes) bytes of the answer are printed, whoever answered.
+        if [ "$ROUTE" = \(ClaudeStatusLineInstaller.route) ]; then
+          case "$EVENT" in \(ClaudeStatusLineInstaller.event)) ;; *) exit 0 ;; esac
+          case "$PORT" in ""|*[!0-9]*) exit 0 ;; esac
+          MODE=\(passiveRequestModeValue)
+          /usr/bin/curl --noproxy 127.0.0.1 -sf -m \(statusLineTimeoutSeconds) -X POST "http://127.0.0.1:${PORT}${ROUTE}" \(commonHeaders)--data-binary @- 2>/dev/null | LC_ALL=C /usr/bin/tr -cd ' -~' | /usr/bin/head -c \(statusLineMaximumOutputBytes)
+          exit 0
+        fi
         case "$ROUTE" in /hooks/) exit 0 ;; /hooks/*[!a-z0-9-]*) exit 0 ;; /hooks/*) ;; *) exit 0 ;; esac
         case "$EVENT" in ""|*[!A-Za-z0-9_-]*) exit 0 ;; esac
         case "$PORT" in ""|*[!0-9]*) exit 0 ;; esac

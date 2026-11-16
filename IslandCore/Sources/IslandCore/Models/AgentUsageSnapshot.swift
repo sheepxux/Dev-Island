@@ -37,8 +37,9 @@ public struct AgentUsageWindow: Equatable, Hashable, Sendable, Identifiable {
 /// provider limits and timestamps; no prompt, response, path, ID or key can
 /// cross this model boundary into the UI or diagnostics.
 public struct AgentUsageSnapshot: Equatable, Sendable {
-    public enum Provider: String, Codable, Sendable {
+    public enum Provider: String, Codable, Hashable, Sendable {
         case codex
+        case claudeCode = "claude-code"
     }
 
     public let provider: Provider

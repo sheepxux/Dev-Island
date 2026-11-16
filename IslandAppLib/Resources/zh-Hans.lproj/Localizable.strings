@@ -936,7 +936,25 @@
 "%@ · %@. Open Usage & Limits for details." = "%@ · %@。打开“用量与限额”查看详情。";
 "Usage stays visible in the island. System alerts and sounds need macOS notification permission." = "用量仍会显示在灵动岛中。系统提醒和声音需要 macOS 通知权限。";
 "Usage Alerts" = "用量提醒";
-"Codex only. Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts." = "仅支持 Codex。开启后，在用量达到提醒阈值、额度耗尽或检测到新的额度周期时提醒。旧快照不会触发提醒。";
+"Claude Code Usage" = "Claude Code 用量";
+"Makes Dev Island Claude Code's status line command, the one place Claude Code reports its 5-hour and weekly limits. A status line you already have keeps running. Off by default and never uploaded." = "让 Dev Island 成为 Claude Code 的状态栏命令，这是 Claude Code 报告 5 小时和每周限额的唯一途径。你已有的状态栏会继续运行。默认关闭，数据永不上传。";
+"Connected. Your own Claude Code status line keeps running as before." = "已连接。你自己的 Claude Code 状态栏照常运行。";
+"Connected. Claude Code shows these limits in one line as its status line." = "已连接。Claude Code 会在状态栏用一行显示这些限额。";
+"Not connected. Claude Code's status line no longer points to Dev Island." = "未连接。Claude Code 的状态栏已不再指向 Dev Island。";
+"Dev Island is still set as Claude Code's status line." = "Dev Island 仍被设为 Claude Code 的状态栏。";
+"Claude Code's status line mentions Dev Island but was edited by hand. Dev Island will not change it." = "Claude Code 的状态栏设置提到了 Dev Island，但被手动修改过。Dev Island 不会改动它。";
+"Claude Code's settings file could not be read. Nothing was changed." = "无法读取 Claude Code 的设置文件。未做任何更改。";
+"Claude Code's status line is set in a way Dev Island cannot wrap. Nothing was changed." = "Claude Code 的状态栏设置方式 Dev Island 无法接入。未做任何更改。";
+"Claude Code's settings could not be changed. Try again." = "无法更改 Claude Code 的设置，请重试。";
+"Reconnect" = "重新连接";
+"Remove" = "移除";
+"Waiting for Claude Code" = "正在等待 Claude Code";
+"Claude Code is not connected" = "Claude Code 未连接";
+"Limits arrive with the next response in a Claude Code terminal session. Claude Code reports them for Pro, Max and Ultra subscriptions. Dev Island does not estimate missing limits." = "限额会随 Claude Code 终端会话的下一次响应到达。Claude Code 只为 Pro、Max 和 Ultra 订阅报告限额。Dev Island 不会估算缺失的限额。";
+"Claude Code usage is nearing its limit" = "Claude Code 用量即将达到上限";
+"Claude Code usage limit reached" = "Claude Code 用量已达上限";
+"New Claude Code usage window detected" = "检测到新的 Claude Code 额度周期";
+"Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts." = "开启后，在用量达到提醒阈值、额度耗尽或检测到新的额度周期时提醒。旧快照不会触发提醒。";
 "Alert threshold" = "提醒阈值";
 "Alerts are checked when local usage data updates. Sounds follow your notification preferences." = "本地用量数据更新时检查提醒，声音遵循通知偏好设置。";
 "%@, %@, %@" = "%@，%@，%@";
@@ -949,7 +967,7 @@
 "Old snapshot" = "旧快照";
 "Snapshot time unavailable" = "快照时间不可用";
 "Refreshing…" = "正在刷新…";
-"Usage updates with Codex task monitoring; use Refresh when monitoring is off. Sounds follow your notification preferences." = "用量随 Codex 任务监控更新；关闭监控时可手动刷新。声音遵循通知偏好设置。";
+"Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code usage updates with each response. Sounds follow your notification preferences." = "Codex 用量随 Codex 任务监控更新；关闭监控时可手动刷新。Claude Code 用量随每次响应更新。声音遵循通知偏好设置。";
 
 /* Explicit notification diagnostics */
 "Dev Island test notification" = "Dev Island 测试通知";

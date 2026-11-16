@@ -936,7 +936,25 @@
 "%@ · %@. Open Usage & Limits for details." = "%@ · %@. Open Usage & Limits for details.";
 "Usage stays visible in the island. System alerts and sounds need macOS notification permission." = "Usage stays visible in the island. System alerts and sounds need macOS notification permission.";
 "Usage Alerts" = "Usage Alerts";
-"Codex only. Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts." = "Codex only. Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts.";
+"Claude Code Usage" = "Claude Code Usage";
+"Makes Dev Island Claude Code's status line command, the one place Claude Code reports its 5-hour and weekly limits. A status line you already have keeps running. Off by default and never uploaded." = "Makes Dev Island Claude Code's status line command, the one place Claude Code reports its 5-hour and weekly limits. A status line you already have keeps running. Off by default and never uploaded.";
+"Connected. Your own Claude Code status line keeps running as before." = "Connected. Your own Claude Code status line keeps running as before.";
+"Connected. Claude Code shows these limits in one line as its status line." = "Connected. Claude Code shows these limits in one line as its status line.";
+"Not connected. Claude Code's status line no longer points to Dev Island." = "Not connected. Claude Code's status line no longer points to Dev Island.";
+"Dev Island is still set as Claude Code's status line." = "Dev Island is still set as Claude Code's status line.";
+"Claude Code's status line mentions Dev Island but was edited by hand. Dev Island will not change it." = "Claude Code's status line mentions Dev Island but was edited by hand. Dev Island will not change it.";
+"Claude Code's settings file could not be read. Nothing was changed." = "Claude Code's settings file could not be read. Nothing was changed.";
+"Claude Code's status line is set in a way Dev Island cannot wrap. Nothing was changed." = "Claude Code's status line is set in a way Dev Island cannot wrap. Nothing was changed.";
+"Claude Code's settings could not be changed. Try again." = "Claude Code's settings could not be changed. Try again.";
+"Reconnect" = "Reconnect";
+"Remove" = "Remove";
+"Waiting for Claude Code" = "Waiting for Claude Code";
+"Claude Code is not connected" = "Claude Code is not connected";
+"Limits arrive with the next response in a Claude Code terminal session. Claude Code reports them for Pro, Max and Ultra subscriptions. Dev Island does not estimate missing limits." = "Limits arrive with the next response in a Claude Code terminal session. Claude Code reports them for Pro, Max and Ultra subscriptions. Dev Island does not estimate missing limits.";
+"Claude Code usage is nearing its limit" = "Claude Code usage is nearing its limit";
+"Claude Code usage limit reached" = "Claude Code usage limit reached";
+"New Claude Code usage window detected" = "New Claude Code usage window detected";
+"Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts." = "Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts.";
 "Alert threshold" = "Alert threshold";
 "Alerts are checked when local usage data updates. Sounds follow your notification preferences." = "Alerts are checked when local usage data updates. Sounds follow your notification preferences.";
 "%@, %@, %@" = "%@, %@, %@";
@@ -949,7 +967,7 @@
 "Old snapshot" = "Old snapshot";
 "Snapshot time unavailable" = "Snapshot time unavailable";
 "Refreshing…" = "Refreshing…";
-"Usage updates with Codex task monitoring; use Refresh when monitoring is off. Sounds follow your notification preferences." = "Usage updates with Codex task monitoring; use Refresh when monitoring is off. Sounds follow your notification preferences.";
+"Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code usage updates with each response. Sounds follow your notification preferences." = "Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code usage updates with each response. Sounds follow your notification preferences.";
 
 /* Explicit notification diagnostics */
 "Dev Island test notification" = "Dev Island test notification";

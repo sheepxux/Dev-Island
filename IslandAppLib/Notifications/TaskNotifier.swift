@@ -329,8 +329,7 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
             || defaults.bool(forKey: TaskNotificationPreferences.completionsKey)
             || defaults.bool(forKey: TaskNotificationPreferences.followUpRemindersKey)
             || defaults.bool(forKey: TaskNotificationPreferences.codexCompletionRemindersKey)
-            || (defaults.bool(forKey: UsagePreferences.localInsightsEnabledKey)
-                && defaults.bool(forKey: UsagePreferences.alertsEnabledKey))
+            || UsagePreferences.anyAlertsEnabled(in: defaults)
         guard isEnabled else { return }
         await requestNotificationAuthorization()
     }
@@ -639,11 +638,12 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// There are at most six live numeric-only emissions. Every attempt has
-    /// its own ID, so clearing an old callback cannot delete a later alert.
-    func clearUsageNotifications() {
+    /// There are at most six live numeric-only emissions for each provider.
+    /// Every attempt has its own ID, so clearing an old callback cannot
+    /// delete a later alert. One provider's change leaves the other's alone.
+    func clearUsageNotifications(for provider: AgentUsageSnapshot.Provider? = nil) {
         usageNotificationTest.invalidateIfUnavailable()
-        let identifiers = usageNotifications.clear()
+        let identifiers = usageNotifications.clear(provider: provider)
         guard Self.hasNotificationSupport, !identifiers.isEmpty else { return }
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
@@ -671,8 +671,10 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
     private var usageTestAvailable: Bool {
         started && Self.hasNotificationSupport && !reminderSuspended
             && IslandCoordinator.shared.tutorialDemo == nil
-            && UserDefaults.standard.bool(forKey: UsagePreferences.localInsightsEnabledKey)
-            && AgentUsageController.shared.isEnabled
+            && ((UserDefaults.standard.bool(forKey: UsagePreferences.localInsightsEnabledKey)
+                    && AgentUsageController.shared.isEnabled)
+                || (UserDefaults.standard.bool(forKey: UsagePreferences.claudeEnabledKey)
+                    && ClaudeUsageController.shared.isEnabled))
     }
 
     private func postUsageTestNotification(_ identifier: String) async throws {
@@ -694,12 +696,11 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    private var usageAlertsEnabled: Bool {
-        let defaults = UserDefaults.standard
-        return started && !reminderSuspended && Self.hasNotificationSupport
+    /// Each provider's alerts follow that provider's own opt-in.
+    private func usageAlertsEnabled(for provider: AgentUsageSnapshot.Provider) -> Bool {
+        started && !reminderSuspended && Self.hasNotificationSupport
             && IslandCoordinator.shared.tutorialDemo == nil
-            && defaults.bool(forKey: UsagePreferences.localInsightsEnabledKey)
-            && defaults.bool(forKey: UsagePreferences.alertsEnabledKey)
+            && UsagePreferences.alertsEnabled(for: provider)
     }
 
     private var usageAlertThreshold: Int {
@@ -710,14 +711,14 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// Policy owns transition deduplication; this boundary rechecks opt-in,
     /// lifecycle and freshness immediately before asking macOS to show a banner.
     func deliverUsageAlerts(_ alerts: [UsageAlertPolicy.Alert]) {
-        guard usageAlertsEnabled else { return }
         let now = Date.now
         let center = UNUserNotificationCenter.current()
-        for alert in alerts where alert.threshold == usageAlertThreshold
+        for alert in alerts where usageAlertsEnabled(for: alert.provider)
+            && alert.threshold == usageAlertThreshold
             && UsageNotificationPresentation.isCurrent(alert, at: now) {
             let content = UNMutableNotificationContent()
             content.title = UsageNotificationPresentation.title(for: alert, language: .current)
-            content.subtitle = "Codex"
+            content.subtitle = UsageNotificationPresentation.providerName(alert.provider)
             content.body = UsageNotificationPresentation.body(for: alert, language: .current)
             content.userInfo = [usageNotificationKey: true]
             let kind: TaskNotificationKind = alert.kind == .resetConfirmed ? .completed : .waiting
@@ -736,7 +737,8 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
                 let errorCode = (error as NSError?)?.code
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    guard self.usageNotifications.isCurrent(emission), self.usageAlertsEnabled,
+                    guard self.usageNotifications.isCurrent(emission),
+                          self.usageAlertsEnabled(for: alert.provider),
                           alert.threshold == self.usageAlertThreshold,
                           UsageNotificationPresentation.isCurrent(alert, at: .now) else {
                         let currentCenter = UNUserNotificationCenter.current()
@@ -848,8 +850,10 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
             let identifier = notification.request.identifier
             Task { @MainActor [weak self] in
                 guard let self,
+                      let provider = self.usageNotifications.provider(ofIdentifier: identifier),
                       self.usageNotifications.permitsPresentation(identifier: identifier,
-                        enabled: self.usageAlertsEnabled, threshold: self.usageAlertThreshold, at: .now) else {
+                        enabled: self.usageAlertsEnabled(for: provider),
+                        threshold: self.usageAlertThreshold, at: .now) else {
                     completionHandler([])
                     return
                 }

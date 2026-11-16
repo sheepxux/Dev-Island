@@ -1,7 +1,8 @@
 import Foundation
 import IslandCore
 
-/// Pure, memory-only transition policy for provider-authored Codex windows.
+/// Pure, memory-only transition policy for one provider's own windows. Each
+/// provider has its own instance.
 /// The first fresh reading establishes a baseline; it never creates a catch-up
 /// alert. No clock tick can establish a quota reset or available capacity.
 struct UsageAlertPolicy: Sendable {
@@ -16,10 +17,20 @@ struct UsageAlertPolicy: Sendable {
             case resetConfirmed
         }
 
+        let provider: AgentUsageSnapshot.Provider
         let kind: Kind
         let window: AgentUsageWindow
         let observedAt: Date
         let threshold: Int
+
+        init(provider: AgentUsageSnapshot.Provider = .codex, kind: Kind, window: AgentUsageWindow,
+             observedAt: Date, threshold: Int) {
+            self.provider = provider
+            self.kind = kind
+            self.window = window
+            self.observedAt = observedAt
+            self.threshold = threshold
+        }
     }
 
     private struct Observation: Sendable {
@@ -108,7 +119,7 @@ struct UsageAlertPolicy: Sendable {
                 observations[window.kind] = Observation(window: window, threshold: threshold)
             }
             if let kind {
-                alerts.append(Alert(kind: kind, window: window,
+                alerts.append(Alert(provider: snapshot.provider, kind: kind, window: window,
                                     observedAt: snapshot.observedAt, threshold: threshold))
             }
         }

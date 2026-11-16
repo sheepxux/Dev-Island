@@ -23,7 +23,7 @@
 | Claude MCP 名称 `server: tool` | **已实现并安装**：仅 Claude 的 permission 标题、默认说明与被动 waiting 文案启用格式化。已识别的 `mcp__server__tool` 显示为 `server: tool`；歧义或不识别名称保留原文。33 项相关测试通过。 | **实景验收缺口**：待自然产生的真实 MCP 请求确认显示。原始工具标识、供应方说明、完整详情、协议响应和既有长度界限保留；Codex/Qwen 不受影响。 |
 | Claude Hook 管理保护 | **已有管理边界**：共享 installer 通过受管 endpoint/marker 定位安装与卸载项，Claude facade 复用该实现。 | 不能仅凭竞品修复说明推断本地也有同一 bug。“手动删除后不自动加回”及用户 status line/settings 保留的完整当前场景，本次未独立验收。 |
 | 官方 Codex 重置公告、重置卡到账/过期提醒 | **未实现对应能力**：现有模型只有本地 quota windows；`resetConfirmed` 是周期变化，不是官方公告或账户重置卡。 | 不是当前可靠性修复的前置条件。若以后做，先确认公开、受支持且已授权的数据源；不猜私有协议，也不把提醒扩展成兑换重置。 |
-| Claude 用量、Codex 月度金额/余额语义 | **未实现完整对应能力**：`AgentUsageSnapshot.Provider` 仅有 Codex；window 仅有 primary/secondary 百分比、时长与重置时间，无金额、余额或供应方显示名。 | 当前时长模型可容纳较长窗口，但不能据此声称已对齐所有月度/Enterprise 金额展示。Claude 用量是独立扩展，先取得明确数据契约。 |
+| Claude 用量、Codex 月度金额/余额语义 | **未实现完整对应能力**：`AgentUsageSnapshot.Provider` 仅有 Codex；window 仅有 primary/secondary 百分比、时长与重置时间，无金额、余额或供应方显示名。 | 当前时长模型可容纳较长窗口，但不能据此声称已对齐所有月度/Enterprise 金额展示。Claude 用量是独立扩展，先取得明确数据契约。 **2026-11-16 更新**：Claude Code 的 5 小时与每周限额已按公开的状态栏数据契约实现（契约 v7.2.19，默认关闭，未做真机验证）；Codex 月度金额/余额语义与 Claude 的 `spend_limit` 仍未实现。 |
 
 官方后台命令/端口管理、macOS 跨桌面跳转优化、外观调节等是候选差异，不是本轮必须完成的清单；本次没有对它们做足以宣布完整实现或缺失的专项核对。Hermes/OpenClaw 维持既有 Preview 与独立授权边界，真实决定回执及重连验收仍开放，不抢占当前 Codex/Claude 优先级。
 

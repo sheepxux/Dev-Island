@@ -264,6 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !isHermeticLaunchSmoke {
             TaskNotifier.shared.start()
             AgentUsageController.shared.start()
+            ClaudeUsageController.shared.start()
             // System-wide ⌃⌥⌘Y / ⌃⌥⌘N for the front permission request. Carbon
             // hot keys reach a background app without Accessibility access.
             GlobalDecisionShortcutService.shared.start()
@@ -383,6 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !isHermeticLaunchSmoke {
             LaunchHealthTracker.shared.markStartupReady()
             AgentUsageController.shared.stop()
+            ClaudeUsageController.shared.stop()
             GlobalDecisionShortcutService.shared.stop()
         }
         #endif

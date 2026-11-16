@@ -57,7 +57,7 @@ click.
 | **Glance** | See running, waiting, failed and completed work without opening another dashboard. |
 | **Notice** | Receive a native notification with a short semantic signal when a session needs input or fails. Completion alerts and all signal sounds are optional. |
 | **Return** | Open the island on the exact task, then jump back to its source app, captured terminal, tmux pane or browser. |
-| **Understand** | Optionally view provider-authored Codex rate-limit windows and reset times from local activity—never an estimated quota. |
+| **Understand** | Optionally view provider-authored rate-limit windows and reset times: Codex's from local activity, Claude Code's from its status line—never an estimated quota. |
 | **Focus** | Collapse to a quiet status surface. Reduced Motion is respected throughout the interface. |
 
 The panel adapts to the number of sessions instead of reserving a large fixed
@@ -181,6 +181,23 @@ reads each exact initial suffix through a validated no-follow descriptor.
 Concurrent growth cannot expand the read. It exposes numeric provider limits
 and timestamps, and never uploads or persists the snapshot. Missing data stays
 missing—Dev Island does not infer quota from token or task counts.
+
+**Claude Code Usage** is a separate opt-in. Claude Code reports its 5-hour and
+weekly limits in one place only: the JSON it hands its status line command
+after each response. Turning the switch on makes Dev Island that command in
+`~/.claude/settings.json`. A status line you already have is wrapped: your
+command runs unchanged on the same JSON, never waits for Dev Island, and keeps
+running if Dev Island is gone. With no status line of your own, Dev Island
+prints one line of the limits, and Claude Code hides some of its footer hints
+as it does for any status line. Turning the switch off puts your command back,
+and Dev Island never re-adds itself; turn it off before removing Dev Island,
+because nothing else removes the setting. As with hooks, the settings file is
+written out again as a whole, so its layout is normalised. Dev Island keeps the
+two percentages and their reset times, plus a session identifier and API time
+used to tell new responses from repeats, in memory only, and never reads
+Claude Code's credentials or contacts Anthropic. Limits exist only for Pro,
+Max and Ultra subscriptions, come only from terminal sessions, and are as
+recent as Claude Code's last response.
 
 ### Install
 
@@ -342,7 +359,7 @@ Dev Island 把这些会话集中到 MacBook 顶部的一块小界面中。任务
 | **一眼查看** | 不打开额外仪表盘，也能看到运行中、等待、失败和已完成的任务。 |
 | **必要时提醒** | 会话需要输入或执行失败时发送系统通知与简短状态音；完成通知和全部状态音都可以单独关闭。 |
 | **一键返回** | 通知会定位到准确任务，点击后可返回来源应用、实际终端、原 tmux pane 或浏览器。 |
-| **了解额度** | 可选查看 Codex 在本机记录的厂商额度窗口与重置时间，不用任务数伪造“剩余额度”。 |
+| **了解额度** | 可选查看厂商自己给出的额度窗口与重置时间：Codex 的来自本机记录，Claude Code 的来自它的状态栏；不用任务数伪造“剩余额度”。 |
 | **保持专注** | 平时收起为安静的状态条，并完整支持 macOS「减弱动态效果」。 |
 
 展开面板会根据任务数量自动调整高度，不会长期占据一大块屏幕。在没有刘海的 Mac
@@ -432,6 +449,18 @@ OpenClaw 使用原生观察器跟踪用户任务生命周期，包括不投递�
 有限数量的最近本地 rollout 候选，并通过 no-follow descriptor 精确读取首次测量的有限
 尾部；文件并发增长不会扩大读取。界面只显示厂商写入的数字额度与时间，不会上传、写入
 Dev Island 数据库，也不会在数据缺失时根据 token 或任务数量猜测额度。
+
+**Claude Code 用量**是另一个独立开关，默认关闭。Claude Code 只在一处报告 5 小时与每周
+限额：每次响应后交给状态栏命令的那份 JSON。打开开关后，Dev Island 会成为
+`~/.claude/settings.json` 里的状态栏命令。你已有的状态栏会被包装起来：你的命令原样
+运行，拿到同一份 JSON，不等待 Dev Island，Dev Island 不在时也照常运行。你原先没有
+状态栏时，Dev Island 打印一行限额，Claude Code 会像对任何状态栏那样隐藏一部分自带的
+页脚提示。关闭开关即恢复你的命令，Dev Island 不会自行把自己加回去；删除 Dev Island
+之前请先关闭开关，因为别的操作都不会移除这项设置。与连接 Hook 时一样，设置文件是整体
+重新写出的，排版会被规范化。Dev Island 只在内存中保留两个百分比与各自的重置时间，
+以及用来区分新响应与重复上报的会话标识和 API 用时，不读取 Claude Code 的登录凭据，
+也不联系 Anthropic。只有 Pro、Max 和 Ultra 订阅才有限额数据，只有终端会话会上报，
+数字以 Claude Code 最近一次响应为准。
 
 ### 安装
 

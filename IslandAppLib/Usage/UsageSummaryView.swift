@@ -53,46 +53,27 @@ enum UsageSnapshotPresentation {
 }
 
 /// A non-attention summary: it never changes task counts or opens the island.
-/// Every window observes the same opt-in, in-memory controller.
+/// Every window observes the same opt-in, in-memory controllers. Each provider
+/// the user turned on has its own lines.
 struct UsageSummaryView: View {
     var onOpenUsage: () -> Void
     @State private var usage = AgentUsageController.shared
+    @State private var claude = ClaudeUsageController.shared
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
-        if usage.isEnabled {
+        if usage.isEnabled || claude.isEnabled {
             Button(action: onOpenUsage) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 8) {
-                        Text("Codex")
-                            .font(Typo.islandMeta.weight(.medium))
-                            .foregroundStyle(Palette.textPrimary)
-                        if let statusLabel {
-                            Text(statusLabel)
-                                .font(Typo.islandMeta)
-                                .foregroundStyle(Palette.textTertiary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.right")
-                            .font(Typo.islandMeta)
-                            .foregroundStyle(Palette.textTertiary)
-                            .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 8) {
+                    if usage.isEnabled {
+                        providerSummary(name: "Codex", snapshot: codexSnapshot, at: usage.referenceDate,
+                                        refreshing: usage.status == .loading, emptyLabel: codexEmptyLabel,
+                                        showsChevron: true)
                     }
-                    if let snapshot = displaySnapshot {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 12) {
-                                windowLabels(snapshot)
-                            }
-                            VStack(alignment: .leading, spacing: 3) {
-                                windowLabels(snapshot)
-                            }
-                        }
-                    } else {
-                        Text(emptyLabel)
-                            .font(Typo.islandMeta)
-                            .foregroundStyle(Palette.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                    if claude.isEnabled {
+                        providerSummary(name: "Claude Code", snapshot: claude.snapshot, at: claude.referenceDate,
+                                        refreshing: false, emptyLabel: claudeEmptyLabel,
+                                        showsChevron: !usage.isEnabled)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -109,24 +90,63 @@ struct UsageSummaryView: View {
         }
     }
 
-    private var displaySnapshot: AgentUsageSnapshot? {
+    private func providerSummary(name: String, snapshot: AgentUsageSnapshot?, at referenceDate: Date,
+                                 refreshing: Bool, emptyLabel: String, showsChevron: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Text(name)
+                    .font(Typo.islandMeta.weight(.medium))
+                    .foregroundStyle(Palette.textPrimary)
+                if let statusLabel = statusLabel(snapshot, at: referenceDate, refreshing: refreshing) {
+                    Text(statusLabel)
+                        .font(Typo.islandMeta)
+                        .foregroundStyle(Palette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                if showsChevron {
+                    Image(systemName: "chevron.right")
+                        .font(Typo.islandMeta)
+                        .foregroundStyle(Palette.textTertiary)
+                        .accessibilityHidden(true)
+                }
+            }
+            if let snapshot {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        windowLabels(snapshot, at: referenceDate)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        windowLabels(snapshot, at: referenceDate)
+                    }
+                }
+            } else {
+                Text(emptyLabel)
+                    .font(Typo.islandMeta)
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var codexSnapshot: AgentUsageSnapshot? {
         switch usage.status {
         case .available, .loading: return usage.snapshot
         case .idle, .unavailable, .failed: return nil
         }
     }
 
-    private var statusLabel: String? {
-        guard let snapshot = displaySnapshot else { return nil }
-        switch UsageSnapshotPresentation.freshness(snapshot, at: usage.referenceDate) {
+    private func statusLabel(_ snapshot: AgentUsageSnapshot?, at referenceDate: Date, refreshing: Bool) -> String? {
+        guard let snapshot else { return nil }
+        switch UsageSnapshotPresentation.freshness(snapshot, at: referenceDate) {
         case .stale: return L10n.string("Old snapshot", language: language)
         case .future: return L10n.string("Snapshot time unavailable", language: language)
         case .fresh:
-            return usage.status == .loading ? L10n.string("Refreshing…", language: language) : nil
+            return refreshing ? L10n.string("Refreshing…", language: language) : nil
         }
     }
 
-    private var emptyLabel: String {
+    private var codexEmptyLabel: String {
         switch usage.status {
         case .idle, .loading: return L10n.string("Reading local Codex usage", language: language)
         case .failed: return L10n.string("Usage data unavailable", language: language)
@@ -134,13 +154,17 @@ struct UsageSummaryView: View {
         }
     }
 
+    private var claudeEmptyLabel: String {
+        L10n.string(ClaudeUsagePresentation.emptyTitle(state: claude.connection), language: language)
+    }
+
     @ViewBuilder
-    private func windowLabels(_ snapshot: AgentUsageSnapshot) -> some View {
+    private func windowLabels(_ snapshot: AgentUsageSnapshot, at referenceDate: Date) -> some View {
         ForEach(snapshot.windows) { window in
             Text(UsageSnapshotPresentation.windowSummary(window, snapshot: snapshot,
-                at: usage.referenceDate, language: language))
+                at: referenceDate, language: language))
                 .font(Typo.islandMeta)
-                .foregroundStyle(UsageSnapshotPresentation.freshness(snapshot, at: usage.referenceDate) == .fresh
+                .foregroundStyle(UsageSnapshotPresentation.freshness(snapshot, at: referenceDate) == .fresh
                     ? Palette.textSecondary : Palette.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

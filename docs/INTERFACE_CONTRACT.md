@@ -1,9 +1,124 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-15 | 版本: v7.2.18（Terminal 与 Ghostty 的标签页精确跳转，用户开启的"自动化"，默认关闭；无需系统权限的四家见 v7.2.17）
+> 最后更新: 2026-11-16 | 版本: v7.2.19（Claude Code 用量：经 Claude Code 的状态栏命令接收 5 小时与每周限额，默认关闭；Terminal 与 Ghostty 的标签页精确跳转见 v7.2.18）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
+
+## Claude Code 用量：经状态栏命令接收限额（v7.2.19 新增）
+
+- **数据来源**：Claude Code 公开文档的状态栏输入（<https://code.claude.com/docs/en/statusline>）。Claude Code 每次响应后
+  把一份 JSON 经 stdin 交给 `statusLine.command`，其中 `rate_limits.five_hour` 与 `rate_limits.seven_day` 各含
+  `used_percentage`（0–100）与 `resets_at`（Unix 秒）。该字段只对 claude.ai 的 Pro / Max / Ultra 订阅存在，且要等会话
+  收到第一次 API 响应之后。这是唯一有文档的来源；Dev Island **不读取 Claude Code 的登录凭据、钥匙串或任何账号接口**，
+  本功能不发起任何网络请求。没有这份数据时显示"正在等待 Claude Code"，绝不估算。
+- **默认关闭**。设置 › 用量与限额 的开关"Claude Code 用量"对应 `UserDefaults` 键
+  `devIsland.usage.claudeStatusLineEnabled`（缺省 `false`），与 Codex 的 Local Usage Insights 相互独立。关闭时监听端
+  不保留、也不应答任何状态栏请求。
+- **对 Claude Code 设置的改动**（`ClaudeStatusLineInstaller`）：只改用户自己的 `~/.claude/settings.json`，改动的值只有
+  `statusLine.command`（原先没有状态栏时是整个 `statusLine` 条目），`padding`、`refreshInterval` 等其余键的值不变。
+  与连接 Hook 时一样，文件是**整体重新写出**的：键按字母排序、缩进与数字写法被规范化（例如 `0.05` 可能写成更长的小数），
+  关闭开关不会恢复原来的排版；文件不存在时会被创建。写入是读后比对的原子替换，文件在读写之间变了就失败而不覆盖。
+  安装前先确保启动器文件存在且为当前版本。
+  - 原先没有状态栏：写入
+    `"${HOME}/Library/Application Support/island-app/bin/dev-island-hook" --route /usage/claude-code --event StatusLine --port 7824 2>/dev/null || true`。
+    启动器把岛的应答（一行，如 `5h 24% | 7d 41%`）打印为状态栏；App 未运行时不打印任何内容。
+  - 原先已有状态栏：命令被替换为包装行
+    `dev_island_in=$(cat); { printf '%s\n' "$dev_island_in" | <启动器调用>; } >/dev/null 2>&1 & printf '%s\n' "$dev_island_in" | eval '<原命令>'`。
+    原命令的文本不变，由同一个 shell 经 `eval` 运行，拿到同一份 JSON，输出与退出码不变；交给岛的那一份在后台运行、输出全部丢弃，
+    Claude Code 不等待它；Dev Island 或其启动器不存在时原状态栏照常运行。与直接运行相比有三处差别：输入末尾的换行被规范为恰好一个；
+    原命令运行在管道的子 shell 里而不是被 shell 直接替换执行；`$!` 指向后台那一份。
+    原命令以单引号转义嵌入，转义按 Unicode 标量逐个进行、比较按字节进行（引号后跟组合字符时 Swift 视其为一个字符，
+    按字符处理会漏掉这个引号），能从包装行精确还原，不需要另存任何状态。
+  - 关闭开关即还原：包装行恢复为原命令；自有行则移除整个 `statusLine` 条目（连同用户之后加进去的其他键）。
+  - 不处理的情形：不是 `{"type":"command","command":<字符串>}` 的形状、空命令、超过 8 KiB 或含 NUL 的命令（`unsupported`）；
+    提到本功能路由但不是 Dev Island 写出的行（`modified`，安装与卸载都拒绝改动；它仍会调用 Dev Island，所以开关仍可打开或关闭
+    对它的接收）；无法解析为 JSON 对象的设置文件（`unreadable`）。
+  - 只在用户操作时改动设置：开关、"重新连接"、"移除"。状态栏被其他工具或用户改走后只报告"未连接"，**绝不自动加回**。
+  - 项目级或受管设置里的 `statusLine` 在 Claude Code 中优先于用户设置，Dev Island 不触碰；使用它们的会话不上报限额。
+- **启动器**新增 `/usage/claude-code` 路由（事件名必须是 `StatusLine`，端口必须是数字，否则直接退出）：用与 Hook 相同的协议头和
+  私有授权头文件把 stdin POST 到回环监听端，1 秒超时。无论应答方是谁，应答只保留可打印 ASCII、至多 120 字节后输出。
+  启动器的参数循环同时修正：选项缺少取值（如行尾只剩 `--port`）时不再空转，而是直接结束；此修正对所有 Hook 路由生效。
+- **监听端**新增 `POST /usage/claude-code`：来源校验与 Hook 路由相同（拒绝带 `Origin` 的请求，要求 `X-Dev-Island-Hook: v1`
+  与授权头）；请求体上限 256 KiB；不经主线程；应答是上述一行文本或空。应答里只有**该会话自己上报了的窗口**（数值取已知的最佳值），
+  因此没有订阅限额的会话（例如使用 API key 的会话）不会被显示别的会话的限额。测试用监听端各有自己的存储，不影响 App 的显示。
+- **解码与合并**（`ClaudeStatusLineReport`、`ClaudeUsageAccumulator`，纯内存、不写盘、不记日志）：
+  - 只解码 `rate_limits.five_hour`、`rate_limits.seven_day`、`session_id` 与 `cost.total_api_duration_ms`。状态栏输入里的目录、
+    模型、会话名称、费用等字段不建模；`spend_limit` 不解码。字段类型不符按缺失处理，不连累其余字段；超过 100 的百分比按 100（已达上限）处理。
+  - 状态栏输入不带时间，而 Claude Code 会因用户设的计时器、提示缓存到期、模式切换等原因重跑状态栏，闲置会话会重复它上一次响应时
+    的旧数字。因此：同一会话的 `total_api_duration_ms` 相对它上一份上报**变大**了，才算**新响应**，数值按原样采用（包括变低）；
+    其余上报（首次见到的会话、重复上报、API 用时变小的乱序或重新开始的上报）只能抬高同一窗口的用量或带来更晚的窗口，不能降低已有数字；
+    `observedAt` 只在新响应或数字变化时前进。
+  - 没有被新响应证实的变化计入 `unconfirmedChanges`（只增不减）。这类变化可能是旧消息（例如开始接收时已经在运行的会话），
+    **不得据此提醒**：控制器见到该计数变化就让提醒策略从当前快照重新建立基线。
+  - 窗口以 `resets_at` 识别：相差 60 秒以内算同一窗口并沿用已持有的重置时间；已过期、或晚于"现在 + 窗口时长 + 15 分钟"的窗口不接受；
+    在一次新响应或改变了数字的上报之后，已过期且未再出现的窗口被移除。至多记住 64 个会话的标识与 API 用时（仅内存）。
+  - 结果是 `AgentUsageSnapshot(provider: .claudeCode)`：5 小时窗口为 `primary` / 300 分钟，每周窗口为 `secondary` / 10,080 分钟。
+- **公开 API**：
+
+  ```swift
+  // IslandCore
+  public struct AgentUsageSnapshot {
+      public enum Provider: String, Codable, Hashable, Sendable { case codex; case claudeCode = "claude-code" }
+  }
+  public final class ClaudeStatusLineUsageStore: @unchecked Sendable {   // 内部以锁保护
+      public static let shared: ClaudeStatusLineUsageStore
+      public struct Reading: Equatable, Sendable {
+          public let snapshot: AgentUsageSnapshot?
+          public let unconfirmedChanges: Int
+      }
+      public var snapshot: AgentUsageSnapshot? { get }
+      public var reading: Reading { get }                              // 快照与计数一次读出
+      public var isEnabled: Bool { get }
+      public func setEnabled(_ enabled: Bool)                          // 关闭即清空
+      public func setChangeHandler(_ handler: (@Sendable () -> Void)?) // 任意线程回调
+  }
+  public enum ClaudeStatusLineInstaller {
+      public enum State { case absent, foreign, installed(wrapsExisting: Bool), modified, unsupported, unreadable }
+      public static func state(settingsURL: URL? = nil) -> State
+      public static func install(settingsURL: URL? = nil) throws       // 幂等
+      public static func uninstall(settingsURL: URL? = nil) throws     // 幂等，只动 Dev Island 自己写的行
+  }
+  // IslandAppLib
+  @MainActor public final class ClaudeUsageController {
+      public static let shared: ClaudeUsageController
+      public var isEnabled: Bool { get }
+      public var snapshot: AgentUsageSnapshot? { get }
+      public var connection: ClaudeStatusLineInstaller.State { get }  // 开关开启时在启动与唤醒后读取，另在设置页询问时读取；不定时读取
+      public var editFailed: Bool { get }
+      public var referenceDate: Date { get }
+      public func start()
+      public func stop()
+      public func setEnabled(_ enabled: Bool)   // 开：安装成功（或该行为 modified）后才开始接收；关：立即停止接收，再还原设置
+      public func reconnect()
+      public func removeLeftover()
+      public func refreshConnection(forgettingFailure: Bool = false)   // 设置页重新打开时忘掉上一次失败
+      public func refreshPresentationClock()
+  }
+  ```
+- **提醒**：`UsageAlertPolicy.Alert` 新增 `provider`。每个供应方各有一份策略与一组通知槽位，互不替换、互不清除；Claude Code 的提醒
+  要求 `devIsland.usage.claudeStatusLineEnabled` 与 Usage Alerts 同时开启。阈值、15 分钟新鲜度、静默基线
+  （enable / wake / threshold-change）与"新周期"证据规则同 Codex；此外任何未被新响应证实的变化都重新建立基线，
+  所以开启或重启时已经越过阈值的用量不会被补报。通知副标题是供应方名称，正文仍只有窗口与数字。
+  测试通知在任一用量开关开启时可用；任一供应方的提醒开启时才会向 macOS 请求通知权限。
+- **显示**：岛的用量摘要与设置页为每个已开启的供应方各显示一组窗口。快照超过 15 分钟显示为旧快照，重置时间已过的窗口显示为等待新数据；
+  显示时钟只更新新鲜度，不读取任何东西、不产生提醒。
+- **已知限制**：
+  - 只有终端里的 Claude Code 上报；Claude Desktop、IDE 扩展面板与 `claude -p` 没有状态栏，不上报。
+  - 数字来自 Claude Code 最近一次 API 响应。在 claude.ai 或别的设备上的用量，要等本机下一次响应才反映。
+  - 快照只在内存里：App 重启后为空，直到下一次上报；重启后第一份来自闲置会话的上报会被当作当前数据一次（显示如此，但不会据此提醒）。
+  - "新响应"的判断依赖该会话上一份上报已经送达。若那一份丢失（超时、App 正在重启），之后的重复上报会被当作新响应，
+    它较旧的数字会一直显示到任一会话的下一次响应为止。
+  - 新鲜度按整份快照计：一个窗口的数字变化会让另一个窗口也显示为刚更新。
+  - 没有账号身份：切换账号后，数字属于最近上报的那个账号。
+  - Dev Island 独占状态栏时，Claude Code 会隐藏一部分自带的页脚提示（它对任何自定义状态栏都这样），没有限额可报的会话里这一行是空的。
+  - 状态栏设置只随开关变化：退出或删除 App、"全部断开"都不会移除它。删除 Dev Island 之前应先关闭开关；否则包装行里的原状态栏仍照常运行，
+    Dev Island 独占的那一行则一直为空。
+  - 被包装后，Claude Code 取消一次状态栏运行时发出的信号到达的是包装 shell，而不是用户的命令；用户的命令会自行跑完。
+  - 用户若设置了很短的 `refreshInterval`，每次重跑都会多启动一次后台转发（sh、启动器、curl）。
+  - `disableAllHooks`、`allowManagedHooksOnly` 或尚未信任的工作区会让 Claude Code 不运行状态栏，这时没有数据。
+  - 包装行假定 Claude Code 用 POSIX 风格的 shell 运行状态栏命令（与既有 Hook 行的 `|| true` 假定相同）；已在 sh、bash、zsh、dash 下测试。
+  - 启动器经真实监听端的往返有测试；真实 Claude Code 会话的上报未做真机验证。
 
 ## Terminal 与 Ghostty 的标签页精确跳转：用户开启的"自动化"（v7.2.18 新增）
 
@@ -2039,7 +2154,7 @@ public struct AgentUsageWindow: Equatable, Hashable, Sendable, Identifiable {
 }
 
 public struct AgentUsageSnapshot: Equatable, Sendable {
-    public enum Provider: String, Codable, Sendable { case codex }
+    public enum Provider: String, Codable, Hashable, Sendable { case codex; case claudeCode = "claude-code" } // v7.2.19
     public let provider: Provider
     public let observedAt: Date
     public let windows: [AgentUsageWindow]
@@ -2094,7 +2209,7 @@ public enum AgentUsageLoadStatus { case idle, loading, available, unavailable, f
 - 公开模型只允许数值窗口与时间戳，禁止路径、account/session ID、prompt、response、
   credits balance 或凭据穿过该边界。当前没有 account identity，不得宣称多账号隔离或
   某个具体账号已恢复；只描述当前本地供应商观测。
-- 用量通知是**独立且默认关闭**的选项，依赖用量洞察开启；阈值只允许 50/80/90%，
+- 用量通知是**独立且默认关闭**的选项，依赖用量洞察开启（Claude Code 的提醒依赖"Claude Code 用量"开启，v7.2.19）；阈值只允许 50/80/90%，
   默认 80%，非法偏好归一到默认值。通知沿用 macOS 授权/专注模式，不增加自动授权流程。
 - 内存纯策略以窗口 kind/duration/resetAt 为周期身份，快照时间须严格递增；重复/乱序、
   未知、过期读数无事件。同周期阈值提醒最多一次，之后可在真实 100% 时升级一次耗尽提醒；
@@ -2107,7 +2222,7 @@ public enum AgentUsageLoadStatus { case idle, loading, available, unavailable, f
   path、会话、问题、回答或凭据；点击仅打开用量设置。只有偏好与阈值持久化，观测和去重
   均仅在内存；已投递通知由 macOS 存储，disable/reconfigure/sleep/stop 时请求清理，
   startup 清理上次运行遗留的额度通知。不新增 SQLite、日志或诊断记录。
-- 用量摘要仍不参与任务注意力排序。当前仅覆盖 Codex；策略测试、读盘/调度验证、普通 App
+- 用量摘要仍不参与任务注意力排序。本节的读盘路径仅覆盖 Codex，Claude Code 用量见 v7.2.19 一节；策略测试、读盘/调度验证、普通 App
   展示与系统通知送达分别记录，不互相替代真实用户决定或完整发布验收。
 
 #### 用量设置的一次性测试通知（v7.2.8 新增）
@@ -2122,7 +2237,7 @@ public enum AgentUsageLoadStatus { case idle, loading, available, unavailable, f
   不能声称 delivered/seen；只有实际通知点击回调才能进入 opened 状态，并打开用量设置。
   测试不能作为真实额度通知、用户已看到通知或完整发布验收的证据。
 - 测试使用独立 `usage-test-` 前缀与布尔测试标记，只保留一个当前 UUID，最多一个测试
-  通知；身份与状态只存内存。sleep/stop/Local Usage Insights OFF 清理测试通知与状态。
+  通知；身份与状态只存内存。sleep/stop，或两个用量开关都已关闭（v7.2.19）时清理测试通知与状态。
   旧 add 完成回调只能清理自身精确 ID，不能误删新测试；前台展示必须再次检查当前 UUID
   与生命周期，已失效测试不能重新展示或恢复状态。
 - 测试声音必须经过现有全局声音偏好与声音门控。内容只含固定测试文案与路由/测试标记，
@@ -4485,6 +4600,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-16 | v7.2.19 | **Claude Code 用量（经状态栏命令）**：默认关闭的开关 `devIsland.usage.claudeStatusLineEnabled`；`ClaudeStatusLineInstaller` 只在用户操作时改 `~/.claude/settings.json` 的 `statusLine.command`，已有状态栏被包装后照常运行、不等待 Dev Island、Dev Island 不在时仍运行，关闭即还原，绝不自动加回；启动器新增 `/usage/claude-code` 路由，应答只输出至多 120 字节的可打印 ASCII；监听端新增同名 POST 路由（与 Hook 相同的来源校验，256 KiB 上限，关闭时不保留不应答）；`ClaudeStatusLineReport` 只解码两个限额窗口、会话标识与 API 累计用时，`ClaudeUsageAccumulator` 把多会话上报合并为一份 `AgentUsageSnapshot(provider: .claudeCode)`，闲置会话的重复上报不能降低数字，未被新响应证实的变化不触发提醒；设置文件与连接 Hook 时一样整体重写；启动器参数循环不再因缺少取值而空转；`AgentUsageSnapshot.Provider` 新增 `claudeCode`；`UsageAlertPolicy.Alert` 新增 `provider`，提醒与通知槽位按供应方分开；新增 `ClaudeUsageController` 与设置页、岛摘要的 Claude Code 分组。不读取凭据、不联网、不写盘。已知限制：仅终端会话、仅 Pro/Max/Ultra、数字以最近一次响应为准、无账号身份；真实 Claude Code 会话未做真机验证。 |
 | 2026-11-15 | v7.2.18 | **Terminal 与 Ghostty 的标签页精确跳转（用户开启的"自动化"）**：默认关闭的设置开关 `island.terminalTabAutomation`，关闭时不查询授权也不发送 Apple 事件（设置页亦然）；`TerminalAutomation`（授权查询从不弹窗、1 秒截止；打开开关时才让 macOS 询问，逐个终端并在每个之前重读开关）；`TerminalAutomationNavigator` 的两段常量脚本只读取各标签页的设备（Ghostty 另含 id 与文件夹）并选中会话的标签页，上报的值作为事件参数传入、不拼入脚本；每次询问 1 秒超时且超时即终止，脚本在主线程运行、无总时限；Terminal 只按设备匹配，Ghostty 报告设备时只按设备、否则仅当每个 terminal 都报告文件夹且恰有一个在会话文件夹时匹配；新增 `SessionJumpContext.isInsideMultiplexer`，复用器内不询问；`selectTab` 注入点改为接收 `AgentTask`；`Info.plist` 新增并本地化 `NSAppleEventsUsageDescription`，发布签名新增仅含 `com.apple.security.automation.apple-events` 的权利文件并在签名后校验。系统同意粒度粗（覆盖终端的整个脚本字典）。已知限制：TTY 复用、Ghostty 按文件夹只是推断、脚本期间主线程停顿。术语已对照两家终端的 sdef 核对，未做真机验证。独立复审发现的 8 处问题已在提交前修复。 |
 | 2026-11-15 | v7.2.17 | **终端标签页精确跳转（无需系统权限的四家）**：`TerminalTabTarget` 与 `SessionJumpContext.terminalTab`；启动器新增 7 个可选请求头，只信宿主终端自己的标识，tmux 内不信；iTerm2（≥3.5）与 Warp 经各自的会话链接、WezTerm 与 kitty 经应用包内自带工具，均只面向正在运行且承载该会话的终端进程；`SourceAppResolver` 新增 `selectTab` 注入点，成败不影响 App 激活。启动器丢弃含控制字符的提示（防头注入）；GNU screen / Zellij 内不信标识；kitty 按 `TERM` 识别；多进程时选标识所指进程。已知限制：WezTerm 无法把所属窗口提到最前，kitty 需 unix 监听 socket 且不支持密码模式，OpenCode 与 Hermes 会话无标签页目标。四家终端未做真机验证。 |
 | 2026-11-15 | v7.2.16 | **复审修复**（17 处，均有回归测试）：文件预览只在输入全部键可交代时出现并标明"全部替换"，不再静默丢弃第 32 项之后的编辑，CRLF 分行，长行在差异处取窗，行与路径加字节上限；阅读区按卡片其余部分让出高度；理由入口改 ⌘R、编辑框不绑定 Esc、聚焦即可发送；`RequestShortcutHold` 在请求自行离开时暂扣快捷键，系统级快捷键同样保护（`TaskStore.frontActionRequestLeftUnattendedAt`）；在另一张卡片的编辑框里按 ⌘↩ 不再处理最早的请求；`AgentDenialReason` 允许格式字符但要求有可见字符；只改行尾或无可见改动的编辑不再显示为"无变化"的预览；带标题的事件不被合并、提示词在字符边界截断；启动器上报 `X-Dev-Island-Agent-PID`，判活多一个只能保留会话的进程见证。 |

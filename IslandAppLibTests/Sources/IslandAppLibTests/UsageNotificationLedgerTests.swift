@@ -100,10 +100,28 @@ final class UsageNotificationLedgerTests: XCTestCase {
         XCTAssertEqual(ledger.count, 1)
     }
 
-    private func alert(window: AgentUsageWindow.Kind = .primary,
+    func testEachProviderHasItsOwnEmissionsAndIsClearedAlone() {
+        var ledger = UsageNotificationLedger()
+        let codex = ledger.begin(alert()).emission
+        let claude = ledger.begin(alert(provider: .claudeCode))
+        XCTAssertNil(claude.replacedIdentifier, "the same window and event of another provider is another alert")
+        XCTAssertEqual(ledger.count, 2)
+        XCTAssertEqual(ledger.provider(ofIdentifier: codex.identifier), .codex)
+        XCTAssertEqual(ledger.provider(ofIdentifier: claude.emission.identifier), .claudeCode)
+        XCTAssertNil(ledger.provider(ofIdentifier: "usage-alert-unknown"))
+
+        XCTAssertEqual(ledger.clear(provider: .claudeCode), [claude.emission.identifier])
+        XCTAssertTrue(ledger.isCurrent(codex))
+        XCTAssertFalse(ledger.isCurrent(claude.emission))
+        XCTAssertEqual(ledger.clear(), [codex.identifier])
+        XCTAssertEqual(ledger.count, 0)
+    }
+
+    private func alert(provider: AgentUsageSnapshot.Provider = .codex,
+                       window: AgentUsageWindow.Kind = .primary,
                        event: UsageAlertPolicy.Alert.Kind = .approachingLimit,
                        observedAt: Date? = nil, reset: Date? = nil, used: Double = 81) -> UsageAlertPolicy.Alert {
-        .init(kind: event,
+        .init(provider: provider, kind: event,
             window: AgentUsageWindow(kind: window, usedPercent: used, durationMinutes: 300,
                 resetsAt: reset ?? now.addingTimeInterval(3_600))!,
             observedAt: observedAt ?? now, threshold: 80)

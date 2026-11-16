@@ -252,7 +252,10 @@ struct NotchPanelView: View {
             shortcutHold.endOnInteraction()
             if !live { denialDrafts.discardEmpty() }
             if live {
-                if showsUsageInsights { AgentUsageController.shared.refreshPresentationClock() }
+                if showsUsageInsights {
+                    AgentUsageController.shared.refreshPresentationClock()
+                    ClaudeUsageController.shared.refreshPresentationClock()
+                }
                 responseReceipts = responseReceipts.filter { !$0.value.isCompleting }
                 dismissCompletingHermesReceipts()
                 dismissCompletingOpenClawReceipts()

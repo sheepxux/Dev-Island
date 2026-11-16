@@ -415,6 +415,10 @@ public actor LocalHookServer {
     /// hermetic and QA listeners inject their authorization and must never
     /// write product state into the user's home directory.
     private let installsLauncher: Bool
+    /// Where Claude Code's status line limits are kept. The App's listener
+    /// shares one store with Settings and the island; every other listener
+    /// has its own, so a test never changes what the App shows.
+    nonisolated let claudeUsage: ClaudeStatusLineUsageStore
     private let suppressFrameworkLogs: Bool
     /// A connection that stops sending for this long is closed. The private
     /// authorization header stops other local users from forging hooks, but
@@ -465,6 +469,7 @@ public actor LocalHookServer {
         retryPolicy = .production
         makeAuthorization = { try LocalHookAuthorizationStore.rotate() }
         installsLauncher = true
+        claudeUsage = .shared
         suppressFrameworkLogs = false
         idleTimeoutMilliseconds = Self.defaultIdleTimeoutMilliseconds
         serveOperationOverride = nil
@@ -477,6 +482,7 @@ public actor LocalHookServer {
         authorization: LocalHookAuthorization,
         suppressFrameworkLogs: Bool = false,
         idleTimeoutMilliseconds: Int64 = LocalHookServer.defaultIdleTimeoutMilliseconds,
+        claudeUsage: ClaudeStatusLineUsageStore = ClaudeStatusLineUsageStore(),
         serveOperation: (@Sendable () async throws -> Void)? = nil,
         readinessOperation: (@Sendable () async -> Void)? = nil
     ) {
@@ -486,6 +492,7 @@ public actor LocalHookServer {
         self.retryPolicy = retryPolicy
         makeAuthorization = { authorization }
         installsLauncher = false
+        self.claudeUsage = claudeUsage
         self.suppressFrameworkLogs = suppressFrameworkLogs
         self.idleTimeoutMilliseconds = idleTimeoutMilliseconds
         serveOperationOverride = serveOperation
@@ -506,6 +513,7 @@ public actor LocalHookServer {
         self.retryPolicy = retryPolicy
         makeAuthorization = authorizationProvider
         installsLauncher = false
+        claudeUsage = ClaudeStatusLineUsageStore()
         self.suppressFrameworkLogs = suppressFrameworkLogs
         idleTimeoutMilliseconds = Self.defaultIdleTimeoutMilliseconds
         serveOperationOverride = serveOperation
@@ -740,6 +748,7 @@ public actor LocalHookServer {
                         onActionRequest: onActionRequest,
                         actionAdmission: actionAdmission,
                         eventDelivery: eventDelivery,
+                        claudeUsage: claudeUsage,
                         isLive: isLive,
                         gracefulShutdownControl: gracefulShutdownControl!
                     )
@@ -956,6 +965,7 @@ public actor LocalHookServer {
         onActionRequest: ActionRequestHandler?,
         actionAdmission: LocalHookActionAdmission?,
         eventDelivery: LocalHookEventDelivery,
+        claudeUsage: ClaudeStatusLineUsageStore,
         isLive: @escaping @Sendable () async -> Bool,
         gracefulShutdownControl: LocalHookServeShutdownControl
     ) async throws {
@@ -979,6 +989,29 @@ public actor LocalHookServer {
                   LocalHookListenerReadinessProbe.isValid(challenge: challenge)
             else { return "{}" }
             return LocalHookListenerReadinessProbe.response(for: challenge)
+        }
+
+        // Claude Code's status line. The same proof of origin as a Hook; the
+        // answer is the one line the launcher may print, or nothing. Nothing
+        // here waits on the main actor: Claude Code shows no status line
+        // until the command has its answer.
+        router.post(RouterPath(ClaudeStatusLineInstaller.route)) { request, _ -> String in
+            let originName = HTTPField.Name("Origin")
+            let hookHeaderName = HTTPField.Name(LocalHooksInstaller.requestHeaderName)
+            let authorizationHeaderName = HTTPField.Name(LocalHookAuthorization.headerName)
+            guard originName.flatMap({ request.headers[$0] }) == nil,
+                  let hookHeaderName,
+                  request.headers[hookHeaderName] == LocalHooksInstaller.requestHeaderValue,
+                  let authorizationHeaderName,
+                  authorization.matches(request.headers[authorizationHeaderName])
+            else {
+                IslandLogger.webhook.warning("Rejected untrusted status line request")
+                return ""
+            }
+            guard claudeUsage.isEnabled,
+                  let buffer = try? await request.body.collect(upTo: ClaudeStatusLineReport.maximumBytes),
+                  await isLive() else { return "" }
+            return claudeUsage.accept(payload: Data(buffer.readableBytesView))
         }
 
         for descriptor in agents {

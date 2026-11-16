@@ -369,7 +369,7 @@ enum HookConfigEditor {
     /// re-emitted. Keep the user's `/` characters literal (the default would
     /// turn every path into `\/`) and keep the file's final newline the way
     /// the user's editor left it; sorted keys make the rewrite deterministic.
-    private static func serializedRoot(
+    static func serializedRoot(
         _ root: [String: Any],
         matching original: Data?
     ) throws -> Data {

@@ -455,13 +455,16 @@ private struct UsageInsightsSection: View {
     private var alertThreshold = UsagePreferences.defaultThreshold
 
     @State private var usage = AgentUsageController.shared
+    @State private var claude = ClaudeUsageController.shared
     @State private var notificationTest = TaskNotifier.shared.usageNotificationTest
     @State private var requestingTestPermission = false
     @State private var authorizationIssue: String?
     @Environment(\.devIslandLanguage) private var language
 
+    private var anyUsageEnabled: Bool { isEnabled || claude.isEnabled }
+
     private var showsAuthorizationIssue: Bool {
-        isEnabled && alertsEnabled && authorizationIssue != nil
+        anyUsageEnabled && alertsEnabled && authorizationIssue != nil
     }
 
     var body: some View {
@@ -498,11 +501,23 @@ private struct UsageInsightsSection: View {
                 if !showsAuthorizationIssue { SettingsPaneIntro(pane: .usage) }
             }
 
-            if isEnabled {
+            Section {
+                SettingsToggleRow(
+                    title: "Claude Code Usage",
+                    subtitle: "Makes Dev Island Claude Code's status line command, the one place Claude Code reports its 5-hour and weekly limits. A status line you already have keeps running. Off by default and never uploaded.",
+                    isOn: Binding(get: { claude.isEnabled }, set: { claude.setEnabled($0) })
+                )
+                claudeConnectionRow
+                if claude.isEnabled {
+                    claudeContent
+                }
+            }
+
+            if anyUsageEnabled {
                 Section {
                     SettingsToggleRow(
                         title: "Usage Alerts",
-                        subtitle: "Codex only. Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts.",
+                        subtitle: "Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts.",
                         isOn: $alertsEnabled
                     )
                     if alertsEnabled {
@@ -517,7 +532,7 @@ private struct UsageInsightsSection: View {
                         } label: {
                             SettingsRowLabel(
                                 title: "Alert threshold",
-                                subtitle: "Usage updates with Codex task monitoring; use Refresh when monitoring is off. Sounds follow your notification preferences."
+                                subtitle: "Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code usage updates with each response. Sounds follow your notification preferences."
                             )
                         }
                         .pickerStyle(.menu)
@@ -528,6 +543,7 @@ private struct UsageInsightsSection: View {
         }
         .onAppear {
             if isEnabled { usage.refresh() }
+            claude.refreshConnection(forgettingFailure: true)
             authorizationIssue = TaskNotifier.shared.authorizationIssue
             TaskNotifier.shared.refreshAuthorizationState()
         }
@@ -535,7 +551,12 @@ private struct UsageInsightsSection: View {
             if enabled { usage.refresh() }
         }
         .onChange(of: alertsEnabled) { _, enabled in
-            if enabled, isEnabled { TaskNotifier.shared.refreshAuthorizationIfNeeded() }
+            if enabled, anyUsageEnabled { TaskNotifier.shared.refreshAuthorizationIfNeeded() }
+        }
+        // Claude Code's settings can change while Settings is in the
+        // background; what is shown is what the file says now.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            claude.refreshConnection()
         }
         .onReceive(NotificationCenter.default.publisher(for: .islandNotificationAuthorizationChanged)) { _ in
             authorizationIssue = TaskNotifier.shared.authorizationIssue
@@ -644,39 +665,96 @@ private struct UsageInsightsSection: View {
     }
 
     private func snapshotContent(_ snapshot: AgentUsageSnapshot) -> some View {
+        providerSnapshot(snapshot, name: "Codex", at: usage.referenceDate) {
+            if usage.status == .loading {
+                ProgressView()
+                    .controlSize(.small)
+                Text(L10n.string("Refreshing…", language: language))
+                    .font(Typo.caption)
+                    .foregroundStyle(Palette.Window.textSecondary)
+            } else {
+                Button(L10n.string("Refresh", language: language)) {
+                    usage.refresh()
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    /// One provider's windows. Freshness and locality are stated once, in
+    /// the footer.
+    private func providerSnapshot<Trailing: View>(
+        _ snapshot: AgentUsageSnapshot,
+        name: String,
+        at referenceDate: Date,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                // Freshness and locality are stated once, in the footer.
-                Text("Codex")
+                Text(name)
                     .font(Typo.bodyStrong)
                 Spacer()
-                if usage.status == .loading {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(L10n.string("Refreshing…", language: language))
-                        .font(Typo.caption)
-                        .foregroundStyle(Palette.Window.textSecondary)
-                } else {
-                    Button(L10n.string("Refresh", language: language)) {
-                        usage.refresh()
-                    }
-                    .buttonStyle(.bordered)
-                }
+                trailing()
             }
 
             ForEach(snapshot.windows) { window in
-                usageWindow(window)
+                usageWindow(window, in: snapshot, at: referenceDate)
             }
 
-            Text(snapshotFooter(snapshot))
+            Text(snapshotFooter(snapshot, at: referenceDate))
                 .font(Typo.caption)
                 .foregroundStyle(Palette.Window.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func usageWindow(_ window: AgentUsageWindow) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+    /// Says what Claude Code's settings hold whenever that differs from, or
+    /// explains, the switch above.
+    @ViewBuilder
+    private var claudeConnectionRow: some View {
+        if let connection = ClaudeUsagePresentation.connection(
+            isEnabled: claude.isEnabled, state: claude.connection, editFailed: claude.editFailed
+        ) {
+            HStack(spacing: 12) {
+                Text(L10n.string(connection.message, language: language))
+                    .font(Typo.caption)
+                    .foregroundStyle(connection.needsAttention
+                        ? Palette.Window.attentionText : Palette.Window.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if let action = connection.action {
+                    Button(L10n.string(ClaudeUsagePresentation.actionTitle(action), language: language)) {
+                        switch action {
+                        case .reconnect: claude.reconnect()
+                        case .remove: claude.removeLeftover()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var claudeContent: some View {
+        if let snapshot = claude.snapshot {
+            providerSnapshot(snapshot, name: "Claude Code", at: claude.referenceDate) { EmptyView() }
+        } else {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(L10n.string(ClaudeUsagePresentation.emptyTitle(state: claude.connection), language: language))
+                    .font(Typo.bodyStrong)
+                Text(L10n.string(ClaudeUsagePresentation.emptyDetail, language: language))
+                    .font(Typo.caption)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func usageWindow(_ window: AgentUsageWindow, in snapshot: AgentUsageSnapshot,
+                             at referenceDate: Date) -> some View {
+        let reset = resetLabel(window.resetsAt, in: snapshot, at: referenceDate)
+        return VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text(windowLabel(window))
                     .font(Typo.caption.weight(.medium))
@@ -688,9 +766,9 @@ private struct UsageInsightsSection: View {
 
             ProgressView(value: window.usedPercent, total: 100)
                 .progressViewStyle(.linear)
-                .tint(usageTint(window))
+                .tint(usageTint(window, in: snapshot, at: referenceDate))
 
-            Text(resetLabel(window.resetsAt))
+            Text(reset)
                 .font(Typo.caption)
                 .foregroundStyle(Palette.Window.textTertiary)
         }
@@ -701,7 +779,7 @@ private struct UsageInsightsSection: View {
                 language: language,
                 windowLabel(window),
                 UsageSnapshotPresentation.usedLabel(window.usedPercent, language: language),
-                resetLabel(window.resetsAt)
+                reset
             )
         )
     }
@@ -726,29 +804,29 @@ private struct UsageInsightsSection: View {
         UsageSnapshotPresentation.windowLabel(window, language: language)
     }
 
-    private func resetLabel(_ date: Date?) -> String {
-        if let snapshot = usage.snapshot, snapshot.observedAt > usage.referenceDate {
+    private func resetLabel(_ date: Date?, in snapshot: AgentUsageSnapshot, at referenceDate: Date) -> String {
+        if snapshot.observedAt > referenceDate {
             return L10n.string("Snapshot time unavailable", language: language)
         }
         guard let date else {
             return L10n.string("Reset time not provided", language: language)
         }
-        if date <= usage.referenceDate {
+        if date <= referenceDate {
             return L10n.string("Awaiting a fresh provider snapshot", language: language)
         }
         return L10n.format(
             "Resets %@",
             language: language,
-            relativeDateLabel(date)
+            relativeDateLabel(date, relativeTo: referenceDate)
         )
     }
 
-    private func snapshotFooter(_ snapshot: AgentUsageSnapshot) -> String {
-        let age = relativeDateLabel(snapshot.observedAt)
-        if snapshot.observedAt > usage.referenceDate {
+    private func snapshotFooter(_ snapshot: AgentUsageSnapshot, at referenceDate: Date) -> String {
+        let age = relativeDateLabel(snapshot.observedAt, relativeTo: referenceDate)
+        if snapshot.observedAt > referenceDate {
             return L10n.string("Snapshot time is ahead of this Mac. Values cannot be confirmed and will not trigger alerts.", language: language)
         }
-        if snapshot.isStale(at: usage.referenceDate) {
+        if snapshot.isStale(at: referenceDate) {
             return L10n.format(
                 "Provider snapshot from %@. Values may be stale; prompts, responses and credentials are never retained.",
                 language: language,
@@ -762,17 +840,17 @@ private struct UsageInsightsSection: View {
         )
     }
 
-    private func relativeDateLabel(_ date: Date) -> String {
+    private func relativeDateLabel(_ date: Date, relativeTo referenceDate: Date) -> String {
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = language.locale
         formatter.dateTimeStyle = .numeric
-        return formatter.localizedString(for: date, relativeTo: usage.referenceDate)
+        return formatter.localizedString(for: date, relativeTo: referenceDate)
     }
 
-    private func usageTint(_ window: AgentUsageWindow) -> Color {
-        guard let snapshot = usage.snapshot,
-              UsageSnapshotPresentation.freshness(snapshot, at: usage.referenceDate) == .fresh,
-              window.resetsAt.map({ $0 > usage.referenceDate }) ?? true else {
+    private func usageTint(_ window: AgentUsageWindow, in snapshot: AgentUsageSnapshot,
+                           at referenceDate: Date) -> Color {
+        guard UsageSnapshotPresentation.freshness(snapshot, at: referenceDate) == .fresh,
+              window.resetsAt.map({ $0 > referenceDate }) ?? true else {
             return Palette.Window.textTertiary
         }
         let usedPercent = window.usedPercent

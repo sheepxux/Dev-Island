@@ -25,6 +25,8 @@ Dev Island may process:
   active local CLI session and to notice when that terminal no longer runs it;
 - optional Codex rate-limit percentages, window lengths, reset times, and the
   provider event timestamp when you enable **Local Usage Insights**;
+- optional Claude Code rate-limit percentages and reset times, received as
+  Claude Code's status line command, when you enable **Claude Code Usage**;
 - transient Codex Hook metadata returned by the on-device official App Server
   while Dev Island checks whether its exact Hooks are enabled and trusted;
 - when you explicitly run the engineering readiness command, bounded local
@@ -553,8 +555,47 @@ Turning the feature off cancels its work and clears the in-memory snapshot.
 Because these local records have no account identity, the app cannot establish
 multi-account separation or prove that a particular account has recovered.
 
+**Claude Code Usage is off by default** and separate from Local Usage
+Insights. Claude Code reports its 5-hour and weekly limits only in the JSON it
+gives its status line command after each response. When you turn the switch
+on, Dev Island becomes that command in your own `~/.claude/settings.json`.
+With no status line configured, it prints one line of the limits; Claude Code
+then hides some of its own footer hints, as it does for any status line, and
+the line is empty in a session that reports no limits. A status line you
+already have is wrapped: your command is run unchanged by the same shell on
+the same JSON (trailing line breaks become exactly one), while a copy of the
+input goes to Dev Island in the background, and it keeps running if Dev Island
+or its launcher is missing.
+
+Dev Island changes this file only when you use the switch or the Reconnect and
+Remove buttons. The one value it changes is `statusLine.command`, or the whole
+`statusLine` entry when you had none. As when hooks are connected, the file is
+written out again as a whole: key order and number formatting are normalised,
+and the file is created if it does not exist. Turning the switch off restores
+your command, not the earlier layout. Dev Island never puts itself back if you
+or another tool change that setting, and it leaves alone a line edited by
+hand, a setting of a shape it does not recognise, and a status line set by a
+project or by managed settings. The setting changes only with the switch:
+quitting or deleting Dev Island, or Disconnect All, does not remove it, so
+turn the switch off before removing Dev Island.
+
+That JSON also names the working folder, the model, the session's name and
+its cost. Claude Code's status line command sends it only to the loopback
+address `127.0.0.1` on this Mac, where Dev Island listens, under the same
+private authorization as hooks. Dev Island decodes the two limit windows, plus
+the session identifier and the session's total API time, which it uses only to
+tell a new response from a repeat. It keeps the resulting percentages and
+reset times, and those two values for at most 64 sessions, in memory only, and
+discards the rest without logging or storing it. While the switch is off the
+listener keeps and answers nothing. Dev Island does not read Claude Code's
+credentials or Keychain items and makes no network request for this feature.
+Claude Code provides these limits only for Pro, Max and Ultra subscriptions,
+only in terminal sessions, and only after a session's first response. They are
+as recent as that session's last response, carry no account identity, and are
+never estimated when absent.
+
 **Usage alerts are independently off by default.** If enabled with Local Usage
-Insights, a threshold of 50%, 80% or 90% can notify when a fresh observed window
+Insights or Claude Code Usage, a threshold of 50%, 80% or 90% can notify when a fresh observed window
 crosses that level, reaches 100%, or provides evidence of a new lower-used cycle.
 The default threshold is 80%. Deduplication is memory-only and scoped to the
 window kind, duration and provider reset time. A threshold alert can escalate to
@@ -588,7 +629,8 @@ A successful submission means only **handed to macOS**, not delivered or seen;
 only an actual notification click marks it opened and opens Usage settings.
 The app keeps at most one current test UUID in memory, uses a separate
 `usage-test-` notification identifier and Boolean test marker, and clears the
-test notification and state on sleep, stop or turning Local Usage Insights off.
+test notification and state on sleep, stop or once neither Local Usage Insights
+nor Claude Code Usage is on.
 A late completion may remove only its own notification, never a newer test;
 foreground presentation rechecks the current identity and lifecycle. macOS
 controls notification presentation and retention. These are implementation
@@ -1438,7 +1480,32 @@ document；渲染块、request/operation ID 与进度状态只存在于内存，
 日志或诊断。关闭功能会取消相关工作并清除内存摘要。由于本地记录不含账号身份，当前
 功能不能保证多账号隔离，也不能证明某个具体账号的额度已完全恢复。
 
-**用量提醒是独立且默认关闭的选项。** 本地用量洞察开启后，可另行启用提醒并选择
+**Claude Code 用量默认关闭**，与本地用量洞察相互独立。Claude Code 只在一处报告 5 小时
+与每周限额：每次响应后交给状态栏命令的那份 JSON。打开开关后，Dev Island 会成为你自己的
+`~/.claude/settings.json` 里的状态栏命令。原先没有状态栏时，它打印一行限额；这时
+Claude Code 会隐藏一部分自带的页脚提示（它对任何状态栏都这样），没有限额可报的会话里
+这一行是空的。你已有的状态栏会被包装起来：你的命令原样由同一个 shell 运行，拿到同一份
+JSON（末尾换行被规范为恰好一个），输入的一份副本在后台交给 Dev Island；即使 Dev Island
+或其启动器不存在，它也照常运行。
+
+Dev Island 只在你使用开关或“重新连接”“移除”按钮时改动这个文件。改动的值只有
+`statusLine.command`，原先没有状态栏时则是整个 `statusLine` 条目。与连接 Hook 时一样，
+文件是整体重新写出的：键的顺序与数字写法会被规范化，文件不存在时会被创建。关闭开关会
+恢复你的命令，但不恢复原来的排版。你或其他工具改动该设置后，Dev Island 不会自行把自己
+加回去；被手动修改过的行、无法识别的设置形状，以及由项目或受管设置指定的状态栏，
+Dev Island 一律不动。这项设置只随开关变化：退出或删除 Dev Island、“全部断开”都不会
+移除它，所以删除 Dev Island 之前请先关闭开关。
+
+这份 JSON 还包含工作目录、模型、会话名称与费用。Claude Code 的状态栏命令只把它发到
+本机的回环地址 `127.0.0.1`，即 Dev Island 监听的地方，使用与 Hook 相同的私有授权。
+Dev Island 只解码两个限额窗口，以及会话标识与会话的 API 累计用时（仅用于区分新响应与
+重复上报）；只在内存中保留得到的百分比与重置时间，以及至多 64 个会话的上述两个值，
+其余内容不记录、不保存。开关关闭时，监听端不保留也不应答任何内容。本功能
+不读取 Claude Code 的登录凭据或钥匙串条目，也不发起任何网络请求。Claude Code 只为
+Pro、Max 和 Ultra 订阅提供这些限额，只在终端会话中、且在会话第一次响应之后提供；
+数字以该会话最近一次响应为准，不含账号身份，缺失时绝不估算。
+
+**用量提醒是独立且默认关闭的选项。** 本地用量洞察或 Claude Code 用量开启后，可另行启用提醒并选择
 50%、80% 或 90% 阈值，默认 80%。只有新鲜观测跨过阈值、达到 100%，或新供应商
 快照证明进入用量更低的新周期时才会提醒。按窗口种类、时长和供应商重置时间在内存
 去重；同周期接近上限后可再升级一次耗尽提醒，百分比下降不清除去重历史。首次开启、
@@ -1460,7 +1527,7 @@ document；渲染块、request/operation ID 与进度状态只存在于内存，
 
 提交成功只表示**已交给 macOS**，不代表已送达或已看到；只有实际点击通知才标记为
 已打开，并打开用量设置。App 内存中最多保留一个当前测试 UUID，使用独立的
-`usage-test-` 通知标识前缀与布尔测试标记；休眠、停止或关闭本地用量洞察时清除测试
+`usage-test-` 通知标识前缀与布尔测试标记；休眠、停止，或本地用量洞察与 Claude Code 用量都已关闭时清除测试
 通知与状态。迟到的提交回调只能移除自己的通知，不能移除新测试；前台展示会再次检查
 当前身份与生命周期。通知展示和保留由 macOS 控制。以上是实现边界，不代表真实系统
 送达或用户验收已经通过。

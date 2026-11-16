@@ -38,7 +38,7 @@ struct AgentUsageDependencies {
                  try await Task.sleep(for: .seconds(seconds))
              }, setActivityHandler: { TaskStore.shared.onCodexUsageActivity = $0 },
              deliver: { TaskNotifier.shared.deliverUsageAlerts($0) },
-             clearNotifications: { TaskNotifier.shared.clearUsageNotifications() })
+             clearNotifications: { TaskNotifier.shared.clearUsageNotifications(for: .codex) })
     }
 }
 

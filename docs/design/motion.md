@@ -6,9 +6,9 @@ Source: `IslandAppLib/Theme/Animations.swift`. Anything that animates names a
 | Token | Value | Use |
 | --- | --- | --- |
 | `islandMorph` | spring, response 0.6s, bounce 0.25 (`islandMorphSpring`) | Bar → panel expand. The island is one elastic object: half way at about 0.14s, at full size at 0.35s, 2.8% past its edge at about 0.455s, at rest by 0.72s (`islandMorphDuration`) |
-| `islandMorphInteractiveDelay` | 0.35s | When the panel takes clicks: the first moment it is at full size, not when the spring has stopped |
+| `islandMorphInteractiveDelay` | 0.455s | When the panel takes clicks: where the surface turns at the far end of its overshoot. The change re-evaluates the panel, and the surface is still there |
 | `islandCollapse` | smooth 0.4s, no bounce | Panel → bar collapse, along the path it came by (shorter than the expand, and never past the notch it returns to) |
-| `IslandBloom` | functions of the morph's progress | What rides the surface. The panel's content is drawn at the surface's own scale, anchored at the top (bar width over panel width at the bar, 1 at the panel, past 1 with the overshoot); transparent until progress 0.12, all there by 0.62, sharp by 0.85 (blur 10pt). The bar's words grow with the surface and are gone by 0.3 (blur 6pt). No curves of their own |
+| `IslandBloom` | functions of the morph's progress | What rides the surface. The bar's words fade and blur out over progress 0 to 0.3 (blur 6pt). The panel's content starts there, is all there by 0.85 and sharp by 0.92 (blur 10pt). It does not change size or move: it rests pinned to the top edge and the surface opens over it. No curves of their own |
 | `islandCompactResize` | adds `compactResize` while compact, otherwise nothing | The compact island resizing around its words. It must never pass a nil animation: that switched the whole bar ⇄ panel morph off on every click from 2026-11-01 to 2026-11-17 |
 | `layout` | smooth 0.24s | Task-list and row height changes |
 | `tourStep` | smooth 0.24s | Welcome step change (card, plate, stem); the plate, stem and card share one curve, and ride `islandMorph` when the island itself moved |
@@ -70,10 +70,19 @@ withAnimation(.easeInOut(duration: 0.4)) { liveSignal = latched }
   one exception is the island's own bar ⇄ panel morph, which is a spring
   with a visible return from its overshoot: a surface that large stopping
   dead at its edge read as fast and abrupt.
-- Content is part of its surface, not something that appears on it. On the
-  island everything reads one progress value on one animation
-  (`IslandBloom`), so the content grows with the surface and cannot arrive
-  ahead of or behind it. Under Reduce Motion it only fades.
+- Content keeps its surface's clock. On the island everything reads one
+  progress value on one animation (`IslandBloom`), so the content cannot
+  arrive ahead of or behind the surface. Under Reduce Motion it only
+  fades.
+- A frame has about six milliseconds on a 160 Hz display, and SwiftUI
+  steps a layout animation on the main thread. Measured on the island:
+  never animate a scale on live content with many rows (it rebuilds the
+  display list every frame); put a fade or a blur on one
+  `compositingGroup()`, not on a subtree; never write `Text("\(n)")`
+  (a localization key, re-parsed from the strings file on every
+  resolve under the app's locale override); and make state changes that
+  re-evaluate a large view where the motion is still, not where it is
+  fastest.
 - A curve's numbers are not the motion. Check that the thing moves (a
   real-time test that it passes through in-between values) and look at
   frames of it (`IslandMorphFilmstripTests`,

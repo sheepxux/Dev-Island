@@ -5,8 +5,8 @@ import SwiftUI
 /// It is told where the island is, or is heading: `surface` is the bar's
 /// outline in one mode and the panel's in the other, `progress` is 0 or 1.
 /// Whatever animation changes the island's mode animates all of them
-/// together, so the outline, the panel's content and the bar's words move
-/// as one object (`IslandBloom`).
+/// together, so the outline, the panel's content coming into focus and the
+/// bar's words dissolving keep one clock (`IslandBloom`).
 ///
 /// Given in-between values and no animation it draws one frame of that
 /// morph. `IslandMorphFilmstripTests` looks at the island that way: the
@@ -16,9 +16,8 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
     /// The outline now, or the one being animated towards.
     var surface: IslandOutline
     /// The bar's own outline, in either mode. The bar's words are laid out
-    /// in it, and it sets how far the panel's content has to grow.
+    /// in it.
     var compact: IslandOutline
-    var panelWidth: CGFloat
     /// 0 at the bar, 1 at the panel.
     var progress: CGFloat
     /// Whether the bar's words are in the tree. They leave and return
@@ -46,12 +45,7 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
             outline.stroke(Palette.islandBorder.opacity(tone), lineWidth: borderWidth)
 
             panel
-                .modifier(IslandPanelBloom(
-                    progress: progress,
-                    resting: compact.width / max(panelWidth, 1),
-                    moves: moves,
-                    blurs: panelBlurs
-                ))
+                .modifier(IslandPanelBloom(progress: progress, moves: moves, blurs: panelBlurs))
                 .frame(maxHeight: .infinity, alignment: .top)
         }
         // Top-aligned: the panel's content is taller than the surface for
@@ -65,17 +59,13 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
                 bar
                     .frame(width: compact.width, height: compact.height, alignment: .top)
                     .clipShape(Self.silhouette(cornerRadius: compact.cornerRadius))
-                    .modifier(IslandBarBloom(progress: barProgress, zoom: barZoom))
+                    .modifier(IslandBarBloom(progress: barProgress))
                     // Under Reduce Motion the mode changes without an
                     // animation, and so does this.
-                    .transition(moves ? .islandBarBloom(zoom: barZoom) : .opacity)
+                    .transition(moves ? .islandBarBloom : .opacity)
                     .allowsHitTesting(false)
             }
         }
-    }
-
-    private var barZoom: CGFloat {
-        panelWidth / max(compact.width, 1)
     }
 
     /// The shape used for the backdrop, the clip and hit-testing.

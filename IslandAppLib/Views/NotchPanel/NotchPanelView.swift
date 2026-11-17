@@ -443,15 +443,22 @@ struct NotchPanelView: View {
                     .foregroundStyle(Palette.textPrimary)
             }
 
+            // `verbatim` on both counts: a literal with an interpolation is
+            // a localization key, and under the app's locale override
+            // SwiftUI looks every such key up by parsing the whole strings
+            // file again (88 KB, about a millisecond) each time the text is
+            // resolved. This header is measured in several variants on every
+            // layout pass; it was a quarter of the main thread's work while
+            // the island opened.
             if headerCount > 0 {
-                Text("\(headerCount)")
+                Text(verbatim: "\(headerCount)")
                     .font(Typo.islandNumeric)
                     .foregroundStyle(headerState.color)
                     .monospacedDigit()
             }
 
             if showsTotal, headerSummary.total > 0, headerCount != headerSummary.total {
-                Text("· \(sessionCountLabel)")
+                Text(verbatim: "· \(sessionCountLabel)")
                     .font(Typo.islandMeta)
                     .foregroundStyle(Palette.textTertiary)
                     .monospacedDigit()

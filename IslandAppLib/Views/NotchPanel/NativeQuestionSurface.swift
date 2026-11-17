@@ -156,7 +156,7 @@ struct NativeQuestionSurface: View {
                     Text(questionPosition)
                         .font(Typo.islandLabel(textSize))
                         .foregroundStyle(entry?.currentState == .answered ? Palette.stateCompleted : Palette.stateWaiting)
-                    Text("· \(entry?.group.islandSourceName ?? "Codex")")
+                    Text(verbatim: "· \(entry?.group.islandSourceName ?? "Codex")")
                         .font(Typo.islandMeta(textSize))
                         .foregroundStyle(Palette.textSecondary)
                 }

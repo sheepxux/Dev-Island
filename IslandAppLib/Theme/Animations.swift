@@ -15,8 +15,8 @@ enum Motion {
 
     /// The bar growing into the panel. The island is one elastic object:
     /// the surface, the panel's content and the bar's words all ride this
-    /// one spring (`IslandBloom`), so nothing appears on the surface, it
-    /// all grows with it.
+    /// one spring (`IslandBloom`), so nothing can arrive ahead of or
+    /// behind the surface.
     ///
     /// Response 0.6, bounce 0.25. Half the way in about 140 ms, nine tenths
     /// in about 270 ms, at full size at 350 ms. It then runs 2.8% of the
@@ -34,10 +34,12 @@ enum Motion {
     /// size, about a point on the tallest panel. Loops and clocks wait for
     /// this (`IslandPanelActivityTiming`).
     static let islandMorphDuration: TimeInterval = 0.72
-    /// When the panel takes clicks: the first moment it is at full size,
-    /// with its content sharp. The return from the overshoot that follows
-    /// moves a control by a point or two, not out from under the pointer.
-    static let islandMorphInteractiveDelay: TimeInterval = 0.35
+    /// When the panel takes clicks: at the far end of its overshoot, with
+    /// its content sharp and every control within a point or two of where
+    /// it rests. Not sooner, at the moment it first reaches full size: the
+    /// change re-evaluates the panel, and a late frame there lands while
+    /// the surface is moving fastest. At the turn the surface is still.
+    static let islandMorphInteractiveDelay: TimeInterval = 0.455
     /// The panel shrinking back into the bar, along the path it came by. No
     /// bounce: running past the bar would pull it narrower than the notch.
     /// Shorter than the expand, since the user has already moved on.
@@ -187,47 +189,44 @@ enum IslandPanelActivityTiming {
 ///
 /// Everything is a function of one number, the morph's progress: 0 is the
 /// bar, 1 is the panel, and the spring carries it a little past 1 before it
-/// settles. The surface's width, the panel's content and the bar's words
-/// all read that number on the same frame, which is what makes the island
-/// one object growing rather than a box opening with a picture fading in
-/// on top of it.
+/// settles. The surface's size, the panel's content and the bar's words all
+/// read that number on the same frame, on the one animation that changes
+/// the mode, so nothing can arrive ahead of or behind the surface.
+///
+/// The content does not change size. It was tried: drawn at the surface's
+/// own scale it looked right in a still frame, but a scale that changes
+/// every frame makes SwiftUI rebuild the whole panel's display list every
+/// frame. Sampled on a 160 Hz display with twenty sessions, that doubled
+/// the main thread's work during the morph (about 50% of its time against
+/// 26%), and a frame there has 6 ms. The content stays where it rests,
+/// pinned to the surface's top edge, and comes into focus as the surface
+/// opens over it.
 enum IslandBloom {
-    /// The panel's content stays invisible until the surface has opened
-    /// this far, so its whole layout is never seen squeezed into the bar.
-    static let panelFadeStart: CGFloat = 0.12
-    /// And is fully there by here, while the surface is still opening.
-    static let panelFadeEnd: CGFloat = 0.62
-    /// Its blur is gone by here: the text is sharp before the surface
-    /// reaches its edge, so the last of the growth is read, not guessed at.
-    static let panelSharpAt: CGFloat = 0.85
-    static let panelBlur: CGFloat = 10
-    /// The bar's words are gone by here, before the panel's content has
-    /// come far enough to be read through them.
+    /// The bar's words are gone by here, in about the first hundred
+    /// milliseconds, while the surface is moving fastest and nothing else
+    /// is being drawn on it.
     static let barGoneAt: CGFloat = 0.3
     static let barBlur: CGFloat = 6
-
-    /// The panel's content is drawn at the size it would have if it were
-    /// printed on the surface: `resting` (bar width over panel width) at the
-    /// bar, 1 at the panel, and past 1 with the surface when it overshoots.
-    /// It never lets go of the surface's sides.
-    static func panelScale(progress: CGFloat, resting: CGFloat) -> CGFloat {
-        let resting = min(max(resting, 0.2), 1)
-        return resting + (1 - resting) * max(progress, 0)
-    }
+    /// The panel's content starts to appear where the bar's words end, so
+    /// the two are never read through each other. Before that the surface
+    /// is too narrow for it anyway: the content sits at its resting place
+    /// and a surface this far open would cut it off at both sides.
+    static let panelFadeStart: CGFloat = barGoneAt
+    /// And is fully there by here, while the surface is still opening. By
+    /// now the surface's sides are inside the content's own margins, so
+    /// nothing that can be seen is clipped by them.
+    static let panelFadeEnd: CGFloat = 0.85
+    /// Its blur is gone by here: the text is sharp before the surface
+    /// reaches its edge.
+    static let panelSharpAt: CGFloat = 0.92
+    static let panelBlur: CGFloat = 10
 
     static func panelOpacity(progress: CGFloat) -> Double {
         Double(ramp(progress, from: panelFadeStart, to: panelFadeEnd))
     }
 
     static func panelBlur(progress: CGFloat) -> CGFloat {
-        panelBlur * (1 - ramp(progress, from: 0, to: panelSharpAt))
-    }
-
-    /// The bar's words grow with the surface as they leave: 1 at the bar,
-    /// `zoom` (panel width over bar width) if they were still there at the
-    /// panel. They are gone long before that.
-    static func barScale(progress: CGFloat, zoom: CGFloat) -> CGFloat {
-        1 + (max(zoom, 1) - 1) * max(progress, 0)
+        panelBlur * (1 - ramp(progress, from: panelFadeStart, to: panelSharpAt))
     }
 
     static func barOpacity(progress: CGFloat) -> Double {
@@ -248,12 +247,10 @@ enum IslandBloom {
 /// The panel's content on the morphing surface. `progress` is animated by
 /// whatever animates the surface, so the two cannot drift apart.
 ///
-/// Under Reduce Motion pass `moves: false`: the content only fades, in
-/// step with `progress`.
+/// Under Reduce Motion pass `moves: false`: no blur, and the fade follows
+/// `progress` directly.
 struct IslandPanelBloom: ViewModifier, Animatable {
     var progress: CGFloat
-    /// Bar width over panel width: the scale the content has at the bar.
-    var resting: CGFloat
     var moves = true
     /// Whether the blur is applied at all. A hidden panel keeps its layout
     /// in the tree; it should not keep a filter with it.
@@ -266,14 +263,15 @@ struct IslandPanelBloom: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         content
+            // One layer for the whole panel, then one fade and one blur on
+            // it. Without this each is handed down to every leaf: eight
+            // separate blurs for a three-row panel, and rows that show
+            // through each other while they fade.
+            .compositingGroup()
             .opacity(moves
                 ? IslandBloom.panelOpacity(progress: progress)
                 : Double(IslandBloom.ramp(progress, from: 0, to: 1)))
             .blur(radius: moves && blurs ? IslandBloom.panelBlur(progress: progress) : 0)
-            .scaleEffect(
-                moves ? IslandBloom.panelScale(progress: progress, resting: resting) : 1,
-                anchor: .top
-            )
     }
 }
 
@@ -281,8 +279,6 @@ struct IslandPanelBloom: ViewModifier, Animatable {
 /// rest, and they dissolve as it rises.
 struct IslandBarBloom: ViewModifier, Animatable {
     var progress: CGFloat
-    /// Panel width over bar width.
-    var zoom: CGFloat
 
     var animatableData: CGFloat {
         get { progress }
@@ -291,9 +287,9 @@ struct IslandBarBloom: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         content
+            .compositingGroup()
             .opacity(IslandBloom.barOpacity(progress: progress))
             .blur(radius: IslandBloom.barBlur(progress: progress))
-            .scaleEffect(IslandBloom.barScale(progress: progress, zoom: zoom), anchor: .top)
     }
 }
 
@@ -301,10 +297,10 @@ extension AnyTransition {
     /// The compact bar's words leaving as the panel opens and returning as
     /// it closes. No curve of its own: it rides the animation that changes
     /// the island's mode, the same one the surface is on.
-    static func islandBarBloom(zoom: CGFloat) -> AnyTransition {
+    static var islandBarBloom: AnyTransition {
         .modifier(
-            active: IslandBarBloom(progress: 1, zoom: zoom),
-            identity: IslandBarBloom(progress: 0, zoom: zoom)
+            active: IslandBarBloom(progress: 1),
+            identity: IslandBarBloom(progress: 0)
         )
     }
 }

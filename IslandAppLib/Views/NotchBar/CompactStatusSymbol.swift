@@ -72,7 +72,8 @@ private struct WaitingCountCapsule: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Text("\(count)")
+        // `verbatim`: see the panel header's counts.
+        Text(verbatim: "\(count)")
             .font(.system(size: 12, weight: .bold, design: .rounded))
             .monospacedDigit()
             .foregroundStyle(Palette.notchBlack)

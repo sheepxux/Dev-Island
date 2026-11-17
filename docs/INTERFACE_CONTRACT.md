@@ -1,7 +1,69 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-17 | 版本: v7.2.23（岛的展开：修复点击时没有动画，并改为一个整体长大；Hermes 标记的明暗见 v7.2.22）
+> 最后更新: 2026-11-17 | 版本: v7.2.24（岛的展开：按采样结果降低每一帧的开销；点击时没有动画的修复见 v7.2.23）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 岛的展开：把每一帧的开销降下来（v7.2.24）
+
+**背景**
+
+- 所有者在 v7.2.23 之后反馈：“有点那味道了，但是还是差一点，感觉没那么丝滑”。他的显示器是 160 Hz，
+  每一帧只有 6.25 毫秒；而这个 morph 是由主线程逐帧推进的。
+- 这台机器的开发者模式是关闭的，Instruments 的 Animation Hitches 无法录制（开启它是系统安全设置，不由 Agent 改动）。
+  改用 Performance QA 夹具 `transition-running-20`（20 个 Running 会话、每 0.8 秒开合一次）配合系统的 `sample`
+  对主线程采样 10 秒。它量的是主线程，不是屏幕上实际呈现的帧。
+
+**采样结果（主线程在全部采样中的占比）**
+
+| 版本 | 在工作 | 在等渲染服务 | 空闲 |
+|---|---|---|---|
+| v7.2.23 | 46.7% | 1.9% | 51.3% |
+| 去掉字符串表解析、合并图层之后（仍然缩放内容） | 50.2% | 2.6% | 47.2% |
+| v7.2.24（内容不再缩放） | 25.6% | 7.7% | 其余 |
+
+**三个原因与对应的规则**
+
+1. **数字文本是本地化键**。面板标题里的两个计数写成 `Text("\(n)")`，带插值的字面量是 `LocalizedStringKey`。
+   App 用 `.environment(\.locale, …)` 覆盖了语言，SwiftUI 在这种情况下每解析一次这样的文本，就把整份
+   `Localizable.strings`（88 KB）重新解析一遍；标题又用 `ViewThatFits` 在每次布局时量几个变体。这部分占主线程采样的
+   9.4%，连带的布局占 17%。它在展开的开头和中途每一次状态变化时都会卡住若干帧。
+   - 规则：岛的视图（`Views/NotchPanel`、`NotchBar`、`Island`、`Components`）里的 `Text` 不得使用字面量键；
+     数字与符号用 `Text(verbatim:)`，文案用 `L10n.string`。已修改 `NotchPanelView`（两处）、
+     `CompactStatusSymbol`、`NativeQuestionSurface`。
+2. **内容逐帧缩放**。v7.2.23 让面板内容按表面的比例缩放。静止的一帧看起来是对的，但每一帧都在变的缩放让 SwiftUI
+   每一帧重建整个面板的显示列表，主线程的工作量翻倍（上表第二行对第三行）。
+   - 规则：morph 不缩放岛上的实时内容。内容停在它静止时的位置和大小，上缘贴着表面的上缘，由表面打开来露出，
+     同时由虚变实。`IslandBloom.panelScale` / `barScale`、`IslandMorphSurface.panelWidth` 已删除。
+3. **淡入与模糊被下发到每个叶子图层**。三行的面板上是 8 个各自的模糊滤镜，叠放的行在淡入时会互相透出来。
+   - 规则：`IslandPanelBloom` 与 `IslandBarBloom` 先 `compositingGroup()`，再对这一层做一次淡入、一次模糊。
+
+**随之调整的时序（`IslandBloom`，都是同一个进度的函数）**
+
+- bar 上的文字在进度 0 → 0.3 之间淡出并模糊（约前 100 毫秒，此时表面运动最快，表面上不画别的东西）。
+- 面板内容从 0.3 开始出现、0.85 时完全不透明、0.92 时清晰。两者不再同时出现在表面上。
+  内容完全出现时，表面两侧距终点已不到内容自身的边距，所以看得见的内容不会被侧边裁掉。
+- 面板控件接受点击的时刻（`Motion.islandMorphInteractiveDelay`）由 0.35 秒改为 0.455 秒，即越过终点后折返的那一刻。
+  这个状态变化会重新求值面板；0.35 秒时表面运动最快，晚到的一帧看得见，折返处表面是静止的。
+  仍早于 v7.2.22 的 0.5 秒。
+- 表面的弹簧（响应 0.6 秒、回弹 0.25、越过 2.8%）、收起（0.4 秒无回弹）、Reduce Motion 的行为都不变。
+
+**测试与门禁**
+
+- `IslandMorphFilmstripTests`：`testThePanelsContentStaysWhereItRestsWhileTheSurfaceGrows` 取代原先按比例缩放的断言
+  （内容的上边距在各个时刻都等于静止时的上边距，侧边距等于静止值减去表面该侧尚未打开的部分）。
+- `IslandMorphMotionTests`：可点击时刻等于越过量最远的时刻；bar 文字结束处即面板内容开始处；内容完全出现时表面两侧
+  已在内容边距之内。
+- `verify-performance-analysis.sh`：morph 相关文件里不得出现 `scaleEffect` / `GeometryEffect` / `ProjectionTransform`；
+  两个 bloom 都必须 `compositingGroup()`；岛的视图里不得有字面量键的 `Text("…")`。三条都对上一版代码验证过会报错。
+
+**未做的验证**
+
+- 没有量到屏幕上实际呈现的帧（需要 Instruments）。采样只说明主线程的工作量降了多少。
+- 渲染服务与 WindowServer 一侧没有测量。窗口的系统阴影是否随轮廓逐帧重算、代价多大，不清楚。
+- 夹具是 20 个会话的压力情形；会话少时绝对开销更小，比例未必相同。
+- 仍然没有在运行中的 App 里观察。手感由所有者判断。
 
 ---
 
@@ -21,7 +83,7 @@
 - **同时修正的布局**：面板内容比表面高时，外框把溢出的内容居中，展开途中内容最多停在表面上缘之上约 90 点，
   随表面打开滑下来。`IslandMorphSurface` 的外框改为顶部对齐，内容的上缘始终贴着表面的上缘。
 
-**展开改为一个整体长大（`IslandMorphSurface`、`IslandBloom`）**
+**展开改为一个整体长大（`IslandMorphSurface`、`IslandBloom`）**（其中“面板内容按比例缩放”“bar 文字随表面放大”以及 0.35 秒的可点击时刻已被 v7.2.24 取代，原因见上一节）
 
 - **一个数字**：表面的尺寸、面板内容、bar 上的文字都读取同一个进度（0 = bar，1 = panel），并由改变模式的
   那一个动画驱动，因此不可能有谁先到或后到。
@@ -4877,6 +4939,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-17 | v7.2.24 | **岛的展开：降低每一帧的开销**（所有者在 160 Hz 显示器上反馈“没那么丝滑”）。用 `transition-running-20` 夹具与 `sample` 对主线程采样：(1) 面板标题的计数 `Text("\(n)")` 是本地化键，在 locale 覆盖下每次解析都重读整份 `Localizable.strings`，改为 `Text(verbatim:)`，并规定岛的视图不得用字面量键；(2) 内容逐帧缩放使 SwiftUI 每帧重建整个面板的显示列表，去掉缩放，内容停在静止位置由表面露出；(3) 淡入与模糊先 `compositingGroup()` 再施加。主线程工作占比 46.7% → 25.6%。bar 文字 0→0.3 消失、面板内容 0.3→0.85 出现、0.92 清晰；可点击时刻 0.35 → 0.455 秒（折返处）。未测实际呈现的帧与 WindowServer 一侧；仍未在运行中的 App 里观察。 |
 | 2026-11-17 | v7.2.23 | **岛的展开**：(1) 修复点击展开时表面没有动画：root 上的 `.animation(收起 ? compactResize : nil, value: compact)` 在点击清除悬停加宽的那次更新里把 morph 整个关掉（自 2026-11-01 起），改为只加不关的 `islandCompactResize`；v7.2.22 的弹簧在点击时从未运行。(2) 面板内容在展开途中被居中、从上缘之上滑下，改为顶部对齐。(3) 展开改为一个整体长大（`IslandMorphSurface`、`IslandBloom`）：表面 `Spring(duration: 0.6, bounce: 0.25)`，越过终点 2.8% 后回落；面板内容按印在表面上的比例随表面缩放并由虚变实；bar 文字随表面放大着淡出；收起 0.4 秒无回弹；控件在 0.35 秒（首次到全尺寸）起可点击。删除 `IslandFocus`、`panelReveal`、`panelDismiss`、`barContentExit`、`barContentReturn`、`contentRevealDelay`。新增逐帧与实时点击测试 `IslandMorphFilmstripTests`。仍未在运行中的 App 里观察。 |
 | 2026-11-17 | v7.2.22 | **体验修正**：(1) Hermes 标记不再反色：`AgentBrand.isPortrait` 标出人像标记，墨色在绘制处解析并按亮度判断，浅色墨色（深色表面）改画同墨色的圆角底板并把人像从中挖空（`portraitPlate(for:)`），深色墨色按原样画人像；绘制比例 70%；随包资源、哈希与来源记录不变。(2) 岛的展开改为系统弹簧节奏（`Motion.islandMorphSpring`，0.5 秒、阻尼 0.825，越过终点约 1%），收起 0.35 秒无回弹；面板内容与 bar 文字改为模糊、略缩、淡入淡出的对焦过渡（`IslandFocus`、`panelReveal` 0.36 秒、`panelDismiss` 0.12 秒、`barContentExit` 0.14 秒、`barContentReturn` 0.2 秒），`contentRevealDelay` 0.04 → 0.06 秒；展开期间控件不接受点击的时间由 0.32 秒变为 0.5 秒；Reduce Motion 行为不变。取代"300ms 无回弹 morph"与 Welcome 一节"所有单次动效 ≤ 0.30s"中关于岛自身变形的部分。动效未在运行中的 App 里观察。 |
 | 2026-11-16 | v7.2.21 | **编辑器内置终端的精确跳转**：新增由用户安装的编辑器扩展 `devisland.terminal-jump`（`EditorTerminalExtension`，源码内嵌、纯 JavaScript、无依赖），每个编辑器窗口在 `~/Library/Application Support/island-app/editors/` 开一个仅当前用户可达的套接字，只应答"列出各终端的 shell 进程号"与"显示运行该进程的终端"；`EditorTerminalNavigator` 用内核核对对端进程属于即将激活的编辑器、并用内核判定哪个 shell 位于会话的终端设备上，再通过让编辑器打开该窗口已打开的文件夹（仅限真实路径，否则编辑器会另开一个窗口）来前置正确的窗口；对端还必须没有控制终端；`EditorExtensionInstaller` 只在用户按下按钮时、经编辑器自带的命令行工具（独立进程组，超时即整组终止）安装、更新或移除，以编辑器的 `extensions.json` 判断是否已安装，装入的是默认配置文件；`SourceAppResolver.mayBeEditor` 与 `selectTab` 的第三条分支；设置 › 通用 新增"编辑器终端"。安装包经 Cursor 与 Windsurf 的真实安装器验证，扩展未在真实编辑器窗口里运行过。 |

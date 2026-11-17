@@ -13,9 +13,9 @@ import IslandCore
 /// One shape morphing == no cross-fade between two windows. Bar content
 /// (status dot + count) and panel content (header / list / footer) ride
 /// that shape (`IslandMorphSurface`, `IslandBloom`): the panel's content
-/// grows with it from the bar's proportions, and the bar's words grow with
-/// it as they dissolve. All three are on the animation that changes the
-/// mode, so nothing can arrive ahead of or behind the surface.
+/// comes into focus as the surface opens over it, and the bar's words
+/// dissolve. All three are on the animation that changes the mode, so
+/// nothing can arrive ahead of or behind the surface.
 struct IslandRootView: View {
     private enum VisualPhase: Equatable {
         case collapsed
@@ -70,7 +70,7 @@ struct IslandRootView: View {
     /// AppKit hit-testing and system shadow cannot read SwiftUI's in-flight
     /// presentation frame. This explicit phase keeps them honest: expanding
     /// claims the panel's region at once but its controls stay inert until
-    /// the panel is at full size for the first time
+    /// the surface turns at the far end of its overshoot
     /// (`Motion.islandMorphInteractiveDelay`); collapsing makes the
     /// disappearing body click-through while retaining its panel shadow
     /// until the silhouette has fully returned to rest.
@@ -328,7 +328,6 @@ struct IslandRootView: View {
                 height: compact.height,
                 cornerRadius: compact.cornerRadius
             ),
-            panelWidth: panelWidth,
             // With motion this is the mode itself, so it is animated by the
             // very transaction that moves the outline. Under Reduce Motion
             // that transaction carries no animation and the fade has its own.
@@ -832,10 +831,11 @@ struct IslandRootView: View {
     }
 
     /// Keep AppKit-only effects and the pointer aligned with the SwiftUI
-    /// morph. The panel answers once it is at full size for the first time,
-    /// not once its spring has stopped: by then the content is sharp and
-    /// what is left is the small return from the overshoot. The bar answers
-    /// when the collapse is over.
+    /// morph. The panel answers when the surface turns at the far end of
+    /// its overshoot, not once its spring has stopped: the content is sharp
+    /// and what is left is the small return. The change is made there, and
+    /// not while the surface is moving, because it re-evaluates the panel.
+    /// The bar answers when the collapse is over.
     /// The UUID makes rapid open/close/open sequences interruptible so an
     /// earlier delayed completion can never publish the wrong hit region.
     private func synchronizeVisualPhase(with newMode: IslandCoordinator.Mode) {

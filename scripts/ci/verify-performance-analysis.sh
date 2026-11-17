@@ -849,12 +849,35 @@ rg -q 'alignment: \.top\)' "$ISLAND_MORPH_SURFACE" \
 for regression in \
   'testAClickThatAlsoClearsTheHoverStillGrowsTheSurface' \
   'testTheSurfaceGrowsFromTheBarToThePanelAndALittlePast' \
-  'testThePanelsContentIsPrintedOnTheSurfaceAsItGrows' \
+  'testThePanelsContentStaysWhereItRestsWhileTheSurfaceGrows' \
   'testThePanelsContentIsNotThereAtTheBarAndIsAllThereBeforeThePanelIs' \
   'testTheBarsWordsAreGoneBeforeThePanelsContentCanBeReadThroughThem'; do
   rg -q "$regression" "$ISLAND_MORPH_FILMSTRIP_TESTS" \
     || fail "Island morph frame regression missing: $regression"
 done
+
+# A frame of the morph has about six milliseconds on a 160 Hz display, and
+# the morph is stepped on the main thread. Sampled with the
+# transition-running-20 fixture on 2026-11-17:
+# - A scale on the panel's content that changes every frame made SwiftUI
+#   rebuild the whole panel's display list every frame: the main thread
+#   worked for half of the run with it and a quarter without. The content
+#   stays the size it rests at.
+# - A fade or a blur on a subtree is handed down to every leaf unless the
+#   subtree is one compositing group.
+# - `Text("\(n)")` is a localization key. Under the app's locale override
+#   SwiftUI resolves every such key by parsing the whole strings file again;
+#   two counts in the panel's header were a tenth of the main thread's time.
+if rg -n 'scaleEffect|ProjectionTransform|GeometryEffect' "$MOTION" "$ISLAND_MORPH_SURFACE"; then
+  fail "The morph must not scale the island's live content: it rebuilds the panel's display list on every frame"
+fi
+[[ "$(rg -c '\.compositingGroup\(\)' "$MOTION")" -ge 2 ]] \
+  || fail "The morph's fade and blur must be applied to one layer for the panel and one for the bar, not to every leaf"
+if rg -n '(^|[^A-Za-z_])Text\("' \
+    IslandAppLib/Views/NotchPanel IslandAppLib/Views/NotchBar \
+    IslandAppLib/Views/Island IslandAppLib/Views/Components; then
+  fail "Text in the island must not be a literal localization key: use Text(verbatim:) or L10n.string"
+fi
 for invariant in \
   'liveEffectsDelay: TimeInterval = Motion\.islandMorphDuration' \
   'reduceMotion \? 0 : liveEffectsDelay' \

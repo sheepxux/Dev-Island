@@ -60,16 +60,21 @@ final class IslandMorphMotionTests: XCTestCase {
         XCTAssertEqual(Motion.islandMorphDuration(expanding: false), Motion.islandCollapseDuration)
     }
 
-    func testThePanelTakesClicksWhenItFirstReachesFullSize() throws {
-        let full = try time(reaching: 0.999)
-        XCTAssertEqual(Motion.islandMorphInteractiveDelay, full, accuracy: 0.02)
+    func testThePanelTakesClicksAtTheTurnOfTheOvershoot() throws {
+        // Making the panel interactive re-evaluates it. That is done where
+        // the surface is still, at the far end of its overshoot, so a late
+        // frame there is not seen; at full size for the first time the
+        // surface is still moving fast.
+        let peak = try XCTUnwrap(samples.max { $0.position < $1.position })
+        XCTAssertEqual(Motion.islandMorphInteractiveDelay, peak.time, accuracy: 0.02)
         XCTAssertLessThan(Motion.islandMorphInteractiveDelay, Motion.islandMorphDuration,
                           "not held back until the spring has stopped")
         // From then on a control is never more than the overshoot away from
-        // where it will rest.
+        // where it will rest, and the content has been sharp for a while.
         for sample in samples where sample.time >= Motion.islandMorphInteractiveDelay {
             XCTAssertEqual(sample.position, 1, accuracy: 0.03)
         }
+        XCTAssertGreaterThan(Motion.islandMorphInteractiveDelay, try time(reaching: Double(IslandBloom.panelSharpAt)))
         XCTAssertEqual(Motion.islandMorphInteractiveDelay(expanding: true), Motion.islandMorphInteractiveDelay)
         XCTAssertEqual(Motion.islandMorphInteractiveDelay(expanding: false), Motion.islandCollapseDuration)
     }
@@ -86,29 +91,6 @@ final class IslandMorphMotionTests: XCTestCase {
 
     // MARK: - What rides the surface
 
-    func testThePanelsContentIsTheSizeOfTheSurfaceAllTheWay() {
-        let bar: CGFloat = 260
-        let panel: CGFloat = 420
-        let resting = bar / panel
-        // Printed on the surface: at every moment the content is as wide,
-        // relative to its own width, as the surface is relative to the panel.
-        for sample in samples {
-            let progress = CGFloat(sample.position)
-            let surface = bar + (panel - bar) * progress
-            XCTAssertEqual(
-                IslandBloom.panelScale(progress: progress, resting: resting),
-                surface / panel,
-                accuracy: 0.0001
-            )
-        }
-        XCTAssertEqual(IslandBloom.panelScale(progress: 0, resting: resting), resting, accuracy: 0.0001)
-        XCTAssertEqual(IslandBloom.panelScale(progress: 1, resting: resting), 1, accuracy: 0.0001)
-        // It goes past its size with the surface, and comes back with it.
-        XCTAssertGreaterThan(IslandBloom.panelScale(progress: 1.028, resting: resting), 1)
-        // A spring thrown backwards never turns the content inside out.
-        XCTAssertEqual(IslandBloom.panelScale(progress: -0.2, resting: resting), resting, accuracy: 0.0001)
-    }
-
     func testThePanelsContentArrivesWhileTheSurfaceIsStillOpening() throws {
         XCTAssertEqual(IslandBloom.panelOpacity(progress: 0), 0)
         XCTAssertEqual(IslandBloom.panelOpacity(progress: IslandBloom.panelFadeStart), 0,
@@ -116,6 +98,8 @@ final class IslandMorphMotionTests: XCTestCase {
         XCTAssertEqual(IslandBloom.panelOpacity(progress: IslandBloom.panelFadeEnd), 1)
         XCTAssertEqual(IslandBloom.panelOpacity(progress: 1.03), 1)
         XCTAssertEqual(IslandBloom.panelBlur(progress: 0), IslandBloom.panelBlur)
+        XCTAssertEqual(IslandBloom.panelBlur(progress: IslandBloom.panelFadeStart), IslandBloom.panelBlur,
+                       "it starts to appear fully out of focus")
         XCTAssertEqual(IslandBloom.panelBlur(progress: IslandBloom.panelSharpAt), 0)
         XCTAssertEqual(IslandBloom.panelBlur(progress: 1.03), 0)
 
@@ -129,18 +113,19 @@ final class IslandMorphMotionTests: XCTestCase {
         XCTAssertGreaterThan(full - sharp, 0.06, "the last of the growth is read sharp")
     }
 
-    func testTheBarsWordsGrowWithTheSurfaceAndAreGoneFirst() throws {
-        let zoom: CGFloat = 420 / 260
-        XCTAssertEqual(IslandBloom.barScale(progress: 0, zoom: zoom), 1)
-        XCTAssertEqual(IslandBloom.barScale(progress: 1, zoom: zoom), zoom, accuracy: 0.0001)
+    func testTheBarsWordsAreGoneFirst() throws {
         XCTAssertEqual(IslandBloom.barOpacity(progress: 0), 1)
         XCTAssertEqual(IslandBloom.barBlur(progress: 0), 0)
         XCTAssertEqual(IslandBloom.barOpacity(progress: IslandBloom.barGoneAt), 0)
         XCTAssertEqual(IslandBloom.barOpacity(progress: 1.03), 0)
 
-        // The two never sit on the surface together at strength: when the
-        // bar's words are gone the panel's content is under half there.
-        XCTAssertLessThan(IslandBloom.panelOpacity(progress: IslandBloom.barGoneAt), 0.5)
+        // The two are never on the surface together: the panel's content
+        // starts where the bar's words end.
+        XCTAssertEqual(IslandBloom.panelOpacity(progress: IslandBloom.barGoneAt), 0)
+        // By the time it is all there, the surface's sides have passed its
+        // own margins, so none of it is cut off: the widest bar leaves 80
+        // points a side to open, and the content's margin is 20.
+        XCTAssertLessThan((1 - IslandBloom.panelFadeEnd) * 80, 20)
         // And they are gone early, in about the first hundred milliseconds.
         XCTAssertLessThan(try time(reaching: Double(IslandBloom.barGoneAt)), 0.12)
     }

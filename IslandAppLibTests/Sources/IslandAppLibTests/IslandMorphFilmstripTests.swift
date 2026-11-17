@@ -78,32 +78,38 @@ final class IslandMorphFilmstripTests: XCTestCase {
         XCTAssertEqual(try contentInk(0), 0)
         XCTAssertEqual(try contentInk(IslandBloom.panelFadeStart - 0.02), 0,
                        "the whole task layout is never seen squeezed into the bar")
-        let half = try contentInk(0.5)
+        let onTheWay = try contentInk(0.75)
         let full = try contentInk(1)
-        XCTAssertGreaterThan(half, 0, "it is arriving while the surface is still opening")
-        XCTAssertGreaterThan(full, half, "and there is more of it at the panel than half way")
+        XCTAssertGreaterThan(onTheWay, 0, "it is arriving while the surface is still opening")
+        XCTAssertGreaterThan(full, onTheWay, "and there is more of it at the panel than on the way")
     }
 
-    func testThePanelsContentIsPrintedOnTheSurfaceAsItGrows() throws {
+    func testThePanelsContentStaysWhereItRestsWhileTheSurfaceGrows() throws {
         let stage = try makeStage()
-        let resting = stage.compact.width / stage.panel.width
         let atRest = try inkOrigin(try render(stage, progress: 1, showsBar: false))
         XCTAssertGreaterThan(atRest.fromTop, 4, "the panel's first line has a margin above it")
         XCTAssertGreaterThan(atRest.fromLeft, 4, "and one beside it")
 
-        // Half way, two thirds, nearly there, and past the edge: the first
-        // line is where it would be if the panel had been drawn on the
-        // surface and the surface stretched. Its top margin and its side
-        // margin are the resting ones times the surface's own scale.
+        // The content never moves or changes size: the surface opens over
+        // it. Its first line is as far below the top edge at every moment
+        // as it is at rest.
         //
         // Before this was held, the content was centred on the surface: it
         // sat as much as ninety points above the top edge and slid down
         // into place while the surface opened.
-        for progress in [0.5, 0.66, 0.9, peakProgress().value] {
-            let scale = IslandBloom.panelScale(progress: progress, resting: resting)
+        for progress in [0.7, 0.8, 0.9, peakProgress().value] {
             let origin = try inkOrigin(try render(stage, progress: progress, showsBar: false))
-            XCTAssertEqual(origin.fromTop, atRest.fromTop * scale, accuracy: 1.5, "top margin at \(progress)")
-            XCTAssertEqual(origin.fromLeft, atRest.fromLeft * scale, accuracy: 1.5, "side margin at \(progress)")
+            XCTAssertEqual(origin.fromTop, atRest.fromTop, accuracy: 1.5, "top margin at \(progress)")
+        }
+        // And sideways it stays put too, where the surface is wide enough to
+        // show its first column: the margin beside it is the resting one
+        // less what the surface has still to open on that side.
+        for progress in [0.95, peakProgress().value] {
+            let bitmap = try render(stage, progress: progress, showsBar: false)
+            let width = try surfaceBounds(bitmap).width
+            let origin = try inkOrigin(bitmap)
+            XCTAssertEqual(origin.fromLeft, atRest.fromLeft - (stage.panel.width - width) / 2, accuracy: 1.5,
+                           "side margin at \(progress)")
         }
     }
 
@@ -131,7 +137,7 @@ final class IslandMorphFilmstripTests: XCTestCase {
             (String(format: "%03d-peak", Int(peak.time * 1000)), peak.time),
             (String(format: "%03d-rest", Int(Motion.islandMorphDuration * 1000)), Motion.islandMorphDuration),
         ]
-        var report = "time_ms,progress,width,height,panel_scale,panel_opacity,panel_blur,bar_opacity\n"
+        var report = "time_ms,progress,width,height,panel_opacity,panel_blur,bar_opacity\n"
         for moment in moments {
             let value = progress(at: moment.time)
             let bitmap = try render(stage, progress: value)
@@ -139,9 +145,8 @@ final class IslandMorphFilmstripTests: XCTestCase {
             let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
             try png.write(to: directory.appendingPathComponent("expand-\(moment.label)ms.png"), options: .atomic)
             report += String(
-                format: "%.0f,%.4f,%.1f,%.1f,%.3f,%.2f,%.1f,%.2f\n",
+                format: "%.0f,%.4f,%.1f,%.1f,%.2f,%.1f,%.2f\n",
                 moment.time * 1000, value, bounds.width, bounds.height,
-                IslandBloom.panelScale(progress: value, resting: stage.compact.width / stage.panel.width),
                 IslandBloom.panelOpacity(progress: value),
                 IslandBloom.panelBlur(progress: value),
                 IslandBloom.barOpacity(progress: value)
@@ -272,7 +277,6 @@ final class IslandMorphFilmstripTests: XCTestCase {
             IslandMorphSurface(
                 surface: stage.compact.interpolated(to: stage.panel, fraction: progress),
                 compact: stage.compact,
-                panelWidth: stage.panel.width,
                 progress: progress,
                 showsBar: showsBar,
                 barProgress: progress
@@ -484,7 +488,6 @@ private struct IslandClickHarness: View {
             IslandMorphSurface(
                 surface: expanded ? panel : compact,
                 compact: compact,
-                panelWidth: panel.width,
                 progress: expanded ? 1 : 0,
                 showsBar: !expanded
             ) {

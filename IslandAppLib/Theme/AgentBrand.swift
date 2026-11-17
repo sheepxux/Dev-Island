@@ -8,6 +8,8 @@ import AppKit
 /// `scripts/make-agent-logos.swift` into `IslandApp/Resources/` and copied
 /// into the bundle by `build-app.sh`. Template rendering lets each context
 /// pick its own ink: white on the dark panel, label color in Settings.
+/// A mark that is a picture keeps its light and dark the right way round
+/// instead: see `isPortrait`.
 ///
 /// The monogram fallback covers (a) sources we haven't shipped a logo for
 /// yet — the roadmap wants 26+ agents — and (b) non-bundled contexts
@@ -51,8 +53,99 @@ enum AgentBrand {
         }
     }
 
+    /// Marks that are a picture rather than a glyph. Hermes Agent's is a
+    /// portrait its owner publishes as dark hair on a white square. A glyph
+    /// can take any ink; a picture tinted white on the black island turns
+    /// into its own negative (white hair, a black face), which is not the
+    /// mark any more.
+    static func isPortrait(_ source: String) -> Bool {
+        source == "hermes"
+    }
+
+    /// Whether a portrait drawn in this ink needs its plate. An ink lighter
+    /// than middle grey sits on a dark surface, so the picture is cut out of
+    /// a plate of that ink and the surface shows through as the dark hair. A
+    /// darker ink sits on a light surface and draws the picture as it is.
+    /// `luminance` is linear, 0 for black and 1 for white.
+    static func portraitUsesPlate(inkLuminance luminance: Double) -> Bool {
+        luminance > 0.18
+    }
+
+    /// The portrait cut out of a rounded plate, as a template image: the ink
+    /// fills the plate, and the picture is the part left open. Built once
+    /// from the same asset `logo(for:)` returns, so the picture keeps one
+    /// geometry on light and dark surfaces. `nil` for a glyph.
+    @MainActor
+    static func portraitPlate(for source: String) -> NSImage? {
+        guard isPortrait(source) else { return nil }
+        if let cached = plateCache[source] { return cached }
+        let plate = logo(for: source).flatMap(Self.plate(cutting:))
+        plateCache[source] = plate
+        return plate
+    }
+
+    /// Corner radius of the plate as a share of its side, the proportion of
+    /// the badge behind every other mark.
+    static let plateCornerRatio: CGFloat = 0.27
+    /// The picture's side as a share of the plate's. It stands on the
+    /// plate's bottom edge with the plate showing above and beside it, as
+    /// the published mark does; edge to edge, the hair would break the
+    /// plate's outline.
+    static let platePictureRatio: CGFloat = 0.86
+
+    /// Where the picture sits in a plate of `side`, in a space whose origin
+    /// is the bottom-left corner.
+    static func platePictureRect(side: CGFloat) -> CGRect {
+        let picture = side * platePictureRatio
+        return CGRect(x: (side - picture) / 2, y: 0, width: picture, height: picture)
+    }
+
+    /// The image a portrait is drawn with in `ink`, to be tinted with it.
+    @MainActor
+    static func portraitImage(for source: String, ink: Color.Resolved) -> NSImage? {
+        guard let picture = logo(for: source) else { return nil }
+        guard portraitUsesPlate(inkLuminance: luminance(of: ink)) else { return picture }
+        return portraitPlate(for: source) ?? picture
+    }
+
+    /// Linear luminance of a resolved color, ignoring its opacity: a
+    /// translucent white is still a light ink.
+    static func luminance(of color: Color.Resolved) -> Double {
+        0.2126 * Double(color.linearRed) + 0.7152 * Double(color.linearGreen) + 0.0722 * Double(color.linearBlue)
+    }
+
+    private static func plate(cutting picture: NSImage) -> NSImage? {
+        // Four times the asset's point size: the plate's edge and corners
+        // stay clean at every size a badge is drawn.
+        let side = 160
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+
+        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        context.cgContext.addPath(
+            Path(roundedRect: bounds, cornerRadius: CGFloat(side) * plateCornerRatio, style: .continuous).cgPath
+        )
+        context.cgContext.setFillColor(.black)
+        context.cgContext.fillPath()
+        picture.draw(in: platePictureRect(side: CGFloat(side)), from: .zero, operation: .destinationOut, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+
+        let plate = NSImage(size: picture.size)
+        plate.addRepresentation(bitmap)
+        plate.isTemplate = true
+        return plate
+    }
+
     @MainActor
     private static var cache: [String: NSImage?] = [:]
+    @MainActor
+    private static var plateCache: [String: NSImage?] = [:]
 
     #if DEBUG
     /// Explicit test/preview resource root. Production always resolves from
@@ -60,7 +153,10 @@ enum AgentBrand {
     /// environment variable or arbitrary path from influencing brand assets.
     @MainActor
     static var resourceDirectoryOverride: URL? {
-        didSet { cache.removeAll() }
+        didSet {
+            cache.removeAll()
+            plateCache.removeAll()
+        }
     }
     #endif
 }
@@ -84,7 +180,9 @@ struct AgentLogoBadge: View {
                     .fill(badge)
                     .frame(width: size, height: size)
             }
-            if let logo = AgentBrand.logo(for: source) {
+            if AgentBrand.isPortrait(source), AgentBrand.logo(for: source) != nil {
+                AgentPortraitMark(source: source, side: size * glyphScale, ink: ink)
+            } else if let logo = AgentBrand.logo(for: source) {
                 Image(nsImage: logo)
                     .renderingMode(.template)
                     .resizable()
@@ -108,6 +206,9 @@ struct AgentLogoBadge: View {
         switch source {
         case "codex":    return 0.72
         case "opencode": return 0.70
+        // A portrait holds far more detail than a glyph and, on a dark
+        // surface, is its own tile.
+        case "hermes":   return 0.70
         default:          return 0.62
         }
     }
@@ -115,6 +216,31 @@ struct AgentLogoBadge: View {
     /// Every mark, Codex included, takes the caller's ink: a fixed light
     /// tint vanished on the light History rows.
     private var resolvedInk: Color { ink }
+}
+
+/// A picture mark, kept the right way round. On a light surface the ink
+/// draws the picture. On a dark one the ink fills a plate and the picture is
+/// cut out of it, which is how its owner publishes it: dark on light.
+private struct AgentPortraitMark: View {
+    let source: String
+    let side: CGFloat
+    let ink: Color
+
+    /// The ink is resolved where the mark is drawn: the same `Color` is
+    /// light in one window and dark in another.
+    @Environment(\.self) private var environment
+
+    var body: some View {
+        if let image = AgentBrand.portraitImage(for: source, ink: ink.resolve(in: environment)) {
+            Image(nsImage: image)
+                .renderingMode(.template)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: side, height: side)
+                .foregroundStyle(ink)
+        }
+    }
 }
 
 #if PREVIEWS && DEBUG

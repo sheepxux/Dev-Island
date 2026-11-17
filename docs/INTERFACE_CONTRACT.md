@@ -1,7 +1,58 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-16 | 版本: v7.2.21（编辑器内置终端的精确跳转：由用户安装到编辑器里的小扩展；稳定性修复见 v7.2.20，Claude Code 用量见 v7.2.19）
+> 最后更新: 2026-11-17 | 版本: v7.2.22（体验修正：Hermes 标记的明暗、岛的展开与收起动效；编辑器内置终端的精确跳转见 v7.2.21）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 体验修正：Hermes 标记的明暗与岛的展开动效（v7.2.22）
+
+**Hermes 标记不再反色**
+
+- **问题**：Agent 标记一律按单色模板着色（岛上是白色墨色）。Hermes Agent 的标记不是字形而是一幅人像，其所有者发布的
+  样子是白色方块上的深色头发、浅色面孔。按白色着色后头发变白、面孔变黑，成了它自己的负片，而且在 62% 的字形比例下
+  缩成一团。
+- **规则**（`AgentBrand`）：
+  - `isPortrait(_:)` 标出"是图画而不是字形"的标记，目前只有 `hermes`。
+  - 墨色在绘制处解析（`Color.resolve(in:)`），按线性亮度判断（`portraitUsesPlate(inkLuminance:)`，阈值为中灰 0.18，
+    不看不透明度）：
+    - **浅色墨色**（表面是深色：岛、深色外观的窗口）：画一块同墨色的圆角底板，人像从底板中**挖空**
+      （`portraitPlate(for:)`，模板图，只构建一次），于是表面透出来成为深色头发，底板成为浅色面孔。人像占底板边长的
+      86%、立在底板下缘（`platePictureRect(side:)`），上方与两侧露出底板，与发布的标记一致；底板圆角比例 0.27，
+      与其它标记身后的徽标相同。
+    - **深色墨色**（表面是浅色：浅色外观的窗口、橙色提示底）：按原样用墨色画人像。
+  - 人像的绘制比例为徽标边长的 70%（字形为 62%）。
+- **不变的**：仍然只有一种墨色，不引入任何颜色；随包资源 `AgentLogo-hermes*.png` 与来源 SVG 的字节、哈希、
+  来源记录与商标复核状态都没有变化，底板是在绘制时由同一份资源生成的。其它十个标记的画法不变。
+
+**岛的展开与收起**
+
+- **问题**：bar → panel 用的是 0.32 秒、阻尼 0.9 的弹簧，175 毫秒走完九成、没有可见的落定；面板内容在 40 毫秒后
+  用 0.18 秒淡入，等于直接出现在表面上。整体显得快而生硬。
+- **表面**（`Motion.islandMorph`）：改为系统弹簧自身的节奏，时长 0.5 秒、阻尼 0.825
+  （`islandMorphSpring = Spring(duration: 0.5, bounce: 0.175)`）。约 123 毫秒到一半、246 毫秒到九成，
+  越过终点约 1%（最大面板下缘不到 4 点、两侧各不到 3 点，都在窗口为阴影预留的 28 点之内），随后回到终点不再摆动。
+- **收起**（`Motion.islandCollapse`）：0.35 秒、无回弹（越过终点会让 bar 窄于它要回到的刘海）。仍然短于展开。
+- **内容对焦**（`IslandFocus`，`Motion.focusBlur` = 8、`Motion.focusScale` = 0.96，以上缘为锚点）：
+  - 展开：bar 上的文字在 0.14 秒内模糊、略缩并淡出（`barContentExit`）；面板内容在表面开始打开 0.06 秒后
+    （`IslandPanelActivityTiming.contentRevealDelay`）由模糊、96% 大小、透明，沿 0.36 秒无回弹曲线
+    （`panelReveal`）同时变清晰、到原大、不透明，在表面停稳之前到位。
+  - 收起：面板内容在 0.12 秒内以同样方式离开（`panelDismiss`）；bar 上的文字等 0.14 秒后在 0.2 秒内回到焦点
+    （`barContentReturn`），与 bar 同时落定。
+  - 面板内容完全隐藏时不带模糊滤镜（它的布局仍留在视图树里用于测量高度）。
+- **时序不变的部分**：持续动效（点阵循环、行内时钟）仍在表面停稳后才开始
+  （`liveEffectsDelay` = `islandMorphDuration` + 0.04，现为 0.54 秒）；展开期间面板控件不接受点击，直到
+  `islandMorphDuration` 过后，这段时间由 0.32 秒变为 0.5 秒；Welcome 底板随岛变形时沿同一条曲线。
+- **Reduce Motion**：不变。轮廓无动画切换，内容只淡入淡出，不模糊、不缩放。
+- **取代的旧条款**：本文中"普通模式继续使用统一的 300ms 无回弹轮廓 morph"与 Welcome 一节的
+  "所有单次动效 ≤ 0.30s"不再适用于岛自身的 bar ⇄ panel 变形及随它变形的 Welcome 底板，两处已就地改写。
+  其余单次动效仍不超过 0.30 秒，退场仍短于进场。
+- **测试**：`AgentPortraitMarkTests`（4 项：只有人像按人像处理；浅色墨色取底板、深色墨色取原图，含岛的墨色、
+  调暗的墨色、窗口两种外观与橙色提示底；底板与人像互补，上方与两侧露出底板、四角为圆角；在黑色表面上实际渲染出
+  浅色底板与其中的深色人像）；`IslandMorphMotionTests`（5 项：从岛实际使用的弹簧采样，节奏、越过量与落定、
+  收起无回弹且短于展开、内容与表面同时到位、bar 文字与面板内容不重叠出现）。
+- **未做的验证**：动效没有在运行中的 App 里观察过，测试只约束曲线与时序，手感需要人来判断；模糊与缩放在
+  面板内容较多时的帧率没有测量。
 
 ---
 
@@ -1722,7 +1773,7 @@ v6.92 的只读监控以 1 秒 / 3 秒定时轮询驱动，违反“稳态不设
 - Reduce Motion 的约束同时覆盖产品通用交互：岛的 bar↔panel 宽高/圆角不得用“更短动画”
   代替真正的无空间移动，而应无动画切换轮廓并只让内容 opacity 淡入；收起岛 hover 不得扩大
   占位，所有复用 `PressableButtonStyle` 的任务行、图标按钮和 Welcome 连接动作不得 press-scale。
-  普通模式继续使用统一的 300ms 无回弹轮廓 morph 与轻微按压反馈。
+  普通模式使用统一的轮廓 morph（v7.2.22 起为 0.5 秒、阻尼 0.825 的弹簧，收起 0.35 秒无回弹）与轻微按压反馈。
 - AX 树、窗口级 key-equivalent 测试和静态截图只能证明结构、路由与视觉分支，不能替代
   VoiceOver 实际朗读顺序、系统 Reduce Motion / Increase Contrast 开关下的人工验收或
   跨机器可访问性结论。
@@ -4126,7 +4177,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
   开始。换步时：离场文字只淡出不位移（`Motion.tourExit` 0.12）、底板换目标沿 `tourStep` 变形、无目标时
   沿 `Motion.tourRetract`（0.18）收回菜单栏带、目标回来时底板先无声移到新位置再落下并描出连接线、
   卡片沿 `tourStep` 移动、进场文字逐行进入、脉冲在 `guideLoopDelay` 后恢复且不重置相位；底板因岛自身
-  展开/收起而变形时沿 `Motion.islandMorph(expanding:)`，与面板同曲线。所有单次动效 ≤ 0.30s，退场短于
+  展开/收起而变形时沿 `Motion.islandMorph(expanding:)`，与面板同曲线（v7.2.22 起为 0.5 秒 / 0.35 秒）。其余单次动效 ≤ 0.30s，退场短于
   进场，键盘与点击相同。Reduce Motion 下：几何一律不位移，底板出现/消失为 0.14s 溶解，连接线直接画满，
   脉冲静止于卡片端、不透明度 1，文字只淡入。
 - 菜单栏带内不绘制任何东西：收起的岛与状态栏按钮只由贴着菜单栏下缘的搁板从下方指示；只有面板
@@ -4775,6 +4826,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-17 | v7.2.22 | **体验修正**：(1) Hermes 标记不再反色：`AgentBrand.isPortrait` 标出人像标记，墨色在绘制处解析并按亮度判断，浅色墨色（深色表面）改画同墨色的圆角底板并把人像从中挖空（`portraitPlate(for:)`），深色墨色按原样画人像；绘制比例 70%；随包资源、哈希与来源记录不变。(2) 岛的展开改为系统弹簧节奏（`Motion.islandMorphSpring`，0.5 秒、阻尼 0.825，越过终点约 1%），收起 0.35 秒无回弹；面板内容与 bar 文字改为模糊、略缩、淡入淡出的对焦过渡（`IslandFocus`、`panelReveal` 0.36 秒、`panelDismiss` 0.12 秒、`barContentExit` 0.14 秒、`barContentReturn` 0.2 秒），`contentRevealDelay` 0.04 → 0.06 秒；展开期间控件不接受点击的时间由 0.32 秒变为 0.5 秒；Reduce Motion 行为不变。取代"300ms 无回弹 morph"与 Welcome 一节"所有单次动效 ≤ 0.30s"中关于岛自身变形的部分。动效未在运行中的 App 里观察。 |
 | 2026-11-16 | v7.2.21 | **编辑器内置终端的精确跳转**：新增由用户安装的编辑器扩展 `devisland.terminal-jump`（`EditorTerminalExtension`，源码内嵌、纯 JavaScript、无依赖），每个编辑器窗口在 `~/Library/Application Support/island-app/editors/` 开一个仅当前用户可达的套接字，只应答"列出各终端的 shell 进程号"与"显示运行该进程的终端"；`EditorTerminalNavigator` 用内核核对对端进程属于即将激活的编辑器、并用内核判定哪个 shell 位于会话的终端设备上，再通过让编辑器打开该窗口已打开的文件夹（仅限真实路径，否则编辑器会另开一个窗口）来前置正确的窗口；对端还必须没有控制终端；`EditorExtensionInstaller` 只在用户按下按钮时、经编辑器自带的命令行工具（独立进程组，超时即整组终止）安装、更新或移除，以编辑器的 `extensions.json` 判断是否已安装，装入的是默认配置文件；`SourceAppResolver.mayBeEditor` 与 `selectTab` 的第三条分支；设置 › 通用 新增"编辑器终端"。安装包经 Cursor 与 Windsurf 的真实安装器验证，扩展未在真实编辑器窗口里运行过。 |
 | 2026-11-16 | v7.2.20 | **稳定性修复**：(1) 被杀的 Agent 不再因终端仍在使用而滞留到 24 小时 TTL：`AgentProcessWitness.state(of:)` 区分存活、确已退出与未能查询，`isEstablished` 要求进程在被 Hook 上报时已运行至少 120 秒（长于任何一次 Hook），巡检看到进程存活满 120 秒也算确立（多数 Agent 在一轮任务中间不发 Hook）；`TaskStore.agentIsGone` 在终端为 `occupied` / `unknown` 时仅凭已确立且确已退出的见证进程计入，内核未回答一律不计入，计数绑定会话的 `updatedAt`、中间有事件即重计；`TerminalLivenessCandidate` 新增 `agentProcessIsEstablished`，`sweepVacantTerminals` 的注入点由 `agentIsAlive` 改为三态 `agentState`；没有上报终端的会话仍不参与。(2) 输入法组字时 Esc 归输入法：`IslandEscapeKeyPolicy` 在第一响应者有 marked text 时放行这次 Esc、不收起岛；别的 App 里组字时仍会收起。两项均未做真机验证。 |
 | 2026-11-16 | v7.2.19 | **Claude Code 用量（经状态栏命令）**：默认关闭的开关 `devIsland.usage.claudeStatusLineEnabled`；`ClaudeStatusLineInstaller` 只在用户操作时改 `~/.claude/settings.json` 的 `statusLine.command`，已有状态栏被包装后照常运行、不等待 Dev Island、Dev Island 不在时仍运行，关闭即还原，绝不自动加回；启动器新增 `/usage/claude-code` 路由，应答只输出至多 120 字节的可打印 ASCII；监听端新增同名 POST 路由（与 Hook 相同的来源校验，256 KiB 上限，关闭时不保留不应答）；`ClaudeStatusLineReport` 只解码两个限额窗口、会话标识与 API 累计用时，`ClaudeUsageAccumulator` 把多会话上报合并为一份 `AgentUsageSnapshot(provider: .claudeCode)`，闲置会话的重复上报不能降低数字，未被新响应证实的变化不触发提醒；设置文件与连接 Hook 时一样整体重写；启动器参数循环不再因缺少取值而空转；`AgentUsageSnapshot.Provider` 新增 `claudeCode`；`UsageAlertPolicy.Alert` 新增 `provider`，提醒与通知槽位按供应方分开；新增 `ClaudeUsageController` 与设置页、岛摘要的 Claude Code 分组。不读取凭据、不联网、不写盘。已知限制：仅终端会话、仅 Pro/Max/Ultra、数字以最近一次响应为准、无账号身份；真实 Claude Code 会话未做真机验证。 |

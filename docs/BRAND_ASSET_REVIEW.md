@@ -85,6 +85,17 @@ mascot, not original vendor SVGs. The pinned repository's MIT notice is
 byte-identical to the existing bundled LobeHub notice, so no duplicate notice
 is needed. The generated PNGs retain the existing monochrome template treatment.
 
+The Hermes mark is a picture, not a glyph: its owner publishes it as dark hair
+and a light face on a white square. Tinted white on the black island, the
+template became its own negative. Since 2026-11-17 it is drawn the right way
+round (`AgentBrand.isPortrait`): with a light ink the App draws a rounded plate
+in that ink and cuts the picture out of it, so the dark surface shows through as
+the hair; with a dark ink it draws the picture as before. It is still one ink
+and no color is added. The plate is made at draw time from the same bundled
+PNG, so the bundled bytes, their hashes, the provenance record and the pending
+trademark review fingerprint are unchanged. A reviewer of the Hermes mark should
+look at this presentation: it is not in the historical review packet below.
+
 Transforms are closed rather than free-form:
 
 - `identity` requires the checked-in source hash to equal the pinned upstream

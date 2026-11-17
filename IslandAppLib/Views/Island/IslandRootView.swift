@@ -395,8 +395,13 @@ struct IslandRootView: View {
                 showsUsageInsights: coordinator.tutorialDemo == nil,
                 reportingNotice: panelReportingNotice
             )
-            .opacity(panelContentVisible ? 1 : 0)
-            .offset(y: panelContentVisible || reduceMotion ? 0 : -2)
+            // Comes into focus as the surface opens for it, and leaves the
+            // same way. Fully hidden, it keeps its layout but no filter.
+            .modifier(IslandFocus(
+                isFocused: panelContentVisible,
+                moves: Motion.allowsSpatialFeedback(reduceMotion),
+                blurs: !panelContentHidden
+            ))
             .frame(maxHeight: .infinity, alignment: .top)
             .allowsHitTesting(panelContentVisible && visualPhase == .expanded)
         }
@@ -407,7 +412,9 @@ struct IslandRootView: View {
                 collapsedBarContent(presentation, compact)
                     .frame(width: shapeWidth(compact), height: shapeHeight(compact), alignment: .top)
                     .clipShape(silhouette(compact))
-                    .transition(.opacity)
+                    // Under Reduce Motion the mode changes without an
+                    // animation, and so must this.
+                    .transition(Motion.allowsSpatialFeedback(reduceMotion) ? .islandBarFocus : .opacity)
                     .allowsHitTesting(false)
             }
         }
@@ -786,9 +793,10 @@ struct IslandRootView: View {
     }
 
     /// Stage panel content and continuous effects behind the shape morph.
-    /// Collapse stops clocks/layers immediately. Expand reveals the static
-    /// hierarchy after 40ms, then starts continuous point loops and duration
-    /// updates only after the 300ms silhouette morph has settled. The shared
+    /// Collapse stops clocks/layers immediately. Expand brings the static
+    /// hierarchy into focus once the surface has begun to open, then starts
+    /// continuous point loops and duration updates only after the silhouette
+    /// morph has settled (`IslandPanelActivityTiming`). The shared
     /// token makes rapid collapse/re-expand sequences interruptible instead of
     /// letting an old delayed callback flash or animate the wrong state.
     private func synchronizePanelContent(with newMode: IslandCoordinator.Mode) {
@@ -798,8 +806,8 @@ struct IslandRootView: View {
         switch newMode {
         case .collapsed:
             panelEffectsLive = false
-            let fadeDuration = reduceMotion ? 0.07 : 0.09
-            withAnimation(.easeOut(duration: fadeDuration)) {
+            let fadeDuration = reduceMotion ? 0.07 : Motion.panelDismissDuration
+            withAnimation(reduceMotion ? .easeOut(duration: fadeDuration) : Motion.panelDismiss) {
                 panelContentVisible = false
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + fadeDuration) {
@@ -808,7 +816,14 @@ struct IslandRootView: View {
             }
 
         case .expanded:
-            panelContentHidden = false
+            // At once, outside the morph's animation: the content takes its
+            // out-of-focus state while still transparent, so the reveal
+            // below starts from it rather than from a blur easing in.
+            var immediate = Transaction()
+            immediate.animation = nil
+            withTransaction(immediate) {
+                panelContentHidden = false
+            }
             if reduceMotion {
                 panelEffectsLive = true
                 withAnimation(.easeOut(duration: 0.12)) {
@@ -821,7 +836,7 @@ struct IslandRootView: View {
                 deadline: .now() + IslandPanelActivityTiming.contentRevealDelay
             ) {
                 guard panelRevealID == revealID, mode == .expanded else { return }
-                withAnimation(Motion.contentReveal) {
+                withAnimation(Motion.panelReveal) {
                     panelContentVisible = true
                 }
             }
@@ -927,9 +942,9 @@ struct IslandRootView: View {
             return
         }
         // Hand `isHovering` over to the same spring that drives the mode
-        // morph. Without this, the hover spring (response 0.3) might still
-        // be settling when the click fires the mode spring (response 0.42)
-        // — two springs fight over shapeWidth/Height, and the bar content's
+        // morph. Without this, the hover curve might still be settling when
+        // the click fires the mode spring — two curves fight over
+        // shapeWidth/Height, and the bar content's
         // layout reflow briefly desyncs from the morphing silhouette,
         // showing as a thin seam at the start of the expand.
         withAnimation(IslandCoordinator.modeAnimation) {

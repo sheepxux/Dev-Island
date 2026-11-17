@@ -5,8 +5,13 @@ Source: `IslandAppLib/Theme/Animations.swift`. Anything that animates names a
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `islandMorph` | smooth 0.30s, no bounce | Bar → panel expand |
-| `islandCollapse` | smooth 0.22s, no bounce | Panel → bar collapse (exit runs ~25% faster) |
+| `islandMorph` | spring 0.5s, damping 0.825 (`islandMorphSpring`) | Bar → panel expand: the system's own spring tempo. Nine tenths of the way at about 0.25s, about 1% past the edge, then at rest |
+| `islandCollapse` | smooth 0.35s, no bounce | Panel → bar collapse (the exit is shorter, and never passes the notch it returns to) |
+| `focusBlur` / `focusScale` | 8pt / 0.96, anchored at the top | What is out of focus during the morph (`IslandFocus`): blurred, a few percent small, transparent |
+| `panelReveal` | smooth 0.36s, after `contentRevealDelay` 0.06s | The panel's content coming into focus as the surface opens; at rest before the surface is |
+| `panelDismiss` | easeOut 0.12s | The panel's content leaving ahead of the surface that closes over it |
+| `barContentExit` | easeOut 0.14s | The bar's words leaving as the panel opens |
+| `barContentReturn` | easeOut 0.2s after 0.14s | The bar's words returning as the panel closes, landing with the bar |
 | `layout` | smooth 0.24s | Task-list and row height changes |
 | `tourStep` | smooth 0.24s | Welcome step change (card, plate, stem); the plate, stem and card share one curve, and ride `islandMorph` when the island itself moved |
 | `tourExit` | easeIn 0.12s | Outgoing Welcome card lines; they fade in place, no offset |
@@ -63,4 +68,10 @@ withAnimation(.easeInOut(duration: 0.4)) { liveSignal = latched }
   only pauses for `guideLoopDelay`.
 - Attach `.animation(_:value:)` to the narrowest value that changes. An
   animation keyed to a whole model animates everything that model touches.
-- Durations stay at or under 0.30s; exits are shorter than entrances.
+- Durations stay at or under 0.30s; exits are shorter than entrances. The
+  one exception is the island's own bar ⇄ panel morph and the content that
+  comes into focus with it, which keep the system's spring tempo: a surface
+  that large stopping dead in 0.3s read as fast and abrupt.
+- Content arrives with its surface, not on it: it comes into focus
+  (`IslandFocus`) while the surface is still opening. Under Reduce Motion
+  it only fades.

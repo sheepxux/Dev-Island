@@ -641,17 +641,38 @@ for invariant in \
   rg -q "$invariant" "$PERFORMANCE_FIXTURE" \
     || fail "Performance action marker invariant missing: $invariant"
 done
-[[ "$(rg -c 'let receipt = stageResponseReceipt' "$NOTCH_PANEL")" -eq 2 ]] \
-  || fail "Decision and question responses must both reserve their receipt before store mutation"
-decision_stage_line="$(rg -n 'let receipt = stageResponseReceipt' "$NOTCH_PANEL" | sed -n '1s/:.*//p')"
-answer_stage_line="$(rg -n 'let receipt = stageResponseReceipt' "$NOTCH_PANEL" | sed -n '2s/:.*//p')"
-decision_store_line="$(rg -n 'guard onActionDecision' "$NOTCH_PANEL" | sed -n '1s/:.*//p')"
-answer_store_line="$(rg -n 'guard onQuestionAnswer' "$NOTCH_PANEL" | sed -n '1s/:.*//p')"
-[[ -n "$decision_stage_line" && -n "$answer_stage_line" && \
-   -n "$decision_store_line" && -n "$answer_store_line" && \
-   "$decision_stage_line" -lt "$decision_store_line" && \
-   "$answer_stage_line" -lt "$answer_store_line" ]] \
-  || fail "Response receipts must be staged before TaskStore publishes request removal"
+# Every answer the panel sends reserves its receipt row first. TaskStore
+# publishes the request's removal synchronously, so a receipt written after
+# the store call lets SwiftUI build and throw away a whole TaskCard on the
+# interaction frame. The ways to answer are read from the panel's own
+# callback declarations (a decision, an accepted rule, a denial with a
+# reason, a question's answers), so a new one is held to the same order
+# rather than counted: this check used to pin two and went stale at three.
+/usr/bin/ruby -e '
+  lines = File.read(ARGV.fetch(0), encoding: "UTF-8").lines
+  stage = "let receipt = stageResponseReceipt("
+  callbacks = lines.map { |line| line[/^\s*var (on\w+): \(UUID, [^)]*\) -> Bool\b/, 1] }.compact
+  missing = %w[onActionDecision onActionAcceptRule onActionDenyWithReason onQuestionAnswer] - callbacks
+  abort "response callbacks are no longer declared: #{missing.join(", ")}" unless missing.empty?
+  sends = 0
+  callbacks.each do |name|
+    calls = lines.each_index.select { |index| lines[index] =~ /\b#{name}\(/ }
+    abort "#{name} is never sent from the panel" if calls.empty?
+    calls.each do |call|
+      first = call.downto(0).find { |index| lines[index] =~ /^    (private )?func / }
+      last = (call + 1...lines.size).find { |index| lines[index] =~ /^    \}\s*$/ }
+      abort "#{name} is sent outside a method of the panel" unless first && last
+      staged = (first...call).count { |index| lines[index].include?(stage) }
+      abort "#{name} is sent before its receipt is staged" unless staged == 1
+      rolled_back = (call..last).any? { |index| lines[index].include?("discardResponseReceipt(receipt)") }
+      abort "#{name} keeps its receipt when the store refuses the answer" unless rolled_back
+      sends += 1
+    end
+  end
+  staged_total = lines.count { |line| line.include?(stage) }
+  abort "#{staged_total} receipts are staged for #{sends} answers" unless staged_total == sends
+' "$NOTCH_PANEL" \
+  || fail "Every answer sent from the panel must reserve its receipt before TaskStore publishes the request's removal"
 for invariant in \
   'questionPageOpacity' \
   'withTransaction\(replacement\)' \

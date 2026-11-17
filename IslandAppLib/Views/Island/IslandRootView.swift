@@ -11,9 +11,11 @@ import IslandCore
 /// that makes the bar's hover-widen feel buttery.
 ///
 /// One shape morphing == no cross-fade between two windows. Bar content
-/// (status dot + count) and panel content (header / list / footer) are
-/// stacked on top of the same shape, with their opacity tied to the
-/// active mode so they cross-fade in place during the morph.
+/// (status dot + count) and panel content (header / list / footer) ride
+/// that shape (`IslandMorphSurface`, `IslandBloom`): the panel's content
+/// grows with it from the bar's proportions, and the bar's words grow with
+/// it as they dissolve. All three are on the animation that changes the
+/// mode, so nothing can arrive ahead of or behind the surface.
 struct IslandRootView: View {
     private enum VisualPhase: Equatable {
         case collapsed
@@ -50,11 +52,14 @@ struct IslandRootView: View {
     /// `PanelContentHeightKey`. Drives `expandedHeight` so the silhouette
     /// morphs to the task list instead of a fixed guess.
     @State private var panelContentHeight: CGFloat = 0
-    /// The silhouette moves first; its contents follow a fraction later.
-    /// Keeping this separate from `mode` prevents the full task layout from
-    /// being visibly squeezed through the 28pt bar during the first frames
-    /// of the expand animation.
+    /// Whether the panel's content is meant to be seen. With motion, what
+    /// is drawn follows `mode` through `IslandBloom`, which keeps the full
+    /// task layout invisible while the surface is still nearly a bar. Under
+    /// Reduce Motion the mode changes without an animation, so this carries
+    /// the content's fade instead.
     @State private var panelContentVisible = false
+    /// True once a collapse is over. The panel stays in the tree to report
+    /// its height, but drops what it retains and carries no blur filter.
     @State private var panelContentHidden = true
     /// Continuous point-matrix loops and row/header clocks start only after
     /// the silhouette morph settles. Keeping this distinct from visibility
@@ -65,9 +70,10 @@ struct IslandRootView: View {
     /// AppKit hit-testing and system shadow cannot read SwiftUI's in-flight
     /// presentation frame. This explicit phase keeps them honest: expanding
     /// claims the panel's region at once but its controls stay inert until
-    /// the morph settles; collapsing makes the disappearing body
-    /// click-through while retaining its panel shadow until the silhouette
-    /// has fully returned to rest.
+    /// the panel is at full size for the first time
+    /// (`Motion.islandMorphInteractiveDelay`); collapsing makes the
+    /// disappearing body click-through while retaining its panel shadow
+    /// until the silhouette has fully returned to rest.
     @State private var visualPhase: VisualPhase = .collapsed
     @State private var visualPhaseID = UUID()
     @State private var reportedPanelHeight = NotchMetrics.panelMinHeight
@@ -310,11 +316,31 @@ struct IslandRootView: View {
         _ presentation: IslandPresentationSnapshot,
         _ compact: CompactGeometry
     ) -> some View {
-        ZStack(alignment: .top) {
-            // Backdrop — one shape for both modes.
-            backdrop(compact)
-
-            // Panel content — visible while expanded.
+        let spatial = Motion.allowsSpatialFeedback(reduceMotion)
+        return IslandMorphSurface(
+            surface: IslandOutline(
+                width: shapeWidth(compact),
+                height: shapeHeight(compact),
+                cornerRadius: cornerRadius(compact)
+            ),
+            compact: IslandOutline(
+                width: compact.width,
+                height: compact.height,
+                cornerRadius: compact.cornerRadius
+            ),
+            panelWidth: panelWidth,
+            // With motion this is the mode itself, so it is animated by the
+            // very transaction that moves the outline. Under Reduce Motion
+            // that transaction carries no animation and the fade has its own.
+            progress: (spatial ? mode == .expanded : panelContentVisible) ? 1 : 0,
+            showsBar: mode == .collapsed,
+            moves: spatial,
+            panelBlurs: !panelContentHidden,
+            borderWidth: InterfaceContrastPolicy.borderWidth(
+                increased: InterfaceContrastPolicy.usesIncreasedContrast(accessibilityContrast),
+                standard: 0.5
+            )
+        ) {
             NotchPanelView(
                 tasks: presentation.tasks,
                 manusConnectionStatus: store.connectionStatus,
@@ -395,35 +421,13 @@ struct IslandRootView: View {
                 showsUsageInsights: coordinator.tutorialDemo == nil,
                 reportingNotice: panelReportingNotice
             )
-            // Comes into focus as the surface opens for it, and leaves the
-            // same way. Fully hidden, it keeps its layout but no filter.
-            .modifier(IslandFocus(
-                isFocused: panelContentVisible,
-                moves: Motion.allowsSpatialFeedback(reduceMotion),
-                blurs: !panelContentHidden
-            ))
-            .frame(maxHeight: .infinity, alignment: .top)
-            .allowsHitTesting(panelContentVisible && visualPhase == .expanded)
+                .allowsHitTesting(panelContentVisible && visualPhase == .expanded)
+        } bar: {
+            collapsedBarContent(presentation, compact)
         }
-        .frame(width: shapeWidth(compact), height: shapeHeight(compact))
-        .clipShape(silhouette(compact))
-        .overlay(alignment: .top) {
-            if mode == .collapsed {
-                collapsedBarContent(presentation, compact)
-                    .frame(width: shapeWidth(compact), height: shapeHeight(compact), alignment: .top)
-                    .clipShape(silhouette(compact))
-                    // Under Reduce Motion the mode changes without an
-                    // animation, and so must this.
-                    .transition(Motion.allowsSpatialFeedback(reduceMotion) ? .islandBarFocus : .opacity)
-                    .allowsHitTesting(false)
-            }
-        }
-        // The island resizes around its words: a session appearing, a
-        // status line changing length, the strip growing out of the band.
-        .animation(
-            mode == .collapsed && Motion.allowsSpatialFeedback(reduceMotion) ? Motion.compactResize : nil,
-            value: compact
-        )
+        // The island resizes around its words while it is compact, and
+        // must never switch the bar ⇄ panel morph off: see the modifier.
+        .islandCompactResize(following: compact, isCompact: mode == .collapsed, moves: spatial)
         .contentShape(silhouette(compact))
         .onHover(perform: handleHover)
         .onTapGesture(perform: handleTap)
@@ -487,44 +491,12 @@ struct IslandRootView: View {
         }
     }
 
-    // MARK: - Backdrop
+    // MARK: - Silhouette
 
-    /// The expanded surface stays visually quiet and static. State motion
-    /// belongs to the compact status dot; animating a blurred shadow around
-    /// the full panel forced a 60fps off-screen redraw of a ~420pt surface.
-    private func backdrop(_ compact: CompactGeometry) -> some View {
-        ZStack(alignment: .top) {
-            silhouette(compact)
-                .fill(Palette.notchBlack)
-
-            // A graphite surface appears only after the black capsule begins
-            // to expand. Collapsed remains absolute black so it blends into
-            // the physical notch.
-            silhouette(compact)
-                .fill(Palette.islandTop)
-                .opacity(mode == .expanded ? 1 : 0)
-
-            silhouette(compact)
-                .stroke(
-                    Palette.islandBorder.opacity(mode == .expanded ? 1 : 0),
-                    lineWidth: InterfaceContrastPolicy.borderWidth(
-                        increased: InterfaceContrastPolicy.usesIncreasedContrast(
-                            accessibilityContrast
-                        ),
-                        standard: 0.5
-                    )
-                )
-        }
-    }
-
-    /// The shape used for backdrop, clipping, and hit-testing — built once
-    /// per render so all three stay in lockstep as the dimensions morph.
+    /// The shape the pointer sees: the one `IslandMorphSurface` draws and
+    /// clips with, so hit-testing stays in lockstep with it as it morphs.
     private func silhouette(_ compact: CompactGeometry) -> NotchPanelShape {
-        NotchPanelShape(
-            notchWidth: baseLayout.hasNotch ? baseLayout.notchWidth : 0,
-            notchHeight: baseLayout.hasNotch ? baseLayout.notchHeight : 0,
-            cornerRadius: cornerRadius(compact)
-        )
+        IslandMorphSurface<EmptyView, EmptyView>.silhouette(cornerRadius: cornerRadius(compact))
     }
 
     // MARK: - Geometry (mode + hover dependent — animated by withAnimation)
@@ -792,35 +764,48 @@ struct IslandRootView: View {
         }
     }
 
-    /// Stage panel content and continuous effects behind the shape morph.
-    /// Collapse stops clocks/layers immediately. Expand brings the static
-    /// hierarchy into focus once the surface has begun to open, then starts
-    /// continuous point loops and duration updates only after the silhouette
-    /// morph has settled (`IslandPanelActivityTiming`). The shared
-    /// token makes rapid collapse/re-expand sequences interruptible instead of
-    /// letting an old delayed callback flash or animate the wrong state.
+    /// Keep the panel's bookkeeping and its continuous effects in step with
+    /// the morph. What the content looks like on the way is not decided
+    /// here: with motion it rides the surface (`IslandBloom`), driven by
+    /// `mode` on the animation that changed it.
+    ///
+    /// Collapse stops clocks and loops at once and lets the panel go once
+    /// the surface has closed over it. Expand starts point loops and
+    /// duration updates only after the silhouette has come to rest
+    /// (`IslandPanelActivityTiming`). The shared token makes rapid
+    /// collapse/re-expand sequences interruptible instead of letting an old
+    /// delayed callback hide or animate the wrong state.
     private func synchronizePanelContent(with newMode: IslandCoordinator.Mode) {
         let revealID = UUID()
         panelRevealID = revealID
 
+        // These two never ride the morph's animation: one is bookkeeping,
+        // and the filter has to be in place while the content is still
+        // transparent rather than easing in.
+        var immediate = Transaction()
+        immediate.animation = nil
+
         switch newMode {
         case .collapsed:
             panelEffectsLive = false
-            let fadeDuration = reduceMotion ? 0.07 : Motion.panelDismissDuration
-            withAnimation(reduceMotion ? .easeOut(duration: fadeDuration) : Motion.panelDismiss) {
-                panelContentVisible = false
+            let closeDuration: TimeInterval
+            if reduceMotion {
+                closeDuration = 0.07
+                withAnimation(.easeOut(duration: closeDuration)) {
+                    panelContentVisible = false
+                }
+            } else {
+                closeDuration = Motion.islandCollapseDuration
+                withTransaction(immediate) {
+                    panelContentVisible = false
+                }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + fadeDuration) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + closeDuration) {
                 guard panelRevealID == revealID, mode == .collapsed else { return }
                 panelContentHidden = true
             }
 
         case .expanded:
-            // At once, outside the morph's animation: the content takes its
-            // out-of-focus state while still transparent, so the reveal
-            // below starts from it rather than from a blur easing in.
-            var immediate = Transaction()
-            immediate.animation = nil
             withTransaction(immediate) {
                 panelContentHidden = false
             }
@@ -831,14 +816,8 @@ struct IslandRootView: View {
                 }
                 return
             }
-
-            DispatchQueue.main.asyncAfter(
-                deadline: .now() + IslandPanelActivityTiming.contentRevealDelay
-            ) {
-                guard panelRevealID == revealID, mode == .expanded else { return }
-                withAnimation(Motion.panelReveal) {
-                    panelContentVisible = true
-                }
+            withTransaction(immediate) {
+                panelContentVisible = true
             }
 
             DispatchQueue.main.asyncAfter(
@@ -852,7 +831,11 @@ struct IslandRootView: View {
         }
     }
 
-    /// Keep AppKit-only effects aligned with the end of the SwiftUI morph.
+    /// Keep AppKit-only effects and the pointer aligned with the SwiftUI
+    /// morph. The panel answers once it is at full size for the first time,
+    /// not once its spring has stopped: by then the content is sharp and
+    /// what is left is the small return from the overshoot. The bar answers
+    /// when the collapse is over.
     /// The UUID makes rapid open/close/open sequences interruptible so an
     /// earlier delayed completion can never publish the wrong hit region.
     private func synchronizeVisualPhase(with newMode: IslandCoordinator.Mode) {
@@ -874,8 +857,8 @@ struct IslandRootView: View {
             return
         }
 
-        let duration = Motion.islandMorphDuration(expanding: newMode == .expanded)
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+        let delay = Motion.islandMorphInteractiveDelay(expanding: newMode == .expanded)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             guard visualPhaseID == phaseID, mode == newMode else { return }
             visualPhase = newMode == .expanded ? .expanded : .collapsed
         }

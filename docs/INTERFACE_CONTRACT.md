@@ -1,7 +1,58 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-17 | 版本: v7.2.22（体验修正：Hermes 标记的明暗、岛的展开与收起动效；编辑器内置终端的精确跳转见 v7.2.21）
+> 最后更新: 2026-11-17 | 版本: v7.2.23（岛的展开：修复点击时没有动画，并改为一个整体长大；Hermes 标记的明暗见 v7.2.22）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 岛的展开：点击时真的在长大，并且作为一个整体长大（v7.2.23）
+
+**修复：点击展开时表面没有动画**
+
+- **现象**：点击 bar 后，黑色表面从 bar 的尺寸直接变成 panel 的尺寸，中间没有任何一帧。只有内容在淡入。
+- **原因**：2026-11-01（`6cccd5e`）起，root 上有一条
+  `.animation(收起 ? compactResize : nil, value: compact)`，本意是让 compact 岛随文字伸缩。点击时指针必然悬停在
+  bar 上；`handleTap` 在打开面板的同一次更新里清除悬停加宽，于是 `compact` 变了，而模式已经不是收起，
+  那个 nil 把整棵子树的动画关掉了。不经过悬停的展开（请求到达时自动展开）不受影响。
+- **后果**：v7.2.22 对弹簧所做的调整在点击时从未运行。那一版只核对了曲线的数字，没有核对它是否真的在跑。
+- **规则**：`islandCompactResize(following:isCompact:moves:)`（基于 `transaction(value:)`）只在岛处于 compact 时
+  **加上**动画，其余时候不碰事务。root 不得再对 compact 几何使用 `.animation(_, value:)`
+  （`verify-performance-analysis.sh` 固定这一点）。
+- **同时修正的布局**：面板内容比表面高时，外框把溢出的内容居中，展开途中内容最多停在表面上缘之上约 90 点，
+  随表面打开滑下来。`IslandMorphSurface` 的外框改为顶部对齐，内容的上缘始终贴着表面的上缘。
+
+**展开改为一个整体长大（`IslandMorphSurface`、`IslandBloom`）**
+
+- **一个数字**：表面的尺寸、面板内容、bar 上的文字都读取同一个进度（0 = bar，1 = panel），并由改变模式的
+  那一个动画驱动，因此不可能有谁先到或后到。
+- **表面**（`Motion.islandMorphSpring = Spring(duration: 0.6, bounce: 0.25)`）：约 140 毫秒到一半、270 毫秒到九成、
+  350 毫秒到全尺寸；随后越过终点 2.8%（最高面板下缘约 10 点、两侧各约 3.5 点，均在窗口为阴影预留的 28 点之内），
+  约 455 毫秒时最远，0.72 秒内回到静止（`Motion.islandMorphDuration`，误差不到三分之一个百分点）。
+  这个可见的回落就是弹性；越过 1%（v7.2.22）看不出来。
+- **面板内容**（`IslandPanelBloom`）：按“印在表面上”缩放，以上缘中点为锚。
+  `panelScale = r + (1 − r) × 进度`，其中 `r` = bar 宽 / panel 宽。任何时刻内容相对自身的宽度都等于表面相对面板的
+  宽度，两侧边距始终贴着表面；表面越过终点时内容一同越过。进度 0.12 之前完全透明（整份任务列表不会被看到
+  挤在 bar 里），0.62 时完全不透明；模糊由 10 点降到 0.85 时为 0，文字在表面到达边缘之前已经清晰。
+- **bar 上的文字**（`IslandBarBloom`，转场 `islandBarBloom(zoom:)`）：随表面放大（放大到 panel 宽 / bar 宽），
+  同时在进度 0.3 之前淡出并模糊（6 点）。没有自己的曲线。收起时沿原路返回。
+- **收起**（`Motion.islandCollapse`）：0.4 秒、无回弹，内容与表面一起缩回 bar。
+- **可点击的时刻**：面板控件在 `Motion.islandMorphInteractiveDelay`（0.35 秒，首次到达全尺寸）之后接受点击，
+  不再等弹簧停止（v7.2.22 为 0.5 秒）。此后控件离最终位置不超过越过的那几点。持续动效（点阵循环、行内时钟）
+  仍在 `islandMorphDuration` + 0.04 秒之后才开始。
+- **Reduce Motion**：不变。轮廓无动画切换，内容只淡入淡出（0.12 秒 / 0.07 秒），不缩放、不模糊。
+- **删除的记号**：`IslandFocus`、`Motion.focusBlur`、`Motion.focusScale`、`panelReveal`、`panelDismiss`、
+  `barContentExit`、`barContentReturn`、`IslandPanelActivityTiming.contentRevealDelay`。
+- **取代**：v7.2.22 一节中“岛的展开与收起”的全部数值。
+- **测试**：
+  - `IslandMorphFilmstripTests`（5 项，另有 1 项按需写出逐帧 PNG）：用真实面板与真实 bar 把展开过程逐帧画出来并
+    测量画面（表面逐帧变大并越过终点；内容贴着上缘与两侧随表面缩放；进度 0.12 之前没有面板内容；bar 文字在
+    面板内容可读之前消失）；以及一次**实时**点击，要求表面确实经过 bar 与 panel 之间的尺寸。
+  - `IslandMorphMotionTests`（9 项）：弹簧的节奏、越过量、静止时刻、可点击时刻、收起无回弹，以及
+    `IslandBloom` 的各个映射。
+  - 反向验证：恢复旧的 `.animation(_, value:)`，实时点击测试报告“bar 到 panel 之间没有任何一帧”；去掉顶部对齐或
+    让内容不随表面缩放，逐帧测试失败。
+- **未做的验证**：仍然没有在运行中的 App 里观察；逐帧图不含模糊（这种截取方式不画滤镜），其余如实；
+  展开期间的帧率没有测量。手感需要人来判断。
 
 ---
 
@@ -25,7 +76,7 @@
 - **不变的**：仍然只有一种墨色，不引入任何颜色；随包资源 `AgentLogo-hermes*.png` 与来源 SVG 的字节、哈希、
   来源记录与商标复核状态都没有变化，底板是在绘制时由同一份资源生成的。其它十个标记的画法不变。
 
-**岛的展开与收起**
+**岛的展开与收起**（本小节的数值已被 v7.2.23 取代：其中的弹簧在点击时从未运行，原因见上一节）
 
 - **问题**：bar → panel 用的是 0.32 秒、阻尼 0.9 的弹簧，175 毫秒走完九成、没有可见的落定；面板内容在 40 毫秒后
   用 0.18 秒淡入，等于直接出现在表面上。整体显得快而生硬。
@@ -1773,7 +1824,7 @@ v6.92 的只读监控以 1 秒 / 3 秒定时轮询驱动，违反“稳态不设
 - Reduce Motion 的约束同时覆盖产品通用交互：岛的 bar↔panel 宽高/圆角不得用“更短动画”
   代替真正的无空间移动，而应无动画切换轮廓并只让内容 opacity 淡入；收起岛 hover 不得扩大
   占位，所有复用 `PressableButtonStyle` 的任务行、图标按钮和 Welcome 连接动作不得 press-scale。
-  普通模式使用统一的轮廓 morph（v7.2.22 起为 0.5 秒、阻尼 0.825 的弹簧，收起 0.35 秒无回弹）与轻微按压反馈。
+  普通模式使用统一的轮廓 morph（v7.2.23 起为响应 0.6 秒、回弹 0.25 的弹簧，收起 0.4 秒无回弹）与轻微按压反馈。
 - AX 树、窗口级 key-equivalent 测试和静态截图只能证明结构、路由与视觉分支，不能替代
   VoiceOver 实际朗读顺序、系统 Reduce Motion / Increase Contrast 开关下的人工验收或
   跨机器可访问性结论。
@@ -4177,7 +4228,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
   开始。换步时：离场文字只淡出不位移（`Motion.tourExit` 0.12）、底板换目标沿 `tourStep` 变形、无目标时
   沿 `Motion.tourRetract`（0.18）收回菜单栏带、目标回来时底板先无声移到新位置再落下并描出连接线、
   卡片沿 `tourStep` 移动、进场文字逐行进入、脉冲在 `guideLoopDelay` 后恢复且不重置相位；底板因岛自身
-  展开/收起而变形时沿 `Motion.islandMorph(expanding:)`，与面板同曲线（v7.2.22 起为 0.5 秒 / 0.35 秒）。其余单次动效 ≤ 0.30s，退场短于
+  展开/收起而变形时沿 `Motion.islandMorph(expanding:)`，与面板同曲线（v7.2.23 起为响应 0.6 秒的弹簧 / 0.4 秒）。其余单次动效 ≤ 0.30s，退场短于
   进场，键盘与点击相同。Reduce Motion 下：几何一律不位移，底板出现/消失为 0.14s 溶解，连接线直接画满，
   脉冲静止于卡片端、不透明度 1，文字只淡入。
 - 菜单栏带内不绘制任何东西：收起的岛与状态栏按钮只由贴着菜单栏下缘的搁板从下方指示；只有面板
@@ -4826,6 +4877,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-17 | v7.2.23 | **岛的展开**：(1) 修复点击展开时表面没有动画：root 上的 `.animation(收起 ? compactResize : nil, value: compact)` 在点击清除悬停加宽的那次更新里把 morph 整个关掉（自 2026-11-01 起），改为只加不关的 `islandCompactResize`；v7.2.22 的弹簧在点击时从未运行。(2) 面板内容在展开途中被居中、从上缘之上滑下，改为顶部对齐。(3) 展开改为一个整体长大（`IslandMorphSurface`、`IslandBloom`）：表面 `Spring(duration: 0.6, bounce: 0.25)`，越过终点 2.8% 后回落；面板内容按印在表面上的比例随表面缩放并由虚变实；bar 文字随表面放大着淡出；收起 0.4 秒无回弹；控件在 0.35 秒（首次到全尺寸）起可点击。删除 `IslandFocus`、`panelReveal`、`panelDismiss`、`barContentExit`、`barContentReturn`、`contentRevealDelay`。新增逐帧与实时点击测试 `IslandMorphFilmstripTests`。仍未在运行中的 App 里观察。 |
 | 2026-11-17 | v7.2.22 | **体验修正**：(1) Hermes 标记不再反色：`AgentBrand.isPortrait` 标出人像标记，墨色在绘制处解析并按亮度判断，浅色墨色（深色表面）改画同墨色的圆角底板并把人像从中挖空（`portraitPlate(for:)`），深色墨色按原样画人像；绘制比例 70%；随包资源、哈希与来源记录不变。(2) 岛的展开改为系统弹簧节奏（`Motion.islandMorphSpring`，0.5 秒、阻尼 0.825，越过终点约 1%），收起 0.35 秒无回弹；面板内容与 bar 文字改为模糊、略缩、淡入淡出的对焦过渡（`IslandFocus`、`panelReveal` 0.36 秒、`panelDismiss` 0.12 秒、`barContentExit` 0.14 秒、`barContentReturn` 0.2 秒），`contentRevealDelay` 0.04 → 0.06 秒；展开期间控件不接受点击的时间由 0.32 秒变为 0.5 秒；Reduce Motion 行为不变。取代"300ms 无回弹 morph"与 Welcome 一节"所有单次动效 ≤ 0.30s"中关于岛自身变形的部分。动效未在运行中的 App 里观察。 |
 | 2026-11-16 | v7.2.21 | **编辑器内置终端的精确跳转**：新增由用户安装的编辑器扩展 `devisland.terminal-jump`（`EditorTerminalExtension`，源码内嵌、纯 JavaScript、无依赖），每个编辑器窗口在 `~/Library/Application Support/island-app/editors/` 开一个仅当前用户可达的套接字，只应答"列出各终端的 shell 进程号"与"显示运行该进程的终端"；`EditorTerminalNavigator` 用内核核对对端进程属于即将激活的编辑器、并用内核判定哪个 shell 位于会话的终端设备上，再通过让编辑器打开该窗口已打开的文件夹（仅限真实路径，否则编辑器会另开一个窗口）来前置正确的窗口；对端还必须没有控制终端；`EditorExtensionInstaller` 只在用户按下按钮时、经编辑器自带的命令行工具（独立进程组，超时即整组终止）安装、更新或移除，以编辑器的 `extensions.json` 判断是否已安装，装入的是默认配置文件；`SourceAppResolver.mayBeEditor` 与 `selectTab` 的第三条分支；设置 › 通用 新增"编辑器终端"。安装包经 Cursor 与 Windsurf 的真实安装器验证，扩展未在真实编辑器窗口里运行过。 |
 | 2026-11-16 | v7.2.20 | **稳定性修复**：(1) 被杀的 Agent 不再因终端仍在使用而滞留到 24 小时 TTL：`AgentProcessWitness.state(of:)` 区分存活、确已退出与未能查询，`isEstablished` 要求进程在被 Hook 上报时已运行至少 120 秒（长于任何一次 Hook），巡检看到进程存活满 120 秒也算确立（多数 Agent 在一轮任务中间不发 Hook）；`TaskStore.agentIsGone` 在终端为 `occupied` / `unknown` 时仅凭已确立且确已退出的见证进程计入，内核未回答一律不计入，计数绑定会话的 `updatedAt`、中间有事件即重计；`TerminalLivenessCandidate` 新增 `agentProcessIsEstablished`，`sweepVacantTerminals` 的注入点由 `agentIsAlive` 改为三态 `agentState`；没有上报终端的会话仍不参与。(2) 输入法组字时 Esc 归输入法：`IslandEscapeKeyPolicy` 在第一响应者有 marked text 时放行这次 Esc、不收起岛；别的 App 里组字时仍会收起。两项均未做真机验证。 |

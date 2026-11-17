@@ -13,50 +13,36 @@ enum Motion {
 
     // MARK: - One-shot curves
 
-    /// Large bar ↔ panel geometry change, on the tempo the system's own
-    /// springs keep: half a second, damped at 0.825. The panel covers nine
-    /// tenths of the way in about a quarter of a second, runs past its edge
-    /// by a hundredth of the distance (three points at most) and settles,
-    /// so it arrives the way a system surface does instead of stopping dead.
-    /// Its top edge is held by the root's stack, so only the sides and
-    /// bottom move. Springs start from rest, which keeps the silhouette's
-    /// edge crisp through the first frames where sub-pixel reflow would show
-    /// as a seam.
-    static let islandMorphDuration: TimeInterval = 0.5
-    static let islandMorphBounce: Double = 0.175
-    static let islandMorphSpring = Spring(duration: islandMorphDuration, bounce: islandMorphBounce)
+    /// The bar growing into the panel. The island is one elastic object:
+    /// the surface, the panel's content and the bar's words all ride this
+    /// one spring (`IslandBloom`), so nothing appears on the surface, it
+    /// all grows with it.
+    ///
+    /// Response 0.6, bounce 0.25. Half the way in about 140 ms, nine tenths
+    /// in about 270 ms, at full size at 350 ms. It then runs 2.8% of the
+    /// distance past its edge (ten points at the bottom of the tallest
+    /// panel, three and a half at each side), peaking at about 455 ms, and
+    /// comes back to rest. That return is the elasticity: the first two
+    /// attempts at this curve stopped at their edge and read as abrupt.
+    /// The top edge is held by the root's stack, so only the sides and
+    /// bottom move.
+    static let islandMorphResponse: TimeInterval = 0.6
+    static let islandMorphBounce: Double = 0.25
+    static let islandMorphSpring = Spring(duration: islandMorphResponse, bounce: islandMorphBounce)
     static let islandMorph = Animation.spring(islandMorphSpring)
-    /// Collapse is the exit half of the morph, critically damped: any
-    /// overshoot would pull the bar narrower than the notch it returns to.
-    /// The user has already moved on, so it runs faster than the expand.
-    static let islandCollapseDuration: TimeInterval = 0.35
+    /// When the expand is at rest: within a third of a percent of its final
+    /// size, about a point on the tallest panel. Loops and clocks wait for
+    /// this (`IslandPanelActivityTiming`).
+    static let islandMorphDuration: TimeInterval = 0.72
+    /// When the panel takes clicks: the first moment it is at full size,
+    /// with its content sharp. The return from the overshoot that follows
+    /// moves a control by a point or two, not out from under the pointer.
+    static let islandMorphInteractiveDelay: TimeInterval = 0.35
+    /// The panel shrinking back into the bar, along the path it came by. No
+    /// bounce: running past the bar would pull it narrower than the notch.
+    /// Shorter than the expand, since the user has already moved on.
+    static let islandCollapseDuration: TimeInterval = 0.4
     static let islandCollapse = Animation.smooth(duration: islandCollapseDuration, extraBounce: 0)
-
-    /// What is out of focus while the island changes between bar and panel:
-    /// the panel's content before it arrives, the bar's words once they
-    /// leave. It is blurred, a few percent small and transparent, and comes
-    /// into focus on all three at once, the way content changes in a Live
-    /// Activity. A plain fade made the content appear on the surface instead
-    /// of arriving with it.
-    static let focusBlur: CGFloat = 8
-    static let focusScale: CGFloat = 0.96
-    /// The panel's content coming into focus as the surface opens for it.
-    /// No bounce: text that overshoots its size reads as a wobble. It is at
-    /// rest when the surface is.
-    static let panelRevealDuration: TimeInterval = 0.36
-    static let panelReveal = Animation.smooth(duration: panelRevealDuration, extraBounce: 0)
-    /// The panel's content leaving ahead of the surface that closes over it.
-    static let panelDismissDuration: TimeInterval = 0.12
-    static let panelDismiss = Animation.easeOut(duration: panelDismissDuration)
-    /// The bar's words leaving as the panel opens: gone before the panel's
-    /// content is readable, so the two never sit on top of each other.
-    static let barContentExitDuration: TimeInterval = 0.14
-    static let barContentExit = Animation.easeOut(duration: barContentExitDuration)
-    /// And returning as it closes: they wait for the surface to come most
-    /// of the way back, then land with it.
-    static let barContentReturnDelay: TimeInterval = 0.14
-    static let barContentReturnDuration: TimeInterval = 0.2
-    static let barContentReturn = Animation.easeOut(duration: barContentReturnDuration).delay(barContentReturnDelay)
 
     /// The morph for a transition toward `expanded`.
     static func islandMorph(expanding: Bool) -> Animation {
@@ -65,6 +51,13 @@ enum Motion {
 
     static func islandMorphDuration(expanding: Bool) -> TimeInterval {
         expanding ? islandMorphDuration : islandCollapseDuration
+    }
+
+    /// How long after a mode change the island answers to the pointer in
+    /// its new mode: the panel's controls once it is at full size, the bar
+    /// once the collapse is over.
+    static func islandMorphInteractiveDelay(expanding: Bool) -> TimeInterval {
+        expanding ? islandMorphInteractiveDelay : islandCollapseDuration
     }
     /// The collapsed bar growing out of the notch when a session appears and
     /// returning to it when the last one ends. A Dynamic Island resize: a
@@ -177,13 +170,12 @@ enum Motion {
 }
 
 /// Stages expensive panel activity outside the silhouette's critical morph.
-/// Content may begin coming into focus once the capsule has room, but
-/// compositor loops and the row/header-local second clocks wait until geometry
-/// animation has fully settled. A 20-session Running panel can otherwise add
-/// 189 opacity keyframe animations (header + 20 rows, nine dots each) near the
-/// first morph frames.
+/// The panel's content rides the surface from the first frame
+/// (`IslandBloom`), but compositor loops and the row/header-local second
+/// clocks wait until the geometry has come to rest. A 20-session Running
+/// panel can otherwise add 189 opacity keyframe animations (header + 20
+/// rows, nine dots each) near the first morph frames.
 enum IslandPanelActivityTiming {
-    static let contentRevealDelay: TimeInterval = 0.06
     static let liveEffectsDelay: TimeInterval = Motion.islandMorphDuration + 0.04
 
     static func liveEffectsDelay(reduceMotion: Bool) -> TimeInterval {
@@ -191,34 +183,128 @@ enum IslandPanelActivityTiming {
     }
 }
 
-/// Content in or out of focus during the bar ⇄ panel morph. Under Reduce
-/// Motion pass `moves: false`: it only fades.
-struct IslandFocus: ViewModifier {
-    let isFocused: Bool
+/// How the island's content rides its surface between bar and panel.
+///
+/// Everything is a function of one number, the morph's progress: 0 is the
+/// bar, 1 is the panel, and the spring carries it a little past 1 before it
+/// settles. The surface's width, the panel's content and the bar's words
+/// all read that number on the same frame, which is what makes the island
+/// one object growing rather than a box opening with a picture fading in
+/// on top of it.
+enum IslandBloom {
+    /// The panel's content stays invisible until the surface has opened
+    /// this far, so its whole layout is never seen squeezed into the bar.
+    static let panelFadeStart: CGFloat = 0.12
+    /// And is fully there by here, while the surface is still opening.
+    static let panelFadeEnd: CGFloat = 0.62
+    /// Its blur is gone by here: the text is sharp before the surface
+    /// reaches its edge, so the last of the growth is read, not guessed at.
+    static let panelSharpAt: CGFloat = 0.85
+    static let panelBlur: CGFloat = 10
+    /// The bar's words are gone by here, before the panel's content has
+    /// come far enough to be read through them.
+    static let barGoneAt: CGFloat = 0.3
+    static let barBlur: CGFloat = 6
+
+    /// The panel's content is drawn at the size it would have if it were
+    /// printed on the surface: `resting` (bar width over panel width) at the
+    /// bar, 1 at the panel, and past 1 with the surface when it overshoots.
+    /// It never lets go of the surface's sides.
+    static func panelScale(progress: CGFloat, resting: CGFloat) -> CGFloat {
+        let resting = min(max(resting, 0.2), 1)
+        return resting + (1 - resting) * max(progress, 0)
+    }
+
+    static func panelOpacity(progress: CGFloat) -> Double {
+        Double(ramp(progress, from: panelFadeStart, to: panelFadeEnd))
+    }
+
+    static func panelBlur(progress: CGFloat) -> CGFloat {
+        panelBlur * (1 - ramp(progress, from: 0, to: panelSharpAt))
+    }
+
+    /// The bar's words grow with the surface as they leave: 1 at the bar,
+    /// `zoom` (panel width over bar width) if they were still there at the
+    /// panel. They are gone long before that.
+    static func barScale(progress: CGFloat, zoom: CGFloat) -> CGFloat {
+        1 + (max(zoom, 1) - 1) * max(progress, 0)
+    }
+
+    static func barOpacity(progress: CGFloat) -> Double {
+        Double(1 - ramp(progress, from: 0, to: barGoneAt))
+    }
+
+    static func barBlur(progress: CGFloat) -> CGFloat {
+        barBlur * ramp(progress, from: 0, to: barGoneAt)
+    }
+
+    /// 0 below `from`, 1 above `to`, a straight line between.
+    static func ramp(_ value: CGFloat, from: CGFloat, to: CGFloat) -> CGFloat {
+        guard to > from else { return value >= to ? 1 : 0 }
+        return min(max((value - from) / (to - from), 0), 1)
+    }
+}
+
+/// The panel's content on the morphing surface. `progress` is animated by
+/// whatever animates the surface, so the two cannot drift apart.
+///
+/// Under Reduce Motion pass `moves: false`: the content only fades, in
+/// step with `progress`.
+struct IslandPanelBloom: ViewModifier, Animatable {
+    var progress: CGFloat
+    /// Bar width over panel width: the scale the content has at the bar.
+    var resting: CGFloat
     var moves = true
     /// Whether the blur is applied at all. A hidden panel keeps its layout
     /// in the tree; it should not keep a filter with it.
     var blurs = true
 
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
     func body(content: Content) -> some View {
         content
-            .opacity(isFocused ? 1 : 0)
-            .blur(radius: isFocused || !moves || !blurs ? 0 : Motion.focusBlur)
-            .scaleEffect(isFocused || !moves ? 1 : Motion.focusScale, anchor: .top)
+            .opacity(moves
+                ? IslandBloom.panelOpacity(progress: progress)
+                : Double(IslandBloom.ramp(progress, from: 0, to: 1)))
+            .blur(radius: moves && blurs ? IslandBloom.panelBlur(progress: progress) : 0)
+            .scaleEffect(
+                moves ? IslandBloom.panelScale(progress: progress, resting: resting) : 1,
+                anchor: .top
+            )
+    }
+}
+
+/// The bar's words on the morphing surface: `progress` 0 is the bar at
+/// rest, and they dissolve as it rises.
+struct IslandBarBloom: ViewModifier, Animatable {
+    var progress: CGFloat
+    /// Panel width over bar width.
+    var zoom: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(IslandBloom.barOpacity(progress: progress))
+            .blur(radius: IslandBloom.barBlur(progress: progress))
+            .scaleEffect(IslandBloom.barScale(progress: progress, zoom: zoom), anchor: .top)
     }
 }
 
 extension AnyTransition {
-    /// The compact bar's content leaving as the panel opens and returning as
-    /// it closes, each on its own short curve rather than the surface's.
-    static var islandBarFocus: AnyTransition {
-        let focus = AnyTransition.modifier(
-            active: IslandFocus(isFocused: false),
-            identity: IslandFocus(isFocused: true)
-        )
-        return .asymmetric(
-            insertion: focus.animation(Motion.barContentReturn),
-            removal: focus.animation(Motion.barContentExit)
+    /// The compact bar's words leaving as the panel opens and returning as
+    /// it closes. No curve of its own: it rides the animation that changes
+    /// the island's mode, the same one the surface is on.
+    static func islandBarBloom(zoom: CGFloat) -> AnyTransition {
+        .modifier(
+            active: IslandBarBloom(progress: 1, zoom: zoom),
+            identity: IslandBarBloom(progress: 0, zoom: zoom)
         )
     }
 }

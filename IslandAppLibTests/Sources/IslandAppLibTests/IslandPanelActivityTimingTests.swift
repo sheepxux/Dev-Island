@@ -7,9 +7,11 @@ final class IslandPanelActivityTimingTests: XCTestCase {
             IslandPanelActivityTiming.liveEffectsDelay,
             Motion.islandMorphDuration
         )
+        // And the panel has been taking clicks for a while by then: loops
+        // wait for rest, the pointer does not.
         XCTAssertGreaterThan(
             IslandPanelActivityTiming.liveEffectsDelay,
-            IslandPanelActivityTiming.contentRevealDelay
+            Motion.islandMorphInteractiveDelay
         )
     }
 

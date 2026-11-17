@@ -1230,8 +1230,12 @@ for invariant in \
 done
 rg -Uq '#if DEBUG\n[[:space:]]*if ProcessInfo\.processInfo\.environment\[' "$INTERFACE_COLORS" \
   || fail "Forced Increase Contrast override must remain DEBUG-only"
-rg -Fq 'Palette.islandBorder.opacity' "$ISLAND_ROOT_VIEW" \
+# The island's surface is drawn by IslandMorphSurface since 2026-11-17; the
+# root still decides how thick its boundary is.
+rg -Fq 'Palette.islandBorder.opacity' "IslandAppLib/Views/Island/IslandMorphSurface.swift" \
   || fail "Expanded island boundary must use the adaptive contrast token"
+rg -Fq 'InterfaceContrastPolicy.usesIncreasedContrast(accessibilityContrast)' "$ISLAND_ROOT_VIEW" \
+  || fail "Expanded island boundary must thicken under Increase Contrast"
 rg -Fq 'InterfaceContrastPolicy.usesIncreasedContrast' "$ACTION_REQUEST_SURFACE" \
   || fail "Decision surfaces must share the product-wide contrast policy"
 for regression in \

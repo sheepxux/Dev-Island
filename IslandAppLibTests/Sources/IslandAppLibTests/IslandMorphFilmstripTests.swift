@@ -1,0 +1,508 @@
+import AppKit
+import Combine
+import QuartzCore
+import SwiftUI
+import XCTest
+@testable import IslandAppLib
+import IslandCore
+
+/// What the island's bar ⇄ panel morph puts on screen.
+///
+/// Two kinds of check, because the first two attempts at this motion were
+/// judged by a curve's numbers alone and both were wrong on screen:
+///
+/// - A filmstrip. `IslandMorphSurface` is drawn at the moments of the
+///   expand, with the real panel and the real bar on it, and the pictures
+///   are measured. Set `DEV_ISLAND_MORPH_FILMSTRIP_DIR` to keep them as
+///   PNGs. Blur is not drawn by this kind of capture; everything else is.
+/// - A click, in real time. The surface must actually move through the
+///   sizes between bar and panel. From 2026-11-01 to 2026-11-17 it did not:
+///   a click snapped the bar to the panel with no frames between.
+@MainActor
+final class IslandMorphFilmstripTests: XCTestCase {
+    private let layout = NotchMetrics.Layout(
+        hasNotch: false,
+        barHeight: 28,
+        notchHeight: 0,
+        menuBarHeight: 28,
+        notchWidth: NotchMetrics.defaultNotchWidth,
+        topMargin: 0
+    )
+    private let canvas = NSSize(
+        width: NotchMetrics.panelMaxWidth + 2 * NotchMetrics.shadowPadding,
+        height: NotchMetrics.panelMaxHeight + NotchMetrics.shadowPadding
+    )
+    /// A desktop grey, so the black island has an edge to measure.
+    private let desktop: CGFloat = 0.62
+
+    // MARK: - Filmstrip
+
+    func testTheSurfaceGrowsFromTheBarToThePanelAndALittlePast() throws {
+        let stage = try makeStage()
+        let atBar = try surfaceBounds(try render(stage, progress: 0))
+        XCTAssertEqual(atBar.width, stage.compact.width, accuracy: 1.5)
+        XCTAssertEqual(atBar.height, stage.compact.height, accuracy: 1.5)
+
+        let atPanel = try surfaceBounds(try render(stage, progress: 1))
+        XCTAssertEqual(atPanel.width, stage.panel.width, accuracy: 1.5)
+        XCTAssertEqual(atPanel.height, stage.panel.height, accuracy: 1.5)
+
+        // Every moment in between is wider and taller than the one before,
+        // up to the panel's edge: it grows, it does not appear.
+        var previous = atBar
+        for time in stride(from: 0.03, through: Motion.islandMorphInteractiveDelay, by: 0.04) {
+            let bounds = try surfaceBounds(try render(stage, progress: progress(at: time)))
+            XCTAssertGreaterThan(bounds.width, previous.width, "wider at \(Int(time * 1000)) ms")
+            XCTAssertGreaterThan(bounds.height, previous.height, "taller at \(Int(time * 1000)) ms")
+            previous = bounds
+        }
+
+        // Then past it, by what the spring carries, and it stays inside the
+        // room the window keeps around the panel.
+        let peak = peakProgress()
+        let atPeak = try surfaceBounds(try render(stage, progress: peak.value))
+        XCTAssertGreaterThan(atPeak.width, stage.panel.width + 3, "the overshoot is something a person can see")
+        XCTAssertGreaterThan(atPeak.height, stage.panel.height + 3)
+        XCTAssertLessThan(atPeak.width, canvas.width)
+        XCTAssertLessThan(atPeak.height, canvas.height)
+    }
+
+    func testThePanelsContentIsNotThereAtTheBarAndIsAllThereBeforeThePanelIs() throws {
+        let stage = try makeStage()
+        // Below the bar, inside what will be the panel: text is lighter than
+        // the surface it sits on.
+        func contentInk(_ progress: CGFloat) throws -> Int {
+            let bitmap = try render(stage, progress: progress)
+            return try lightPixels(bitmap, belowPoint: stage.compact.height + 4)
+        }
+        XCTAssertEqual(try contentInk(0), 0)
+        XCTAssertEqual(try contentInk(IslandBloom.panelFadeStart - 0.02), 0,
+                       "the whole task layout is never seen squeezed into the bar")
+        let half = try contentInk(0.5)
+        let full = try contentInk(1)
+        XCTAssertGreaterThan(half, 0, "it is arriving while the surface is still opening")
+        XCTAssertGreaterThan(full, half, "and there is more of it at the panel than half way")
+    }
+
+    func testThePanelsContentIsPrintedOnTheSurfaceAsItGrows() throws {
+        let stage = try makeStage()
+        let resting = stage.compact.width / stage.panel.width
+        let atRest = try inkOrigin(try render(stage, progress: 1, showsBar: false))
+        XCTAssertGreaterThan(atRest.fromTop, 4, "the panel's first line has a margin above it")
+        XCTAssertGreaterThan(atRest.fromLeft, 4, "and one beside it")
+
+        // Half way, two thirds, nearly there, and past the edge: the first
+        // line is where it would be if the panel had been drawn on the
+        // surface and the surface stretched. Its top margin and its side
+        // margin are the resting ones times the surface's own scale.
+        //
+        // Before this was held, the content was centred on the surface: it
+        // sat as much as ninety points above the top edge and slid down
+        // into place while the surface opened.
+        for progress in [0.5, 0.66, 0.9, peakProgress().value] {
+            let scale = IslandBloom.panelScale(progress: progress, resting: resting)
+            let origin = try inkOrigin(try render(stage, progress: progress, showsBar: false))
+            XCTAssertEqual(origin.fromTop, atRest.fromTop * scale, accuracy: 1.5, "top margin at \(progress)")
+            XCTAssertEqual(origin.fromLeft, atRest.fromLeft * scale, accuracy: 1.5, "side margin at \(progress)")
+        }
+    }
+
+    func testTheBarsWordsAreGoneBeforeThePanelsContentCanBeReadThroughThem() throws {
+        let stage = try makeStage()
+        func barInk(_ progress: CGFloat) throws -> Int {
+            let bitmap = try render(stage, progress: progress, showsPanel: false)
+            return try lightPixels(bitmap, belowPoint: 0)
+        }
+        XCTAssertGreaterThan(try barInk(0), 0, "the bar says something at rest")
+        XCTAssertEqual(try barInk(IslandBloom.barGoneAt + 0.02), 0)
+    }
+
+    func testWriteTheFilmstripWhenAsked() throws {
+        guard let path = ProcessInfo.processInfo.environment["DEV_ISLAND_MORPH_FILMSTRIP_DIR"], !path.isEmpty else {
+            throw XCTSkip("Set DEV_ISLAND_MORPH_FILMSTRIP_DIR to write the frames.")
+        }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let stage = try makeStage()
+        let peak = peakProgress()
+        let moments: [(label: String, time: Double)] = [
+            ("000", 0), ("040", 0.04), ("080", 0.08), ("120", 0.12), ("160", 0.16),
+            ("200", 0.20), ("250", 0.25), ("300", 0.30), ("350", 0.35),
+            (String(format: "%03d-peak", Int(peak.time * 1000)), peak.time),
+            (String(format: "%03d-rest", Int(Motion.islandMorphDuration * 1000)), Motion.islandMorphDuration),
+        ]
+        var report = "time_ms,progress,width,height,panel_scale,panel_opacity,panel_blur,bar_opacity\n"
+        for moment in moments {
+            let value = progress(at: moment.time)
+            let bitmap = try render(stage, progress: value)
+            let bounds = try surfaceBounds(bitmap)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: directory.appendingPathComponent("expand-\(moment.label)ms.png"), options: .atomic)
+            report += String(
+                format: "%.0f,%.4f,%.1f,%.1f,%.3f,%.2f,%.1f,%.2f\n",
+                moment.time * 1000, value, bounds.width, bounds.height,
+                IslandBloom.panelScale(progress: value, resting: stage.compact.width / stage.panel.width),
+                IslandBloom.panelOpacity(progress: value),
+                IslandBloom.panelBlur(progress: value),
+                IslandBloom.barOpacity(progress: value)
+            )
+        }
+        try report.write(to: directory.appendingPathComponent("expand.csv"), atomically: true, encoding: .utf8)
+    }
+
+    // MARK: - A click, in real time
+
+    func testAClickThatAlsoClearsTheHoverStillGrowsTheSurface() throws {
+        guard !Motion.systemPrefersReducedMotion else {
+            throw XCTSkip("Reduce Motion is on: the island is meant to change without moving.")
+        }
+        // First, that animations tick at all here (they do not while the
+        // display sleeps). Without that the test below would prove nothing.
+        let control = try record(hover: false)
+        guard control.between >= 3 else {
+            throw XCTSkip("Animations are not being stepped in this session (\(control.between) in-between frames).")
+        }
+
+        // The pointer is over the bar, as it is for every click: the click
+        // clears the hover widening in the same update that opens the panel.
+        let click = try record(hover: true)
+        XCTAssertGreaterThanOrEqual(
+            click.between, 3,
+            "the surface went from bar to panel with nothing in between: the morph is not animating"
+        )
+        XCTAssertGreaterThan(click.peak, 1.005, "and it is on the island's spring, which runs past the panel's edge")
+    }
+
+    // MARK: - Stage
+
+    private struct Stage {
+        var compact: IslandOutline
+        var panel: IslandOutline
+        var tasks: [AgentTask]
+        var presentation: IslandPresentationSnapshot
+    }
+
+    private func makeStage() throws -> Stage {
+        AgentBrand.resourceDirectoryOverride = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let demo = WelcomeDemoContent.demo(beat: .working, language: .english)
+        let tasks = TaskPresentationPolicy.ordered(demo.tasks)
+        let presentation = IslandPresentationSnapshot(tasks: tasks, pendingActionRequests: [], now: .now)
+        let panelWidth = NotchMetrics.panelWidth(for: layout)
+
+        // The height the panel reports for itself, read the way the island
+        // reads it.
+        final class Measured { var height: CGFloat = 0 }
+        let measured = Measured()
+        let measuring = NSHostingView(rootView: LocalizedAppRoot(language: .english) {
+            panelView(tasks: tasks, presentation: presentation)
+                .onPreferenceChange(PanelContentHeightKey.self) { measured.height = $0 }
+        })
+        measuring.frame = NSRect(origin: .zero, size: canvas)
+        let measuringWindow = NSWindow(contentRect: measuring.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        measuringWindow.isReleasedWhenClosed = false
+        measuringWindow.contentView = measuring
+        measuring.layoutSubtreeIfNeeded()
+        measuring.displayIfNeeded()
+        measuringWindow.contentView = nil
+        measuringWindow.close()
+        let content = measured.height
+        XCTAssertGreaterThan(content, 60, "the example panel has something in it")
+
+        return Stage(
+            compact: IslandOutline(
+                width: layout.collapsedWidth(showsSession: true),
+                height: layout.barHeight,
+                cornerRadius: NotchMetrics.syntheticCornerRadius
+            ),
+            panel: IslandOutline(
+                width: panelWidth,
+                height: NotchMetrics.panelHeight(forContentHeight: content),
+                cornerRadius: NotchMetrics.panelCornerRadius
+            ),
+            tasks: tasks,
+            presentation: presentation
+        )
+    }
+
+    private func panelView(tasks: [AgentTask], presentation: IslandPresentationSnapshot) -> some View {
+        NotchPanelView(
+            tasks: tasks,
+            manusConnectionStatus: .disconnected,
+            localAgentStatus: .listening,
+            apiKeyStatus: .notConfigured,
+            layout: layout,
+            highlightedTask: nil,
+            pendingActionRequests: [],
+            onTaskTap: { _ in },
+            onSettingsTap: {},
+            onConnectTap: {},
+            drawsBackdrop: false,
+            presentationState: presentation.state,
+            presentationSummary: presentation.summary,
+            presentationFamilies: presentation.families,
+            isLive: false
+        )
+    }
+
+    private func progress(at time: Double) -> CGFloat {
+        CGFloat(Motion.islandMorphSpring.value(target: 1.0, initialVelocity: 0.0, time: time))
+    }
+
+    private func peakProgress() -> (time: Double, value: CGFloat) {
+        var best = (time: 0.0, value: CGFloat(0))
+        for step in 0...1500 {
+            let time = Double(step) / 1000
+            let value = progress(at: time)
+            if value > best.value { best = (time, value) }
+        }
+        return best
+    }
+
+    /// One frame of the expand: every value the animation would be
+    /// interpolating, given outright.
+    private func render(
+        _ stage: Stage,
+        progress: CGFloat,
+        showsPanel: Bool = true,
+        showsBar: Bool = true
+    ) throws -> NSBitmapImageRep {
+        let frame = VStack(spacing: 0) {
+            IslandMorphSurface(
+                surface: stage.compact.interpolated(to: stage.panel, fraction: progress),
+                compact: stage.compact,
+                panelWidth: stage.panel.width,
+                progress: progress,
+                showsBar: showsBar,
+                barProgress: progress
+            ) {
+                if showsPanel {
+                    panelView(tasks: stage.tasks, presentation: stage.presentation)
+                } else {
+                    Color.clear.frame(width: stage.panel.width, height: stage.panel.height)
+                }
+            } bar: {
+                NotchBarView(
+                    state: stage.presentation.state,
+                    summary: stage.presentation.summary,
+                    title: stage.presentation.primaryTask?.title ?? "",
+                    source: stage.presentation.primaryTask?.source,
+                    layout: layout,
+                    showsContent: true,
+                    drawsBackdrop: false,
+                    liveIsAnimated: false
+                )
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(width: canvas.width, height: canvas.height)
+        .background(Color(white: desktop))
+        .transaction { $0.animation = nil }
+
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: LocalizedAppRoot(language: .english) { frame })
+        host.frame = NSRect(origin: .zero, size: canvas)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        return bitmap
+    }
+
+    // MARK: - Reading a frame
+
+    private func luminance(_ bitmap: NSBitmapImageRep, _ x: Int, _ y: Int) throws -> CGFloat {
+        let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+        return 0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent
+    }
+
+    /// The island's extent in points: everything clearly darker than the
+    /// desktop behind it, read along the top row and down the middle.
+    private func surfaceBounds(_ bitmap: NSBitmapImageRep) throws -> CGSize {
+        let scale = CGFloat(bitmap.pixelsWide) / canvas.width
+        let dark = desktop * 0.5
+        // Width, two pixels under the top edge, where no corner rounds it.
+        let row = 2
+        var left = bitmap.pixelsWide
+        var right = -1
+        for x in 0..<bitmap.pixelsWide where try luminance(bitmap, x, row) < dark {
+            left = min(left, x)
+            right = max(right, x)
+        }
+        XCTAssertGreaterThanOrEqual(right, left, "there is an island in the frame")
+        // Height, down the left third, clear of the centred words.
+        let column = left + max((right - left) / 6, 1)
+        var bottom = -1
+        for y in 0..<bitmap.pixelsHigh where try luminance(bitmap, column, y) < dark {
+            bottom = max(bottom, y)
+        }
+        return CGSize(width: CGFloat(right - left + 1) / scale, height: CGFloat(bottom + 1) / scale)
+    }
+
+    /// How much of the frame is lighter than any surface the island has:
+    /// its words and marks.
+    private func lightPixels(_ bitmap: NSBitmapImageRep, belowPoint top: CGFloat) throws -> Int {
+        let scale = CGFloat(bitmap.pixelsWide) / canvas.width
+        let bounds = try surfaceBounds(bitmap)
+        // Clear of the round bottom corners, where the desktop shows and
+        // the edge is anti-aliased into every grey between.
+        let corner = NotchMetrics.panelCornerRadius + 4
+        let left = Int(((canvas.width - bounds.width) / 2 + corner) * scale)
+        let right = Int(((canvas.width + bounds.width) / 2 - corner) * scale)
+        let bottom = Int((bounds.height - 3) * scale)
+        var count = 0
+        var y = Int(top * scale)
+        while y < bottom {
+            var x = left
+            while x < right {
+                let value = try luminance(bitmap, x, y)
+                // Lighter than graphite, and not the desktop showing at a corner.
+                if value > 0.30, abs(value - desktop) > 0.06 { count += 1 }
+                x += 2
+            }
+            y += 2
+        }
+        return count
+    }
+
+    /// Where the island's first words start, in points from the surface's
+    /// top edge and from its left edge.
+    private func inkOrigin(_ bitmap: NSBitmapImageRep) throws -> (fromTop: CGFloat, fromLeft: CGFloat) {
+        let scale = CGFloat(bitmap.pixelsWide) / canvas.width
+        let bounds = try surfaceBounds(bitmap)
+        let left = Int((canvas.width - bounds.width) / 2 * scale)
+        let right = Int((canvas.width + bounds.width) / 2 * scale)
+        let bottom = Int((bounds.height - NotchMetrics.panelCornerRadius - 4) * scale)
+        var firstRow: Int?
+        var firstColumn: Int?
+        for y in 1..<max(bottom, 2) {
+            for x in (left + 2)..<(right - 2) where try luminance(bitmap, x, y) > 0.45 {
+                if firstRow == nil { firstRow = y }
+                firstColumn = min(firstColumn ?? x, x)
+            }
+        }
+        let row = try XCTUnwrap(firstRow, "there are words on the surface")
+        let column = try XCTUnwrap(firstColumn)
+        return (CGFloat(row) / scale, CGFloat(column - left) / scale)
+    }
+
+    // MARK: - Recording a click
+
+    private func record(hover: Bool) throws -> (between: Int, peak: CGFloat) {
+        _ = NSApplication.shared
+        let coordinator = IslandCoordinator()
+        let recorder = MorphRecorder()
+        let click = PassthroughSubject<Void, Never>()
+        let host = NSHostingView(rootView: IslandClickHarness(
+            coordinator: coordinator,
+            recorder: recorder,
+            click: click,
+            isHovering: hover
+        ))
+        host.frame = NSRect(origin: .zero, size: canvas)
+        let window = NSWindow(
+            contentRect: NSRect(x: -10_000, y: -10_000, width: canvas.width, height: canvas.height),
+            styleMask: .borderless, backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer {
+            coordinator.collapse()
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
+        spin(0.25)
+        recorder.values.removeAll()
+        click.send()
+        spin(Motion.islandMorphDuration + 0.3)
+        let between = Set(recorder.values.filter { $0 > 0.05 && $0 < 0.95 }.map { Int($0 * 200) }).count
+        return (between, recorder.values.max() ?? 0)
+    }
+
+    private func spin(_ seconds: TimeInterval) {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
+        }
+    }
+}
+
+private final class MorphRecorder {
+    var values: [CGFloat] = []
+}
+
+/// Sits where the panel's content sits, so it is given whatever
+/// transaction the surface is given. It is only ever stepped through
+/// in-between values when that transaction animates.
+private struct MorphWitness: ViewModifier, Animatable {
+    var progress: CGFloat
+    let recorder: MorphRecorder
+
+    var animatableData: CGFloat {
+        get { progress }
+        set {
+            progress = newValue
+            recorder.values.append(newValue)
+        }
+    }
+
+    func body(content: Content) -> some View {
+        // Drawn the same at every value; the setter is what is watched.
+        content.opacity(1 - Double(min(max(progress, 0), 1)) * 0.001)
+    }
+}
+
+/// The root view's wiring, with nothing of the store in it: the hover
+/// state, the click that clears it and opens the island, and the
+/// compact-resize rule above the surface.
+private struct IslandClickHarness: View {
+    let coordinator: IslandCoordinator
+    let recorder: MorphRecorder
+    let click: PassthroughSubject<Void, Never>
+    @State var isHovering: Bool
+
+    var body: some View {
+        let expanded = coordinator.mode == .expanded
+        let compact = IslandOutline(
+            width: isHovering ? 272 : 260,
+            height: isHovering ? 30 : 28,
+            cornerRadius: NotchMetrics.syntheticCornerRadius
+        )
+        let panel = IslandOutline(width: 420, height: 300, cornerRadius: NotchMetrics.panelCornerRadius)
+        VStack(spacing: 0) {
+            IslandMorphSurface(
+                surface: expanded ? panel : compact,
+                compact: compact,
+                panelWidth: panel.width,
+                progress: expanded ? 1 : 0,
+                showsBar: !expanded
+            ) {
+                Color.clear
+                    .frame(width: panel.width, height: panel.height)
+                    .modifier(MorphWitness(progress: expanded ? 1 : 0, recorder: recorder))
+            } bar: {
+                Color.clear
+            }
+            .islandCompactResize(following: compact, isCompact: !expanded, moves: true)
+            Spacer(minLength: 0)
+        }
+        .onReceive(click) {
+            // IslandRootView.handleTap.
+            withAnimation(IslandCoordinator.modeAnimation) {
+                isHovering = false
+            }
+            coordinator.expandFromPointer()
+        }
+    }
+}

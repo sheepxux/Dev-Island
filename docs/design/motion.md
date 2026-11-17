@@ -5,13 +5,11 @@ Source: `IslandAppLib/Theme/Animations.swift`. Anything that animates names a
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `islandMorph` | spring 0.5s, damping 0.825 (`islandMorphSpring`) | Bar → panel expand: the system's own spring tempo. Nine tenths of the way at about 0.25s, about 1% past the edge, then at rest |
-| `islandCollapse` | smooth 0.35s, no bounce | Panel → bar collapse (the exit is shorter, and never passes the notch it returns to) |
-| `focusBlur` / `focusScale` | 8pt / 0.96, anchored at the top | What is out of focus during the morph (`IslandFocus`): blurred, a few percent small, transparent |
-| `panelReveal` | smooth 0.36s, after `contentRevealDelay` 0.06s | The panel's content coming into focus as the surface opens; at rest before the surface is |
-| `panelDismiss` | easeOut 0.12s | The panel's content leaving ahead of the surface that closes over it |
-| `barContentExit` | easeOut 0.14s | The bar's words leaving as the panel opens |
-| `barContentReturn` | easeOut 0.2s after 0.14s | The bar's words returning as the panel closes, landing with the bar |
+| `islandMorph` | spring, response 0.6s, bounce 0.25 (`islandMorphSpring`) | Bar → panel expand. The island is one elastic object: half way at about 0.14s, at full size at 0.35s, 2.8% past its edge at about 0.455s, at rest by 0.72s (`islandMorphDuration`) |
+| `islandMorphInteractiveDelay` | 0.35s | When the panel takes clicks: the first moment it is at full size, not when the spring has stopped |
+| `islandCollapse` | smooth 0.4s, no bounce | Panel → bar collapse, along the path it came by (shorter than the expand, and never past the notch it returns to) |
+| `IslandBloom` | functions of the morph's progress | What rides the surface. The panel's content is drawn at the surface's own scale, anchored at the top (bar width over panel width at the bar, 1 at the panel, past 1 with the overshoot); transparent until progress 0.12, all there by 0.62, sharp by 0.85 (blur 10pt). The bar's words grow with the surface and are gone by 0.3 (blur 6pt). No curves of their own |
+| `islandCompactResize` | adds `compactResize` while compact, otherwise nothing | The compact island resizing around its words. It must never pass a nil animation: that switched the whole bar ⇄ panel morph off on every click from 2026-11-01 to 2026-11-17 |
 | `layout` | smooth 0.24s | Task-list and row height changes |
 | `tourStep` | smooth 0.24s | Welcome step change (card, plate, stem); the plate, stem and card share one curve, and ride `islandMorph` when the island itself moved |
 | `tourExit` | easeIn 0.12s | Outgoing Welcome card lines; they fade in place, no offset |
@@ -69,9 +67,17 @@ withAnimation(.easeInOut(duration: 0.4)) { liveSignal = latched }
 - Attach `.animation(_:value:)` to the narrowest value that changes. An
   animation keyed to a whole model animates everything that model touches.
 - Durations stay at or under 0.30s; exits are shorter than entrances. The
-  one exception is the island's own bar ⇄ panel morph and the content that
-  comes into focus with it, which keep the system's spring tempo: a surface
-  that large stopping dead in 0.3s read as fast and abrupt.
-- Content arrives with its surface, not on it: it comes into focus
-  (`IslandFocus`) while the surface is still opening. Under Reduce Motion
-  it only fades.
+  one exception is the island's own bar ⇄ panel morph, which is a spring
+  with a visible return from its overshoot: a surface that large stopping
+  dead at its edge read as fast and abrupt.
+- Content is part of its surface, not something that appears on it. On the
+  island everything reads one progress value on one animation
+  (`IslandBloom`), so the content grows with the surface and cannot arrive
+  ahead of or behind it. Under Reduce Motion it only fades.
+- A curve's numbers are not the motion. Check that the thing moves (a
+  real-time test that it passes through in-between values) and look at
+  frames of it (`IslandMorphFilmstripTests`,
+  `DEV_ISLAND_MORPH_FILMSTRIP_DIR`) before saying it is right.
+- Never pass a nil animation to `.animation(_, value:)` above something
+  that another animation moves: nil does not mean "nothing to add", it
+  switches animation off for that subtree whenever the value changes.

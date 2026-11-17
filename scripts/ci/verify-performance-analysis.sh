@@ -23,6 +23,8 @@ ISLAND_PRESENTATION_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/IslandPre
 ISLAND_ROOT="IslandAppLib/Views/Island/IslandRootView.swift"
 MOTION="IslandAppLib/Theme/Animations.swift"
 PANEL_ACTIVITY_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/IslandPanelActivityTimingTests.swift"
+ISLAND_MORPH_SURFACE="IslandAppLib/Views/Island/IslandMorphSurface.swift"
+ISLAND_MORPH_FILMSTRIP_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/IslandMorphFilmstripTests.swift"
 ACTION_REQUEST_PRESENTATION="IslandAppLib/Presentation/ActionRequestPresentationPolicy.swift"
 ACTION_REQUEST_PRESENTATION_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/ActionRequestPresentationPolicyTests.swift"
 NOTCH_PANEL="IslandAppLib/Views/NotchPanel/NotchPanelView.swift"
@@ -70,6 +72,8 @@ test -s "$ISLAND_PRESENTATION_TESTS" || fail "Root-island presentation snapshot 
 test -s "$ISLAND_ROOT" || fail "Root-island implementation is missing"
 test -s "$MOTION" || fail "Product motion tokens are missing"
 test -s "$PANEL_ACTIVITY_TESTS" || fail "Panel-activity timing regressions are missing"
+test -s "$ISLAND_MORPH_SURFACE" || fail "Island morph surface is missing"
+test -s "$ISLAND_MORPH_FILMSTRIP_TESTS" || fail "Island morph frame regressions are missing"
 test -s "$ACTION_REQUEST_PRESENTATION" || fail "Action-request presentation projection is missing"
 test -s "$ACTION_REQUEST_PRESENTATION_TESTS" || fail "Action-request projection regressions are missing"
 test -s "$NOTCH_PANEL" || fail "Expanded panel implementation is missing"
@@ -806,19 +810,56 @@ for regression in \
     || fail "Root-island presentation regression missing: $regression"
 done
 
+# The panel's content rides the surface from the first frame (IslandBloom),
+# so there is no delayed reveal any more; loops and clocks still wait for the
+# surface to come to rest, and the callback that starts them, like the one
+# that lets a closed panel go, must not act for a mode the island has left.
 for invariant in \
   'isLive: panelEffectsLive' \
   'panelEffectsLive = false' \
-  'IslandPanelActivityTiming\.contentRevealDelay' \
   'IslandPanelActivityTiming\.liveEffectsDelay'; do
   rg -q "$invariant" "$ISLAND_ROOT" \
     || fail "Panel-activity staging invariant missing: $invariant"
 done
-[[ "$(rg -c 'guard panelRevealID == revealID, mode == \.expanded' "$ISLAND_ROOT")" -eq 2 ]] \
-  || fail "Both delayed panel-activity callbacks must reject stale or collapsed generations"
+[[ "$(rg -c 'guard panelRevealID == revealID, mode == \.expanded' "$ISLAND_ROOT")" -eq 1 ]] \
+  || fail "The delayed live-effects callback must reject stale or collapsed generations"
+[[ "$(rg -c 'guard panelRevealID == revealID, mode == \.collapsed' "$ISLAND_ROOT")" -eq 1 ]] \
+  || fail "The delayed panel-hide callback must reject stale or re-expanded generations"
+
+# A click on the island must grow the surface, not swap it. From 2026-11-01
+# to 2026-11-17 the root passed `.animation(compact ? resize : nil, value:
+# compact)`: a click clears the hover widening in the update that opens the
+# panel, the value changed while the island was no longer compact, and the
+# nil switched the whole bar-to-panel morph off. The rule lives in one
+# modifier that only ever adds an animation, and a real-time test clicks.
+rg -q '\.islandCompactResize\(following: compact, isCompact: mode == \.collapsed' "$ISLAND_ROOT" \
+  || fail "The root must resize the compact island through islandCompactResize"
+if rg -n -U 'value:[[:space:]]*compact[[:space:]]*\)' "$ISLAND_ROOT"; then
+  fail "The root must not attach an animation to the compact geometry: a nil there switches the morph off"
+fi
+rg -U -q 'transaction\(value: value\) \{ transaction in[[:space:]]+guard isCompact else \{ return \}' "$ISLAND_MORPH_SURFACE" \
+  || fail "islandCompactResize must leave the transaction alone unless the island is compact"
+if rg -n -U 'func islandCompactResize[^}]*\banimation\(' "$ISLAND_MORPH_SURFACE"; then
+  fail "islandCompactResize must not use the animation modifier"
+fi
+rg -q 'IslandMorphSurface\(' "$ISLAND_ROOT" \
+  || fail "The root must draw the bar and the panel on the one morph surface"
+rg -q 'alignment: \.top\)' "$ISLAND_MORPH_SURFACE" \
+  || fail "The morph surface must pin its content to its top edge"
+for regression in \
+  'testAClickThatAlsoClearsTheHoverStillGrowsTheSurface' \
+  'testTheSurfaceGrowsFromTheBarToThePanelAndALittlePast' \
+  'testThePanelsContentIsPrintedOnTheSurfaceAsItGrows' \
+  'testThePanelsContentIsNotThereAtTheBarAndIsAllThereBeforeThePanelIs' \
+  'testTheBarsWordsAreGoneBeforeThePanelsContentCanBeReadThroughThem'; do
+  rg -q "$regression" "$ISLAND_MORPH_FILMSTRIP_TESTS" \
+    || fail "Island morph frame regression missing: $regression"
+done
 for invariant in \
   'liveEffectsDelay: TimeInterval = Motion\.islandMorphDuration' \
-  'reduceMotion \? 0 : liveEffectsDelay'; do
+  'reduceMotion \? 0 : liveEffectsDelay' \
+  'islandMorphInteractiveDelay: TimeInterval' \
+  'static let islandMorph = Animation\.spring\(islandMorphSpring\)'; do
   rg -q "$invariant" "$MOTION" \
     || fail "Panel-activity motion invariant missing: $invariant"
 done

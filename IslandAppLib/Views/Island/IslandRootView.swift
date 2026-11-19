@@ -163,6 +163,16 @@ struct IslandRootView: View {
         .onChange(of: coordinator.explicitRevealIntent?.id) { _, newID in
             if newID != nil { invalidateNavigationPresentation() }
         }
+        // The session switcher let go on a session: go there as a click on
+        // its row would.
+        .onChange(of: coordinator.sessionJumpRequest?.id) { _, newID in
+            guard newID != nil, let target = coordinator.sessionJumpRequest?.target else { return }
+            if let task = visibleTasks.first(where: { $0.identity == target }) {
+                handleTaskTap(task)
+            } else {
+                coordinator.collapse()
+            }
+        }
         .onDisappear {
             invalidateNavigationPresentation()
             coordinator.setAutomaticCollapseSuppressed(false, owner: nativeQuestionReceiptOwner)

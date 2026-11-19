@@ -1,7 +1,47 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-19 | 版本: v7.2.28（岛上每个按钮都对按下有反应；重启后回到岛上的决定见 v7.2.27）
+> 最后更新: 2026-11-19 | 版本: v7.2.29（会话切换器：按住 ⌥ 按 G 在会话间移动，松开跳转；按钮的按下反馈见 v7.2.28）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 会话切换器（v7.2.29 新增）
+
+**对照**
+
+- Vibe Island 有会话切换器（1.0.29 起：⌥G 唤出；1.0.56：用自定义快捷键打开时，松开修饰键即跳到高亮的会话，
+  不必再按回车）。本产品此前没有。
+
+**规则**
+
+- **按键**（`SessionSwitcherService`，Carbon `RegisterEventHotKey`，与“随时随地做决定”同样不需要辅助功能权限）：
+  - ⌥G：打开切换器并高亮第一个会话；按住 ⌥ 再按 G，移到下一个，到末尾回到开头。
+  - 松开 ⌥：跳到高亮的会话（与点击该会话行相同的路径），切换器关闭。
+  - ⌥⇧G 向回移动，⌥Esc 取消。这两个组合只在切换器打开时注册，关闭后立即注销。
+  - 设置 › 通用 › 岛 › “随时随地切换会话”，默认开启（`island.shortcuts.sessionSwitcher`）。开启时 ⌥G 不再输入 ©；
+    设置里的说明写明了这一点。
+- **会话**：岛自己的根会话，按岛自己的顺序（`TaskPresentationPolicy.ordered`，需要你处理的在前）；子代理不单独列出。
+  所以快速按一下 ⌥G 就是“去需要我的那个会话”。高亮的会话在两次按键之间结束时，从第一个重新开始。
+  没有会话时，岛打开显示空状态，松开后关闭。
+- **快速按一下**：按下后 0.15 秒内松开（`revealDelay`），岛不打开，直接跳转；只有跳转无法完成时，
+  岛才打开并高亮那个会话。按住超过 0.15 秒，岛打开（`revealExplicitly`，回到会话列表），高亮的行带底色与描边，
+  并滚动到可见处。
+- **何时松开**：切换器打开期间，每秒 60 次读取系统给每个应用的当前修饰键状态（`NSEvent.modifierFlags`），
+  只读 ⌥ 是否按住；关闭后停止。不安装事件监听（event tap）、不安装全局按键监听，不读取任何按键内容。
+  岛被别的方式关上、或 10 秒没有按键（`idleLimit`），切换器随之关闭。
+- **不打扰**：Welcome 演示进行时按键不起作用。
+
+**测试**
+
+- `SessionSwitcherTests`（11 项）：快速按一下跳到第一个；连续按键前进并循环；⇧ 向回；取消不跳转且之后松开无效；
+  没有会话时打开后关闭；高亮的会话结束后从头开始；会话是岛的根会话、按岛的顺序、需要处理的在前；按键与决定快捷键
+  不重叠；时间常数的范围；默认开启并跟随用户设置。
+
+**未做的验证**
+
+- 没有在运行中的 App 里按过 ⌥G。`NSEvent.modifierFlags` 在 App 处于后台时能否反映 ⌥ 的松开，只依据系统文档，
+  没有实测；若读不到，结果是每次都按“快速按一下”处理（直接跳到第一个），或在 10 秒后自行关闭。
+- 状态机与候选会话有测试；按键注册、修饰键轮询与岛的跳转接线由 `verify-security-invariants.sh` 固定源码形状。
 
 ---
 
@@ -5110,6 +5150,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-19 | v7.2.29 | **会话切换器**（对照 Vibe Island）：⌥G 打开并高亮最需要处理的会话，按住 ⌥ 再按 G 前进、⌥⇧G 后退、⌥Esc 取消，松开 ⌥ 跳转（与点击会话行同一路径）；0.15 秒内松开不打开岛。切换器打开期间每秒 60 次读取修饰键状态，不装事件监听，无需辅助功能权限。默认开启，开启时 ⌥G 不再输入 ©。未在运行中的 App 里按过。 |
 | 2026-11-19 | v7.2.28 | **岛上每个按钮都对按下有反应**（对照 Vibe Island 1.0.56）：9 个 `.buttonStyle(.plain)` 改为 `PressableButtonStyle`（行 0.997、图标 0.92，减弱动态效果时只变不透明度）；岛的视图里不再允许 `.plain`。未在运行中的 App 里验证。 |
 | 2026-11-19 | v7.2.27 | **重启或更新后，仍在等待的决定回到岛上**（对照 Vibe Island 1.0.56）。App 退出时准入进入“离开”状态，等待中的决定 Hook 得到 `{"devIsland":"returning"}` 而非 `{}`；启动器把请求正文留在内存里，12 秒内每 0.25 秒重发，直到 Dev Island 回答；没有回来、或第一次就连不上，照常回到 Agent 自己的界面。重发时带剩余秒数，监听器据此缩短有效期。睡眠、崩溃与原生审批不变。用户主动退出时，等待中的 Agent 最多多等 12 秒。未用真实 Agent 或真实更新验证。 |
 | 2026-11-19 | v7.2.26 | **岛的展开：阴影与节奏**（参照 boring.notch、NotchDrop、DynamicNotchKit 的做法，未复制代码）。(1) 窗口不再使用系统阴影（它只按被要求那一刻的形状算一次，面板长大后不跟随）；面板的阴影由表面背后同轮廓的形状投出，每帧与表面同尺寸，随进度淡入（0.42、半径 12、下移 5）。(2) 展开弹簧响应 0.6 → 0.5 秒（回弹 0.25 不变），静止 0.6 秒，可点击 0.38 秒；展开与收起带 0.125 秒混合。未重新采样主线程；未在运行中的 App 里观察。 |

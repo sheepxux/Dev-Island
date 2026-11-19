@@ -268,6 +268,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // System-wide ⌃⌥⌘Y / ⌃⌥⌘N for the front permission request. Carbon
             // hot keys reach a background app without Accessibility access.
             GlobalDecisionShortcutService.shared.start()
+            // Option-G goes through the sessions; letting go of Option
+            // jumps to the highlighted one.
+            SessionSwitcherService.shared.start()
         }
         #endif
 
@@ -386,6 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AgentUsageController.shared.stop()
             ClaudeUsageController.shared.stop()
             GlobalDecisionShortcutService.shared.stop()
+            SessionSwitcherService.shared.stop()
         }
         #endif
         if let observer = screenChangeObserver {

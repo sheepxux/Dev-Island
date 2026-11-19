@@ -427,6 +427,8 @@
 /* Global decision shortcuts */
 "Decide from Anywhere" = "随时随地做决定";
 "Press ⌃⌥⌘Y to allow or ⌃⌥⌘N to deny the request at the front of the island while any app is active. Questions and plan reviews open the island instead." = "在任何应用中按 ⌃⌥⌘Y 允许、按 ⌃⌥⌘N 拒绝岛中排在最前的请求。问题与计划审阅会改为打开岛。";
+"Switch Sessions from Anywhere" = "随时随地切换会话";
+"Hold ⌥ and press G to go through your sessions, then let go of ⌥ to jump to the highlighted one. ⌥⇧G goes back and ⌥Esc cancels. While this is on, ⌥G does not type ©." = "按住 ⌥ 再按 G 在会话之间移动，松开 ⌥ 就跳到高亮的会话。⌥⇧G 向回移动，⌥Esc 取消。开启时，⌥G 不再输入 ©。";
 
 "Task monitoring works independently. To handle approvals in the island, review and authorize the Dev Island hooks." = "任务监控可独立运行。要在岛内处理审批，请审阅并授权 Dev Island 的 Hook。";
 "Review and authorize hooks" = "审阅并授权 Hook";

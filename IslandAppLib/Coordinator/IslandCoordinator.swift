@@ -34,6 +34,20 @@ public final class IslandCoordinator {
     /// panel or opens the task.
     public private(set) var highlightedTask: TaskIdentity?
 
+    /// A request to go to a session's terminal, made from outside the
+    /// panel (the session switcher). The island carries it out through the
+    /// same path as a click on the session's row.
+    public struct SessionJumpRequest: Equatable {
+        public let id = UUID()
+        public let target: TaskIdentity
+    }
+
+    public private(set) var sessionJumpRequest: SessionJumpRequest?
+
+    public func requestSessionJump(to target: TaskIdentity) {
+        sessionJumpRequest = SessionJumpRequest(target: target)
+    }
+
     /// A user-requested navigation is separate from background attention.
     /// Its identity changes even when the same notification is opened twice.
     public struct ExplicitRevealIntent: Equatable, Sendable {

@@ -1286,6 +1286,24 @@ for invariant in \
 done
 rg -Fq "[ \"\$ANSWER\" != '\\(departureResponse)' ]" IslandCore/Sources/IslandCore/Connectors/Framework/LocalHooksInstaller.swift \
   || fail "The launcher must never print the coming-back signal"
+# The session switcher sees keys only through Carbon hot keys and reads only
+# whether Option is held, only while it is open. It never watches the
+# keyboard, which would need Accessibility or Input Monitoring.
+SWITCHER=IslandAppLib/Shortcuts/SessionSwitcher.swift
+if rg -n 'tapCreate|CGEventTap|addGlobalMonitorForEvents|addLocalMonitorForEvents|IOHIDManager' "$SWITCHER"; then
+  fail "The session switcher must not watch the keyboard"
+fi
+for invariant in \
+  'RegisterEventHotKey(' \
+  'NSEvent.modifierFlags.contains(.option)' \
+  'unregister([.previous, .cancel])' \
+  'guard coordinator.tutorialDemo == nil else { return }'; do
+  rg -Fq -- "$invariant" "$SWITCHER" || fail "Session switcher invariant missing: $invariant"
+done
+rg -Fq '.onChange(of: coordinator.sessionJumpRequest?.id)' IslandAppLib/Views/Island/IslandRootView.swift \
+  || fail "The island must carry out a switcher jump through its own row path"
+rg -Fq 'SessionSwitcherService.shared.stop()' IslandApp/IslandApp.swift \
+  || fail "The session switcher must unregister its keys when the app quits"
 for regression in \
   'testAWaitingApprovalIsAskedAgainOnceDevIslandIsBack' \
   'testWithNoDevIslandRunningTheAgentAsksInItsOwnWayAtOnce' \

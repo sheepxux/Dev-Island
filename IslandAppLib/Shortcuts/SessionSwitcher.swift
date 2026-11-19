@@ -1,0 +1,331 @@
+import AppKit
+import Carbon.HIToolbox
+import IslandCore
+
+/// User switch for the session switcher. Defaults on, as Vibe Island's does:
+/// hold Option and press G to go through the sessions, let go of Option to
+/// jump to the highlighted one. While it is on, Option-G no longer types ©.
+public enum SessionSwitcherPreferences {
+    public static let enabledKey = "island.shortcuts.sessionSwitcher"
+
+    public static func registerDefaults(in defaults: UserDefaults = .standard) {
+        defaults.register(defaults: [enabledKey: true])
+    }
+
+    public static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: enabledKey)
+    }
+}
+
+/// The switcher's keys. Only `next` is registered while the switcher is
+/// closed; the other two exist only while Option is held with it open.
+enum SessionSwitcherKey: UInt32, CaseIterable {
+    case next = 1
+    case previous = 2
+    case cancel = 3
+
+    var carbonKeyCode: UInt32 {
+        switch self {
+        case .next, .previous: UInt32(kVK_ANSI_G)
+        case .cancel: UInt32(kVK_Escape)
+        }
+    }
+
+    var carbonModifiers: UInt32 {
+        switch self {
+        case .next, .cancel: UInt32(optionKey)
+        case .previous: UInt32(optionKey | shiftKey)
+        }
+    }
+}
+
+/// What the switcher does with each key. Kept apart from Carbon and the
+/// island so it can be tested on its own.
+///
+/// The sessions are the island's own root sessions in the island's own
+/// order: the one that needs you first. The first press highlights that
+/// one, so a quick Option-G goes straight to it; every further press moves
+/// on, and wraps.
+struct SessionSwitcherState: Equatable {
+    enum Effect: Equatable {
+        case none
+        /// Show this session highlighted, or the empty island when nil.
+        case highlight(TaskIdentity?)
+        /// Go to this session and close.
+        case jump(TaskIdentity)
+        /// Close without going anywhere.
+        case close
+    }
+
+    private(set) var isOpen = false
+    private(set) var highlighted: TaskIdentity?
+
+    mutating func press(candidates: [TaskIdentity], backwards: Bool = false) -> Effect {
+        guard !candidates.isEmpty else {
+            isOpen = true
+            highlighted = nil
+            return .highlight(nil)
+        }
+        let next: TaskIdentity
+        if isOpen, let current = highlighted, let index = candidates.firstIndex(of: current) {
+            let step = backwards ? candidates.count - 1 : 1
+            next = candidates[(index + step) % candidates.count]
+        } else {
+            // Opening, or the highlighted session has gone: start over.
+            next = backwards ? candidates[candidates.count - 1] : candidates[0]
+        }
+        isOpen = true
+        highlighted = next
+        return .highlight(next)
+    }
+
+    /// Option was let go.
+    mutating func release() -> Effect {
+        guard isOpen else { return .none }
+        defer { isOpen = false; highlighted = nil }
+        return highlighted.map(Effect.jump) ?? .close
+    }
+
+    mutating func cancel() -> Effect {
+        guard isOpen else { return .none }
+        isOpen = false
+        highlighted = nil
+        return .close
+    }
+}
+
+/// The sessions the switcher goes through, in the island's order.
+enum SessionSwitcherCandidates {
+    static func identities(tasks: [AgentTask], requests: [AgentActionRequest], now: Date = .now) -> [TaskIdentity] {
+        TaskPresentationPolicy.ordered(tasks, pendingActionRequests: requests, now: now)
+            .filter { $0.parentIdentity == nil }
+            .map(\.identity)
+    }
+}
+
+/// Registers Option-G for the lifetime of the app and drives the island.
+///
+/// Carbon hot keys reach a background app without Accessibility access. The
+/// release of Option is seen by reading the modifier state the system
+/// reports to every app (`NSEvent.modifierFlags`), sixty times a second,
+/// only while the switcher is open; it too needs no permission.
+@MainActor
+public final class SessionSwitcherService {
+    public static let shared = SessionSwitcherService()
+
+    private static let signature: OSType = 0x4476_5377 // 'DvSw'
+    /// A tap shorter than this jumps without the island opening at all,
+    /// as Command-Tab does not show its switcher for a quick tap.
+    static let revealDelay: TimeInterval = 0.15
+    /// Open this long without a key, the switcher gives up and closes,
+    /// whatever the modifier state says.
+    static let idleLimit: TimeInterval = 10
+
+    private let defaults: UserDefaults
+    private var state = SessionSwitcherState()
+    private var handlerRef: EventHandlerRef?
+    private var hotKeyRefs: [SessionSwitcherKey: EventHotKeyRef] = [:]
+    private var defaultsObserver: NSObjectProtocol?
+    private var releaseWatch: Timer?
+    private var revealWork: DispatchWorkItem?
+    private var isRevealed = false
+    private var isStarted = false
+    private var lastKeyAt = Date.distantPast
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    public func start() {
+        guard !isStarted else { return }
+        isStarted = true
+        SessionSwitcherPreferences.registerDefaults(in: defaults)
+        installHandlerIfNeeded()
+        synchronizeRegistration()
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: defaults,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.synchronizeRegistration()
+            }
+        }
+    }
+
+    public func stop() {
+        guard isStarted else { return }
+        isStarted = false
+        if let defaultsObserver {
+            NotificationCenter.default.removeObserver(defaultsObserver)
+            self.defaultsObserver = nil
+        }
+        finish()
+        unregister(SessionSwitcherKey.allCases)
+        if let handlerRef {
+            RemoveEventHandler(handlerRef)
+            self.handlerRef = nil
+        }
+    }
+
+    // MARK: - Keys
+
+    func handle(_ key: SessionSwitcherKey) {
+        let coordinator = IslandCoordinator.shared
+        // The Welcome tour owns the island while it runs.
+        guard coordinator.tutorialDemo == nil else { return }
+        lastKeyAt = .now
+        switch key {
+        case .next, .previous:
+            let store = TaskStore.shared
+            let candidates = SessionSwitcherCandidates.identities(
+                tasks: store.tasks, requests: store.pendingActionRequests
+            )
+            let wasOpen = state.isOpen
+            apply(state.press(candidates: candidates, backwards: key == .previous))
+            if !wasOpen { beginWatchingForRelease() }
+        case .cancel:
+            apply(state.cancel())
+        }
+    }
+
+    private func apply(_ effect: SessionSwitcherState.Effect) {
+        let coordinator = IslandCoordinator.shared
+        switch effect {
+        case .none:
+            return
+        case .highlight(let target):
+            if isRevealed {
+                coordinator.revealExplicitly(target)
+            } else if revealWork == nil {
+                let work = DispatchWorkItem { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, self.state.isOpen else { return }
+                        self.isRevealed = true
+                        self.revealWork = nil
+                        IslandCoordinator.shared.revealExplicitly(self.state.highlighted)
+                    }
+                }
+                revealWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.revealDelay, execute: work)
+            }
+        case .jump(let target):
+            let revealed = isRevealed
+            finish()
+            if revealed {
+                // The island's own path, with its failure notice.
+                coordinator.requestSessionJump(to: target)
+            } else {
+                jumpWithoutTheIsland(to: target)
+            }
+        case .close:
+            let revealed = isRevealed
+            finish()
+            if revealed { coordinator.collapse() }
+        }
+    }
+
+    /// A quick tap: go there without opening the island. Only when that
+    /// cannot be done does the island open on the session, to say so.
+    private func jumpWithoutTheIsland(to target: TaskIdentity) {
+        let store = TaskStore.shared
+        guard let task = store.tasks.first(where: { $0.identity == target }) else { return }
+        Task { @MainActor in
+            let result = await store.navigateToTaskAwaitingHandoff(task)
+            if result == .unavailable {
+                IslandCoordinator.shared.revealExplicitly(target)
+            }
+        }
+    }
+
+    private func finish() {
+        revealWork?.cancel()
+        revealWork = nil
+        isRevealed = false
+        releaseWatch?.invalidate()
+        releaseWatch = nil
+        unregister([.previous, .cancel])
+        if state.isOpen { _ = state.cancel() }
+    }
+
+    // MARK: - Release of Option
+
+    private func beginWatchingForRelease() {
+        register([.previous, .cancel])
+        releaseWatch?.invalidate()
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.state.isOpen else { return }
+                if !NSEvent.modifierFlags.contains(.option) {
+                    self.apply(self.state.release())
+                } else if self.isRevealed, IslandCoordinator.shared.mode == .collapsed {
+                    // The island was closed some other way: the switcher with it.
+                    self.apply(self.state.cancel())
+                } else if Date.now.timeIntervalSince(self.lastKeyAt) > Self.idleLimit {
+                    self.apply(self.state.cancel())
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        releaseWatch = timer
+    }
+
+    // MARK: - Registration
+
+    private func synchronizeRegistration() {
+        if SessionSwitcherPreferences.isEnabled(in: defaults) {
+            register([.next])
+        } else {
+            finish()
+            unregister(SessionSwitcherKey.allCases)
+        }
+    }
+
+    private func register(_ keys: [SessionSwitcherKey]) {
+        for key in keys where hotKeyRefs[key] == nil {
+            var ref: EventHotKeyRef?
+            let hotKeyID = EventHotKeyID(signature: Self.signature, id: key.rawValue)
+            let status = RegisterEventHotKey(
+                key.carbonKeyCode, key.carbonModifiers, hotKeyID,
+                GetApplicationEventTarget(), 0, &ref
+            )
+            if status == noErr, let ref { hotKeyRefs[key] = ref }
+        }
+    }
+
+    private func unregister(_ keys: [SessionSwitcherKey]) {
+        for key in keys {
+            if let ref = hotKeyRefs.removeValue(forKey: key) { UnregisterEventHotKey(ref) }
+        }
+    }
+
+    private func installHandlerIfNeeded() {
+        guard handlerRef == nil else { return }
+        var eventType = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        let userData = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(
+            GetApplicationEventTarget(),
+            { _, event, userData in
+                guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+                var hotKeyID = EventHotKeyID()
+                let status = GetEventParameter(
+                    event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                    nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID
+                )
+                // Another service's keys pass through untouched.
+                guard status == noErr,
+                      hotKeyID.signature == SessionSwitcherService.signature,
+                      let key = SessionSwitcherKey(rawValue: hotKeyID.id) else {
+                    return OSStatus(eventNotHandledErr)
+                }
+                let service = Unmanaged<SessionSwitcherService>.fromOpaque(userData).takeUnretainedValue()
+                MainActor.assumeIsolated { service.handle(key) }
+                return noErr
+            },
+            1, &eventType, userData, &handlerRef
+        )
+    }
+}

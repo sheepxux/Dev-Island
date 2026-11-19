@@ -3639,6 +3639,8 @@ private struct GeneralSection: View {
     private var storedLanguage = DevIslandLanguage.system.rawValue
     @AppStorage(GlobalDecisionShortcutPreferences.enabledKey)
     private var globalDecisionShortcutsEnabled = true
+    @AppStorage(SessionSwitcherPreferences.enabledKey)
+    private var sessionSwitcherEnabled = true
     @AppStorage(IslandExpandedTextSize.preferenceKey)
     private var expandedTextSize = IslandExpandedTextSize.standard.rawValue
     @AppStorage(TerminalAutomation.preferenceKey)
@@ -3696,6 +3698,12 @@ private struct GeneralSection: View {
                     title: "Decide from Anywhere",
                     subtitle: "Press ⌃⌥⌘Y to allow or ⌃⌥⌘N to deny the request at the front of the island while any app is active. Questions and plan reviews open the island instead.",
                     isOn: $globalDecisionShortcutsEnabled
+                )
+
+                SettingsToggleRow(
+                    title: "Switch Sessions from Anywhere",
+                    subtitle: "Hold ⌥ and press G to go through your sessions, then let go of ⌥ to jump to the highlighted one. ⌥⇧G goes back and ⌥Esc cancels. While this is on, ⌥G does not type ©.",
+                    isOn: $sessionSwitcherEnabled
                 )
 
                 Picker(selection: $expandedTextSize) {

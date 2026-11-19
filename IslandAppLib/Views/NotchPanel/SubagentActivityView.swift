@@ -38,7 +38,7 @@ struct SubagentActivityView: View {
                 .frame(maxWidth: .infinity, minHeight: 28)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .accessibilityValue(L10n.string(isExpanded ? "Expanded" : "Collapsed", language: language))
             if isExpanded {
                 ForEach(children) { child in

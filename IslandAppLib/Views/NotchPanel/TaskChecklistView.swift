@@ -59,7 +59,7 @@ struct TaskChecklistView: View {
                 .frame(maxWidth: .infinity, minHeight: 36)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .accessibilityValue(L10n.string(isExpanded ? "Expanded" : "Collapsed", language: language))
 
             if isExpanded {

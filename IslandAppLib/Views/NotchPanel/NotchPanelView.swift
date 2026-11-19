@@ -991,7 +991,7 @@ struct NotchPanelView: View {
             ))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .pointingHandCursor()
     }
 
@@ -1233,7 +1233,7 @@ struct NotchPanelView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .background(Palette.islandRaised, in: RoundedRectangle(cornerRadius: NotchMetrics.panelRowRadius))
         .pointingHandCursor()
     }

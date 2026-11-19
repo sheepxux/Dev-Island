@@ -889,6 +889,14 @@ if rg -n '(^|[^A-Za-z_])Text\("' \
     IslandAppLib/Views/Island IslandAppLib/Views/Components; then
   fail "Text in the island must not be a literal localization key: use Text(verbatim:) or L10n.string"
 fi
+# Every button on the island answers a press (Vibe Island 1.0.56 did the
+# same). The plain style gives no response at all, which reads as "did that
+# register?". PressableButtonStyle respects Reduce Motion.
+if rg -n 'buttonStyle\(\.plain\)' \
+    IslandAppLib/Views/NotchPanel IslandAppLib/Views/NotchBar \
+    IslandAppLib/Views/Island IslandAppLib/Views/Components; then
+  fail "A button on the island must answer a press: use PressableButtonStyle or an island button style"
+fi
 for invariant in \
   'liveEffectsDelay: TimeInterval = Motion\.islandMorphDuration' \
   'reduceMotion \? 0 : liveEffectsDelay' \

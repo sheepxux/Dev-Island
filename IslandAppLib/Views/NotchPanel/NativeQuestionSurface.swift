@@ -140,7 +140,7 @@ struct NativeQuestionSurface: View {
                     .frame(width: 22, height: 23)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle(pressedScale: 0.92))
             .foregroundStyle(Palette.textSecondary)
             .accessibilityLabel(localized("Back to sessions"))
             .help(localized("Back to sessions"))
@@ -189,7 +189,7 @@ struct NativeQuestionSurface: View {
                     .accessibilityLabel(localized("Next question"))
                 }
                 .font(Typo.islandMeta(textSize))
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle(pressedScale: 0.92))
                 .foregroundStyle(Palette.textSecondary)
             }
         }
@@ -314,7 +314,7 @@ struct NativeQuestionSurface: View {
             }
             .contentShape(RoundedRectangle(cornerRadius: 7))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .disabled(disabled)
         .accessibilityLabel(title)
         .accessibilityHint(detail.flatMap { $0.isEmpty ? nil : $0 } ?? localized("Select this answer"))

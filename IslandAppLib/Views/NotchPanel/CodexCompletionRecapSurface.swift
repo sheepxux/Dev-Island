@@ -93,7 +93,7 @@ struct CodexCompletionRecapSurface: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .accessibilityValue(L10n.string(isExpanded ? "Expanded" : "Collapsed", language: language))
 
                     if isExpanded {
@@ -147,7 +147,7 @@ struct CodexCompletionRecapSurface: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                     }
                 }
                 .padding(.leading, TaskCardLeadingIdentityMetrics.width + 11)

@@ -1036,9 +1036,21 @@ public actor LocalHookServer {
                 // body-read suspension. JSON cannot provide this permission.
                 let receiptPermit = receiptAuthority.issue(source: descriptor.source, serve: receiptServe)
                 let actionTicket = actionAdmission?.capture()
-                guard let data = await Self.readBody(of: request), await isLive() else {
+                // A decision Hook that Dev Island cannot answer because the
+                // app is quitting is told it is coming back, not sent to the
+                // Agent's own prompt; every other unanswered case is neutral.
+                let wantsDecision = Self.header(
+                    LocalHooksInstaller.requestModeHeaderName, from: request.headers
+                ) == LocalHooksInstaller.actionRequestModeValue
+                let unanswered: @Sendable () -> String = {
+                    wantsDecision && actionAdmission?.isDeparting == true
+                        ? LocalHooksInstaller.departureResponse
+                        : "{}"
+                }
+                guard let data = await Self.readBody(of: request) else {
                     return "{}"
                 }
+                guard await isLive() else { return unanswered() }
 
                 let decodedEvent = descriptor.decodeEvent(data).map {
                     $0.withJumpContext(
@@ -1092,7 +1104,14 @@ public actor LocalHookServer {
                     )
                     return "{}"
                 }
-                guard actionAdmission?.permits(actionTicket) ?? true else { return "{}" }
+                guard actionAdmission?.permits(actionTicket) ?? true else { return unanswered() }
+                // Asked again after a restart: the launcher has less time
+                // than a fresh request, and says how much.
+                let boundedRequest = Self.header(
+                    LocalHooksInstaller.decisionSecondsHeaderName, from: request.headers
+                ).flatMap(Int.init).map {
+                    actionRequest.limited(toSeconds: TimeInterval($0))
+                } ?? actionRequest
 
                 if decodedEvent != nil {
                     IslandLogger.webhook.info(
@@ -1107,11 +1126,13 @@ public actor LocalHookServer {
                     source: descriptor.source,
                     event: decodedEvent,
                     receiptPermit: receiptPermit
-                ) else { return "{}" }
+                ) else { return unanswered() }
 
-                guard await isLive(), actionAdmission?.permits(actionTicket) ?? true else { return "{}" }
-                let response = await onActionRequest(actionRequest, actionTicket)
-                guard await isLive(), actionAdmission?.permits(actionTicket) ?? true else { return "{}" }
+                guard await isLive(), actionAdmission?.permits(actionTicket) ?? true else { return unanswered() }
+                let response = await onActionRequest(boundedRequest, actionTicket)
+                guard await isLive(), actionAdmission?.permits(actionTicket) ?? true else { return unanswered() }
+                // Cancelled because the app is quitting: come back for it.
+                if response == nil, actionAdmission?.isDeparting == true { return unanswered() }
                 return encodeActionResponse(response)
             }
         }

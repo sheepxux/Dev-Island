@@ -1,7 +1,59 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-19 | 版本: v7.2.26（岛的展开：阴影随表面长大，节奏对齐同类应用；到达保护与压缩后的会话状态见 v7.2.25）
+> 最后更新: 2026-11-19 | 版本: v7.2.27（重启或更新后，仍在等待的审批、问题与计划审阅回到岛上；岛的阴影与节奏见 v7.2.26）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 重启或更新后，仍在等待的决定回到岛上（v7.2.27）
+
+**对照**
+
+- Vibe Island 1.0.56（2026-11-14）的发布说明：更新或重启之后，仍在等待的审批、问题和计划审阅会重新出现在岛上。
+  这是对方的声明，未实测对方产品。
+- 本产品此前：App 退出时把每个仍在等待的同步决定 Hook 回答为 `{}`，Agent 立刻改在自己的界面里问；
+  重新打开 Dev Island 后，这些请求不会再出现。
+
+**规则**
+
+- **只在 App 退出时**（`TaskStore.shutdown`）准入进入“离开”状态（`LocalHookActionAdmission.depart()`）。
+  此时仍在等待、或在退出过程中到达的**决定** Hook（请求头 `X-Dev-Island-Hook-Mode: action`）得到固定的应答
+  `{"devIsland":"returning"}`（`LocalHooksInstaller.departureResponse`），而不是 `{}`。
+  被动的生命周期 Hook、身份不符、请求体读取失败等其它情况仍是 `{}`。
+  睡眠仍然撤回准入并回答 `{}`（`withdraw()`），不是“离开”。“离开”在本进程内是最终的：之后的唤醒不会重新打开准入。
+- **启动器**（`dev-island-hook`，由 App 生成；Agent 配置里的那一行命令不变，已审核的 Hook 不需要重新信任）：
+  - 决定请求的正文只从 stdin 读一次，保存在启动器自己的内存里（不写文件），以便再发一次。
+  - 收到上面的固定应答时**不打印它**，而是等 Dev Island 重新监听：每 0.25 秒把同一个请求发给同一个回环端口，
+    直到得到真正的回答为止，最长 12 秒（`launcherReturnWindowSeconds`）。12 秒内没有回来，或期间出现
+    连接被拒绝以外的任何错误，就不输出任何内容并退出 0，Agent 照常在自己的界面里问。
+  - **只等一个说过“会回来”的 Dev Island**。第一次就连接被拒绝（Dev Island 没在运行）时立即退出，与以前相同，
+    不会因此多等。
+  - 全部等待不超过原有的 95 秒预算（`launcherActionTimeoutSeconds`），也就不超过写进 Agent 配置的 100 秒。
+  - 每次发送都带上剩余的秒数减 5（请求头 `X-Dev-Island-Decision-Seconds`）。监听器据此缩短请求的有效期
+    （`AgentActionRequest.limited(toSeconds:)`，不会延长，最少 1 秒），所以重新问的请求总是在启动器放弃之前
+    先在岛上过期，岛上不会留下一个已经没人等的请求。不足 1 秒时启动器直接退出。
+- 重新到达的请求是一个新请求：新的 ID、新的到达时刻，因此也受 v7.2.25 的到达保护（0.75 秒内不接受输入），
+  并按“需要你处理”的规则自动展开岛。
+- **代价**：用户主动退出 Dev Island、且不再打开时，正在等待的 Agent 最多再等 12 秒才改在自己的界面里问（以前是立即）。
+
+**不覆盖的情况**
+
+- App 崩溃或被强制结束：没有机会发出“会回来”的应答，启动器看到的是连接中断，立即回到 Agent 自己的界面，与以前相同。
+- Codex 桌面版的原生审批与原生问题、Hermes 与 OpenClaw 的审批不经过启动器，本节不改变它们。
+- 用户已经在岛上回答、而回答恰好在退出的同一瞬间完成时，回答可能没有送达；启动器会在 Dev Island 回来后再问一次。
+
+**测试**
+
+- `LocalHookRestartTests`（8 项）用真实的启动器脚本和真实的监听器：第一个监听器收到请求后退出，端口空出 1 秒，
+  第二个监听器在同一端口上回答“允许”，Agent 得到的是这个回答，第二个监听器只被问了一次，且有效期短于新请求；
+  没有 Dev Island 时 2 秒内退出且无输出；说过会回来却没回来时约 12 秒后退出且无输出；退出中到达的决定
+  得到固定应答、被动事件得到 `{}`；睡眠不是退出；“离开”不会被唤醒重新打开；`limited(toSeconds:)` 只缩短。
+- 反向验证：监听器在退出时改回 `{}`，8 项断言失败；启动器在从未得到应答时也等待，“没有 Dev Island”一项超时失败。
+
+**未做的验证**
+
+- 没有用真实的 Claude Code 或 Codex 请求、也没有用真实的 Sparkle 更新验证；`TaskStore.shutdown` 调用 `depart()`
+  这一步由 `verify-security-invariants.sh` 固定源码形状，测试直接调用 `depart()`。
 
 ---
 
@@ -3080,8 +3132,9 @@ public enum CursorHooksInstaller {  // 写 ~/.cursor/hooks.json(扁平 entry + �
 - Cursor 的会话键是 `conversation_id`(sessionStart/sessionEnd 上的 `session_id` 值相同)
 - Codex 与 Claude Code `PermissionRequest` 使用同步 Hook。Dev Island 默认等待 90 秒、绝对
   上限 120 秒，并返回官方
-  `hookSpecificOutput.decision.behavior` 的 `allow` / `deny` 结构；超时、取消、睡眠、
-  App 退出或会话结束返回 `{}`，保留 Codex 自己的原生审批界面
+  `hookSpecificOutput.decision.behavior` 的 `allow` / `deny` 结构；超时、取消、睡眠或会话结束返回 `{}`，
+  保留 Codex 自己的原生审批界面；App 退出时返回“即将回来”的固定应答，启动器在 12 秒内等 Dev Island
+  重新监听后再问一次，没有回来则同样回到原生界面（v7.2.27）
 - 所有岛内同步动作共用全局 32 项、单一 `(source,sessionId)` 4 项队列上限；容量溢出
   立即返回 `{}`，不得保留 continuation。队列内展示文字同时按字符与 UTF-8 字节限长
 - Claude Code 的同步 `PreToolUse` 决定 Hook 只用 `AskUserQuestion|ExitPlanMode` matcher 触发，
@@ -5044,6 +5097,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-19 | v7.2.27 | **重启或更新后，仍在等待的决定回到岛上**（对照 Vibe Island 1.0.56）。App 退出时准入进入“离开”状态，等待中的决定 Hook 得到 `{"devIsland":"returning"}` 而非 `{}`；启动器把请求正文留在内存里，12 秒内每 0.25 秒重发，直到 Dev Island 回答；没有回来、或第一次就连不上，照常回到 Agent 自己的界面。重发时带剩余秒数，监听器据此缩短有效期。睡眠、崩溃与原生审批不变。用户主动退出时，等待中的 Agent 最多多等 12 秒。未用真实 Agent 或真实更新验证。 |
 | 2026-11-19 | v7.2.26 | **岛的展开：阴影与节奏**（参照 boring.notch、NotchDrop、DynamicNotchKit 的做法，未复制代码）。(1) 窗口不再使用系统阴影（它只按被要求那一刻的形状算一次，面板长大后不跟随）；面板的阴影由表面背后同轮廓的形状投出，每帧与表面同尺寸，随进度淡入（0.42、半径 12、下移 5）。(2) 展开弹簧响应 0.6 → 0.5 秒（回弹 0.25 不变），静止 0.6 秒，可点击 0.38 秒；展开与收起带 0.125 秒混合。未重新采样主线程；未在运行中的 App 里观察。 |
 | 2026-11-19 | v7.2.25 | **对照 Vibe Island 1.0.56**：(1) `RequestArrivalHold`：决定卡片到达后 0.75 秒内、以及前一张卡片自己离开后的 0.75 秒内，不接受点击、不绑定快捷键；用户在岛上回答掉前一张时后一张不受影响；系统级快捷键在最前请求到达后的 0.75 秒内只显示岛。覆盖注意力列表里的五种卡片。(2) Claude Code 压缩后的 `SessionStart`（`source == "compact"`）不再改变会话状态，空闲会话不再被显示为工作中。两者都没有真实场景的验证。 |
 | 2026-11-17 | v7.2.24 | **岛的展开：降低每一帧的开销**（所有者在 160 Hz 显示器上反馈“没那么丝滑”）。用 `transition-running-20` 夹具与 `sample` 对主线程采样：(1) 面板标题的计数 `Text("\(n)")` 是本地化键，在 locale 覆盖下每次解析都重读整份 `Localizable.strings`，改为 `Text(verbatim:)`，并规定岛的视图不得用字面量键；(2) 内容逐帧缩放使 SwiftUI 每帧重建整个面板的显示列表，去掉缩放，内容停在静止位置由表面露出；(3) 淡入与模糊先 `compositingGroup()` 再施加。主线程工作占比 46.7% → 25.6%。bar 文字 0→0.3 消失、面板内容 0.3→0.85 出现、0.92 清晰；可点击时刻 0.35 → 0.455 秒（折返处）。未测实际呈现的帧与 WindowServer 一侧；仍未在运行中的 App 里观察。 |

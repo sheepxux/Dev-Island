@@ -81,7 +81,7 @@ public struct AgentActionRequest: Identifiable, Hashable, Sendable {
     /// echoed back to Claude Code when the user approves the plan.
     public let planReview: AgentPlanReview?
     public let createdAt: Date
-    public let expiresAt: Date
+    public private(set) var expiresAt: Date
 
     public init(
         id: UUID = UUID(),
@@ -131,6 +131,16 @@ public struct AgentActionRequest: Identifiable, Hashable, Sendable {
             : Self.defaultTimeout
         self.createdAt = safeCreatedAt
         self.expiresAt = safeCreatedAt.addingTimeInterval(safeTimeout)
+    }
+
+    /// The same request with no more than `seconds` left from its arrival.
+    /// A launcher asking again after Dev Island restarted has less time
+    /// than a fresh request, and the island must give up first.
+    public func limited(toSeconds seconds: TimeInterval) -> AgentActionRequest {
+        guard seconds.isFinite else { return self }
+        var limited = self
+        limited.expiresAt = min(expiresAt, createdAt.addingTimeInterval(max(1, seconds)))
+        return limited
     }
 
     public var taskIdentity: TaskIdentity {

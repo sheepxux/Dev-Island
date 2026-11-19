@@ -67,7 +67,7 @@ final class QwenCodeHooksInstallerTests: XCTestCase {
         let script = LocalHooksInstaller.launcherScript()
         XCTAssertTrue(script.contains("/hooks/qwen-code/PermissionRequest"), "only the action pair waits")
         XCTAssertFalse(script.contains("/hooks/qwen-code/SessionStart"))
-        XCTAssertTrue(script.contains("send 95 2>/dev/null || true"), "stderr stays quiet while stdout carries JSON")
+        XCTAssertTrue(script.contains("ANSWER=$(printf '%s' \"$PAYLOAD\" | send \"$LEFT\" 2>/dev/null)"), "stderr stays quiet while stdout carries JSON")
         XCTAssertTrue(script.contains("send 2 >/dev/null 2>&1 || true"))
     }
 

@@ -56,7 +56,11 @@ final class LocalHookLauncherTests: XCTestCase {
             XCTAssertTrue(script.contains(header), header)
         }
         XCTAssertTrue(script.contains("/usr/bin/curl --noproxy 127.0.0.1 -sf -m \"$1\""), "absolute curl, no PATH lookup")
-        XCTAssertTrue(script.contains("send \(LocalHooksInstaller.launcherActionTimeoutSeconds) 2>/dev/null || true"))
+        // A decision is read once, sent with what is left of its time, and
+        // only an answer that is not "coming back" reaches stdout.
+        XCTAssertTrue(script.contains("END=$(( $(/bin/date +%s) + \(LocalHooksInstaller.launcherActionTimeoutSeconds) ))"))
+        XCTAssertTrue(script.contains("ANSWER=$(printf '%s' \"$PAYLOAD\" | send \"$LEFT\" 2>/dev/null)"))
+        XCTAssertTrue(script.contains("printf '%s' \"$ANSWER\""))
         XCTAssertTrue(script.contains("send \(LocalHooksInstaller.launcherPassiveTimeoutSeconds) >/dev/null 2>&1 || true"))
         // Per-tool-call activity takes its own, much shorter deadline.
         XCTAssertTrue(script.contains("send \(LocalHooksInstaller.launcherActivityTimeoutSeconds) >/dev/null 2>&1 || true"))

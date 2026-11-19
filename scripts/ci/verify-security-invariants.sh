@@ -1266,6 +1266,34 @@ done
 rg -q 'testAChordPressedAsARequestArrivesShowsTheIslandInstead' \
   IslandAppLibTests/Sources/IslandAppLibTests/GlobalDecisionShortcutPolicyTests.swift \
   || fail "Arrival grace regression for the system-wide chords is missing"
+# A decision still waiting when Dev Island quits is asked again once it is
+# back. Only the quit departs; sleep withdraws as before. The launcher waits
+# only for an app that said it is coming back, never for one that is not
+# running, and never prints that signal to the Agent.
+DEPART_BODY="$(sed -n '/public func shutdown() async -> TaskStoreShutdownResult {/,/cancelAllLocalActivityFlushes()/p' IslandCore/Sources/IslandCore/TaskStore.swift)"
+printf '%s\n' "$DEPART_BODY" | rg -Fq 'localActionAdmission.depart()' \
+  || fail "Quitting Dev Island must tell waiting decision Hooks it is coming back"
+[[ "$(rg -c 'localActionAdmission\.depart\(\)' IslandCore/Sources/IslandCore/TaskStore.swift)" -eq 1 ]] \
+  || fail "Only the quit may depart"
+rg -Fq 'guard !open, !departing else { return }' IslandCore/Sources/IslandCore/LocalHooks/LocalHookActionAdmission.swift \
+  || fail "A wake must not reopen admission once the quit has begun"
+for invariant in \
+  'elif [ "$STATUS" != 7 ] || [ "$RETURN_BY" = 0 ]; then' \
+  '[ "$DECIDE" -ge 1 ] || exit 0' \
+  'PAYLOAD=$(/bin/cat; printf .)'; do
+  rg -Fq -- "$invariant" IslandCore/Sources/IslandCore/Connectors/Framework/LocalHooksInstaller.swift \
+    || fail "Launcher re-ask invariant missing: $invariant"
+done
+rg -Fq "[ \"\$ANSWER\" != '\\(departureResponse)' ]" IslandCore/Sources/IslandCore/Connectors/Framework/LocalHooksInstaller.swift \
+  || fail "The launcher must never print the coming-back signal"
+for regression in \
+  'testAWaitingApprovalIsAskedAgainOnceDevIslandIsBack' \
+  'testWithNoDevIslandRunningTheAgentAsksInItsOwnWayAtOnce' \
+  'testADevIslandThatDoesNotComeBackIsWaitedForOnlySoLong' \
+  'testSleepIsNotAQuit'; do
+  rg -q "$regression" IslandCoreTests/Sources/IslandCoreTests/LocalHookRestartTests.swift \
+    || fail "Restart re-ask regression missing: $regression"
+done
 for regression in \
   'testHighContrastPaletteStrengthensEveryQuietRole' \
   'testRequiredTextRolesRetainAndIncreaseContrastOnRaisedSurface' \

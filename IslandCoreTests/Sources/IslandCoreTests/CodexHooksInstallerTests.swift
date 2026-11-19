@@ -116,7 +116,7 @@ final class CodexHooksInstallerTests: XCTestCase {
         let script = LocalHooksInstaller.launcherScript()
         XCTAssertTrue(script.contains("--noproxy 127.0.0.1"))
         XCTAssertTrue(script.contains("/hooks/codex/PermissionRequest"))
-        XCTAssertTrue(script.contains("send 95 2>/dev/null || true"), "stderr stays quiet without swallowing stdout")
+        XCTAssertTrue(script.contains("ANSWER=$(printf '%s' \"$PAYLOAD\" | send \"$LEFT\" 2>/dev/null)"), "stderr stays quiet without swallowing stdout")
     }
 
     func testPassiveEventsStayShortAndSilent() {

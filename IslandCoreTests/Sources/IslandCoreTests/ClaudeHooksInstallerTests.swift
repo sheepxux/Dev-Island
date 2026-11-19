@@ -113,7 +113,7 @@ final class ClaudeHooksInstallerTests: XCTestCase {
         XCTAssertTrue(command.hasSuffix("|| true"))
         let script = LocalHooksInstaller.launcherScript()
         XCTAssertTrue(script.contains("/hooks/claude-code/PermissionRequest"), "waits for the decision")
-        XCTAssertTrue(script.contains("send 95 2>/dev/null || true"), "stdout carries the decision")
+        XCTAssertTrue(script.contains("ANSWER=$(printf '%s' \"$PAYLOAD\" | send \"$LEFT\" 2>/dev/null)"), "stdout carries the decision")
     }
 
     func testPermissionRequestWritesTimeoutAndStatus() throws {

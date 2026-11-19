@@ -438,8 +438,12 @@ final class TerminalTabJumpSequenceTests: XCTestCase {
             let name = piece.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
             return name.isEmpty ? nil : String(name)
         })
+        // DECIDE is set by the launcher itself, empty or from arithmetic,
+        // before it is ever sent; PAYLOAD is the request body, never a header.
+        XCTAssertTrue(script.contains("DECIDE=\"\""))
+        XCTAssertTrue(script.contains("DECIDE=$(( LEFT - "))
         let unguarded = interpolated.subtracting(LocalHooksInstaller.launcherHintVariables)
-            .subtracting(["PORT", "ROUTE", "MODE", "PPID", "STY", "ZELLIJ", "HOME"])
+            .subtracting(["PORT", "ROUTE", "MODE", "PPID", "STY", "ZELLIJ", "HOME", "DECIDE", "PAYLOAD"])
         XCTAssertEqual(unguarded, [],
                        "validated earlier, numeric, reduced to a fixed word, or a file path rather than header text")
         XCTAssertTrue(script.contains("-H \"X-Dev-Island-Multiplexer: ${STY:+screen}${ZELLIJ:+zellij}\""))

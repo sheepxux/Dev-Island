@@ -970,7 +970,9 @@ public final class TaskStore {
         }
 
         shutdownRequested = true
-        localActionAdmission.withdraw()
+        // Waiting decision Hooks are told the app is coming back, and their
+        // launchers ask again once it is listening (an update, a reopen).
+        localActionAdmission.depart()
         cancelAllLocalActivityFlushes()
         stopTerminalLivenessSweep()
         invalidateCurrentOpenClawPluginActivity()

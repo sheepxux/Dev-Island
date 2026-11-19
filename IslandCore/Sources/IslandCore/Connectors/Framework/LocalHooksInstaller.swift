@@ -69,6 +69,14 @@ public struct LocalHooksInstaller: Sendable {
     static let requestModeHeaderName = "X-Dev-Island-Hook-Mode"
     static let passiveRequestModeValue = "passive"
     static let actionRequestModeValue = "action"
+    /// What a quitting Dev Island answers a decision Hook that is still
+    /// waiting. Not a decision and never printed: the launcher waits for the
+    /// app to listen again and asks the same question there.
+    static let departureResponse = #"{"devIsland":"returning"}"#
+    /// Seconds the launcher still has for this decision, minus a margin, so
+    /// a request asked again expires on the island before its launcher
+    /// gives up.
+    static let decisionSecondsHeaderName = "X-Dev-Island-Decision-Seconds"
 
     public let descriptor: LocalAgentDescriptor
 
@@ -720,6 +728,13 @@ public struct LocalHooksInstaller: Sendable {
 extension LocalHooksInstaller {
     /// Seconds a verified action Hook may wait for the island's decision.
     static let launcherActionTimeoutSeconds = Int(AgentActionRequest.defaultTimeout) + 5
+    /// The island gives up this much before the launcher does.
+    static let launcherDecisionMarginSeconds = 5
+    /// Seconds a launcher told that Dev Island is restarting waits for it
+    /// to listen again. An update relaunches in a few seconds; a quit and
+    /// reopen by hand takes longer. After this the Agent asks in its own
+    /// way, as it does when Dev Island is not running at all.
+    static let launcherReturnWindowSeconds = 12
     /// Seconds a lifecycle Hook may spend before it is abandoned fail-open.
     static let launcherPassiveTimeoutSeconds = 2
     /// Seconds a per-tool-call activity Hook may spend. A healthy listener
@@ -788,6 +803,7 @@ extension LocalHooksInstaller {
         let commonHeaders = "-H 'Content-Type: application/json' "
             + "-H '\(requestHeaderName): \(requestHeaderValue)' "
             + "-H \"\(requestModeHeaderName): ${MODE}\" "
+            + "-H \"\(decisionSecondsHeaderName): ${DECIDE}\" "
             + requestAuthorizationHeader
         return """
         #!/bin/sh
@@ -804,6 +820,7 @@ extension LocalHooksInstaller {
             *) shift ;;
           esac
         done
+        DECIDE=""
         # Claude Code's status line: its JSON goes to the island, which
         # answers with one short line of the limits. Only printable ASCII
         # and at most \(statusLineMaximumOutputBytes) bytes of the answer are printed, whoever answered.
@@ -818,6 +835,7 @@ extension LocalHooksInstaller {
         case "$EVENT" in ""|*[!A-Za-z0-9_-]*) exit 0 ;; esac
         case "$PORT" in ""|*[!0-9]*) exit 0 ;; esac
         MODE=\(passiveRequestModeValue)
+        DECIDE=""
         case "$ROUTE/$EVENT" in \(actionCase)) MODE=\(actionRequestModeValue) ;; esac
         ACTIVITY=0
         case "$ROUTE/$EVENT" in \(activityCase)) ACTIVITY=1 ;; esac
@@ -837,7 +855,34 @@ extension LocalHooksInstaller {
         if [ "$ROUTE" = /hooks/hermes ]; then
           exit 0
         elif [ "$MODE" = \(actionRequestModeValue) ]; then
-          send \(launcherActionTimeoutSeconds) 2>/dev/null || true
+          # The request is read once: a restarting Dev Island asks for it
+          # again. The trailing dot keeps a final line break.
+          PAYLOAD=$(/bin/cat; printf .)
+          PAYLOAD=${PAYLOAD%.}
+          END=$(( $(/bin/date +%s) + \(launcherActionTimeoutSeconds) ))
+          RETURN_BY=0
+          while :; do
+            LEFT=$(( END - $(/bin/date +%s) ))
+            DECIDE=$(( LEFT - \(launcherDecisionMarginSeconds) ))
+            [ "$DECIDE" -ge 1 ] || exit 0
+            ANSWER=$(printf '%s' "$PAYLOAD" | send "$LEFT" 2>/dev/null)
+            STATUS=$?
+            if [ "$STATUS" = 0 ] && [ "$ANSWER" != '\(departureResponse)' ]; then
+              printf '%s' "$ANSWER"
+              exit 0
+            fi
+            # Only a Dev Island that said it is coming back is waited for,
+            # and only while it is not listening yet. A Dev Island that is
+            # not running, or any other failure, leaves the Agent to ask in
+            # its own way at once, as before.
+            if [ "$STATUS" = 0 ]; then
+              [ "$RETURN_BY" -gt 0 ] || RETURN_BY=$(( $(/bin/date +%s) + \(launcherReturnWindowSeconds) ))
+            elif [ "$STATUS" != 7 ] || [ "$RETURN_BY" = 0 ]; then
+              exit 0
+            fi
+            [ "$(/bin/date +%s)" -lt "$RETURN_BY" ] || exit 0
+            /bin/sleep 0.25
+          done
         elif [ "$ACTIVITY" = 1 ]; then
           send \(launcherActivityTimeoutSeconds) >/dev/null 2>&1 || true
         else

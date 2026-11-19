@@ -5,9 +5,10 @@ Source: `IslandAppLib/Theme/Animations.swift`. Anything that animates names a
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `islandMorph` | spring, response 0.6s, bounce 0.25 (`islandMorphSpring`) | Bar → panel expand. The island is one elastic object: half way at about 0.14s, at full size at 0.35s, 2.8% past its edge at about 0.455s, at rest by 0.72s (`islandMorphDuration`) |
-| `islandMorphInteractiveDelay` | 0.455s | When the panel takes clicks: where the surface turns at the far end of its overshoot. The change re-evaluates the panel, and the surface is still there |
-| `islandCollapse` | smooth 0.4s, no bounce | Panel → bar collapse, along the path it came by (shorter than the expand, and never past the notch it returns to) |
+| `islandMorph` | spring, response 0.5s, bounce 0.25 (`islandMorphSpring`), blend 0.125s | Bar → panel expand, at the tempo of the open-source notch apps people call smooth (0.4 to 0.5s, bounce 0.2 to 0.3). Half way at about 0.12s, at full size at 0.29s, 2.8% past its edge at about 0.38s, at rest by 0.6s (`islandMorphDuration`) |
+| `islandMorphInteractiveDelay` | 0.38s | When the panel takes clicks: where the surface turns at the far end of its overshoot. The change re-evaluates the panel, and the surface is still there |
+| `islandCollapse` | spring 0.4s, no bounce, blend 0.125s | Panel → bar collapse, along the path it came by (shorter than the expand, and never past the notch it returns to) |
+| panel shadow | black 0.42 × progress, radius 12, y 5 | Cast by a copy of the outline behind the surface, so it is the surface's size on every frame. Never the window's system shadow: that is computed once and kept |
 | `IslandBloom` | functions of the morph's progress | What rides the surface. The bar's words fade and blur out over progress 0 to 0.3 (blur 6pt). The panel's content starts there, is all there by 0.85 and sharp by 0.92 (blur 10pt). It does not change size or move: it rests pinned to the top edge and the surface opens over it. No curves of their own |
 | `islandCompactResize` | adds `compactResize` while compact, otherwise nothing | The compact island resizing around its words. It must never pass a nil animation: that switched the whole bar ⇄ panel morph off on every click from 2026-11-01 to 2026-11-17 |
 | `layout` | smooth 0.24s | Task-list and row height changes |

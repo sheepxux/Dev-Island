@@ -1,7 +1,53 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-19 | 版本: v7.2.25（对照 Vibe Island 1.0.56：刚出现的决定卡片暂不接受输入；压缩后的会话不再显示为工作中）
+> 最后更新: 2026-11-19 | 版本: v7.2.26（岛的展开：阴影随表面长大，节奏对齐同类应用；到达保护与压缩后的会话状态见 v7.2.25）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 岛的展开：阴影随表面长大，节奏对齐同类应用（v7.2.26）
+
+**参照**
+
+- 所有者要求持续对齐 Vibe Island 的流畅度与使用体验，并建议参考 GitHub 上高星的同类项目。读了三个项目里与展开有关的
+  源码（2026-11-19）：[boring.notch](https://github.com/TheBoredTeam/boring.notch)（GPL-3.0，约 1.1 万星）、
+  [NotchDrop](https://github.com/Lakr233/NotchDrop)（MIT，约 2100 星）、
+  [DynamicNotchKit](https://github.com/MrKai77/DynamicNotchKit)（MIT）。只取做法，没有复制任何代码。
+- 三者的共同点：窗口 `hasShadow = false`，阴影画在内容里；展开用 0.4 到 0.5 秒、回弹 0.2 到 0.3 的弹簧
+  （NotchDrop：0.5 秒、0.25；DynamicNotchKit：`.bouncy(duration: 0.4)`；boring.notch：响应 0.42、阻尼 0.8）；
+  收起无回弹（0.4 到 0.45 秒）。
+
+**阴影（`IslandMorphSurface`）**
+
+- **问题**：此前在展开开始时把窗口的系统阴影打开并 `invalidateShadow()` 一次。窗口服务器只在被要求时按窗口当时的形状
+  算一次阴影并保留，而那一刻的形状还是小条；面板长大以后阴影不会跟着变，等于面板没有阴影，
+  收起结束时再整个关掉。
+- **规则**：窗口永不启用系统阴影。面板的阴影由表面背后一份同轮廓的形状投出：每一帧都与表面同尺寸，
+  不透明度随进度由 0 到 0.42（`shadowOpacity`），半径 12、下移 5 点。bar 不投阴影（它是菜单栏的一部分）。
+  阴影的范围（半径加下移，再加越过终点的那几点）留在窗口为它预留的 28 点之内。
+- `IslandRootView.onShouldShowShadowChanged`、`IslandWindow.setShadow` 已删除。
+
+**节奏（`Motion`）**
+
+- 展开的弹簧由响应 0.6 秒改为 **0.5 秒**，回弹仍为 0.25（`islandMorphSpring`）：约 117 毫秒到一半、223 毫秒到九成、
+  291 毫秒到全尺寸，越过 2.8%，约 378 毫秒折返，0.6 秒内静止（`islandMorphDuration`）。
+  0.6 秒比上面任何一个项目都慢。
+- 面板控件接受点击的时刻随折返点改为 0.38 秒（`islandMorphInteractiveDelay`）。
+- 展开与收起都带 0.125 秒的混合时间（`islandMorphBlend`）：展开到一半就收起时，两条弹簧之间是过渡而不是切换。
+  收起仍是 0.4 秒、无回弹。
+- 随之而来的时刻：bar 文字约 85 毫秒消失，面板内容约 205 毫秒完全出现、约 240 毫秒清晰。
+
+**测试**
+
+- `IslandMorphFilmstripTests.testThePanelCastsAShadowThatGrowsWithIt`：bar 之下没有阴影；面板之下有；
+  展开到一半时阴影在表面当前的下缘之下，而不在面板最终的下缘之下。
+- `IslandMorphMotionTests`：节奏落在 0.4 到 0.5 秒之间并给出各时刻；阴影在越过量最大时仍在窗口之内。
+
+**未做的验证**
+
+- 这次没有重新采样主线程。改动在每一帧上只多了一个带阴影的形状；合成器一侧的开销没有测量。
+- 阴影在真实合成器里的观感没有看到。测试的截取里它比较淡（下缘外 2 点处比桌面暗约 9%）。
+- 仍然没有在运行中的 App 里观察。
 
 ---
 
@@ -4998,6 +5044,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-19 | v7.2.26 | **岛的展开：阴影与节奏**（参照 boring.notch、NotchDrop、DynamicNotchKit 的做法，未复制代码）。(1) 窗口不再使用系统阴影（它只按被要求那一刻的形状算一次，面板长大后不跟随）；面板的阴影由表面背后同轮廓的形状投出，每帧与表面同尺寸，随进度淡入（0.42、半径 12、下移 5）。(2) 展开弹簧响应 0.6 → 0.5 秒（回弹 0.25 不变），静止 0.6 秒，可点击 0.38 秒；展开与收起带 0.125 秒混合。未重新采样主线程；未在运行中的 App 里观察。 |
 | 2026-11-19 | v7.2.25 | **对照 Vibe Island 1.0.56**：(1) `RequestArrivalHold`：决定卡片到达后 0.75 秒内、以及前一张卡片自己离开后的 0.75 秒内，不接受点击、不绑定快捷键；用户在岛上回答掉前一张时后一张不受影响；系统级快捷键在最前请求到达后的 0.75 秒内只显示岛。覆盖注意力列表里的五种卡片。(2) Claude Code 压缩后的 `SessionStart`（`source == "compact"`）不再改变会话状态，空闲会话不再被显示为工作中。两者都没有真实场景的验证。 |
 | 2026-11-17 | v7.2.24 | **岛的展开：降低每一帧的开销**（所有者在 160 Hz 显示器上反馈“没那么丝滑”）。用 `transition-running-20` 夹具与 `sample` 对主线程采样：(1) 面板标题的计数 `Text("\(n)")` 是本地化键，在 locale 覆盖下每次解析都重读整份 `Localizable.strings`，改为 `Text(verbatim:)`，并规定岛的视图不得用字面量键；(2) 内容逐帧缩放使 SwiftUI 每帧重建整个面板的显示列表，去掉缩放，内容停在静止位置由表面露出；(3) 淡入与模糊先 `compositingGroup()` 再施加。主线程工作占比 46.7% → 25.6%。bar 文字 0→0.3 消失、面板内容 0.3→0.85 出现、0.92 清晰；可点击时刻 0.35 → 0.455 秒（折返处）。未测实际呈现的帧与 WindowServer 一侧；仍未在运行中的 App 里观察。 |
 | 2026-11-17 | v7.2.23 | **岛的展开**：(1) 修复点击展开时表面没有动画：root 上的 `.animation(收起 ? compactResize : nil, value: compact)` 在点击清除悬停加宽的那次更新里把 morph 整个关掉（自 2026-11-01 起），改为只加不关的 `islandCompactResize`；v7.2.22 的弹簧在点击时从未运行。(2) 面板内容在展开途中被居中、从上缘之上滑下，改为顶部对齐。(3) 展开改为一个整体长大（`IslandMorphSurface`、`IslandBloom`）：表面 `Spring(duration: 0.6, bounce: 0.25)`，越过终点 2.8% 后回落；面板内容按印在表面上的比例随表面缩放并由虚变实；bar 文字随表面放大着淡出；收起 0.4 秒无回弹；控件在 0.35 秒（首次到全尺寸）起可点击。删除 `IslandFocus`、`panelReveal`、`panelDismiss`、`barContentExit`、`barContentReturn`、`contentRevealDelay`。新增逐帧与实时点击测试 `IslandMorphFilmstripTests`。仍未在运行中的 App 里观察。 |

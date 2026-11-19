@@ -23,12 +23,15 @@ final class IslandMorphMotionTests: XCTestCase {
 
     // MARK: - The surface
 
-    func testTheExpandIsUnhurried() throws {
+    func testTheExpandKeepsTheTempoOfItsPeers() throws {
         XCTAssertEqual(Motion.islandMorphSpring.dampingRatio, 0.75, accuracy: 0.001)
-        // The first version covered nine tenths of the way in 175 ms and
-        // was called fast. This one takes about half as long again.
-        XCTAssertEqual(try time(reaching: 0.5), 0.140, accuracy: 0.012)
-        XCTAssertEqual(try time(reaching: 0.9), 0.268, accuracy: 0.015)
+        // The open-source notch apps people call smooth open on a spring of
+        // 0.4 to 0.5 s with a bounce of 0.2 to 0.3. 0.6 s was slower than
+        // any of them.
+        XCTAssertGreaterThanOrEqual(Motion.islandMorphResponse, 0.4)
+        XCTAssertLessThanOrEqual(Motion.islandMorphResponse, 0.5)
+        XCTAssertEqual(try time(reaching: 0.5), 0.117, accuracy: 0.012)
+        XCTAssertEqual(try time(reaching: 0.9), 0.223, accuracy: 0.015)
     }
 
     func testThePanelRunsVisiblyPastItsEdgeAndComesBack() throws {
@@ -37,7 +40,7 @@ final class IslandMorphMotionTests: XCTestCase {
         // (three points) could not be seen and read as stopping dead.
         XCTAssertGreaterThan(peak.position, 1.02)
         XCTAssertLessThan(peak.position, 1.05, "and well short of a wobble")
-        XCTAssertEqual(peak.time, 0.455, accuracy: 0.02)
+        XCTAssertEqual(peak.time, 0.378, accuracy: 0.02)
 
         // It never runs out of the room the window keeps around the panel.
         let tallest = NotchMetrics.panelMaxHeight - 28
@@ -79,6 +82,22 @@ final class IslandMorphMotionTests: XCTestCase {
         XCTAssertEqual(Motion.islandMorphInteractiveDelay(expanding: false), Motion.islandCollapseDuration)
     }
 
+    func testThePanelsShadowStaysInsideTheWindow() {
+        // The surface casts its own shadow inside a window that is only so
+        // much larger than the largest panel. At the far end of the
+        // overshoot the shadow must still fit, below and beside.
+        typealias Surface = IslandMorphSurface<EmptyView, EmptyView>
+        let overshoot = (samples.map(\.position).max() ?? 1) - 1
+        let below = overshoot * Double(NotchMetrics.panelMaxHeight - 28)
+            + Double(Surface.shadowRadius + Surface.shadowOffset)
+        let beside = overshoot * Double(NotchMetrics.panelMaxWidth - NotchMetrics.defaultNotchWidth) / 2
+            + Double(Surface.shadowRadius)
+        XCTAssertLessThan(below, Double(NotchMetrics.shadowPadding))
+        XCTAssertLessThan(beside, Double(NotchMetrics.shadowPadding))
+        XCTAssertGreaterThan(Surface.shadowOpacity, 0.2, "a shadow that can be seen")
+        XCTAssertLessThan(Surface.shadowOpacity, 0.6, "and is not a second outline")
+    }
+
     func testTheCollapseIsShorterThanTheExpandAndHasNoBounce() {
         XCTAssertLessThan(Motion.islandCollapseDuration, Motion.islandMorphResponse)
         // A bar narrower than the notch it returns to would show the notch.
@@ -110,7 +129,7 @@ final class IslandMorphMotionTests: XCTestCase {
         let full = try time(reaching: 0.999)
         XCTAssertLessThan(opaque, sharp)
         XCTAssertLessThan(sharp, full)
-        XCTAssertGreaterThan(full - sharp, 0.06, "the last of the growth is read sharp")
+        XCTAssertGreaterThan(full - sharp, 0.04, "the last of the growth is read sharp")
     }
 
     func testTheBarsWordsAreGoneFirst() throws {

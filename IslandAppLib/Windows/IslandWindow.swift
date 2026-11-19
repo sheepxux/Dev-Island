@@ -115,8 +115,11 @@ public final class IslandWindow: NSWindow {
         let accessibleWindowName = L10n.string("Dev Island")
         title = accessibleWindowName
         setAccessibilityLabel(accessibleWindowName)
-        // Start with no shadow — the compact island stays flat and embedded.
-        // The SwiftUI root enables it only for the expanded panel lifecycle.
+        // No system shadow, ever. The window is as large as the largest
+        // panel and its visible shape changes on every frame of the morph;
+        // the window server computes a shadow once, when asked, and keeps
+        // it. The surface casts its own shadow inside the window
+        // (`IslandMorphSurface`), which grows and fades with it.
         hasShadow = false
         level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
@@ -133,9 +136,6 @@ public final class IslandWindow: NSWindow {
                 IslandRootView(
                     baseLayout: initialLayout,
                     containerWidth: Self.containerWidth,
-                    onShouldShowShadowChanged: { [weak self] enabled in
-                        self?.setShadow(enabled)
-                    },
                     onSilhouetteRectChanged: { [weak self] rect in
                         self?.cacheSilhouetteScreenRect(localRect: rect)
                     }
@@ -471,15 +471,6 @@ public final class IslandWindow: NSWindow {
 
     // MARK: - Window plumbing
 
-    /// Toggle the system-rendered window shadow. Forced recompute via
-    /// `invalidateShadow()` so the shadow follows the morphing alpha
-    /// silhouette without a stale cached version showing through.
-    fileprivate func setShadow(_ enabled: Bool) {
-        guard hasShadow != enabled else { return }
-        hasShadow = enabled
-        invalidateShadow()
-    }
-
     /// Re-measure the active screen and pin the window. The window itself
     /// stays at `containerWidth × containerHeight`; only its position
     /// changes here. The morph happens inside SwiftUI.
@@ -491,9 +482,6 @@ public final class IslandWindow: NSWindow {
             IslandRootView(
                 baseLayout: newLayout,
                 containerWidth: Self.containerWidth,
-                onShouldShowShadowChanged: { [weak self] enabled in
-                    self?.setShadow(enabled)
-                },
                 onSilhouetteRectChanged: { [weak self] rect in
                     self?.cacheSilhouetteScreenRect(localRect: rect)
                 }

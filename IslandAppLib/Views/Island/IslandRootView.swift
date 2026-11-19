@@ -29,11 +29,6 @@ struct IslandRootView: View {
     /// centered horizontally inside this width, so we need it to compute
     /// the silhouette's rect for click-through hit-testing.
     let containerWidth: CGFloat
-    /// Notifies the host NSWindow when the desired system-shadow state
-    /// changes. The compact island stays optically embedded in the menu bar;
-    /// the system shadow belongs only to the panel and remains present until
-    /// its collapse animation has fully finished.
-    var onShouldShowShadowChanged: ((Bool) -> Void)? = nil
     /// Notifies the host NSWindow when the silhouette's bounding rect
     /// changes (mode flip, hover widen). The window's
     /// `ClickThroughHostingView` uses the rect to pass clicks through
@@ -67,13 +62,13 @@ struct IslandRootView: View {
     /// frames of a 20-session expansion.
     @State private var panelEffectsLive = false
     @State private var panelRevealID = UUID()
-    /// AppKit hit-testing and system shadow cannot read SwiftUI's in-flight
-    /// presentation frame. This explicit phase keeps them honest: expanding
+    /// AppKit hit-testing cannot read SwiftUI's in-flight presentation
+    /// frame. This explicit phase keeps it honest: expanding
     /// claims the panel's region at once but its controls stay inert until
     /// the surface turns at the far end of its overshoot
     /// (`Motion.islandMorphInteractiveDelay`); collapsing makes the
-    /// disappearing body click-through while retaining its panel shadow
-    /// until the silhouette has fully returned to rest.
+    /// disappearing body click-through at once. The panel's shadow is not
+    /// part of this: the surface casts it and it follows the morph.
     @State private var visualPhase: VisualPhase = .collapsed
     @State private var visualPhaseID = UUID()
     @State private var reportedPanelHeight = NotchMetrics.panelMinHeight
@@ -106,17 +101,6 @@ struct IslandRootView: View {
 
     private var mode: IslandCoordinator.Mode { coordinator.mode }
 
-    /// True when the system shadow should be on. See
-    /// `onShouldShowShadowChanged` for why we gate it.
-    private var shouldShowShadow: Bool {
-        switch visualPhase {
-        case .collapsed:
-            return false
-        case .expanding, .expanded, .collapsing:
-            return true
-        }
-    }
-
     // MARK: - Body
 
     var body: some View {
@@ -137,9 +121,6 @@ struct IslandRootView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: shouldShowShadow, initial: true) { _, new in
-            onShouldShowShadowChanged?(new)
-        }
         .onChange(of: reportedSilhouetteRect(presentation, compact), initial: true) { _, new in
             onSilhouetteRectChanged?(new)
         }

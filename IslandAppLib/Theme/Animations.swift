@@ -18,33 +18,40 @@ enum Motion {
     /// one spring (`IslandBloom`), so nothing can arrive ahead of or
     /// behind the surface.
     ///
-    /// Response 0.6, bounce 0.25. Half the way in about 140 ms, nine tenths
-    /// in about 270 ms, at full size at 350 ms. It then runs 2.8% of the
-    /// distance past its edge (ten points at the bottom of the tallest
-    /// panel, three and a half at each side), peaking at about 455 ms, and
-    /// comes back to rest. That return is the elasticity: the first two
-    /// attempts at this curve stopped at their edge and read as abrupt.
+    /// Response 0.5, bounce 0.25: the tempo the well-regarded open-source
+    /// notch apps keep (0.4 to 0.5 s, bounce 0.2 to 0.3). Half the way in
+    /// about 117 ms, nine tenths in about 223 ms, at full size at 291 ms.
+    /// It then runs 2.8% of the distance past its edge (ten points at the
+    /// bottom of the tallest panel, three and a half at each side), turns
+    /// at about 378 ms and comes back to rest. That return is the
+    /// elasticity. 0.6 s was tried first and was slower than any of them.
     /// The top edge is held by the root's stack, so only the sides and
     /// bottom move.
-    static let islandMorphResponse: TimeInterval = 0.6
+    static let islandMorphResponse: TimeInterval = 0.5
     static let islandMorphBounce: Double = 0.25
     static let islandMorphSpring = Spring(duration: islandMorphResponse, bounce: islandMorphBounce)
-    static let islandMorph = Animation.spring(islandMorphSpring)
+    /// A change of direction part way (open, then closed before it has
+    /// opened) blends from one spring to the other over this long instead
+    /// of switching.
+    static let islandMorphBlend: TimeInterval = 0.125
+    static let islandMorph = Animation.spring(islandMorphSpring, blendDuration: islandMorphBlend)
     /// When the expand is at rest: within a third of a percent of its final
     /// size, about a point on the tallest panel. Loops and clocks wait for
     /// this (`IslandPanelActivityTiming`).
-    static let islandMorphDuration: TimeInterval = 0.72
+    static let islandMorphDuration: TimeInterval = 0.6
     /// When the panel takes clicks: at the far end of its overshoot, with
     /// its content sharp and every control within a point or two of where
     /// it rests. Not sooner, at the moment it first reaches full size: the
     /// change re-evaluates the panel, and a late frame there lands while
     /// the surface is moving fastest. At the turn the surface is still.
-    static let islandMorphInteractiveDelay: TimeInterval = 0.455
+    static let islandMorphInteractiveDelay: TimeInterval = 0.38
     /// The panel shrinking back into the bar, along the path it came by. No
     /// bounce: running past the bar would pull it narrower than the notch.
     /// Shorter than the expand, since the user has already moved on.
     static let islandCollapseDuration: TimeInterval = 0.4
-    static let islandCollapse = Animation.smooth(duration: islandCollapseDuration, extraBounce: 0)
+    static let islandCollapse = Animation.spring(
+        duration: islandCollapseDuration, bounce: 0, blendDuration: islandMorphBlend
+    )
 
     /// The morph for a transition toward `expanded`.
     static func islandMorph(expanding: Bool) -> Animation {

@@ -846,6 +846,17 @@ rg -q 'IslandMorphSurface\(' "$ISLAND_ROOT" \
   || fail "The root must draw the bar and the panel on the one morph surface"
 rg -q 'alignment: \.top\)' "$ISLAND_MORPH_SURFACE" \
   || fail "The morph surface must pin its content to its top edge"
+# The window server computes a window's shadow once, from the shape it has
+# when asked. The island's shape changes on every frame of the morph, so the
+# panel's shadow is cast inside the window by the surface and the window
+# never has one of its own.
+rg -q 'shadow\(' "$ISLAND_MORPH_SURFACE" \
+  || fail "The morph surface must cast the panel's shadow"
+if rg -n 'invalidateShadow|hasShadow = true|hasShadow = enabled' "$ISLAND_WINDOW"; then
+  fail "The island window must not use the system shadow: it does not follow the morph"
+fi
+rg -q 'testThePanelCastsAShadowThatGrowsWithIt' "$ISLAND_MORPH_FILMSTRIP_TESTS" \
+  || fail "Island morph frame regression missing: testThePanelCastsAShadowThatGrowsWithIt"
 for regression in \
   'testAClickThatAlsoClearsTheHoverStillGrowsTheSurface' \
   'testTheSurfaceGrowsFromTheBarToThePanelAndALittlePast' \
@@ -882,7 +893,7 @@ for invariant in \
   'liveEffectsDelay: TimeInterval = Motion\.islandMorphDuration' \
   'reduceMotion \? 0 : liveEffectsDelay' \
   'islandMorphInteractiveDelay: TimeInterval' \
-  'static let islandMorph = Animation\.spring\(islandMorphSpring\)'; do
+  'static let islandMorph = Animation\.spring\(islandMorphSpring, blendDuration: islandMorphBlend\)'; do
   rg -q "$invariant" "$MOTION" \
     || fail "Panel-activity motion invariant missing: $invariant"
 done

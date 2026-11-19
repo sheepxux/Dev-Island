@@ -113,6 +113,38 @@ final class IslandMorphFilmstripTests: XCTestCase {
         }
     }
 
+    func testThePanelCastsAShadowThatGrowsWithIt() throws {
+        let stage = try makeStage()
+        /// How much darker than the desktop the frame is just under the
+        /// surface's bottom edge, in the middle.
+        func shade(_ bitmap: NSBitmapImageRep, below height: CGFloat) throws -> CGFloat {
+            let scale = CGFloat(bitmap.pixelsWide) / canvas.width
+            let x = bitmap.pixelsWide / 2
+            let y = Int((height + 2) * scale)
+            // The desktop as this capture drew it, far from the island.
+            let open = try luminance(bitmap, 4, bitmap.pixelsHigh - 4)
+            return open - (try luminance(bitmap, x, y))
+        }
+
+        let bar = try render(stage, progress: 0)
+        XCTAssertLessThan(try shade(bar, below: stage.compact.height), 0.02,
+                          "the bar is part of the menu bar and casts nothing")
+
+        let panel = try render(stage, progress: 1)
+        let atRest = try shade(panel, below: stage.panel.height)
+        XCTAssertGreaterThan(atRest, 0.04, "the panel stands off the desktop")
+
+        // Half way open the shadow is under the surface where it is now,
+        // not where the panel will be, and it is on its way in. The window's
+        // own shadow could do neither: it is computed once and kept.
+        let half = try render(stage, progress: 0.5)
+        let surface = try surfaceBounds(half)
+        let underSurface = try shade(half, below: surface.height)
+        XCTAssertGreaterThan(underSurface, 0.01)
+        XCTAssertLessThan(underSurface, atRest)
+        XCTAssertLessThan(try shade(half, below: stage.panel.height), 0.02)
+    }
+
     func testTheBarsWordsAreGoneBeforeThePanelsContentCanBeReadThroughThem() throws {
         let stage = try makeStage()
         func barInk(_ progress: CGFloat) throws -> Int {

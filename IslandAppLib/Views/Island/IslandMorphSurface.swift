@@ -54,6 +54,21 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
         // slid down into place as the surface opened.
         .frame(width: surface.width, height: surface.height, alignment: .top)
         .clipShape(outline)
+        // The panel's shadow, cast by a plain copy of the outline behind
+        // the surface, so it is the surface's size on every frame and
+        // arrives with the panel's tone. The bar casts none: it is part of
+        // the menu bar. Not the window's system shadow: the window server
+        // computes that once, from whatever shape the window has when
+        // asked, and the shape changes on every frame of the morph.
+        .background {
+            outline
+                .fill(Palette.notchBlack)
+                .shadow(
+                    color: .black.opacity(Self.shadowOpacity * tone),
+                    radius: Self.shadowRadius,
+                    y: Self.shadowOffset
+                )
+        }
         .overlay(alignment: .top) {
             if showsBar {
                 bar
@@ -67,6 +82,13 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
             }
         }
     }
+
+    /// The panel's shadow at rest. Its reach (radius plus offset) stays
+    /// inside the room the window keeps around the largest panel
+    /// (`NotchMetrics.shadowPadding`), overshoot included.
+    static var shadowOpacity: Double { 0.42 }
+    static var shadowRadius: CGFloat { 12 }
+    static var shadowOffset: CGFloat { 5 }
 
     /// The shape used for the backdrop, the clip and hit-testing.
     static func silhouette(cornerRadius: CGFloat) -> NotchPanelShape {

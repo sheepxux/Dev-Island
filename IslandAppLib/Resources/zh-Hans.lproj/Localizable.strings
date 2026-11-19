@@ -804,6 +804,13 @@
 "Still waiting for you" = "还有待处理的请求";
 "Open the island to review your pending requests." = "打开岛，查看仍待处理的请求。";
 
+"Open on Hover" = "悬停打开";
+"Open the island when the pointer rests on it. A pointer passing over does not open it, and a click always does." = "指针停在岛上时打开。指针只是经过不会打开，点击总能打开。";
+"Click only" = "仅点击";
+"After 0.2 s" = "0.2 秒后";
+"After 0.4 s" = "0.4 秒后";
+"After 0.6 s" = "0.6 秒后";
+"After 0.8 s" = "0.8 秒后";
 "Expanded text size" = "展开文字大小";
 "Make questions and commands easier to read on the island." = "放大岛内的问题和命令，方便阅读。";
 "Standard" = "标准";

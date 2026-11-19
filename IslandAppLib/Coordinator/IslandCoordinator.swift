@@ -10,14 +10,18 @@ import SwiftUI
 /// listens to `onModeChange` and toggles which NSWindow is visible.
 ///
 /// Trigger semantics (current — deviates from CLAUDE_CLIENT.md §2):
-/// - Bar **click**       → `expand()`           (hover only widens the bar)
+/// - Bar **click**       → `expandFromPointer()`
+/// - Bar hover           → widens the bar at once; resting on it for the
+///                         chosen time (`IslandHoverOpen`, 0.4 s by
+///                         default) opens it as a click does
 /// - Panel hover OUT     → `scheduleCollapse()` (fires after `collapseDelay`)
 /// - Panel hover IN      → `cancelCollapse()`
 /// - Esc / click outside → `collapse()` (installed by AppDelegate)
 /// - Welcome demo active → hover OUT never collapses (`tutorialDemo`)
 ///
-/// `scheduleExpand` / `cancelExpand` are retained for symmetry / future
-/// hover-dwell experiments but are not called from production paths.
+/// `scheduleExpand` / `cancelExpand` are retained for symmetry but are not
+/// called from production paths: the root view owns the hover rest, since
+/// only it knows when the pointer is over the bar.
 @Observable @MainActor
 public final class IslandCoordinator {
     public static let shared = IslandCoordinator()

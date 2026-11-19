@@ -804,6 +804,13 @@
 "Still waiting for you" = "Still waiting for you";
 "Open the island to review your pending requests." = "Open the island to review your pending requests.";
 
+"Open on Hover" = "Open on Hover";
+"Open the island when the pointer rests on it. A pointer passing over does not open it, and a click always does." = "Open the island when the pointer rests on it. A pointer passing over does not open it, and a click always does.";
+"Click only" = "Click only";
+"After 0.2 s" = "After 0.2 s";
+"After 0.4 s" = "After 0.4 s";
+"After 0.6 s" = "After 0.6 s";
+"After 0.8 s" = "After 0.8 s";
 "Expanded text size" = "Expanded text size";
 "Make questions and commands easier to read on the island." = "Make questions and commands easier to read on the island.";
 "Standard" = "Standard";

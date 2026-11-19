@@ -889,6 +889,19 @@ if rg -n '(^|[^A-Za-z_])Text\("' \
     IslandAppLib/Views/Island IslandAppLib/Views/Components; then
   fail "Text in the island must not be a literal localization key: use Text(verbatim:) or L10n.string"
 fi
+# The compact island opens when the pointer rests on it, only after a fresh
+# entry and only for as long as the pointer stays; a click always opens it
+# the same way. The open goes through the one pointer path, so the panel
+# folds again when the pointer leaves.
+for invariant in \
+  'guard hoverOpenID == id, isHovering, mode == .collapsed, visualPhase == .collapsed,' \
+  'coordinator.tutorialDemo == nil else { return }' \
+  'hoverOpenID = nil' \
+  'coordinator.expandFromPointer()'; do
+  rg -Fq -- "$invariant" "$ISLAND_ROOT" || fail "Hover-open invariant missing: $invariant"
+done
+[[ "$(rg -c 'coordinator\.expandFromPointer\(\)' "$ISLAND_ROOT")" -eq 1 ]] \
+  || fail "A click and a hover must open the island through one path"
 # Every button on the island answers a press (Vibe Island 1.0.56 did the
 # same). The plain style gives no response at all, which reads as "did that
 # register?". PressableButtonStyle respects Reduce Motion.

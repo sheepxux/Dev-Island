@@ -3643,6 +3643,8 @@ private struct GeneralSection: View {
     private var sessionSwitcherEnabled = true
     @AppStorage(IslandExpandedTextSize.preferenceKey)
     private var expandedTextSize = IslandExpandedTextSize.standard.rawValue
+    @AppStorage(IslandHoverOpen.preferenceKey)
+    private var hoverOpen = IslandHoverOpen.defaultValue.rawValue
     @AppStorage(TerminalAutomation.preferenceKey)
     private var terminalTabAutomationEnabled = false
     @State private var terminalAutomationEntries: [TerminalAutomationPresentation.Entry] = []
@@ -3705,6 +3707,17 @@ private struct GeneralSection: View {
                     subtitle: "Hold ⌥ and press G to go through your sessions, then let go of ⌥ to jump to the highlighted one. ⌥⇧G goes back and ⌥Esc cancels. While this is on, ⌥G does not type ©.",
                     isOn: $sessionSwitcherEnabled
                 )
+
+                Picker(selection: $hoverOpen) {
+                    ForEach(IslandHoverOpen.allCases) { option in
+                        Text(L10n.string(option.labelKey, language: language)).tag(option.rawValue)
+                    }
+                } label: {
+                    SettingsRowLabel(
+                        title: "Open on Hover",
+                        subtitle: "Open the island when the pointer rests on it. A pointer passing over does not open it, and a click always does."
+                    )
+                }
 
                 Picker(selection: $expandedTextSize) {
                     Text(L10n.string("Standard", language: language)).tag("standard")

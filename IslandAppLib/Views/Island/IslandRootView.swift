@@ -94,6 +94,11 @@ struct IslandRootView: View {
     @State private var navigationFailureOwner: UUID?
     @AppStorage(TaskNotificationPreferences.autoExpandAttentionKey)
     private var autoExpandAttention = true
+    @AppStorage(IslandHoverOpen.preferenceKey)
+    private var hoverOpen = IslandHoverOpen.defaultValue.rawValue
+    /// The pending open of a pointer that came to rest on the bar. A new
+    /// entry, a departure or any open supersedes it.
+    @State private var hoverOpenID: UUID?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var accessibilityContrast
@@ -882,14 +887,21 @@ struct IslandRootView: View {
         switch mode {
         case .collapsed:
             guard visualPhase == .collapsed else { return }
-            // Hover only widens the bar (clickable affordance). The panel
-            // opens on click, not hover-dwell. The pointing-hand cursor is
+            // Hover widens the bar at once (the clickable affordance), and
+            // opens it once the pointer has rested there for the chosen
+            // time (`IslandHoverOpen`). A pointer passing over on its way to
+            // the menu bar leaves before then. The pointing-hand cursor is
             // owned by IslandWindow's mouse poll — NSCursor push/pop from
             // here never worked (AppKit cursorUpdate resets non-key
             // borderless windows to arrow) and leaked stack pushes when a
             // click expanded the panel before the un-hover pop could fire.
             withAnimation(Motion.respectingReducedMotion(reduceMotion, preferred: Motion.hover)) {
                 isHovering = hovering
+            }
+            if hovering {
+                scheduleHoverOpen()
+            } else {
+                hoverOpenID = nil
             }
 
         case .expanded:
@@ -921,10 +933,32 @@ struct IslandRootView: View {
         // shapeWidth/Height, and the bar content's
         // layout reflow briefly desyncs from the morphing silhouette,
         // showing as a thin seam at the start of the expand.
+        openFromPointer()
+    }
+
+    /// A click, or a pointer that came to rest: the panel opens, and may
+    /// fold again when the pointer leaves it.
+    private func openFromPointer() {
+        hoverOpenID = nil
         withAnimation(IslandCoordinator.modeAnimation) {
             isHovering = false
         }
         coordinator.expandFromPointer()
+    }
+
+    /// Open once the pointer has rested on the bar. Only a fresh entry
+    /// starts this: after the panel folds under a pointer that stayed, the
+    /// bar is not hovered again until the pointer leaves and comes back.
+    private func scheduleHoverOpen() {
+        guard let delay = IslandHoverOpen(storedValue: hoverOpen).delay else { return }
+        let id = UUID()
+        hoverOpenID = id
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard hoverOpenID == id, isHovering, mode == .collapsed, visualPhase == .collapsed,
+                  // The Welcome tour moves the island itself.
+                  coordinator.tutorialDemo == nil else { return }
+            openFromPointer()
+        }
     }
 
     /// The circle opens the island at its own session, through the same

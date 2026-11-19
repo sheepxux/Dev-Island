@@ -3,14 +3,37 @@ import XCTest
 @testable import IslandAppLib
 
 final class GlobalDecisionShortcutPolicyTests: XCTestCase {
-    private func permission(_ session: String) -> AgentActionRequest {
+    /// A request that has been waiting for a while, so that only the test
+    /// about arriving is about arriving.
+    private func permission(_ session: String, arrived: Date = Date().addingTimeInterval(-30)) -> AgentActionRequest {
         AgentActionRequest(
             source: "codex",
             sessionId: session,
             kind: .permission,
             title: "Run tests",
-            message: "swift test"
+            message: "swift test",
+            createdAt: arrived
         )
+    }
+
+    func testAChordPressedAsARequestArrivesShowsTheIslandInstead() {
+        // The press was already on its way when the request came: it was
+        // meant for whatever was in front of the user a moment earlier.
+        let arrived = Date(timeIntervalSince1970: 1_800_000_000)
+        let request = permission("a", arrived: arrived)
+        for shortcut in [GlobalDecisionShortcut.allow, .deny] {
+            XCTAssertEqual(
+                GlobalDecisionShortcutPolicy.action(for: shortcut, in: [request], now: arrived.addingTimeInterval(0.3)),
+                .revealIsland(request.taskIdentity)
+            )
+        }
+        XCTAssertEqual(
+            GlobalDecisionShortcutPolicy.action(for: .deny, in: [request],
+                                                now: arrived.addingTimeInterval(GlobalDecisionShortcutPolicy.arrivalGrace)),
+            .respond(requestID: request.id, decision: .deny),
+            "after the grace the chord decides"
+        )
+        XCTAssertEqual(GlobalDecisionShortcutPolicy.arrivalGrace, RequestArrivalHold.seconds)
     }
 
     func testEmptyQueueRevealsIslandWithoutTarget() {

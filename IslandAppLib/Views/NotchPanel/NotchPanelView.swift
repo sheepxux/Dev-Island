@@ -96,6 +96,9 @@ struct NotchPanelView: View {
     @State private var questionDrafts = QuestionAnswerDraftCache()
     @State private var denialDrafts = DenialReasonDraftCache()
     @State private var shortcutHold = RequestShortcutHold()
+    /// No click and no key on a card that has only just appeared, or just
+    /// moved up because the one before it left on its own.
+    @State private var arrivalHold = RequestArrivalHold()
     @State private var receiptContentHeight: CGFloat = 0
     @State private var currentAttentionCount = 0
     @Namespace private var receiptViewport
@@ -195,6 +198,7 @@ struct NotchPanelView: View {
             // The user answered it, with the system-wide chord: the next
             // request may take over the panel's shortcuts at once.
             shortcutHold.noteAnsweredHere(request.id)
+            arrivalHold.noteAnsweredHere(.action(request.id))
             guard isLive else { return }
             _ = stageResponseReceipt(
                 ActionResponseReceiptPresentation.decision(
@@ -243,6 +247,16 @@ struct NotchPanelView: View {
             try? await Task.sleep(for: .seconds(RequestShortcutHold.graceSeconds))
             guard !Task.isCancelled else { return }
             shortcutHold.endGrace(token)
+        }
+        .onChange(of: attentionArrivals, initial: true) { _, arrivals in
+            arrivalHold.observe(arrivals, now: .now)
+        }
+        .task(id: arrivalHold.nextRelease) {
+            guard let release = arrivalHold.nextRelease else { return }
+            let wait = release.timeIntervalSinceNow
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard !Task.isCancelled else { return }
+            arrivalHold.release(upTo: .now)
         }
         .onChange(of: attentionPresentation.count, initial: true) { _, count in
             currentAttentionCount = count
@@ -799,30 +813,37 @@ struct NotchPanelView: View {
                         ))
                     }
                     ForEach(attention.items) { item in
+                        // A card that has just appeared, or just moved up on
+                        // its own, takes no click and binds no key yet.
+                        let held = arrivalHold.isHolding(item.id)
                         VStack(spacing: 0) {
-                            switch item {
-                            case .action(let request):
-                                actionRow(request, requestPresentation: requestPresentation,
-                                          isKeyboardPrimary: attention.isKeyboardPrimary(request))
-                            case .nativeQuestion(let entry):
-                                nativeQuestionRow(entry)
-                            case .codexApproval(let entry):
-                                CodexNativeApprovalRow(entry: entry,
-                                    sessionTitle: tasks.first { $0.identity == entry.taskIdentity }?.title,
-                                    isKeyboardPrimary: isLive && attention.items.first?.id == item.id,
-                                    canRespond: isLive && nativeQuestions?.canSubmitNativeApproval(id: entry.id) == true,
-                                    onDecision: { decision in
-                                        Task { await nativeQuestions?.submitNativeApproval(id: entry.id, decision: decision) }
-                                    }) {
-                                    guard nativeQuestions?.nativeApprovals.contains(where: { $0.id == entry.id }) == true else { return }
-                                    cancelPendingNavigation()
-                                    onOpenNativeQuestion(entry.conversationID)
+                            Group {
+                                switch item {
+                                case .action(let request):
+                                    actionRow(request, requestPresentation: requestPresentation,
+                                              isKeyboardPrimary: attention.isKeyboardPrimary(request) && !held)
+                                case .nativeQuestion(let entry):
+                                    nativeQuestionRow(entry)
+                                case .codexApproval(let entry):
+                                    CodexNativeApprovalRow(entry: entry,
+                                        sessionTitle: tasks.first { $0.identity == entry.taskIdentity }?.title,
+                                        isKeyboardPrimary: isLive && attention.items.first?.id == item.id && !held,
+                                        canRespond: isLive && nativeQuestions?.canSubmitNativeApproval(id: entry.id) == true,
+                                        onDecision: { decision in
+                                            arrivalHold.noteAnsweredHere(.codexApproval(entry.id))
+                                            Task { await nativeQuestions?.submitNativeApproval(id: entry.id, decision: decision) }
+                                        }) {
+                                        guard nativeQuestions?.nativeApprovals.contains(where: { $0.id == entry.id }) == true else { return }
+                                        cancelPendingNavigation()
+                                        onOpenNativeQuestion(entry.conversationID)
+                                    }
+                                case .hermesApproval(let entry):
+                                    hermesApprovalRow(entry)
+                                case .openClawApproval(let entry):
+                                    openClawApprovalRow(entry)
                                 }
-                            case .hermesApproval(let entry):
-                                hermesApprovalRow(entry)
-                            case .openClawApproval(let entry):
-                                openClawApprovalRow(entry)
                             }
+                            .allowsHitTesting(!held)
                             if let owner = item.taskIdentity, firstAttention[owner] == item.id {
                                 subagentActivity(for: owner, excluding: separateRows)
                             }
@@ -948,6 +969,7 @@ struct NotchPanelView: View {
             onDeferToAgent: {
                 cancelPendingNavigation()
                 shortcutHold.noteAnsweredHere(request.id)
+                arrivalHold.noteAnsweredHere(.action(request.id))
                 shortcutHold.endOnInteraction()
                 onActionDefer(request.id)
             },
@@ -995,9 +1017,11 @@ struct NotchPanelView: View {
     /// over the shortcuts at once.
     private func answeringHere(_ request: AgentActionRequest, _ send: () -> Bool) -> Bool {
         shortcutHold.noteAnsweredHere(request.id)
+        arrivalHold.noteAnsweredHere(.action(request.id))
         shortcutHold.endOnInteraction()
         guard send() else {
             shortcutHold.forgetAnswer(request.id)
+            arrivalHold.forgetAnswer(.action(request.id))
             return false
         }
         return true
@@ -1048,6 +1072,18 @@ struct NotchPanelView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    /// The cards asking for a decision, with when each reached the app
+    /// where that is known (a hook request records it; the native ones are
+    /// counted from when the panel first sees them).
+    private var attentionArrivals: [RequestArrivalHold.Item] {
+        attentionPresentation.items.map { item in
+            if case .action(let request) = item {
+                return .init(id: item.id, arrivedAt: request.createdAt)
+            }
+            return .init(id: item.id, arrivedAt: nil)
+        }
+    }
+
     private var attentionPresentation: IslandAttentionPresentation {
         IslandAttentionPresentation(tasks: tasks, requests: pendingActionRequests,
                                     nativeEntries: allNativeQuestionEntries,
@@ -1095,6 +1131,7 @@ struct NotchPanelView: View {
             isLive: isLive,
             onRespond: { choice in
                 guard isLive, HermesApprovalPresentation.canRespond(entry, choice: choice) else { return }
+                arrivalHold.noteAnsweredHere(.hermesApproval(entry.id))
                 Task {
                     await onHermesApprovalResponse(entry.id, entry.revision, choice)
                 }
@@ -1134,6 +1171,7 @@ struct NotchPanelView: View {
             onRespond: { identity, choice in
                 guard isLive, identity == display.identity,
                       OpenClawApprovalPresentation.canRespond(display, choice: choice, at: Date()) else { return }
+                arrivalHold.noteAnsweredHere(.openClawApproval(entry.id))
                 Task {
                     await onOpenClawApprovalResponse(identity.entryID, identity.revision, choice.nativeChoice)
                 }

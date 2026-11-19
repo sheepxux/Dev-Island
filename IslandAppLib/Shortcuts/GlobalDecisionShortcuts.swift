@@ -73,6 +73,9 @@ public enum GlobalDecisionShortcutPolicy {
     /// island instead of deciding: the press was aimed at the request that
     /// is gone, not at the one that took its place.
     public static let unattendedDepartureGrace: TimeInterval = RequestShortcutHold.graceSeconds
+    /// How long after a request arrives a chord shows the island instead of
+    /// deciding: the press was already on its way when the request came.
+    public static let arrivalGrace: TimeInterval = RequestArrivalHold.seconds
 
     public static func action(
         for shortcut: GlobalDecisionShortcut,
@@ -87,6 +90,9 @@ public enum GlobalDecisionShortcutPolicy {
         case .permission:
             if let left = frontLeftUnattendedAt,
                abs(now.timeIntervalSince(left)) < unattendedDepartureGrace {
+                return .revealIsland(front.taskIdentity)
+            }
+            if now.timeIntervalSince(front.createdAt) < arrivalGrace {
                 return .revealIsland(front.taskIdentity)
             }
             return .respond(requestID: front.id, decision: shortcut.decision)

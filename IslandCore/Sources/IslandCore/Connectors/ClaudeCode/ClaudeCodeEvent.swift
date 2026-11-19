@@ -54,6 +54,9 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
     /// set one. Read only to title the live session; never retained raw.
     let prompt: LenientHookText?
     let sessionTitle: LenientHookText?
+    /// Why a `SessionStart` fired: `startup`, `resume`, `clear`, `compact`
+    /// or `fork`. Absent on other events and on older Claude Code versions.
+    let source: LenientHookText?
 
     public init(
         hookEventName: Kind,
@@ -68,7 +71,8 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
         toolInput: ClaudeToolInputSummary? = nil,
         toolResponse: ClaudeToolResponseSummary? = nil,
         prompt: String? = nil,
-        sessionTitle: String? = nil
+        sessionTitle: String? = nil,
+        source: String? = nil
     ) {
         self.hookEventName = hookEventName
         self.sessionId = sessionId
@@ -83,6 +87,7 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
         self.toolResponse = toolResponse
         self.prompt = prompt.map(LenientHookText.init)
         self.sessionTitle = sessionTitle.map(LenientHookText.init)
+        self.source = source.map(LenientHookText.init)
     }
 }
 

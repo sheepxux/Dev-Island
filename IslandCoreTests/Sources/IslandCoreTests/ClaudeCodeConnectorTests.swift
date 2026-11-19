@@ -124,6 +124,71 @@ final class ClaudeCodeConnectorTests: XCTestCase {
         XCTAssertTrue(tasks.isEmpty)
     }
 
+    // MARK: - Compaction
+
+    func testASessionStartAfterCompactionIsDecodedWithItsSource() throws {
+        let event = try decode("""
+        {"session_id":"s1","cwd":"/Users/dev/Proj","hook_event_name":"SessionStart","source":"compact"}
+        """)
+        XCTAssertEqual(event.hookEventName, .sessionStart)
+        guard case .ignored? = event.normalized?.action else {
+            return XCTFail("a session restarted by a compaction changes nothing")
+        }
+        // Every other reason still starts it, and so does a version of
+        // Claude Code that does not say why.
+        for source in ["startup", "resume", "clear", "fork"] {
+            let started = try decode("""
+            {"session_id":"s1","hook_event_name":"SessionStart","source":"\(source)"}
+            """)
+            guard case .running? = started.normalized?.action else { return XCTFail(source) }
+        }
+        let unnamed = try decode("""
+        {"session_id":"s1","hook_event_name":"SessionStart"}
+        """)
+        guard case .running? = unnamed.normalized?.action else { return XCTFail("no source") }
+        // A source that is not a string never drops the event.
+        let odd = try decode("""
+        {"session_id":"s1","hook_event_name":"SessionStart","source":7}
+        """)
+        guard case .running? = odd.normalized?.action else { return XCTFail("odd source") }
+    }
+
+    func testAnIdleSessionStaysIdleWhenClaudeCompactsIt() async {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        _ = await connector.apply(event(.userPromptSubmit))
+        var tasks = await connector.apply(event(.stop))
+        XCTAssertEqual(tasks[0].status, .completed)
+
+        // Idle compaction, or `/compact` typed at the prompt.
+        tasks = await connector.apply(compacted())
+        XCTAssertEqual(tasks.count, 1)
+        XCTAssertEqual(tasks[0].status, .completed, "it used to go back to running and stay there")
+    }
+
+    func testACompactionInTheMiddleOfATurnLeavesItRunningOrWaiting() async {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        var tasks = await connector.apply(event(.userPromptSubmit))
+        tasks = await connector.apply(compacted())
+        XCTAssertEqual(tasks[0].status, .running)
+
+        tasks = await connector.apply(
+            event(.notification, message: "Needs permission", type: "permission_prompt"))
+        XCTAssertEqual(tasks[0].status, .waiting)
+        tasks = await connector.apply(compacted())
+        XCTAssertEqual(tasks[0].status, .waiting, "a request that is still open is still open")
+        XCTAssertEqual(tasks[0].waitingMessage, "Needs permission")
+    }
+
+    func testACompactionNeverBringsBackASessionTheIslandNoLongerShows() async {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        let tasks = await connector.apply(compacted())
+        XCTAssertTrue(tasks.isEmpty)
+    }
+
+    private func compacted(session: String = "s1") -> ClaudeCodeEvent {
+        ClaudeCodeEvent(hookEventName: .sessionStart, sessionId: session, cwd: "/Users/dev/Proj", source: "compact")
+    }
+
     func testStopFailureMarksFailed() async {
         let connector = LocalAgentConnector(descriptor: .claudeCode)
         _ = await connector.apply(event(.sessionStart))

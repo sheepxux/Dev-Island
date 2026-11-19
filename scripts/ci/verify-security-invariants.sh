@@ -1238,6 +1238,34 @@ rg -Fq 'InterfaceContrastPolicy.usesIncreasedContrast(accessibilityContrast)' "$
   || fail "Expanded island boundary must thicken under Increase Contrast"
 rg -Fq 'InterfaceContrastPolicy.usesIncreasedContrast' "$ACTION_REQUEST_SURFACE" \
   || fail "Decision surfaces must share the product-wide contrast policy"
+# A decision card that appeared, or moved up, on its own takes no click and
+# binds no key for a moment: a click already under way must not approve a
+# command nobody has read. The rule is RequestArrivalHold; these hold the
+# panel and the system-wide chords to it.
+for invariant in \
+  '@State private var arrivalHold = RequestArrivalHold()' \
+  'arrivalHold.observe(arrivals, now: .now)' \
+  'let held = arrivalHold.isHolding(item.id)' \
+  '.allowsHitTesting(!held)' \
+  'isKeyboardPrimary: attention.isKeyboardPrimary(request) && !held' \
+  'arrivalHold.noteAnsweredHere(.action(request.id))' \
+  'arrivalHold.forgetAnswer(.action(request.id))'; do
+  rg -Fq -- "$invariant" IslandAppLib/Views/NotchPanel/NotchPanelView.swift \
+    || fail "Arrival hold is not wired into the panel: $invariant"
+done
+rg -Fq 'now.timeIntervalSince(front.createdAt) < arrivalGrace' IslandAppLib/Shortcuts/GlobalDecisionShortcuts.swift \
+  || fail "A system-wide chord must not decide a request that has only just arrived"
+for regression in \
+  'testACardThatJustArrivedIsHeldAndThenLetGo' \
+  'testWhenACardLeavesOnItsOwnTheOnesBehindItAreHeld' \
+  'testAnsweringOneHereLeavesTheNextFreeAtOnce' \
+  'testAnAnswerThatWasRefusedDoesNotExcuseTheDeparture'; do
+  rg -q "$regression" IslandAppLibTests/Sources/IslandAppLibTests/RequestArrivalHoldTests.swift \
+    || fail "Arrival hold regression missing: $regression"
+done
+rg -q 'testAChordPressedAsARequestArrivesShowsTheIslandInstead' \
+  IslandAppLibTests/Sources/IslandAppLibTests/GlobalDecisionShortcutPolicyTests.swift \
+  || fail "Arrival grace regression for the system-wide chords is missing"
 for regression in \
   'testHighContrastPaletteStrengthensEveryQuietRole' \
   'testRequiredTextRolesRetainAndIncreaseContrastOnRaisedSurface' \

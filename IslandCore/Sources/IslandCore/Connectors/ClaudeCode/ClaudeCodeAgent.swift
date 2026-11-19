@@ -145,9 +145,22 @@ extension ClaudeCodeEvent {
         }
     }
 
+    /// Claude Code starts the session again after it compacts the
+    /// conversation, by hand (`/compact`), on its own when the context is
+    /// full, or while the session sits idle. No turn begins there: one that
+    /// was running goes on, and one that was idle stays idle.
+    private var followsCompaction: Bool {
+        hookEventName == .sessionStart && source?.value == "compact"
+    }
+
     private var action: LocalAgentEvent.Action {
         switch hookEventName {
-        case .sessionStart, .userPromptSubmit:
+        case .sessionStart:
+            // Marking it running after a compaction left an idle session
+            // shown as working until its next prompt, and put a session
+            // that was waiting for an answer back to work.
+            return followsCompaction ? .ignored : .running
+        case .userPromptSubmit:
             return .running
         case .permissionRequest:
             return .waiting(

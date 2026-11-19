@@ -1,7 +1,66 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-17 | 版本: v7.2.24（岛的展开：按采样结果降低每一帧的开销；点击时没有动画的修复见 v7.2.23）
+> 最后更新: 2026-11-19 | 版本: v7.2.25（对照 Vibe Island 1.0.56：刚出现的决定卡片暂不接受输入；压缩后的会话不再显示为工作中）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 对照 Vibe Island 1.0.56：到达保护与压缩后的会话状态（v7.2.25）
+
+**对照基线**
+
+- 官方发布说明：[Vibe Island 1.0.56](https://github.com/edwluo/vibe-island-updates/releases/tag/v1.0.56)（2026-11-14）。
+  这些是对方的声明，没有安装、检查或实测对方产品。上一份对照（`vibe-gap-audit-20261025.md`）基于 1.0.55。
+- 本节实现其中两条修复在本产品里确实存在的对应问题。同一份说明里另有两条已核对为本产品没有的问题：
+  重复或排队的审批不会让 Agent 挂起（重复 ID、队列已满、超时都立即回落到 Agent 自己的界面）；
+  App 未运行时 Hook 启动器静默退出 0，不会让 Codex 报告 Hook 失败。
+
+**刚出现的决定卡片暂不接受输入（`RequestArrivalHold`）**
+
+- **问题**：请求到达时，面板若已展开，它的卡片立即排进列表，“允许一次”可能正好停在一个本来要去别处的指针下面；
+  已经在路上的那一下点击就批准了一条没人读过的命令。前一张卡片自己离开（过期，或在 Agent 里被回答）、
+  后一张顶上来时也是一样。此前只有按键在“离开”这一种情况下有保护（`RequestShortcutHold`），指针没有，到达也没有。
+- **规则**：
+  - 一张卡片**到达**后的 0.75 秒内（`RequestArrivalHold.seconds`），它不接受点击，也不绑定任何快捷键。
+    Hook 请求按它到达 App 的时刻（`AgentActionRequest.createdAt`）计；Codex、Hermes、OpenClaw 的原生审批和原生问题
+    没有这个时刻，按面板第一次看到它的时刻计。时钟超前不会拉长这段时间。
+  - 一张卡片**不是因为用户在这里回答**而离开时，列表里剩下的每张卡片从那一刻起同样保持 0.75 秒。
+  - 用户自己在岛上回答掉前一张（包括系统级快捷键、交还 Agent、原生审批的回答）时，后一张**不**保持：
+    连续回答多个请求仍然是即时的。回答被拒收（请求已经不在）时不算用户的回答。
+  - 用户自己点开面板时，早已到达的请求不保持。新卡片排在后面，不影响已经在那里的卡片。
+  - 系统级的允许/拒绝快捷键（`GlobalDecisionShortcutPolicy.arrivalGrace`，同为 0.75 秒）：最前面的请求到达后这段时间内，
+    按键只显示岛，不作决定。
+- **范围**：注意力列表里的全部五种卡片（Hook 请求、Codex 原生问题、Codex 原生审批、Hermes 审批、OpenClaw 审批）。
+  会话行和其它控件不受影响。原生问题在它自己的编辑界面里被回答时，不计为“在这里回答”，剩下的卡片会保持 0.75 秒。
+- **与展开动效的关系**：岛因请求自动展开时，面板控件本来就在 0.455 秒后才接受点击；到达保护把它延到到达后的 0.75 秒。
+
+**压缩之后的 Claude Code 会话（`ClaudeCodeEvent.source`）**
+
+- **问题**：Claude Code 在压缩对话之后会再触发一次 `SessionStart`，其 `source` 为 `compact`
+  （手动 `/compact`、上下文满时的自动压缩、空闲时的压缩都是）。本产品把 `SessionStart` 一律当作“开始工作”，
+  于是空闲的会话在压缩后一直显示为工作中，直到下一次提问；等待回答的会话则被改回工作中。
+- **规则**：`SessionStart` 且 `source == "compact"` 时不改变任何状态（`.ignored`）：正在运行的继续运行，等待中的仍在等待，
+  已完成的保持完成；岛上已经没有的会话也不会因此重新出现。其它 `source`（`startup`、`resume`、`clear`、`fork`）、
+  缺少 `source` 的旧版本、以及 `source` 不是字符串的情况，行为不变。
+- **依据**：`source` 的取值与 `PreCompact` / `PostCompact` 的 `manual` / `auto` 取自 Claude Code 官方 Hook 文档
+  （2026-11-19 读取）。文档没有说明各个 Hook 在压缩前后的先后顺序，也没有说明空闲压缩后是否触发 `Stop`；
+  本修复不依赖这两点。
+- **没有改的**：刚启动、恢复或清空的会话在第一次提问之前仍显示为工作中。这是既有行为，是否改成不显示或另设一种
+  “空闲”状态需要单独决定。
+
+**测试**
+
+- `RequestArrivalHoldTests`（11 项）：到达后保持并按时放开；等了很久的请求不保持；没有到达时刻的从首次看到起算；
+  时钟超前不拉长；新卡片不影响已有的；自己离开时后面的保持、在这里回答时不保持、回答被拒收时仍保持；
+  较晚的保持不会被较早的缩短。
+- `GlobalDecisionShortcutPolicyTests`：请求刚到达时快捷键只显示岛，过后才作决定。
+- `ClaudeCodeConnectorTests`（新增 4 项）：`source` 的解析与各取值；空闲会话压缩后仍为完成；回合中的压缩保持运行或等待；
+  压缩不会让已不在岛上的会话重新出现。去掉修复后其中 5 处断言失败。
+
+**未做的验证**
+
+- 没有用真实的 Claude Code 压缩或真实到达的审批验证；两者都只有测试里的输入。
+- 面板里的接线（卡片不接受点击、不绑定快捷键）由 `verify-security-invariants.sh` 固定源码形状，没有界面级的自动测试。
 
 ---
 
@@ -4939,6 +4998,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-19 | v7.2.25 | **对照 Vibe Island 1.0.56**：(1) `RequestArrivalHold`：决定卡片到达后 0.75 秒内、以及前一张卡片自己离开后的 0.75 秒内，不接受点击、不绑定快捷键；用户在岛上回答掉前一张时后一张不受影响；系统级快捷键在最前请求到达后的 0.75 秒内只显示岛。覆盖注意力列表里的五种卡片。(2) Claude Code 压缩后的 `SessionStart`（`source == "compact"`）不再改变会话状态，空闲会话不再被显示为工作中。两者都没有真实场景的验证。 |
 | 2026-11-17 | v7.2.24 | **岛的展开：降低每一帧的开销**（所有者在 160 Hz 显示器上反馈“没那么丝滑”）。用 `transition-running-20` 夹具与 `sample` 对主线程采样：(1) 面板标题的计数 `Text("\(n)")` 是本地化键，在 locale 覆盖下每次解析都重读整份 `Localizable.strings`，改为 `Text(verbatim:)`，并规定岛的视图不得用字面量键；(2) 内容逐帧缩放使 SwiftUI 每帧重建整个面板的显示列表，去掉缩放，内容停在静止位置由表面露出；(3) 淡入与模糊先 `compositingGroup()` 再施加。主线程工作占比 46.7% → 25.6%。bar 文字 0→0.3 消失、面板内容 0.3→0.85 出现、0.92 清晰；可点击时刻 0.35 → 0.455 秒（折返处）。未测实际呈现的帧与 WindowServer 一侧；仍未在运行中的 App 里观察。 |
 | 2026-11-17 | v7.2.23 | **岛的展开**：(1) 修复点击展开时表面没有动画：root 上的 `.animation(收起 ? compactResize : nil, value: compact)` 在点击清除悬停加宽的那次更新里把 morph 整个关掉（自 2026-11-01 起），改为只加不关的 `islandCompactResize`；v7.2.22 的弹簧在点击时从未运行。(2) 面板内容在展开途中被居中、从上缘之上滑下，改为顶部对齐。(3) 展开改为一个整体长大（`IslandMorphSurface`、`IslandBloom`）：表面 `Spring(duration: 0.6, bounce: 0.25)`，越过终点 2.8% 后回落；面板内容按印在表面上的比例随表面缩放并由虚变实；bar 文字随表面放大着淡出；收起 0.4 秒无回弹；控件在 0.35 秒（首次到全尺寸）起可点击。删除 `IslandFocus`、`panelReveal`、`panelDismiss`、`barContentExit`、`barContentReturn`、`contentRevealDelay`。新增逐帧与实时点击测试 `IslandMorphFilmstripTests`。仍未在运行中的 App 里观察。 |
 | 2026-11-17 | v7.2.22 | **体验修正**：(1) Hermes 标记不再反色：`AgentBrand.isPortrait` 标出人像标记，墨色在绘制处解析并按亮度判断，浅色墨色（深色表面）改画同墨色的圆角底板并把人像从中挖空（`portraitPlate(for:)`），深色墨色按原样画人像；绘制比例 70%；随包资源、哈希与来源记录不变。(2) 岛的展开改为系统弹簧节奏（`Motion.islandMorphSpring`，0.5 秒、阻尼 0.825，越过终点约 1%），收起 0.35 秒无回弹；面板内容与 bar 文字改为模糊、略缩、淡入淡出的对焦过渡（`IslandFocus`、`panelReveal` 0.36 秒、`panelDismiss` 0.12 秒、`barContentExit` 0.14 秒、`barContentReturn` 0.2 秒），`contentRevealDelay` 0.04 → 0.06 秒；展开期间控件不接受点击的时间由 0.32 秒变为 0.5 秒；Reduce Motion 行为不变。取代"300ms 无回弹 morph"与 Welcome 一节"所有单次动效 ≤ 0.30s"中关于岛自身变形的部分。动效未在运行中的 App 里观察。 |

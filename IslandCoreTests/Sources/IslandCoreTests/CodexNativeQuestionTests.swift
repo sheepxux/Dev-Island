@@ -41,6 +41,46 @@ final class CodexNativeQuestionTests: XCTestCase {
         XCTAssertEqual(result.groups[0].questions[0].options.map(\.value), ["选项, A", "B\n保留换行"])
     }
 
+    func testDurableOrAeonThreadsShowAsyncQuestionsButAnswerOnlyInCodex() throws {
+        let conversation = UUID().uuidString
+        func request(_ raw: [String: CodexIPCValue]) -> (CodexNativeQuestionGroup, CodexQuestionWireRequest?) {
+            let group = CodexNativeQuestionParser.parse(conversationState: .object(raw), hostID: "local",
+                conversationID: conversation, revision: 4, binding: binding).groups[0]
+            let submission = CodexQuestionSubmission(id: UUID(), group: group, binding: binding, revision: 4,
+                answers: group.questions.map { CodexQuestionAnswer(questionID: $0.id, question: $0.prompt, values: ["选项, A"]) })
+            return (group, CodexQuestionWireRequest.make(submission, cwd: "/project"))
+        }
+        // An ordinary local thread can be answered from the island.
+        var ordinary = try XCTUnwrap(state(items: [asyncItem()]).objectValue)
+        ordinary["mode"] = .string("default")
+        ordinary["threadStartKind"] = .string("default")
+        let (plain, plainRequest) = request(ordinary)
+        XCTAssertNil(plain.unsupportedReason)
+        XCTAssertNotNil(plainRequest)
+
+        for (key, value) in [("mode", "durable"), ("threadStartKind", "aeon"), ("threadSource", "aeon")] {
+            var raw = try XCTUnwrap(state(items: [asyncItem()]).objectValue)
+            raw[key] = .string(value)
+            let (group, wire) = request(raw)
+            XCTAssertEqual(group.unsupportedReason, "native-only-thread", key)
+            XCTAssertEqual(group.questions.map(\.prompt), ["Question"], "the question stays readable: \(key)")
+            XCTAssertNil(wire, "nothing is sent: \(key)")
+        }
+    }
+
+    func testAnAcknowledgedSteerAnswersAsNativeCountsIt() throws {
+        let envelope = try replyText()
+        var acknowledged = try XCTUnwrap(message(type: "steeringUserMessage", text: envelope, status: "pending").objectValue)
+        acknowledged["steerAcknowledged"] = .bool(true)
+        let answered = parse(state(items: [asyncItem(), .object(acknowledged)]))
+        XCTAssertEqual(answered.answeredQuestionIDs.count, 1)
+        // Neither accepted nor acknowledged: not an answer.
+        acknowledged["steerAcknowledged"] = .bool(false)
+        XCTAssertTrue(parse(state(items: [asyncItem(), .object(acknowledged)])).answeredQuestionIDs.isEmpty)
+        acknowledged["steerAcknowledged"] = .string("true")
+        XCTAssertTrue(parse(state(items: [asyncItem(), .object(acknowledged)])).answeredQuestionIDs.isEmpty)
+    }
+
     func testMissingLatestBoundaryDoesNotClaimCurrentTurn() {
         let result = parse(canonical([("key", turn(items: [asyncItem()]))], exhausted: false))
         XCTAssertEqual(result.groups.count, 1)

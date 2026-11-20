@@ -13,7 +13,12 @@ final class CodexDesktopConnectionTests: XCTestCase {
         XCTAssertTrue(CodexDesktopCompatibility.isReviewed(version: "26.930.61225", build: "13232"))
         XCTAssertTrue(CodexDesktopCompatibility.isReviewed(version: "26.1002.52244", build: "13536"))
         XCTAssertTrue(CodexDesktopCompatibility.isReviewed(version: "26.1021.31345", build: "21828"))
+        XCTAssertTrue(CodexDesktopCompatibility.isReviewed(version: "26.1111.71704", build: "29030"))
+        XCTAssertTrue(CodexDesktopCompatibility.isExactRequestActionReviewed(version: "26.1111.71704", build: "29030"))
         for (version, build) in [
+            ("26.1111.71704", "21828"), ("26.1021.31345", "29030"),
+            ("26.1111.71704", "29029"), ("26.1111.71704", "29031"),
+            ("26.1111.71703", "29030"), ("26.1111.71705", "29030"),
             ("26.924.20706", "11645"), ("26.924.22138", "11431"),
             ("26.924.22138", "11646"), ("26.924.22139", "11645"),
             ("26.928.21956", "11645"), ("26.924.22138", "12404"),
@@ -39,6 +44,14 @@ final class CodexDesktopConnectionTests: XCTestCase {
         }
     }
 
+    func testEachReviewedBuildIsReadAtTheStateVersionItSends() {
+        XCTAssertEqual(CodexDesktopCompatibility.stateStreamVersion(version: "26.1111.71704", build: "29030"), 13)
+        XCTAssertEqual(CodexDesktopCompatibility.stateStreamVersion(version: "26.1021.31345", build: "21828"), 11)
+        XCTAssertEqual(CodexDesktopCompatibility.stateStreamVersion(version: "26.924.20706", build: "11431"), 11)
+        XCTAssertNil(CodexDesktopCompatibility.stateStreamVersion(version: "26.1111.71704", build: "29031"))
+        XCTAssertNil(CodexDesktopCompatibility.stateStreamVersion(version: "27.0.0", build: "1"))
+    }
+
     func testAnUnreviewedInstalledVersionIsRefusedBeforeAnythingIsVerified() throws {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("codex-precheck-\(UUID().uuidString)", isDirectory: true)
@@ -53,8 +66,10 @@ final class CodexDesktopConnectionTests: XCTestCase {
         XCTAssertFalse(CodexDesktopVersionPrecheck.refuses(infoPlist: try plist([
             "CFBundleShortVersionString": "26.1021.31345", "CFBundleVersion": "21828"])))
         // Any other version or build is refused at once.
-        XCTAssertTrue(CodexDesktopVersionPrecheck.refuses(infoPlist: try plist([
+        XCTAssertFalse(CodexDesktopVersionPrecheck.refuses(infoPlist: try plist([
             "CFBundleShortVersionString": "26.1111.71704", "CFBundleVersion": "29030"])))
+        XCTAssertTrue(CodexDesktopVersionPrecheck.refuses(infoPlist: try plist([
+            "CFBundleShortVersionString": "26.1201.10000", "CFBundleVersion": "30000"])))
         XCTAssertTrue(CodexDesktopVersionPrecheck.refuses(infoPlist: try plist([
             "CFBundleShortVersionString": "26.1021.31345", "CFBundleVersion": "21829"])))
         // What cannot be read is left to the full check, which fails closed.

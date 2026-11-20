@@ -1,6 +1,35 @@
 # Codex Desktop IPC：问答接入证据
 
-## 当前兼容范围 — 2026-10-25
+## 当前兼容范围 — 2026-11-20
+
+已复核当前安装的 **26.1111.71704 / 29030**。厂商把打包方式整个换了（后端变为
+`.vite/build/early-bootstrap*.js` 分块，前端变为 `webview/assets/async/*` 编号分块），
+所以没有沿用旧哈希，而是按上次的区域清单逐项重读：后端 4 个模块、前端 9 个模块共 62 个区域，
+模块哈希与 ASAR 完整性条目一致，ASAR 在读取前后未变。
+
+- **唯一的破坏性变化**：`thread-stream-state-changed` 从 v11 升到 **v13**。连接现在按精确版本/build
+  记录它发送的状态版本（`CodexDesktopCompatibility.stateStreamVersion`：29030 为 13，此前各版为 11），
+  其他版本号的快照与补丁一律不读。Dev Island 读取的 conversationState 字段名称、位置、类型均未变。
+- **不变**：套接字路径与权限、4 字节小端帧、initialize v0、owner discovery/follow v1、
+  steer/submit/命令与文件决定 v1、hostId 版本加一规则、canonical 历史、精确 requestId、
+  `answers[questionID].answers`、`accept`/`decline`、回复包络与 `\n## My request:\n` 分隔符。
+- **原生关闭的场景**：26.1111 在 durable 模式的 aeon 线程里不提供异步问题的回答入口。Dev Island
+  更保守：会话状态 `mode == "durable"`、`threadStartKind == "aeon"` 或 `threadSource == "aeon"`
+  任一成立，异步问题照常显示但标为 `native-only-thread`，不从岛上发送。
+- **已回答判定对齐原生**：引导消息 `status == "accepted"` 或 `steerAcknowledged == true` 都算已回答
+  （后者是 durable 主机或线程上记录的确认）。
+- **更稳的一处**：命令/文件决定现在由 owner 等待写入完成，写入失败会以 IPC 错误返回；
+  写入成功仍不代表已生效，Dev Island 继续显示结果未确认。
+- **未适配、只记录**：原生回复解析会剥掉 `[from: …]` 行或 `<codex_multi_user_message>` 包装，
+  本构建的本地 composer 不会产生它们，Dev Island 不识别时只会漏判、不会误判；
+  socket 路径超过 103 字节时厂商改用 `/tmp/codex-ipc-<uid>/…` 符号链接，Dev Island 对此失败关闭。
+
+生产 Swift 握手（connect → initialize → close）对真实签名对端通过：两道版本门为真，
+状态版本 13；未发现会话、未跟随对话、未读取对话内容、未提交任何回答或审批。
+证据见 `build/codex-29030-compatibility/`（`backend-review.*`、`frontend-review.*`、
+`production-handshake-probe.json`）。真实问题/审批经岛发送的验收仍待自然场景。
+
+## 历史兼容范围 — 2026-10-25
 
 已复核当前安装的 **26.1021.31345 / 21828**。前后端八个模块、47 个函数区域
 的哈希独立复核一致；帧、方法版本、owner/follow、state v11、普通问答与命令/文件
@@ -83,7 +112,8 @@ peer、固定 App 路径、`com.openai.codex` 与 OpenAI Team `2DC432GLL2` 的�
 | 2026-10-05 | `26.930.51102` | `13100` | 签名、静态合同及生产 Swift 握手/关闭通过；未订阅会话 |
 | 2026-10-06 | `26.930.61225` | `13232` | 当时安装版，签名、静态合同及生产 Swift 握手/关闭通过；未订阅会话 |
 | 2026-10-07 | `26.1002.52244` | `13536` | 当时安装版，前后端合同、相关回归及生产 Swift 握手/关闭通过 |
-| 2026-10-25 | `26.1021.31345` | `21828` | 当前安装版；前后端合同、composer 回答识别适配、155 项回归及生产 Swift 握手/关闭通过 |
+| 2026-10-25 | `26.1021.31345` | `21828` | 当时安装版；前后端合同、composer 回答识别适配、155 项回归及生产 Swift 握手/关闭通过 |
+| 2026-11-20 | `26.1111.71704` | `29030` | 当前安装版；打包重排后前后端 62 个区域逐项重读，状态版本 v13 按版本适配，durable/aeon 线程不代答，生产 Swift 握手/关闭通过 |
 
 原始六版的以下总结保留历史边界；后两次适配以本文顶部的当前/历史兼容范围为准。
 以上原始六版使用相同帧格式、方法版本、本地 follower 路由、题目 ID 与答案包络，以及

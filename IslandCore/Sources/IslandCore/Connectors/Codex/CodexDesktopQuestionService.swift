@@ -476,7 +476,8 @@ final class CodexDesktopQuestionService {
         }
         guard connection?.epoch == epoch,
               message["method"]?.stringValue == "thread-stream-state-changed",
-              message["version"]?.integerValue == 11,
+              let stateVersion = connection?.stateStreamVersion,
+              message["version"]?.integerValue == Int64(stateVersion),
               let params = message["params"], params["hostId"]?.stringValue == "local",
               let thread = params["conversationId"]?.stringValue, wanted.contains(thread),
               let owner = owners[thread], message["sourceClientId"]?.stringValue == owner,

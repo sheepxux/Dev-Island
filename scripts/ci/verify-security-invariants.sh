@@ -1308,6 +1308,32 @@ fi
 rg -Fq 'CFGetTypeID(number) != CFBooleanGetTypeID()' \
   IslandCore/Sources/IslandCore/Connectors/Codex/CodexSessionLogParser.swift \
   || fail "A token count must be a JSON number, never a Boolean"
+# Codex Desktop state snapshots are read only at the version the exact
+# reviewed build sends (29030 moved to 13); an unreviewed build reads none,
+# and an async question in a durable or aeon thread is never sent from here.
+CODEX_QUESTION_SERVICE=IslandCore/Sources/IslandCore/Connectors/Codex/CodexDesktopQuestionService.swift
+if rg -n 'integerValue == 1[0-9]' "$CODEX_QUESTION_SERVICE"; then
+  fail "The Codex state stream version must come from the reviewed build, not a constant"
+fi
+for invariant in \
+  'let stateVersion = connection?.stateStreamVersion' \
+  'message["version"]?.integerValue == Int64(stateVersion)'; do
+  rg -Fq "$invariant" "$CODEX_QUESTION_SERVICE" \
+    || fail "Codex state stream version gate missing: $invariant"
+done
+rg -Fq 'guard isReviewed(version: version, build: build) else { return nil }' \
+  IslandCore/Sources/IslandCore/Connectors/Codex/CodexDesktopConnection.swift \
+  || fail "An unreviewed Codex build must have no state stream version"
+rg -Fq 'else if nativeOnlyThread { reason = "native-only-thread" }' \
+  IslandCore/Sources/IslandCore/Connectors/Codex/CodexNativeQuestions.swift \
+  || fail "Async questions in durable or aeon Codex threads must be native-only"
+for regression in \
+  'testEachReviewedBuildIsReadAtTheStateVersionItSends:CodexDesktopConnectionTests' \
+  'testSnapshotsAreReadOnlyAtTheVersionTheReviewedBuildSends:CodexOwnerRecoveryTests' \
+  'testDurableOrAeonThreadsShowAsyncQuestionsButAnswerOnlyInCodex:CodexNativeQuestionTests'; do
+  rg -q "${regression%%:*}" "IslandCoreTests/Sources/IslandCoreTests/${regression##*:}.swift" \
+    || fail "Codex 29030 admission regression missing: ${regression%%:*}"
+done
 # Whether the person is away is read as flags and one number, on demand. No
 # input is seen, and of the login session only its two flags are read.
 PRESENCE=IslandAppLib/Presentation/UserPresence.swift

@@ -32,6 +32,26 @@ final class CodexOwnerRecoveryTests: XCTestCase {
         XCTAssertEqual(fixture.waits.delays, [2])
     }
 
+    func testSnapshotsAreReadOnlyAtTheVersionTheReviewedBuildSends() async throws {
+        // Codex 26.1111 sends state version 13; its connection reads only that.
+        let fixture = try await OwnerRecoveryFixture.make(stateStreamVersion: 13)
+        defer { fixture.close() }
+        let discovery = try await fixture.discovery()
+        try await fixture.accept(discovery)
+        try await fixture.follow(true)
+        try await fixture.sendSnapshot(version: 11)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(fixture.coordinator.desktopRunningProof.turns.isEmpty, "an older version is not read")
+        let observed = expectation(description: "The reviewed version is read")
+        fixture.coordinator.onDesktopRunningProofChange = {
+            fixture.coordinator.onDesktopRunningProofChange = nil
+            observed.fulfill()
+        }
+        try await fixture.sendSnapshot(version: 13)
+        await fulfillment(of: [observed], timeout: 2)
+        XCTAssertEqual(fixture.coordinator.desktopRunningProof.turns, [CodexRunningFixture.key()])
+    }
+
     func testRepeatedOwnerErrorsExhaustFiniteRecoveryBudgetWithoutIdlePolling() async throws {
         let fixture = try await OwnerRecoveryFixture.make()
         defer { fixture.close() }
@@ -270,14 +290,16 @@ private final class OwnerRecoveryFixture {
         service.start()
     }
 
-    static func make(connectionCount: Int = 1, controlSnapshotWait: Bool = false) async throws -> OwnerRecoveryFixture {
+    static func make(connectionCount: Int = 1, controlSnapshotWait: Bool = false,
+                     stateStreamVersion: Int? = 11) async throws -> OwnerRecoveryFixture {
         var channels: [CodexDesktopConnection] = []
         var peers: [DesktopFixturePeer] = []
         do {
             for _ in 0..<connectionCount {
                 let (descriptor, peer) = try DesktopFixturePeer.pair()
                 peers.append(peer)
-                let connecting = Task { try await CodexDesktopConnection.fixtureConnection(descriptor: descriptor) }
+                let connecting = Task { try await CodexDesktopConnection.fixtureConnection(descriptor: descriptor,
+                    stateStreamVersion: stateStreamVersion) }
                 do {
                     let initial = try await peer.receive()
                     try await peer.send(response(initial, result: .object(["clientId": .string("fixture-client")]), owner: "fixture-client"))
@@ -332,9 +354,9 @@ private final class OwnerRecoveryFixture {
         XCTAssertEqual(request["params"]?["conversationId"], .string(task.id))
     }
 
-    func sendSnapshot() async throws {
+    func sendSnapshot(version: Int64 = 11) async throws {
         try await peers[0].send(.object(["type": .string("broadcast"),
-            "method": .string("thread-stream-state-changed"), "version": .integer(11),
+            "method": .string("thread-stream-state-changed"), "version": .integer(version),
             "sourceClientId": .string("owner"), "params": .object([
                 "hostId": .string("local"), "conversationId": .string(task.id),
                 "change": .object(["type": .string("snapshot"), "revision": .integer(1),

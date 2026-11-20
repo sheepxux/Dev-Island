@@ -23,6 +23,10 @@ public actor CodexDesktopConnection {
     public nonisolated let desktopVersion: String
     public nonisolated let messages: AsyncStream<CodexIPCValue>
     private nonisolated let desktopBuild: String
+    /// The `thread-stream-state-changed` version this peer sends: the one its
+    /// reviewed build was checked against. A snapshot or patch at any other
+    /// version is not read.
+    public nonisolated let stateStreamVersion: Int?
 
     nonisolated var supportsAsynchronousQuestions: Bool {
         CodexDesktopCompatibility.isReviewed(version: desktopVersion, build: desktopBuild)
@@ -51,11 +55,12 @@ public actor CodexDesktopConnection {
         "thread-follower-command-approval-decision", "thread-follower-file-approval-decision",
     ]
 
-    private init(wire: CodexDesktopWire, version: String, build: String,
+    private init(wire: CodexDesktopWire, version: String, build: String, stateStreamVersion: Int?,
                  timeoutNanoseconds: UInt64 = 5_000_000_000) {
         self.wire = wire
         self.desktopVersion = version
         self.desktopBuild = build
+        self.stateStreamVersion = stateStreamVersion
         self.timeoutNanoseconds = timeoutNanoseconds
         let buffer = CodexDesktopMailbox<CodexIPCValue>(budget: wire.budget)
         self.messageBuffer = buffer
@@ -72,7 +77,8 @@ public actor CodexDesktopConnection {
         let opened = try await Task.detached(priority: .utility) {
             try CodexDesktopPeer.openVerifiedEndpoint()
         }.value
-        let connection = CodexDesktopConnection(wire: opened.wire, version: opened.version, build: opened.build)
+        let connection = CodexDesktopConnection(wire: opened.wire, version: opened.version, build: opened.build,
+            stateStreamVersion: CodexDesktopCompatibility.stateStreamVersion(version: opened.version, build: opened.build))
         do {
             try Task.checkCancellation()
             try await connection.initialize()
@@ -85,11 +91,13 @@ public actor CodexDesktopConnection {
 
     /// Test-only injection of an already connected socket; production always verifies its peer.
     static func fixtureConnection(descriptor: Int32, timeoutNanoseconds: UInt64 = 5_000_000_000,
-                                  maximumQueuedBytes: Int = 64 * 1024 * 1024) async throws -> CodexDesktopConnection {
+                                  maximumQueuedBytes: Int = 64 * 1024 * 1024,
+                                  stateStreamVersion: Int? = 11) async throws -> CodexDesktopConnection {
         let wire: CodexDesktopWire
         do { wire = try CodexDesktopWire(descriptor: descriptor, budget: CodexDesktopMailboxBudget(maximumBytes: maximumQueuedBytes)) }
         catch { Darwin.close(descriptor); throw error }
         let connection = CodexDesktopConnection(wire: wire, version: "fixture", build: "fixture",
+                                               stateStreamVersion: stateStreamVersion,
                                                timeoutNanoseconds: timeoutNanoseconds)
         do { try await connection.initialize(); return connection }
         catch { await connection.close(); throw error }
@@ -530,7 +538,8 @@ enum CodexDesktopCompatibility {
     static func isExactRequestActionReviewed(version: String, build: String) -> Bool {
         (version == "26.930.61225" && build == "13232") ||
         (version == "26.1002.52244" && build == "13536") ||
-        (version == "26.1021.31345" && build == "21828")
+        (version == "26.1021.31345" && build == "21828") ||
+        (version == "26.1111.71704" && build == "29030")
     }
     private static let reviewedBuilds = [
         "26.924.20706": "11431",
@@ -541,11 +550,21 @@ enum CodexDesktopCompatibility {
         "26.930.61225": "13232",
         "26.1002.52244": "13536",
         "26.1021.31345": "21828",
+        "26.1111.71704": "29030",
     ]
 
     static func isReviewed(version: String, build: String) -> Bool {
         reviewedBuilds[version] == build
     }
+
+    /// The `thread-stream-state-changed` version a reviewed build sends.
+    /// 26.1111.71704 moved from 11 to 13; the conversation-state fields
+    /// Dev Island reads were reviewed again for it.
+    static func stateStreamVersion(version: String, build: String) -> Int? {
+        guard isReviewed(version: version, build: build) else { return nil }
+        return stateStreamVersions[version] ?? 11
+    }
+    private static let stateStreamVersions = ["26.1111.71704": 13]
 }
 
 /// A cheap answer that can only refuse. The installed app's own Info.plist

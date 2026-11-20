@@ -1,7 +1,45 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-20 | 版本: v7.2.35（未审核的 Codex 桌面版不再每分钟被完整校验；输出速度见 v7.2.34）
+> 最后更新: 2026-11-20 | 版本: v7.2.36（放行 Codex 桌面版 26.1111.71704 / 29030；先按版本拒绝见 v7.2.35）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 放行 Codex 桌面版 26.1111.71704 / 29030（v7.2.36）
+
+**背景**
+
+- 这台 Mac 安装的 Codex 桌面版（ChatGPT.app）是 26.1111.71704 / 29030，不在审核表里，岛内的 Codex 桌面问答与审批一直不可用。
+
+**复核**
+
+- 厂商重排了打包，旧的模块哈希无法沿用；后端（4 个模块）与前端（9 个模块）按上次的区域清单逐项重读，共 62 个区域，
+  记录在 `build/codex-29030-compatibility/`。ASAR 读取前后不变，模块哈希与其完整性条目一致；签名严格校验通过。
+
+**规则**
+
+- `CodexDesktopCompatibility` 放行这一精确版本/build，异步问答与精确请求动作（阻塞回答、命令/文件本次允许或拒绝）都开启；
+  相邻版本号或 build 号仍拒绝。
+- **状态版本按构建对应**：`thread-stream-state-changed` 在 29030 是 v13，此前各版是 v11。`CodexDesktopConnection.stateStreamVersion`
+  由 `CodexDesktopCompatibility.stateStreamVersion(version:build:)` 给出，`CodexDesktopQuestionService` 只读这个版本的快照与补丁；
+  未审核构建为 nil，什么都不读。Dev Island 读取的 conversationState 字段在 v13 中名称、位置、类型均未变。
+- **durable / aeon 线程只在 Codex 回答**：会话状态 `mode == "durable"`、`threadStartKind == "aeon"` 或 `threadSource == "aeon"`
+  任一成立时，异步问题照常显示（题目保留），但标为 `native-only-thread`，`CodexQuestionWireRequest` 不发送。原生 26.1111 在
+  durable 模式的 aeon 线程里关闭了回答入口；Dev Island 只会比原生更保守。阻塞问题与审批不受影响。
+- **已回答判定对齐原生**：引导消息 `status == "accepted"` 或 `steerAcknowledged == true`（布尔真）都算已回答。
+- 命令/文件决定现在由 owner 等待写入，写入失败以错误返回；写入成功仍不是生效回执，结果继续显示为未确认。
+
+**测试**
+
+- `CodexDesktopConnectionTests`：新构建放行、相邻组合拒绝；各构建的状态版本（29030 为 13，旧构建 11，未审核为 nil）；预检改用虚构的未审核版本。
+- `CodexOwnerRecoveryTests.testSnapshotsAreReadOnlyAtTheVersionTheReviewedBuildSends`：状态版本 13 的连接不读 v11 快照，读 v13 快照。
+- `CodexNativeQuestionTests`：durable 或 aeon 线程的异步问题保留题目但不发送，普通线程照常可发送；`steerAcknowledged` 为真算已回答，假或非布尔不算。
+- 生产 Swift 握手（connect → initialize → close）对真实签名对端通过：两道版本门为真，状态版本 13；未发现会话、未跟随、未读对话、未提交。
+
+**未做的验证**
+
+- 没有在真实问题或审批上经岛发送；真实问答、审批和完成已读的验收仍待自然场景。
+- 原生回复里的 `[from: …]` / `<codex_multi_user_message>` 包装未适配（本构建本地不会产生，只会漏判、不会误判）；超长 socket 路径的厂商回退仍失败关闭。
 
 ---
 
@@ -5372,6 +5410,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-20 | v7.2.36 | **放行 Codex 桌面版 26.1111.71704 / 29030**：打包重排后前后端 62 个区域逐项重读；`thread-stream-state-changed` 升到 v13，连接按精确构建记录状态版本（29030 为 13，旧构建 11），只读该版本；durable 模式或 aeon 线程里的异步问题只显示、不从岛上发送；`steerAcknowledged` 也算已回答。生产握手通过；真实问答/审批经岛发送未验收。 | `[S][contract] feat: admit Codex desktop 26.1111 and read its v13 state` |
 | 2026-11-20 | v7.2.35 | **未审核的 Codex 桌面版先按版本拒绝**：问答通道连接前先读 `ChatGPT.app` 的 Info.plist，版本不在审核表里就直接拒绝，不再连接、询问对端或静态校验整个约 1.9 GB 的 App；此前每分钟一次的重试都会完整读取并哈希它，空闲时每分钟约 1–1.7 秒 CPU。预检只能拒绝；审核过的版本照旧完整校验。 | `[S][contract] perf: refuse an unreviewed Codex app before validating it` |
 | 2026-11-20 | v7.2.34 | **Codex 会话行的输出速度**（对照 Vibe Island 1.0.56）：设置 › 通用 › 岛 › 显示输出速度（默认关闭）后，Codex 会话行在模型名后显示本轮的 tok/s；由已有任务监测从会话日志的用量记录（新版 `token_usage_record`，旧版 `token_count`）与记录时间计算，每次回复从输入算到最后一项，只看类型与时间；行窄时速度保留最久；只在内存中。同时修复 `TaskStore` 重建观察时丢掉模型标签、v7.2.31 的模型名从未显示的问题。未在运行中的 App 里看到真实会话行。 | `[S][contract] feat: Codex rows can show this turn's output speed` |
 | 2026-11-20 | v7.2.33 | **可选的液态玻璃面板外观**（对照 Vibe Island 1.0.56）：macOS 26 及以上可在设置 › 通用 › 岛 把展开的面板换成液态玻璃，并选玻璃程度（淡/适中/通透）与可读性（标准/高）；默认黑色。岛条始终纯黑，面板保留 35%–85% 黑色，玻璃为深色变体；"降低透明度"时整个岛保持黑色；玻璃层只在面板展开期间绘制，阴影副本遮去内部。屏幕上的玻璃效果与帧开销未验证。 | `[S][contract] feat: an optional Liquid Glass panel` |

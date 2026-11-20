@@ -223,6 +223,10 @@ public enum CodexNativeQuestionParser {
             }
         } else { authoritative = false }
 
+        // Codex 26.1111 offers no answer to an async question in a durable
+        // aeon thread. Dev Island is stricter, never looser: either sign is
+        // enough. The question is still shown, to be answered in Codex.
+        let nativeOnlyThread = isNativeOnlyAnswerThread(conversationState)
         var replies: [ReplyRecord] = []
         for turn in history.turns {
             guard let turnID = turn["turnId"]?.stringValue, validID(turnID),
@@ -248,12 +252,17 @@ public enum CodexNativeQuestionParser {
                     else { reason = "unsupported-question-count" }
                     if questionBytes(questions) > CodexNativeQuestionLimits.maximumGroupBytes { reason = "oversized-group" }
                     if reason != nil { questions = [] }
+                    // Complete questions stay readable; only sending is refused.
+                    else if nativeOnlyThread { reason = "native-only-thread" }
                     groups.append(CodexNativeQuestionGroup(id: groupID, hostID: hostID,
                         conversationID: conversationID, turnID: turnID, sourceItemID: itemID,
                         kind: .asynchronous, questions: questions, unsupportedReason: reason))
                 } else if type == "userMessage" || type == "steeringUserMessage" {
                     let steering = type == "steeringUserMessage"
-                    if steering && item["status"]?.stringValue != "accepted" { continue }
+                    // As native counts it: accepted, or acknowledged where a
+                    // durable host or thread records that instead.
+                    if steering && item["status"]?.stringValue != "accepted"
+                        && item["steerAcknowledged"]?.boolValue != true { continue }
                     let targetTurn = steering ? item["targetTurnId"]?.stringValue : turnID
                     guard let targetTurn, let content = item[steering ? "input" : "content"]?.arrayValue,
                           let text = questionReplyText(content) else { continue }
@@ -283,6 +292,13 @@ public enum CodexNativeQuestionParser {
                 conversationID: conversationID, binding: binding, turns: history.valid ? history.turns : []),
             completionRead: completionProjection(conversationState, history: history,
                 hostID: hostID, conversationID: conversationID))
+    }
+
+    /// Durable mode, or a thread started as or sourced from "aeon".
+    static func isNativeOnlyAnswerThread(_ state: CodexIPCValue) -> Bool {
+        state["mode"]?.stringValue == "durable"
+            || state["threadStartKind"]?.stringValue == "aeon"
+            || state["threadSource"]?.stringValue == "aeon"
     }
 
     private static func completionProjection(_ state: CodexIPCValue, history: History,

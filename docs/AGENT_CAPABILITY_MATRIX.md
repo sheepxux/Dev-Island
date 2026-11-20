@@ -77,7 +77,8 @@
   now observes native questions and answered state, with a SwiftUI form and
   memory-only drafts. The [exact reviewed Desktop version/build pairs](codex-desktop-ipc-notes.md)
   enable explicit, single-attempt async replies. The reviewed 26.930.61225 / 13232
-  and 26.1002.52244 / 13536 builds, plus 26.1021.31345 / 21828, enable exact-request blocking replies and
+  and 26.1002.52244 / 13536 builds, plus 26.1021.31345 / 21828 and 26.1111.71704 / 29030 (state stream v13),
+  enable exact-request blocking replies and
   ordinary command/file approvals.
   Their optimistic Desktop response stays unconfirmed; removal is never reported as success.
   The current composer reply projection accepts bounded plain-text multipart inputs

@@ -95,49 +95,13 @@ public enum NotchMetrics {
         min(layout.barHeight, 30)
     }
 
-    // MARK: - Live activity
+    // MARK: - Compact island
 
-    /// While a session is live the compact island grows a strip under the
-    /// menu-bar band: an 11pt context line, a 15pt status line, and padding
-    /// that keeps the status line clear of the bottom corners.
-    public static let liveStripHeight: CGFloat = 44
-    /// Horizontal room between the longer line and the island's edge.
-    public static let liveStripInset: CGFloat = 18
-    /// Bottom corners of the live island: between the bar's 11 and the
-    /// panel's 22, as its height is.
-    public static let liveCornerRadius: CGFloat = 16
-    /// The mark beside the status line, and its gap to the text.
+    /// The light animation's default edge (`IslandLiveMark`).
     public static let liveMarkSize: CGFloat = 13
-    public static let liveMarkSpacing: CGFloat = 7
 
-    /// Width of the live island around lines measuring `contentWidth`:
-    /// never narrower than the compact bar it grows from, never wider than
-    /// the panel it opens into. `layout` may be the hovered variant, whose
-    /// boost then widens both bounds.
-    public static func liveWidth(contentWidth: CGFloat, for layout: Layout) -> CGFloat {
-        let minimum = layout.collapsedWidth(showsSession: true)
-        let maximum = panelWidth(for: layout) + layout.widthBoost
-        return min(max(contentWidth + 2 * liveStripInset, minimum), maximum)
-    }
-
-    /// The band plus the strip. Hover adds the band's own boost through
-    /// `layout.barHeight`.
-    public static func liveHeight(for layout: Layout) -> CGFloat {
-        layout.barHeight + liveStripHeight
-    }
-
-    /// Width of the synthetic band around a live line measuring
-    /// `contentWidth` (between the capsule's horizontal padding): never
-    /// narrower than the idle capsule, never wider than the panel. The
-    /// hovered layout widens both bounds through its boost.
-    public static func compactLiveWidth(contentWidth: CGFloat, for layout: Layout) -> CGFloat {
-        let minimum = layout.totalWidth
-        let maximum = panelWidth(for: layout) + layout.widthBoost
-        return min(max(contentWidth + 2 * capsuleInset, minimum), maximum)
-    }
-
-    /// Horizontal padding inside the synthetic capsule, shared by the band
-    /// layout and its width measurement.
+    /// Horizontal padding inside the synthetic capsule, shared by the bar's
+    /// layout and its width measurement (`IslandBarMetrics`).
     public static let capsuleInset: CGFloat = 12
 
 

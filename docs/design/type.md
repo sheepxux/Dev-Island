@@ -30,7 +30,8 @@ size comes from a role; `.font(.system(size:))` is for SF Symbol glyphs only.
 | `islandNumeric` | 11 medium mono | Counts and countdowns |
 | `islandCode` | 11.5 mono | Commands and plan code |
 | `islandControl` | 12 semibold | Island buttons |
-| `barTitle` / `barCount` | 12 medium / 11 medium mono | Compact bar |
+| `compactCount` / `compactLabel` | 14 bold / 13 semibold, SF Pro Rounded | Compact island: session count; waiting Agent's name and the centred status |
+| `barCount` | 11 medium mono | Notch wing counts |
 
 ```swift
 // Correct

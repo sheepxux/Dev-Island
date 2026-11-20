@@ -38,6 +38,9 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
     /// bar, where the black covers it whole. Its own switch, so turning it
     /// on or off never touches the black, which rides the morph's animation.
     var drawsGlass = true
+    /// The light on the edge while the island is the bar: the waiting ring,
+    /// or a state's flash. It fades as the panel opens.
+    var edgeGlow: IslandEdgeGlow? = nil
     @ViewBuilder var panel: Panel
     @ViewBuilder var bar: Bar
 
@@ -66,6 +69,18 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
         // slid down into place as the surface opened.
         .frame(width: surface.width, height: surface.height, alignment: .top)
         .clipShape(outline)
+        // Outside the clip, so the halo reaches past the edge.
+        .overlay {
+            ZStack {
+                if let edgeGlow {
+                    IslandEdgeGlowRing(outline: outline, glow: edgeGlow)
+                        .transition(.opacity)
+                }
+            }
+            .opacity(1 - tone)
+            .animation(IslandEdgeGlow.rise, value: edgeGlow?.color)
+            .animation(IslandEdgeGlow.rise, value: edgeGlow == nil)
+        }
         // The panel's shadow, cast by a plain copy of the outline behind
         // the surface, so it is the surface's size on every frame and
         // arrives with the panel's tone. The bar casts none: it is part of

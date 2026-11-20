@@ -1,18 +1,25 @@
+import AppKit
 import SwiftUI
 import IslandCore
 
-/// Collapsed bar.
+/// Collapsed bar, laid out as Vibe Island's compact island.
 ///
-/// Two visual modes driven by `NotchMetrics.Layout`:
-/// - **Notched display**: a solid black silhouette flush with the screen
-///   top, sized to the menubar height. Content lives in side wings
-///   flanking the hardware notch — Agent logo left, state symbol right —
-///   so nothing renders behind the camera.
-/// - **No-notch display** (Mac mini, external displays): a single capsule
-///   sitting `topMargin` below the screen edge.
+/// Leading: the light animation (the pixel sprite, hued by the work or the
+/// state) while sessions run, finish or fail; the Agent's icon and name in
+/// its place only while a session waits for the user. Trailing: how many
+/// sessions there are. No logo otherwise, and no words: the panel says the
+/// rest. The edge glow that goes with each state is drawn by the surface
+/// (`IslandMorphSurface.edgeGlow`).
+///
+/// Two shapes by `NotchMetrics.Layout`:
+/// - **Notched display**: the two slots sit in the ears either side of the
+///   hardware notch, so nothing renders behind the camera.
+/// - **No-notch display** (Mac mini, external displays): one capsule with
+///   the two slots at its ends.
 struct NotchBarView: View {
     let state: BarState
     let summary: TaskStatusSummary
+    /// For VoiceOver only; the bar shows no words but the Agent's name.
     var title: String = "No sessions"
     /// Shared pending-item count, including questions and approvals from all Agents.
     var attentionCount: Int = 0
@@ -20,35 +27,29 @@ struct NotchBarView: View {
     /// primary session's.
     var source: String? = nil
     let layout: NotchMetrics.Layout
-    /// Whether to show the status dot + count inside the bar. Normal
-    /// collapsed state keeps this on for both hardware-notch and
-    /// synthetic-notch displays; previews can still toggle it directly.
+    /// Whether the slots are shown. Previews can still toggle it directly.
     var showsContent: Bool = true
-    /// When `false` the view renders content only — no background shape and
-    /// no outer glow. Use this when the parent (`IslandRootView`) is drawing
-    /// a single morphing shape that spans both bar and panel modes; the
-    /// content is laid on top of that shared shape.
+    /// When `false` the view renders content only — no background shape.
+    /// Use this when the parent (`IslandRootView`) draws a single morphing
+    /// shape that spans both bar and panel modes.
     var drawsBackdrop: Bool = true
-    /// The band of the live island, with the strip below it: the title
-    /// moves down into the strip, and the running ellipsis yields to the
-    /// strip's mark so the island shows one running signal, not two. The
-    /// waiting count and the finished marks stay in the trailing slot.
-    var isLiveBand: Bool = false
-    /// Width the band spans. The live island can be wider than the layout's
-    /// compact width; the ears keep hugging the notch inside it.
+    /// Width the bar spans, when the island is wider than the layout's
+    /// compact width (an Agent's name in the leading slot).
     var bandWidth: CGFloat? = nil
-    /// On a display without a notch the live island is the band itself:
-    /// this line, with the mark beside it, takes the title's place.
-    var liveLine: String? = nil
-    /// The mark's hue beside the live line, by the kind of work.
+    /// The sprite's hue while sessions work, by the kind of work.
     var liveTint: IslandLiveTint = .thinking
-    /// Whether the live mark may loop; off while the silhouette morphs.
+    /// Whether the sprite may loop; off while the silhouette morphs.
     var liveIsAnimated: Bool = true
+    /// What the live session is doing, for VoiceOver.
+    var liveAccessibilityLabel: String? = nil
+    /// A short status ("Compacting", "Working") centred in the capsule of a
+    /// display without a notch, as Vibe Island shows there. Beside a notch
+    /// the camera takes the middle, so it is never shown.
+    var centerStatus: String? = nil
     @Environment(\.devIslandLanguage) private var language
 
-    /// Gap between the capsule's slots, shared with the band's width
-    /// measurement in `IslandLiveStripMetrics`.
-    static let capsuleSpacing: CGFloat = 9
+    /// Gap between the Agent's icon and its name.
+    static let identitySpacing: CGFloat = 6
 
     var body: some View {
         if drawsBackdrop {
@@ -60,8 +61,6 @@ struct NotchBarView: View {
             }
             .frame(width: bandWidth ?? layout.totalWidth, height: layout.barHeight)
         } else {
-            // Content-only mode: no shape, no glow. Caller composes its own
-            // shared backdrop.
             content
                 .opacity(showsContent ? 1 : 0)
                 .frame(width: bandWidth ?? layout.totalWidth, height: layout.barHeight)
@@ -79,10 +78,6 @@ struct NotchBarView: View {
             )
             .fill(Palette.notchBlack)
         } else {
-            // Synthetic notch: flat top flush with the screen edge,
-            // continuous-curvature rounded bottom corners. Same colour as
-            // the hardware notch so the visual language is unified across
-            // notched and non-notched Macs.
             UnevenRoundedRectangle(
                 cornerRadii: RectangleCornerRadii(
                     topLeading: 0,
@@ -96,100 +91,186 @@ struct NotchBarView: View {
         }
     }
 
-    /// The title brightens only when the session it names is waiting on
-    /// the user or has failed; ordinary progress stays one step quieter.
-    private var titleColor: Color {
-        switch state {
-        case .waiting, .failed: return Palette.textPrimary
-        case .idle, .running, .completed: return Palette.textSecondary
-        }
+    // MARK: - Content
+
+    /// The Agent's icon and name stand in for the light only while it waits
+    /// for the user.
+    static func showsAgentIdentity(state: BarState, attentionCount: Int, source: String?) -> Bool {
+        source != nil && (state == .waiting || attentionCount > 0)
     }
 
-    // MARK: - Content (agent logo + state symbol)
+    private var showsIdentity: Bool {
+        Self.showsAgentIdentity(state: state, attentionCount: attentionCount, source: source)
+    }
+
+    /// The centre stays empty beside the Agent's name and while idle.
+    private var shownCenterStatus: String? {
+        guard !layout.hasNotch, !showsIdentity, state != .idle else { return nil }
+        return centerStatus.flatMap { $0.isEmpty ? nil : $0 }
+    }
 
     @ViewBuilder
     private var content: some View {
-        if layout.hasNotch {
-            // Dynamic Island compact layout: the Agent in the leading ear,
-            // its state in the trailing one. The notch's own width is left
-            // as a transparent gap so nothing renders behind the camera.
-            let wingWidth = max(0, (layout.totalWidth - layout.notchWidth) / 2)
-            HStack(spacing: 0) {
-                ZStack { leadingMark }
-                    .frame(width: wingWidth, height: layout.menuBarHeight)
-
-                Color.clear
-                    .frame(width: layout.notchWidth, height: layout.menuBarHeight)
-
-                ZStack { statusSymbol }
-                    .frame(width: wingWidth, height: layout.menuBarHeight)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .animation(Motion.colorTransition, value: source)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilitySummary)
-        } else {
-            // Synthetic notch: the same two slots with the current task's
-            // label between them, since there is no camera to step around.
-            HStack(spacing: Self.capsuleSpacing) {
-                leadingMark
-
-                if let liveLine {
-                    IslandLiveBandLine(line: liveLine, state: state, tint: liveTint, isLive: liveIsAnimated)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else if isLiveBand {
-                    // The strip below carries the words; the band keeps
-                    // only its two slots, at the island's edges.
-                    Spacer(minLength: 0)
-                } else {
-                    Text(title)
-                        .font(Typo.barTitle)
-                        .foregroundStyle(titleColor)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .animation(Motion.colorTransition, value: state)
+        Group {
+            if layout.hasNotch {
+                let width = bandWidth ?? layout.totalWidth
+                let wingWidth = max(0, (width - layout.notchWidth) / 2)
+                HStack(spacing: 0) {
+                    leadingSlot
+                        .frame(width: wingWidth, height: layout.menuBarHeight)
+                    Color.clear
+                        .frame(width: layout.notchWidth, height: layout.menuBarHeight)
+                    trailingSlot
+                        .frame(width: wingWidth, height: layout.menuBarHeight)
                 }
-
-                statusSymbol
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else {
+                HStack(spacing: 0) {
+                    leadingSlot
+                    Spacer(minLength: IslandBarMetrics.slotGap)
+                    trailingSlot
+                }
+                .overlay {
+                    if let status = shownCenterStatus {
+                        Text(verbatim: status)
+                            .font(Typo.compactLabel)
+                            .foregroundStyle(Palette.textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .contentTransition(.opacity)
+                            .animation(Motion.colorTransition, value: status)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: min(28, layout.barHeight), alignment: .center)
+                .frame(maxHeight: .infinity, alignment: .center)
+                .padding(.horizontal, NotchMetrics.capsuleInset)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: min(28, layout.barHeight), alignment: .center)
-            .frame(maxHeight: .infinity, alignment: .center)
-            .padding(.horizontal, NotchMetrics.capsuleInset)
-            .animation(Motion.colorTransition, value: source)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel([title, accessibilitySummary].joined(separator: L10n.string(", ", language: language)))
+        }
+        .animation(Motion.colorTransition, value: showsIdentity)
+        .animation(Motion.colorTransition, value: source)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilitySummary)
+    }
+
+    @ViewBuilder
+    private var leadingSlot: some View {
+        ZStack {
+            if showsIdentity, let source {
+                BarAgentIdentity(source: source)
+                    .transition(.opacity)
+            } else if state != .idle {
+                IslandLiveMark(state: state, tint: liveTint, isLive: liveIsAnimated,
+                               size: IslandBarMetrics.markSize)
+                    .transition(.opacity)
+            }
         }
     }
 
     @ViewBuilder
-    private var leadingMark: some View {
-        if state != .idle, let source {
-            CompactAgentMark(source: source)
-                .frame(width: CompactSlotMetrics.symbol, height: CompactSlotMetrics.symbol)
-        }
-    }
-
-    /// The live island carries its state in the sprite's hue and motion
-    /// and its count in the line, so the trailing slot stays empty there.
-    @ViewBuilder
-    private var statusSymbol: some View {
-        if isLiveBand {
-            EmptyView()
-        } else {
-            CompactStatusSymbol(
-                state: state,
-                count: attentionCount > 0 ? attentionCount : summary.waiting
-            )
+    private var trailingSlot: some View {
+        if summary.total > 0 {
+            // `verbatim`: see the panel header's counts.
+            Text(verbatim: "\(summary.total)")
+                .font(Typo.compactCount)
+                .monospacedDigit()
+                .foregroundStyle(Palette.textPrimary)
+                .contentTransition(.numericText(value: Double(summary.total)))
+                .animation(Motion.symbolSwap, value: summary.total)
+                .fixedSize()
         }
     }
 
     private var accessibilitySummary: String {
+        var parts: [String] = []
+        if let liveAccessibilityLabel { parts.append(liveAccessibilityLabel) } else if state != .idle { parts.append(title) }
         if attentionCount > 0 {
-            return L10n.format("%lld pending items", language: language, Int64(attentionCount))
+            parts.append(L10n.format("%lld pending items", language: language, Int64(attentionCount)))
+        } else {
+            parts.append(summary.accessibilityLabel(language: language))
         }
-        return summary.accessibilityLabel(language: language)
+        return parts.joined(separator: L10n.string(", ", language: language))
+    }
+}
+
+/// The Agent waiting on the user: its icon, as an app icon, and its name.
+struct BarAgentIdentity: View {
+    let source: String
+
+    var body: some View {
+        HStack(spacing: NotchBarView.identitySpacing) {
+            AgentLogoBadge(source: source, size: IslandBarMetrics.iconSize,
+                           ink: Palette.notchBlack, badge: Palette.textPrimary)
+            Text(verbatim: IslandBarMetrics.agentName(source))
+                .font(Typo.compactLabel)
+                .foregroundStyle(Palette.textPrimary)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .id(source)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Sizes of the compact island's two slots, measured with the AppKit twins
+/// of their fonts: the island's width must be known to the silhouette and
+/// the click-through region before SwiftUI lays the slots out.
+enum IslandBarMetrics {
+    /// The light animation in the leading slot.
+    static let markSize: CGFloat = 15
+    /// The waiting Agent's icon.
+    static let iconSize: CGFloat = 18
+    /// Least room between the two slots in the capsule.
+    static let slotGap: CGFloat = 12
+    /// Room between a slot and the notch or the ear's outer edge.
+    static let earInset: CGFloat = 10
+    /// Sub-point differences between AppKit and SwiftUI text measurement
+    /// must never clip a name.
+    static let measurementSlack: CGFloat = 4
+
+    static func agentName(_ source: String) -> String {
+        if source == "manus" { return "Manus" }
+        return LocalAgentRegistry.descriptor(for: source)?.displayName
+            ?? source.replacingOccurrences(of: "-", with: " ").capitalized
+    }
+
+    static func leadingWidth(showsIdentity: Bool, source: String?, state: BarState) -> CGFloat {
+        if showsIdentity, let source {
+            return ceil(iconSize + NotchBarView.identitySpacing
+                + width(of: agentName(source), font: Typo.compactLabelNSFont)) + measurementSlack
+        }
+        return state == .idle ? 0 : markSize
+    }
+
+    static func trailingWidth(total: Int) -> CGFloat {
+        total > 0 ? ceil(width(of: "\(total)", font: Typo.compactCountNSFont)) + measurementSlack : 0
+    }
+
+    static func centerWidth(_ status: String?) -> CGFloat {
+        guard let status, !status.isEmpty else { return 0 }
+        return ceil(width(of: status, font: Typo.compactLabelNSFont)) + measurementSlack
+    }
+
+    /// The compact island around its slots: never narrower than the
+    /// layout's own compact width, never wider than the panel. A centred
+    /// status (displays without a notch only) keeps equal room either side
+    /// so it stays centred.
+    static func width(leading: CGFloat, center: CGFloat = 0, trailing: CGFloat,
+                      for layout: NotchMetrics.Layout) -> CGFloat {
+        let maximum = NotchMetrics.panelWidth(for: layout) + layout.widthBoost
+        if layout.hasNotch {
+            let wing = max(leading, trailing) + 2 * earInset
+            let minimumWing = (layout.totalWidth - layout.notchWidth) / 2
+            return min(layout.notchWidth + 2 * max(wing, minimumWing), maximum)
+        }
+        let needed = center > 0
+            ? center + 2 * (max(leading, trailing) + slotGap) + 2 * NotchMetrics.capsuleInset
+            : leading + trailing + slotGap + 2 * NotchMetrics.capsuleInset
+        return min(max(needed, layout.totalWidth), maximum)
+    }
+
+    private static func width(of text: String, font: NSFont) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: font]).width
     }
 }
 

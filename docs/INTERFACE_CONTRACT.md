@@ -1,7 +1,35 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-20 | 版本: v7.2.36（放行 Codex 桌面版 26.1111.71704 / 29030；先按版本拒绝见 v7.2.35）
+> 最后更新: 2026-11-20 | 版本: v7.2.37（紧凑岛按 Vibe Island 的布局：灯光、总数与边缘光；Codex 26.1111 见 v7.2.36）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 紧凑岛按 Vibe Island 的布局（v7.2.37）
+
+**对照**
+
+- 用户提供的 Vibe Island 照片：平时左侧只有灯光动画、右侧是会话总数；等待回复时左侧是 Agent 图标与名字，岛的边缘有一圈等待色的光。用户要求只照搬布局，不照搬样式。
+
+**规则**
+
+- **去掉 logo 与长文字**：紧凑岛不再显示 Agent logo、实时工具行或刘海屏下方的两行状态条；岛始终是一条，高度等于岛条。
+- **左侧**：会话运行、完成或失败时是灯光动画（`IslandLiveMark`，按工作类型或状态着色）；只有在有请求等待用户（等待状态或有待处理项）且知道是哪个 Agent 时，换成 Agent 图标（白色 App 图标样式）与名字（`NotchBarView.showsAgentIdentity`）。
+- **右侧**：会话总数（`TaskStatusSummary.total`），为 0 时不显示。
+- **中间（仅无刘海屏）**：照 Vibe Island 在无刘海屏上的样子，岛中间居中一行短状态（会话阶段，如“压缩中”，否则“工作中”“完成”等状态词）；显示 Agent 名字时或空闲时不显示，刘海屏中间是摄像头，从不显示。
+- **字体**：数字 SF Pro Rounded 14 bold，名字与中间状态 SF Pro Rounded 13 semibold（`Typo.compactCount` / `compactLabel`）。
+- **宽度**：`IslandBarMetrics` 先测量两侧再定宽：不小于原来的紧凑岛条，不大于面板；刘海屏两侧耳朵等宽，名字放不下时一起加宽；悬停加宽照旧。没有东西可显示时，刘海屏只剩刘海，无刘海屏是原宽岛条。
+- **边缘光**（`IslandEdgeGlow`）：有请求等待用户时，岛边常亮一圈等待色的光；会话开始（运行白）、完成（绿）、失败（红）时闪一次，保持 1.2 秒后淡出，失败优先于完成，完成优先于开始。光晕只在岛外，岛内保持纯黑；面板展开时随之淡出。
+- VoiceOver 仍读出当前会话在做什么与待处理数量。
+
+**测试**
+
+- `IslandLiveActivityGeometryTests`：只在等待时以 Agent 代替灯光；两侧按显示内容测量；岛宽在紧凑岛条与面板之间、名字一起撑宽两侧耳朵、悬停加宽；边缘闪光的颜色与优先级，等待与会话离开不闪。
+- `VisualSnapshotTests.testCaptureCompactIslandVibeLayout`（仅设置快照目录时运行）：无刘海与刘海屏下运行、等待、完成闪光、失败闪光四种状态。
+
+**未做的验证**
+
+- 屏幕上真实的边缘光、闪光的节奏与帧开销未验证；离屏渲染只看了静态的四种状态。
 
 ---
 
@@ -5410,6 +5438,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-20 | v7.2.37 | **紧凑岛按 Vibe Island 的布局**：去掉 logo、实时文字与刘海下的状态条；左侧灯光动画，只在等待用户时换成 Agent 图标与名字；右侧会话总数；SF Pro Rounded；等待时常亮等待色边缘光，会话开始、完成、失败时闪一次对应颜色的边缘光，光晕只在岛外。真实屏幕上的效果未验证。 | `[S][contract] feat: the compact island as Vibe Island lays it out` |
 | 2026-11-20 | v7.2.36 | **放行 Codex 桌面版 26.1111.71704 / 29030**：打包重排后前后端 62 个区域逐项重读；`thread-stream-state-changed` 升到 v13，连接按精确构建记录状态版本（29030 为 13，旧构建 11），只读该版本；durable 模式或 aeon 线程里的异步问题只显示、不从岛上发送；`steerAcknowledged` 也算已回答。生产握手通过；真实问答/审批经岛发送未验收。 | `[S][contract] feat: admit Codex desktop 26.1111 and read its v13 state` |
 | 2026-11-20 | v7.2.35 | **未审核的 Codex 桌面版先按版本拒绝**：问答通道连接前先读 `ChatGPT.app` 的 Info.plist，版本不在审核表里就直接拒绝，不再连接、询问对端或静态校验整个约 1.9 GB 的 App；此前每分钟一次的重试都会完整读取并哈希它，空闲时每分钟约 1–1.7 秒 CPU。预检只能拒绝；审核过的版本照旧完整校验。 | `[S][contract] perf: refuse an unreviewed Codex app before validating it` |
 | 2026-11-20 | v7.2.34 | **Codex 会话行的输出速度**（对照 Vibe Island 1.0.56）：设置 › 通用 › 岛 › 显示输出速度（默认关闭）后，Codex 会话行在模型名后显示本轮的 tok/s；由已有任务监测从会话日志的用量记录（新版 `token_usage_record`，旧版 `token_count`）与记录时间计算，每次回复从输入算到最后一项，只看类型与时间；行窄时速度保留最久；只在内存中。同时修复 `TaskStore` 重建观察时丢掉模型标签、v7.2.31 的模型名从未显示的问题。未在运行中的 App 里看到真实会话行。 | `[S][contract] feat: Codex rows can show this turn's output speed` |

@@ -1,8 +1,8 @@
 import XCTest
 @testable import IslandAppLib
 
-/// The live island is sized before SwiftUI lays its lines out, so the
-/// silhouette, the click-through region and the text must agree on the
+/// The compact island is sized before SwiftUI lays its slots out, so the
+/// silhouette, the click-through region and the slots must agree on the
 /// same numbers.
 final class IslandLiveActivityGeometryTests: XCTestCase {
     private let notched = NotchMetrics.Layout(
@@ -14,95 +14,85 @@ final class IslandLiveActivityGeometryTests: XCTestCase {
         notchWidth: NotchMetrics.defaultNotchWidth, topMargin: 0
     )
 
-    func testLiveWidthGrowsFromTheBarAndStopsAtThePanel() {
+    // MARK: - Compact island, laid out as Vibe Island's
+
+    func testTheAgentStandsInForTheLightOnlyWhileItWaits() {
+        XCTAssertFalse(NotchBarView.showsAgentIdentity(state: .running, attentionCount: 0, source: "codex"))
+        XCTAssertFalse(NotchBarView.showsAgentIdentity(state: .completed, attentionCount: 0, source: "codex"))
+        XCTAssertTrue(NotchBarView.showsAgentIdentity(state: .waiting, attentionCount: 0, source: "codex"))
+        XCTAssertTrue(NotchBarView.showsAgentIdentity(state: .running, attentionCount: 2, source: "codex"))
+        XCTAssertFalse(NotchBarView.showsAgentIdentity(state: .waiting, attentionCount: 1, source: nil),
+                       "no Agent to name: the light stays")
+    }
+
+    func testSlotsAreMeasuredFromWhatTheyShow() {
+        XCTAssertEqual(IslandBarMetrics.leadingWidth(showsIdentity: false, source: "codex", state: .idle), 0)
+        XCTAssertEqual(IslandBarMetrics.leadingWidth(showsIdentity: false, source: "codex", state: .running),
+                       IslandBarMetrics.markSize, "the light alone, no logo")
+        let codex = IslandBarMetrics.leadingWidth(showsIdentity: true, source: "codex", state: .waiting)
+        let claude = IslandBarMetrics.leadingWidth(showsIdentity: true, source: "claude-code", state: .waiting)
+        XCTAssertGreaterThan(codex, IslandBarMetrics.iconSize + NotchBarView.identitySpacing)
+        XCTAssertGreaterThan(claude, codex, "a longer name takes more room")
+        XCTAssertEqual(codex, codex.rounded(), "whole points keep the silhouette edge crisp")
+
+        XCTAssertEqual(IslandBarMetrics.trailingWidth(total: 0), 0, "no sessions, no number")
+        XCTAssertGreaterThan(IslandBarMetrics.trailingWidth(total: 12), IslandBarMetrics.trailingWidth(total: 9))
+    }
+
+    func testTheIslandStaysBetweenTheCompactBarAndThePanel() {
         for layout in [notched, plain] {
-            let bar = layout.collapsedWidth(showsSession: true)
             let panel = NotchMetrics.panelWidth(for: layout)
-
-            XCTAssertEqual(NotchMetrics.liveWidth(contentWidth: 10, for: layout), bar,
-                           "a short line never narrows the island below the bar it grew from")
-            XCTAssertEqual(
-                NotchMetrics.liveWidth(contentWidth: bar, for: layout),
-                bar + 2 * NotchMetrics.liveStripInset
-            )
-            XCTAssertEqual(NotchMetrics.liveWidth(contentWidth: 10_000, for: layout), panel,
-                           "a long line is truncated inside the panel's width, never past it")
+            XCTAssertEqual(IslandBarMetrics.width(leading: IslandBarMetrics.markSize, trailing: 10, for: layout),
+                           layout.totalWidth, "the light and a number fit the bar as it is")
+            XCTAssertEqual(IslandBarMetrics.width(leading: 10_000, trailing: 10, for: layout), panel,
+                           "never wider than the panel it opens into")
         }
+        // A name wider than the notched ear widens both ears alike.
+        let wide = IslandBarMetrics.width(leading: 90, trailing: 10, for: notched)
+        XCTAssertEqual(wide, notched.notchWidth + 2 * (90 + 2 * IslandBarMetrics.earInset))
+        XCTAssertLessThan(wide, NotchMetrics.panelWidth(for: notched))
+        // The capsule grows around both slots.
+        XCTAssertEqual(IslandBarMetrics.width(leading: 200, trailing: 30, for: plain),
+                       200 + 30 + IslandBarMetrics.slotGap + 2 * NotchMetrics.capsuleInset)
     }
 
-    func testHoverWidensBothBoundsOfTheLiveIsland() {
+    func testACentredStatusKeepsEqualRoomEitherSide() {
+        let center = IslandBarMetrics.centerWidth("Compacting")
+        XCTAssertGreaterThan(center, 0)
+        XCTAssertEqual(IslandBarMetrics.centerWidth(nil), 0)
+        XCTAssertEqual(IslandBarMetrics.centerWidth(""), 0)
+        // Short: the capsule keeps its own width.
+        XCTAssertEqual(IslandBarMetrics.width(leading: 15, center: center, trailing: 10, for: plain), plain.totalWidth)
+        // Long: room for the wider side on both sides, so it stays centred.
+        XCTAssertEqual(IslandBarMetrics.width(leading: 15, center: 300, trailing: 10, for: plain),
+                       min(300 + 2 * (15 + IslandBarMetrics.slotGap) + 2 * NotchMetrics.capsuleInset,
+                           NotchMetrics.panelWidth(for: plain)))
+        // Beside a notch the middle is the camera's: no room is made for it.
+        XCTAssertEqual(IslandBarMetrics.width(leading: 15, center: 300, trailing: 10, for: notched), notched.totalWidth)
+    }
+
+    func testHoverWidensTheCompactIsland() {
         let hovered = plain.hovered()
-        XCTAssertEqual(
-            NotchMetrics.liveWidth(contentWidth: 10, for: hovered),
-            NotchMetrics.liveWidth(contentWidth: 10, for: plain) + NotchMetrics.hoverWidthBoostCapsule
-        )
-        XCTAssertEqual(
-            NotchMetrics.liveWidth(contentWidth: 10_000, for: hovered),
-            NotchMetrics.panelWidth(for: plain) + NotchMetrics.hoverWidthBoostCapsule
-        )
-        XCTAssertEqual(
-            NotchMetrics.liveHeight(for: hovered),
-            NotchMetrics.liveHeight(for: plain) + NotchMetrics.hoverHeightBoostCapsule
-        )
-    }
-
-    func testLiveIslandIsTallerThanTheBarAndShorterThanAnyPanel() {
-        for layout in [notched, plain] {
-            let height = NotchMetrics.liveHeight(for: layout)
-            XCTAssertEqual(height, layout.barHeight + NotchMetrics.liveStripHeight)
-            XCTAssertLessThan(height, NotchMetrics.panelMinHeight,
-                              "expanding must always grow the silhouette, never shrink it")
-        }
-    }
-
-    func testLiveCornerSitsBetweenTheBarAndThePanel() {
-        XCTAssertGreaterThan(NotchMetrics.liveCornerRadius, NotchMetrics.syntheticCornerRadius)
-        XCTAssertLessThan(NotchMetrics.liveCornerRadius, NotchMetrics.panelCornerRadius)
-    }
-
-    func testBandWidthGrowsFromTheIdleCapsuleAndStopsAtThePanel() {
-        XCTAssertEqual(NotchMetrics.compactLiveWidth(contentWidth: 10, for: plain), plain.totalWidth,
-                       "a short line never narrows the capsule below its idle width")
-        XCTAssertEqual(
-            NotchMetrics.compactLiveWidth(contentWidth: 300, for: plain),
-            300 + 2 * NotchMetrics.capsuleInset
-        )
-        XCTAssertEqual(NotchMetrics.compactLiveWidth(contentWidth: 10_000, for: plain),
-                       NotchMetrics.panelWidth(for: plain))
-
-        let hovered = plain.hovered()
-        XCTAssertEqual(NotchMetrics.compactLiveWidth(contentWidth: 10, for: hovered), hovered.totalWidth)
-        XCTAssertEqual(NotchMetrics.compactLiveWidth(contentWidth: 10_000, for: hovered),
+        XCTAssertEqual(IslandBarMetrics.width(leading: 15, trailing: 10, for: hovered),
+                       plain.totalWidth + NotchMetrics.hoverWidthBoostCapsule)
+        XCTAssertEqual(IslandBarMetrics.width(leading: 10_000, trailing: 10, for: hovered),
                        NotchMetrics.panelWidth(for: plain) + NotchMetrics.hoverWidthBoostCapsule)
     }
 
-    func testBandContentCountsTheSlotsItActuallyShows() {
-        let bare = IslandLiveStripMetrics.bandContentWidth(
-            line: "Read sidebar.tsx · 741 lines", showsLeadingMark: false, showsStatusSymbol: false)
-        let withLogo = IslandLiveStripMetrics.bandContentWidth(
-            line: "Read sidebar.tsx · 741 lines", showsLeadingMark: true, showsStatusSymbol: false)
-        let withBoth = IslandLiveStripMetrics.bandContentWidth(
-            line: "Read sidebar.tsx · 741 lines", showsLeadingMark: true, showsStatusSymbol: true)
-
-        XCTAssertEqual(withLogo - bare, CompactSlotMetrics.logoBadge + NotchBarView.capsuleSpacing)
-        XCTAssertEqual(withBoth - withLogo, CompactSlotMetrics.symbol + NotchBarView.capsuleSpacing)
-        XCTAssertGreaterThan(bare, NotchMetrics.liveMarkSize + NotchMetrics.liveMarkSpacing)
-    }
-
-    func testMeasuredWidthCoversTheLongerLineAndTheMark() {
-        let statusOnly = IslandLiveActivityPresentation(
-            context: nil, status: "Needs you", bandLine: "Needs you", state: .waiting
-        )
-        let withContext = IslandLiveActivityPresentation(
-            context: "Claude Code · dev-island · design/apple-native", status: "Working",
-            bandLine: "dev-island", state: .running
-        )
-
-        let narrow = IslandLiveStripMetrics.contentWidth(statusOnly)
-        let wide = IslandLiveStripMetrics.contentWidth(withContext)
-        XCTAssertGreaterThan(narrow, NotchMetrics.liveMarkSize + NotchMetrics.liveMarkSpacing)
-        XCTAssertGreaterThan(wide, narrow, "the long context line decides the width")
-        XCTAssertEqual(wide, wide.rounded(), "whole points keep the silhouette edge crisp")
+    func testAStateThatAppearsOrFinishesLightsTheEdgeInItsHue() {
+        let start = TaskStatusSummary(running: 2, completed: 1)
+        XCTAssertEqual(IslandEdgeGlow.flashColor(from: start, to: .init(running: 1, completed: 2)),
+                       Palette.stateCompleted)
+        XCTAssertEqual(IslandEdgeGlow.flashColor(from: start, to: .init(running: 1, failed: 1, completed: 1)),
+                       Palette.stateFailed)
+        XCTAssertEqual(IslandEdgeGlow.flashColor(from: start, to: .init(running: 3, completed: 1)),
+                       Palette.stateRunning)
+        XCTAssertEqual(IslandEdgeGlow.flashColor(from: start, to: .init(running: 2, failed: 1, completed: 2)),
+                       Palette.stateFailed, "a failure outranks a finish")
+        XCTAssertNil(IslandEdgeGlow.flashColor(from: start, to: start))
+        XCTAssertNil(IslandEdgeGlow.flashColor(from: start, to: .init(running: 1, waiting: 1, completed: 1)),
+                     "waiting is the steady ring, not a flash")
+        XCTAssertNil(IslandEdgeGlow.flashColor(from: start, to: .init(running: 1)), "a session leaving lights nothing")
     }
 
     // MARK: - Twinkle

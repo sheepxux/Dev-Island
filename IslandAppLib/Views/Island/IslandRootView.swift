@@ -70,6 +70,10 @@ struct IslandRootView: View {
     /// disappearing body click-through at once. The panel's shadow is not
     /// part of this: the surface casts it and it follows the morph.
     @State private var visualPhase: VisualPhase = .collapsed
+    /// The glow a state lit on the compact island's edge, fading out.
+    @State private var edgeFlashColor: Color?
+    @State private var edgeFlashStrength: Double = 0
+    @State private var edgeFlashID = UUID()
     @State private var visualPhaseID = UUID()
     @State private var reportedPanelHeight = NotchMetrics.panelMinHeight
     @State private var panelHitRegionID = UUID()
@@ -137,6 +141,9 @@ struct IslandRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: reportedSilhouetteRect(presentation, compact), initial: true) { _, new in
             onSilhouetteRectChanged?(new)
+        }
+        .onChange(of: presentation.summary) { old, new in
+            flashEdge(after: old, new)
         }
         // When the panel collapses back, force the bar to idle. Without
         // this `isHovering` would stay `true` from the click-to-expand
@@ -349,7 +356,8 @@ struct IslandRootView: View {
                                          reduceTransparency: reduceTransparency),
             // From the moment the panel starts to open until it has closed:
             // the bar's black covers the glass whole at either end.
-            drawsGlass: !panelContentHidden
+            drawsGlass: !panelContentHidden,
+            edgeGlow: edgeGlow(presentation)
         ) {
             NotchPanelView(
                 tasks: presentation.tasks,
@@ -527,41 +535,40 @@ struct IslandRootView: View {
 
     private func compactGeometry(_ presentation: IslandPresentationSnapshot) -> CompactGeometry {
         let layout = barLayoutForContent
-        guard let live = liveActivity(for: presentation) else {
-            return CompactGeometry(
-                live: nil,
-                width: layout.collapsedWidth(showsSession: collapsedShowsSession),
-                height: layout.barHeight,
-                cornerRadius: baseLayout.hasNotch ? NotchMetrics.cornerRadius : NotchMetrics.syntheticCornerRadius
-            )
+        let live = liveActivity(for: presentation)
+        let radius = baseLayout.hasNotch ? NotchMetrics.cornerRadius : NotchMetrics.syntheticCornerRadius
+        let state = barState(presentation)
+        let source = barSource(for: presentation)
+        let leading = IslandBarMetrics.leadingWidth(
+            showsIdentity: NotchBarView.showsAgentIdentity(state: state,
+                attentionCount: attentionPresentation.count, source: source),
+            source: source, state: state)
+        let trailing = IslandBarMetrics.trailingWidth(total: presentation.summary.total)
+        let center = IslandBarMetrics.centerWidth(centerStatus(live, state: state, source: source))
+        // Nothing to show: the bar, or on a notched display the notch alone.
+        guard leading > 0 || trailing > 0 else {
+            return CompactGeometry(live: live,
+                                   width: layout.collapsedWidth(showsSession: collapsedShowsSession),
+                                   height: layout.barHeight, cornerRadius: radius)
         }
-        guard baseLayout.hasNotch else {
-            // No camera to step around: the band itself is the live
-            // island, one line wide, so nothing hangs below the menu bar.
-            let showsLeadingMark = barSource(for: presentation) != nil
-            return CompactGeometry(
-                live: live,
-                width: NotchMetrics.compactLiveWidth(
-                    contentWidth: IslandLiveStripMetrics.bandContentWidth(
-                        line: live.bandLine,
-                        showsLeadingMark: showsLeadingMark,
-                        showsStatusSymbol: false
-                    ),
-                    for: layout
-                ),
-                height: layout.barHeight,
-                cornerRadius: NotchMetrics.syntheticCornerRadius
-            )
-        }
-        return CompactGeometry(
-            live: live,
-            width: NotchMetrics.liveWidth(
-                contentWidth: IslandLiveStripMetrics.contentWidth(live),
-                for: layout
-            ),
-            height: NotchMetrics.liveHeight(for: layout),
-            cornerRadius: NotchMetrics.liveCornerRadius
-        )
+        return CompactGeometry(live: live,
+                               width: IslandBarMetrics.width(leading: leading, center: center,
+                                                             trailing: trailing, for: layout),
+                               height: layout.barHeight, cornerRadius: radius)
+    }
+
+    /// The short status centred in a capsule without a notch; none beside
+    /// a notch, beside the waiting Agent's name, or while idle.
+    private func centerStatus(_ live: IslandLiveActivityPresentation?, state: BarState, source: String?) -> String? {
+        guard !baseLayout.hasNotch, state != .idle,
+              !NotchBarView.showsAgentIdentity(state: state, attentionCount: attentionPresentation.count,
+                                               source: source) else { return nil }
+        return live?.status
+    }
+
+    /// The state the bar shows: waiting whenever anything waits on the user.
+    private func barState(_ presentation: IslandPresentationSnapshot) -> BarState {
+        attentionPresentation.count == 0 ? presentation.state : .waiting
     }
 
     /// The Agent the bar reports on: the first pending request's, else the
@@ -639,34 +646,56 @@ struct IslandRootView: View {
         isHovering && Motion.allowsSpatialFeedback(reduceMotion)
     }
 
-    /// The band, and under it the live strip when there is a session to
-    /// describe. The strip's loops pause while the silhouette is morphing,
-    /// as the panel's do.
+    /// The compact island's two slots: the light, or the waiting Agent,
+    /// and the number of sessions. The sprite's loop pauses while the
+    /// silhouette is morphing, as the panel's do.
     private func collapsedBarContent(
         _ presentation: IslandPresentationSnapshot,
         _ compact: CompactGeometry
     ) -> some View {
-        VStack(spacing: 0) {
-            NotchBarView(
-                state: attentionPresentation.count == 0 ? presentation.state : .waiting,
-                summary: presentation.summary,
-                title: barTitle(for: presentation),
-                attentionCount: attentionPresentation.count,
-                source: barSource(for: presentation),
-                layout: barLayoutForContent,
-                showsContent: true,
-                drawsBackdrop: false,
-                isLiveBand: compact.live != nil,
-                bandWidth: compact.live != nil && !baseLayout.hasNotch ? compact.width : nil,
-                liveLine: baseLayout.hasNotch ? nil : compact.live?.bandLine,
-                liveTint: compact.live?.tint ?? .thinking,
-                liveIsAnimated: visualPhase == .collapsed
-            )
-            if baseLayout.hasNotch, let live = compact.live {
-                IslandLiveStripView(presentation: live, isLive: visualPhase == .collapsed)
-                    .frame(width: compact.width)
-                    .transition(.opacity)
-            }
+        NotchBarView(
+            state: barState(presentation),
+            summary: presentation.summary,
+            title: barTitle(for: presentation),
+            attentionCount: attentionPresentation.count,
+            source: barSource(for: presentation),
+            layout: barLayoutForContent,
+            showsContent: true,
+            drawsBackdrop: false,
+            bandWidth: compact.width,
+            liveTint: compact.live?.tint ?? .thinking,
+            liveIsAnimated: visualPhase == .collapsed,
+            liveAccessibilityLabel: compact.live?.accessibilityLabel(language: language),
+            centerStatus: centerStatus(compact.live, state: barState(presentation),
+                                       source: barSource(for: presentation))
+        )
+    }
+
+    // MARK: - Edge glow
+
+    /// While anything waits on the user the compact island wears a steady
+    /// ring in the waiting hue; otherwise a state that appears or finishes
+    /// lights the edge once and lets it fade.
+    private func edgeGlow(_ presentation: IslandPresentationSnapshot) -> IslandEdgeGlow? {
+        guard mode == .collapsed else { return nil }
+        if barState(presentation) == .waiting {
+            return IslandEdgeGlow(color: Palette.stateWaiting, strength: 1)
+        }
+        guard let edgeFlashColor, edgeFlashStrength > 0 else { return nil }
+        return IslandEdgeGlow(color: edgeFlashColor, strength: edgeFlashStrength)
+    }
+
+    private func flashEdge(after old: TaskStatusSummary, _ new: TaskStatusSummary) {
+        guard let color = IslandEdgeGlow.flashColor(from: old, to: new) else { return }
+        let id = UUID()
+        edgeFlashID = id
+        edgeFlashColor = color
+        withAnimation(IslandEdgeGlow.rise) { edgeFlashStrength = 1 }
+        // The main-queue scheduler, as the rest of this view's delays: a
+        // newer flash replaces this one, so only the latest fades.
+        DispatchQueue.main.asyncAfter(deadline: .now() + IslandEdgeGlow.hold) {
+            guard edgeFlashID == id else { return }
+            withAnimation(IslandEdgeGlow.fade) { edgeFlashStrength = 0 }
         }
     }
 

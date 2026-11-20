@@ -72,21 +72,27 @@ enum Typo {
         .system(size: 11.5 + size.additionalPoints, design: .monospaced)
     }
 
-    /// Current task label in the synthetic-notch compact bar.
-    static let barTitle = Font.system(size: 12, weight: .medium)
-    /// Agent · project · branch over the live strip's status line.
-    static let liveContext = Font.system(size: 11, weight: .medium)
-    /// What the session is doing. One point above `controlLarge`: the
-    /// one line in the product read from across the room, against black,
-    /// with nothing else beside it.
-    static let liveStatus = Font.system(size: 15, weight: .semibold)
-    /// AppKit twins of `liveContext` / `liveStatus` for measuring the strip
-    /// before SwiftUI lays it out; the island's width must be known to the
-    /// silhouette and the click-through region ahead of the layout pass.
-    static let liveContextNSFont = NSFont.systemFont(ofSize: 11, weight: .medium)
-    static let liveStatusNSFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
-    /// AppKit twin of `barTitle`, for sizing the live line inside the band.
-    static let barTitleNSFont = NSFont.systemFont(ofSize: 12, weight: .medium)
     /// Session count in the compact bar and notch wings.
     static let barCount = Font.system(size: 11, weight: .medium, design: .monospaced)
+
+    // MARK: Compact island
+    //
+    // SF Pro Rounded, as Vibe Island and the Dynamic Island set compact
+    // text: heavier and rounder than the panel's reading type, so a count
+    // and a name read at a glance against black.
+
+    /// The number of sessions at the compact island's trailing end.
+    static let compactCount = Font.system(size: 14, weight: .bold, design: .rounded)
+    /// The waiting Agent's name beside its icon, and the short status
+    /// centred in the capsule of a display without a notch.
+    static let compactLabel = Font.system(size: 13, weight: .semibold, design: .rounded)
+    /// AppKit twins, for measuring the compact island before layout.
+    static let compactCountNSFont = roundedNSFont(size: 14, weight: .bold)
+    static let compactLabelNSFont = roundedNSFont(size: 13, weight: .semibold)
+
+    private static func roundedNSFont(size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        let base = NSFont.systemFont(ofSize: size, weight: weight)
+        guard let rounded = base.fontDescriptor.withDesign(.rounded) else { return base }
+        return NSFont(descriptor: rounded, size: size) ?? base
+    }
 }

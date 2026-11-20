@@ -24,12 +24,25 @@ waiting mark passes `motion: .still`, because a frozen ripple frame is too
 dim. Never a plain `Circle()` status dot. On a window, pass
 `status.windowColor`.
 
-## Compact bar (Mac without a notch)
+## Compact island
 
-`[StatusDot] [title] [n sessions]`. The title is `textPrimary` only when the
-foreground state is waiting or failed, otherwise `textSecondary`: it gets
-brighter only when the user is needed. The count is `textTertiary` and
-counts all sessions. No divider between title and count.
+Laid out as Vibe Island's: `[light] … [n]`. The leading slot is the light
+animation (`IslandLiveMark`, hued by the work or the state); the trailing
+slot is the number of sessions in SF Pro Rounded bold, `textPrimary`. No
+logo. On a display without a notch the capsule centres one short status
+(the session's phase, else its state word), as Vibe Island does there;
+beside a notch the camera takes the middle. Only while something waits on the user does the leading
+slot become the Agent: its icon as a white app icon and its name in SF Pro
+Rounded semibold. Beside a hardware notch the two slots sit in the ears;
+without one they sit at the capsule's ends. The island is never narrower
+than the compact bar and never wider than the panel; an Agent's name widens
+both ears alike (`IslandBarMetrics`).
+
+The edge lights by state (`IslandEdgeGlow`): a steady ring in the waiting
+hue while anything waits on the user, and one flash in a state's hue when a
+session starts (running white), finishes (green) or fails (red), held 1.2 s
+and faded. The halo is cut away inside the outline, so the island stays
+black and only its edge lights; it fades out as the panel opens.
 
 ## Panel
 

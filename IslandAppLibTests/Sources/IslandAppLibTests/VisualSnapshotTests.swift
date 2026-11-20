@@ -150,6 +150,56 @@ final class VisualSnapshotTests: XCTestCase {
         }
     }
 
+    func testCaptureCompactIslandVibeLayout() throws {
+        guard let outputDirectory = try snapshotDirectory() else { return }
+        configureApplicationIconForPackageTests()
+
+        let plain = NotchMetrics.Layout(hasNotch: false, barHeight: 24, notchHeight: 0, menuBarHeight: 24,
+                                        notchWidth: NotchMetrics.defaultNotchWidth, topMargin: 0)
+        let notched = NotchMetrics.Layout(hasNotch: true, barHeight: 32, notchHeight: 32, menuBarHeight: 32,
+                                          notchWidth: NotchMetrics.defaultNotchWidth, topMargin: 0)
+        struct Case { let name: String; let state: BarState; let summary: TaskStatusSummary; let attention: Int; let glow: IslandEdgeGlow?; var status = "Compacting" }
+        let cases = [
+            Case(name: "running", state: .running, summary: .init(running: 9), attention: 0, glow: nil),
+            Case(name: "waiting", state: .waiting, summary: .init(running: 8, waiting: 1), attention: 1,
+                 glow: .init(color: Palette.stateWaiting, strength: 1)),
+            Case(name: "completed-flash", state: .completed, summary: .init(running: 8, completed: 1), attention: 0,
+                 glow: .init(color: Palette.stateCompleted, strength: 1), status: "Done"),
+            Case(name: "failed-flash", state: .failed, summary: .init(running: 8, failed: 1), attention: 0,
+                 glow: .init(color: Palette.stateFailed, strength: 1), status: "Failed"),
+        ]
+        for layout in [plain, notched] {
+            let rows = VStack(alignment: .center, spacing: 26) {
+                ForEach(cases, id: \.name) { item in
+                    let source = "codex"
+                    let identity = NotchBarView.showsAgentIdentity(state: item.state, attentionCount: item.attention, source: source)
+                    let status: String? = identity || layout.hasNotch ? nil : item.status
+                    let width = IslandBarMetrics.width(
+                        leading: IslandBarMetrics.leadingWidth(showsIdentity: identity, source: source, state: item.state),
+                        center: IslandBarMetrics.centerWidth(status),
+                        trailing: IslandBarMetrics.trailingWidth(total: item.summary.total), for: layout)
+                    let radius = layout.hasNotch ? NotchMetrics.cornerRadius : NotchMetrics.syntheticCornerRadius
+                    let outline = IslandOutline(width: width, height: layout.barHeight, cornerRadius: radius)
+                    IslandMorphSurface(surface: outline, compact: outline, progress: 0, showsBar: true, edgeGlow: item.glow) {
+                        Color.clear
+                    } bar: {
+                        NotchBarView(state: item.state, summary: item.summary, attentionCount: item.attention,
+                                     source: source, layout: layout, drawsBackdrop: false, bandWidth: width,
+                                     liveIsAnimated: false, centerStatus: status)
+                    }
+                    .frame(width: 520, height: layout.barHeight, alignment: .top)
+                }
+            }
+            .padding(.vertical, 20)
+            .frame(width: 520, height: 4 * (layout.barHeight + 26) + 40, alignment: .top)
+            .background(LinearGradient(colors: [Color(red: 0.82, green: 0.86, blue: 0.80), Color(red: 0.62, green: 0.74, blue: 0.86)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing))
+            .preferredColorScheme(.dark)
+            try render(rows, size: NSSize(width: 520, height: 4 * (layout.barHeight + 26) + 40),
+                       to: outputDirectory.appendingPathComponent("64-compact-vibe-\(layout.hasNotch ? "notched" : "plain").png"))
+        }
+    }
+
     func testCaptureWelcomeTour() throws {
         guard let outputPath = ProcessInfo.processInfo.environment[
             "DEV_ISLAND_VISUAL_SNAPSHOT_DIR"

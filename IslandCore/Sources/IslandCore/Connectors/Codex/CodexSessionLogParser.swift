@@ -10,6 +10,8 @@ struct CodexSessionObservation: Equatable, Sendable {
     var taskChecklist: CodexTaskChecklist? = nil
     /// The model and effort of the latest turn's context.
     var model: AgentModelLabel? = nil
+    /// How fast the current turn's replies were written, once measured.
+    var outputSpeed: AgentOutputSpeed? = nil
 }
 
 /// Consumes complete JSONL records into bounded task metadata. A separate,
@@ -28,6 +30,11 @@ struct CodexSessionLogParser {
     private var cwd: String?
     private var sessionCreatedAt: Date?
     private var modelLabel: AgentModelLabel?
+    private var speedMeter = AgentOutputSpeedMeter()
+    /// This Codex writes a usage record after each reply; its older
+    /// `token_count` events then add nothing and are not read for speed.
+    private var writesUsageRecords = false
+    private var lastOutputTokenTotal: Int?
     private var humanTitle: String?
     private var parentIdentity: TaskIdentity?
     private var subagentTitle: String?
@@ -99,6 +106,8 @@ struct CodexSessionLogParser {
     /// label, but do not apply the previous turn's ordering guard to its tail.
     mutating func resetAfterSkippedRecords() {
         observation = nil
+        speedMeter.reset()
+        lastOutputTokenTotal = nil
         recapTurnID = nil
         checklistTurnID = nil
         pendingChecklist = nil
@@ -148,7 +157,13 @@ struct CodexSessionLogParser {
             return
         }
 
+        if type == "token_usage_record" {
+            consumeUsageRecord(payload, at: date)
+            return
+        }
+
         if type == "response_item" {
+            timeReply(payload, at: date)
             if allowsTaskChecklistExtraction { consumeChecklistResponse(payload, at: date) }
             return
         }
@@ -179,8 +194,11 @@ struct CodexSessionLogParser {
                 recapTurnID = turnID
             }
         case "user_message":
+            speedMeter.input(at: date)
             guard parentIdentity == nil else { return }
             consumeUserMessage(payload["message"] as? String, turnID: turnID, at: date)
+        case "token_count":
+            consumeTokenCount(payload, at: date)
         case "task_complete", "task_completed", "turn_complete":
             // TurnCompleteEvent can carry a terminal error. Retain only its
             // presence, never the error message or its diagnostic details.
@@ -260,6 +278,11 @@ struct CodexSessionLogParser {
     private mutating func beginTurn(_ turnID: String?, at date: Date) {
         if let turnID, let previous = observation, previous.turnID == turnID,
            previous.task.status != .running { return }
+        // A new turn is measured on its own.
+        if observation?.turnID != turnID || observation?.task.status != .running {
+            speedMeter.reset()
+        }
+        speedMeter.input(at: date)
         retirePreviousTurn(replacingWith: turnID)
         update(at: date, turnID: turnID, status: .running, phase: nil)
     }
@@ -409,8 +432,70 @@ struct CodexSessionLogParser {
             ),
             turnID: turnID,
             taskChecklist: checklist,
-            model: modelLabel
+            model: modelLabel,
+            outputSpeed: speedMeter.speed
         )
+    }
+
+    // MARK: - Output speed
+
+    /// Each reply is timed from what the model read last to its last item.
+    /// Only the item's kind and time are looked at, never its content.
+    private mutating func timeReply(_ payload: [String: Any], at date: Date) {
+        guard let kind = payload["type"] as? String else { return }
+        let role = payload["role"] as? String
+        if Self.replyItemKinds.contains(kind) || (kind == "message" && role == "assistant") {
+            speedMeter.output(at: date)
+        } else if kind.hasSuffix("_output") || kind == "message" {
+            speedMeter.input(at: date)
+        }
+    }
+
+    private static let replyItemKinds: Set<String> = [
+        "reasoning", "agent_message", "function_call", "custom_tool_call", "local_shell_call",
+        "web_search_call", "tool_search_call", "image_generation_call",
+    ]
+
+    /// Newer Codex: the output tokens of the reply just written, scoped to
+    /// its turn.
+    private mutating func consumeUsageRecord(_ payload: [String: Any], at date: Date) {
+        writesUsageRecords = true
+        if payload["turn_id"] != nil {
+            guard let turnID = LocalAgentEvent.validSessionId(payload["turn_id"] as? String),
+                  observation?.turnID == turnID else { return }
+        }
+        guard let usage = payload["usage"] as? [String: Any],
+              let tokens = Self.tokenCount(usage["output_tokens"]) else { return }
+        recordUsage(outputTokens: tokens, at: date)
+    }
+
+    /// Older Codex: the last reply's usage, repeated unchanged at times, so
+    /// a running total that did not move is no new reply.
+    private mutating func consumeTokenCount(_ payload: [String: Any], at date: Date) {
+        guard !writesUsageRecords, let info = payload["info"] as? [String: Any] else { return }
+        let total = (info["total_token_usage"] as? [String: Any]).flatMap { Self.tokenCount($0["output_tokens"]) }
+        if let total {
+            guard total != lastOutputTokenTotal else { return }
+            lastOutputTokenTotal = total
+        }
+        guard let last = info["last_token_usage"] as? [String: Any],
+              let tokens = Self.tokenCount(last["output_tokens"]) else { return }
+        recordUsage(outputTokens: tokens, at: date)
+    }
+
+    private mutating func recordUsage(outputTokens: Int, at date: Date) {
+        speedMeter.usage(outputTokens: outputTokens, at: date)
+        observation?.outputSpeed = speedMeter.speed
+    }
+
+    /// A whole, non-negative JSON number; never a Boolean.
+    static func tokenCount(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let double = number.doubleValue
+        guard double.isFinite, double >= 0, double <= Double(Int32.max),
+              double.rounded(.towardZero) == double else { return nil }
+        return number.intValue
     }
 
     private struct HumanMessage {

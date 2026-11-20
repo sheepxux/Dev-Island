@@ -66,6 +66,8 @@ struct NotchPanelView: View {
     var codexTaskChecklists: [TaskIdentity: CodexTaskChecklist] = [:]
     /// The model and effort a session runs with, where its Agent records it.
     var sessionModels: [TaskIdentity: AgentModelLabel] = [:]
+    /// Empty unless the user turned on Show Output Speed.
+    var sessionOutputSpeeds: [TaskIdentity: AgentOutputSpeed] = [:]
     /// Deterministic final-state input for DEBUG/QA snapshot hosts, which do
     /// not advance the run loop long enough for the asynchronous renderer.
     /// Production leaves this empty and always uses the off-main path.
@@ -1039,6 +1041,7 @@ struct NotchPanelView: View {
             TaskCard(task: task, isHighlighted: task.identity == highlightedTask,
                      isLive: isLive, projectContextTitle: projectContextTitle, namesProject: namesProject,
                      model: sessionModels[task.identity],
+                     outputSpeed: sessionOutputSpeeds[task.identity],
                      onTap: { cancelPendingNavigation(); onTaskTap(task) })
             if let checklist = codexTaskChecklists[task.identity] {
                 TaskChecklistView(task: task, checklist: checklist, isLive: isLive)

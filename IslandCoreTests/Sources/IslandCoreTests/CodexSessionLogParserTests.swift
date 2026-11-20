@@ -131,6 +131,136 @@ final class CodexSessionLogParserTests: XCTestCase {
         XCTAssertEqual(AgentModelLabel(model: " gpt-6.2 ", effort: "high")?.displayText, "gpt-6.2 high")
     }
 
+    // MARK: - Output speed
+
+    private func usageRecord(_ tokens: Any, turn: String = "turn-1", at offset: TimeInterval) -> Data {
+        line("token_usage_record", at: offset, [
+            "thread_id": "session-1", "turn_id": turn,
+            "usage": ["input_tokens": 9_000, "output_tokens": tokens, "reasoning_output_tokens": 10],
+        ])
+    }
+
+    private func tokenCount(total: Int, last: Int, at offset: TimeInterval) -> Data {
+        event("token_count", turn: nil, at: offset, extra: ["info": [
+            "total_token_usage": ["output_tokens": total],
+            "last_token_usage": ["output_tokens": last],
+        ]])
+    }
+
+    private func item(_ kind: String, role: String? = nil, at offset: TimeInterval) -> Data {
+        var payload: [String: Any] = ["type": kind]
+        if let role { payload["role"] = role }
+        return line("response_item", at: offset, payload)
+    }
+
+    func testEachReplyIsTimedFromWhatStartedItToItsLastItem() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: event("task_started", at: 1))
+        parser.consume(line: item("message", role: "user", at: 1))
+        XCTAssertNil(parser.observation?.outputSpeed, "nothing written yet")
+
+        // First reply: from the turn's start to its tool call, 5 s, 100 tokens.
+        parser.consume(line: item("reasoning", at: 5))
+        parser.consume(line: item("custom_tool_call", at: 6))
+        parser.consume(line: usageRecord(100, at: 6.05))
+        XCTAssertEqual(parser.observation?.outputSpeed, AgentOutputSpeed(outputTokens: 100, seconds: 5))
+        XCTAssertEqual(parser.observation?.outputSpeed?.displayNumber, "20")
+
+        // The older event for the same reply arrives after the tool ran: ignored.
+        parser.consume(line: item("custom_tool_call_output", at: 8))
+        parser.consume(line: tokenCount(total: 100, last: 100, at: 8.01))
+        // Second reply: from the tool's result to the answer, 4 s, 300 tokens.
+        parser.consume(line: item("reasoning", at: 10))
+        parser.consume(line: item("agent_message", at: 12))
+        parser.consume(line: usageRecord(300, at: 12.05))
+        let speed = parser.observation?.outputSpeed
+        XCTAssertEqual(speed?.outputTokens, 400)
+        XCTAssertEqual(speed?.seconds ?? 0, 9, accuracy: 0.01)
+        XCTAssertEqual(speed?.displayNumber, "44")
+
+        // It stays with the finished turn.
+        parser.consume(line: event("task_complete", at: 13))
+        XCTAssertEqual(parser.observation?.outputSpeed?.outputTokens, 400)
+    }
+
+    func testOlderCodexIsTimedByTheTokenCountThatFollowsAReply() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: event("task_started", at: 1))
+        parser.consume(line: item("function_call", at: 4))
+        // The count is written only after the tool's result.
+        parser.consume(line: item("function_call_output", at: 6))
+        parser.consume(line: tokenCount(total: 120, last: 120, at: 6.01))
+        XCTAssertEqual(parser.observation?.outputSpeed, AgentOutputSpeed(outputTokens: 120, seconds: 3))
+
+        parser.consume(line: item("message", role: "assistant", at: 9.01))
+        parser.consume(line: tokenCount(total: 220, last: 100, at: 9.02))
+        XCTAssertEqual(parser.observation?.outputSpeed?.outputTokens, 220)
+        XCTAssertEqual(parser.observation?.outputSpeed?.seconds ?? 0, 6, accuracy: 0.01)
+
+        // A repeated count, its total unchanged, is no new reply.
+        parser.consume(line: item("reasoning", at: 10))
+        parser.consume(line: tokenCount(total: 220, last: 100, at: 10.01))
+        XCTAssertEqual(parser.observation?.outputSpeed?.outputTokens, 220)
+    }
+
+    func testANewTurnIsMeasuredOnItsOwn() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: event("task_started", at: 1))
+        parser.consume(line: item("agent_message", at: 3))
+        parser.consume(line: usageRecord(80, at: 3.01))
+        parser.consume(line: event("task_complete", at: 4))
+        XCTAssertEqual(parser.observation?.outputSpeed?.outputTokens, 80)
+
+        parser.consume(line: event("task_started", turn: "turn-2", at: 10))
+        XCTAssertNil(parser.observation?.outputSpeed, "a new turn shows nothing until its first reply")
+        // A late record of the old turn does not count for the new one.
+        parser.consume(line: usageRecord(500, turn: "turn-1", at: 10.5))
+        XCTAssertNil(parser.observation?.outputSpeed)
+        parser.consume(line: item("agent_message", at: 12))
+        parser.consume(line: usageRecord(60, turn: "turn-2", at: 12.01))
+        XCTAssertEqual(parser.observation?.outputSpeed, AgentOutputSpeed(outputTokens: 60, seconds: 2))
+
+        // Records the reader skipped may hold a new turn.
+        parser.resetAfterSkippedRecords()
+        XCTAssertNil(parser.observation?.outputSpeed)
+    }
+
+    func testOnlyWholeTokenCountsAndPlausibleRepliesCount() {
+        XCTAssertEqual(CodexSessionLogParser.tokenCount(NSNumber(value: 42)), 42)
+        XCTAssertEqual(CodexSessionLogParser.tokenCount(NSNumber(value: 0)), 0)
+        XCTAssertNil(CodexSessionLogParser.tokenCount(NSNumber(value: true)))
+        XCTAssertNil(CodexSessionLogParser.tokenCount(NSNumber(value: -1)))
+        XCTAssertNil(CodexSessionLogParser.tokenCount(NSNumber(value: 1.5)))
+        XCTAssertNil(CodexSessionLogParser.tokenCount("42"))
+        XCTAssertNil(CodexSessionLogParser.tokenCount(nil))
+
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: event("task_started", at: 1))
+        parser.consume(line: item("agent_message", at: 3))
+        parser.consume(line: usageRecord(true, at: 3.01))
+        XCTAssertNil(parser.observation?.outputSpeed, "a Boolean is no count")
+        // A reply that took longer than any reply does is a Mac asleep.
+        parser.consume(line: item("function_call_output", at: 4))
+        parser.consume(line: item("agent_message", at: 4 + AgentOutputSpeedMeter.maximumReplySeconds + 1))
+        parser.consume(line: usageRecord(90, at: 4 + AgentOutputSpeedMeter.maximumReplySeconds + 1.01))
+        XCTAssertNil(parser.observation?.outputSpeed)
+    }
+
+    func testTheSpeedReadsAsAPlainNumber() {
+        XCTAssertNil(AgentOutputSpeed(outputTokens: 0, seconds: 5))
+        XCTAssertNil(AgentOutputSpeed(outputTokens: 50, seconds: 0.5), "under a second says nothing")
+        XCTAssertNil(AgentOutputSpeed(outputTokens: 50, seconds: .infinity))
+        XCTAssertEqual(AgentOutputSpeed(outputTokens: 74, seconds: 10)?.displayNumber, "7.4")
+        XCTAssertEqual(AgentOutputSpeed(outputTokens: 3, seconds: 4)?.displayNumber, "0.8")
+        XCTAssertEqual(AgentOutputSpeed(outputTokens: 996, seconds: 100)?.displayNumber, "10")
+        XCTAssertEqual(AgentOutputSpeed(outputTokens: 1_234, seconds: 10)?.displayNumber, "123")
+        XCTAssertEqual(AgentOutputSpeed(outputTokens: 1_000_000, seconds: 1)?.displayNumber, "9999")
+    }
+
     func testMetadataAndContextDoNotInventRunningWork() {
         var parser = CodexSessionLogParser()
         parser.consume(line: metadata())

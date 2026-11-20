@@ -1,7 +1,51 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-20 | 版本: v7.2.33（可选的液态玻璃面板外观；离开时的用量提醒见 v7.2.32）
+> 最后更新: 2026-11-20 | 版本: v7.2.34（Codex 会话行的输出速度；液态玻璃面板见 v7.2.33）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## Codex 会话行的输出速度（v7.2.34）
+
+**对照**
+
+- Vibe Island 1.0.56：设置 › 显示 打开"Show Output Speed"后，会话卡片在模型名后显示本轮的输出速度（tok/s）。
+
+**规则**
+
+- **来源**：已有的 Codex 任务监测（`CodexSessionLogParser`，读取范围与预算不变）。Codex 每写完一次回复就记一条用量：
+  新版本是紧随回复最后一项的 `token_usage_record`（`usage.output_tokens`，带 `turn_id`），旧版本只有 `token_count`
+  事件（`info.last_token_usage.output_tokens`，有时在回复调用的工具结束后才写）。看到 `token_usage_record` 后，
+  `token_count` 不再用于计速；`total_token_usage.output_tokens` 未变的重复 `token_count` 不算新回复。
+- **计时**：每次回复从模型最后读到的输入（本轮开始、用户消息、工具结果，即 `*_output` 与非 assistant 的 `message`）
+  算到该回复最后一项（`reasoning`、`agent_message`、assistant `message` 与各类 `*_call`）的记录时间；
+  只看记录的类型与时间，不读内容。等待第一个 token 的时间包含在内。每条用量只配给它之前尚未配过的那次回复；
+  读取中途开始、开头未读到的回复不计时。
+- **本轮速度**：本轮所有已计时回复的输出 token 总和 ÷ 时间总和（`AgentOutputSpeed`）。不足 1 秒不显示；
+  单次回复超过 15 分钟（睡眠或重放）或超过 100 万 token 不计入；token 数只接受非负整数（布尔值、小数、字符串都不算）。
+  新一轮开始时清零，直到其第一次回复写完；其他轮次的 `token_usage_record` 不计入当前轮；读取跳过一段记录后清零。
+- **显示**：设置 › 通用 › 岛 › "显示输出速度"，默认关闭。打开后，Codex 会话行的说明行在模型名后显示
+  `24 tok/s`（10 以下保留一位小数，最大显示 9999），颜色与模型名相同。行窄时先让出模型名，再让出分支，速度保留最久；
+  模型与分支仍在悬停提示里。也出现在悬停提示与 VoiceOver（"每秒 24 个 token"）中。Welcome 演示时不显示。
+- **不保存**：速度只在内存里（`TaskStore.codexSessionOutputSpeeds` 由当前的观察即时得出），不写入 SQLite、通知、
+  日志、诊断或支持导出；关闭 Codex 任务监测时随观察一起清空。
+- **修复**：`TaskStore` 重建观察（套用子代理父会话）时只保留了任务与轮次，v7.2.31 的模型标签因此从未到达会话行；
+  现在模型与速度都随观察保留。
+- **范围**：仅 Codex。Claude Code 的 Hook 不带 token 用量，读取对话记录文件是新的数据流，本节不做。
+
+**测试**
+
+- `CodexSessionLogParserTests`（新增 5 项）：每次回复从输入到最后一项计时、迟到的旧事件被忽略、本轮完成后保留；
+  旧版本 `token_count` 配给它之前的回复、重复的计数不算；新一轮单独计、旧轮记录不计入、跳过记录后清零；
+  只接受整数 token 数与合理时长；数字显示。
+- `CodexSessionRowDetailsStoreTests`（新增）：模型与速度经过 `TaskStore` 到达会话行，关闭监测后清空。
+- `VisualSnapshotTests.testCaptureTaskCardModelAndOutputSpeed`（仅设置快照目录时运行）：宽行完整显示
+  `Codex · gpt-6.2-astra ultra · 24 tok/s · …`；面板宽度下让出模型、保留速度；中英文各一张。
+
+**未做的验证**
+
+- 只用本机最近的 Codex 会话日志核对了字段与计算：新旧两种用量记录算出的每轮速度一致（约 15–27 tok/s）；
+  没有在运行中的 App 里看到真实会话行上的速度或模型名。
 
 ---
 
@@ -5292,6 +5336,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-20 | v7.2.34 | **Codex 会话行的输出速度**（对照 Vibe Island 1.0.56）：设置 › 通用 › 岛 › 显示输出速度（默认关闭）后，Codex 会话行在模型名后显示本轮的 tok/s；由已有任务监测从会话日志的用量记录（新版 `token_usage_record`，旧版 `token_count`）与记录时间计算，每次回复从输入算到最后一项，只看类型与时间；行窄时速度保留最久；只在内存中。同时修复 `TaskStore` 重建观察时丢掉模型标签、v7.2.31 的模型名从未显示的问题。未在运行中的 App 里看到真实会话行。 | `[S][contract] feat: Codex rows can show this turn's output speed` |
 | 2026-11-20 | v7.2.33 | **可选的液态玻璃面板外观**（对照 Vibe Island 1.0.56）：macOS 26 及以上可在设置 › 通用 › 岛 把展开的面板换成液态玻璃，并选玻璃程度（淡/适中/通透）与可读性（标准/高）；默认黑色。岛条始终纯黑，面板保留 35%–85% 黑色，玻璃为深色变体；"降低透明度"时整个岛保持黑色；玻璃层只在面板展开期间绘制，阴影副本遮去内部。屏幕上的玻璃效果与帧开销未验证。 | `[S][contract] feat: an optional Liquid Glass panel` |
 | 2026-11-20 | v7.2.32 | **离开时的用量提醒等你回来**（对照 Vibe Island 1.0.56）：显示器睡眠、锁屏、切换到其他用户或两分钟无输入时，通过检查的用量提醒在内存里等待（每个供应方每个窗口一条，较晚取代较早），回来并持续 1 秒后显示；显示前用同窗口最新读数更新，仍须 15 分钟内且窗口未重置，否则等待新读数或丢弃。关闭、改阈值、系统睡眠与停止时随已投递的一起清除。只读即时标志与闲置秒数，不监听输入、不需权限、不存储。未在真实锁屏或闲置中触发过真实提醒。 | `[S][contract] feat: usage alerts wait until you are back` |
 | 2026-11-19 | v7.2.31 | **Codex 会话行显示模型与推理强度**（对照 Vibe Island 1.0.43）：已有的 Codex 任务监测从每轮的 `turn_context` 读取 `model` 与 `effort`，只接受简短的普通标识符；显示在说明行 Agent 名之后，行窄时最先让位；只在内存中，不入 SQLite、通知、日志或诊断。未在运行中的 App 里看到真实会话行。 |

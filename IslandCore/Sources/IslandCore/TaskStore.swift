@@ -179,6 +179,14 @@ public final class TaskStore {
             observation.model.map { (observation.task.identity, $0) }
         }, uniquingKeysWith: { _, last in last })
     }
+    /// How fast each observed Codex session's current turn was written,
+    /// measured from its own session log. In memory only, and empty
+    /// whenever the log monitor is off.
+    public var codexSessionOutputSpeeds: [TaskIdentity: AgentOutputSpeed] {
+        Dictionary(codexSessionObservations.compactMap { observation in
+            observation.outputSpeed.map { (observation.task.identity, $0) }
+        }, uniquingKeysWith: { _, last in last })
+    }
     @ObservationIgnored private var codexChecklistExpiryTask: Task<Void, Never>?
     @ObservationIgnored private var codexChecklistConfigurationRevision: UInt64 = 0
     @ObservationIgnored private var codexEarliestPlanCallAt: Date?
@@ -2387,7 +2395,9 @@ public final class TaskStore {
         codexSubagentParents.record(observations.map(\.task), preserving: liveIdentities)
         cleanedCodexChildIdentities.formIntersection(codexSubagentParents.identities)
         let knownObservations = observations.map {
-            CodexSessionObservation(task: codexSubagentParents.applying(to: $0.task), turnID: $0.turnID)
+            // The model and speed are carried over; the row shows them.
+            CodexSessionObservation(task: codexSubagentParents.applying(to: $0.task), turnID: $0.turnID,
+                                    model: $0.model, outputSpeed: $0.outputSpeed)
         }
         if !isInitialSnapshot {
             let previousTurns = Dictionary(codexSessionObservations.compactMap { observation in

@@ -308,8 +308,10 @@ tracked file in memory, nothing on disk. Raw records may transiently contain con
 only session ID, project directory, source timestamps, response status, and a
 title of at most 120 characters / 512 UTF-8 bytes are retained. To show it on the
 session row, the monitor also keeps in memory the model name and reasoning effort
-Codex records for the latest turn, when each is a short plain identifier; they
-are never written to task history, notifications, logs or diagnostics. The title may
+Codex records for the latest turn, when each is a short plain identifier, and,
+for the optional output speed, the output-token count Codex records for each
+reply and the times of the reply's records (not their content); they are never
+written to task history, notifications, logs or diagnostics. The title may
 come from the first user message and can enter the existing local task history
 and user-enabled notifications. This excerpt can contain whatever the user
 wrote, including sensitive text. Apart from the bounded checklist below, monitoring does not separately extract or
@@ -1440,7 +1442,7 @@ JSONL（当 `CODEX_HOME` 指向绝对路径时读取 `$CODEX_HOME/sessions`）�
 不落盘。
 原始记录可能瞬时包含对话内容，但仅保留会话 ID、项目
 目录、来源时间、回复状态和最多 120 字符 / 512 UTF-8 字节的标题。为在会话行上显示，监测还会在内存中
-保留 Codex 为最新一轮记录的模型名与推理强度（仅当二者都是简短的普通标识符时），不写入任务历史、通知、日志或诊断。标题可能取自首条
+保留 Codex 为最新一轮记录的模型名与推理强度（仅当二者都是简短的普通标识符时），以及为可选的输出速度读取的每次回复的输出 token 数与其记录时间（不读内容），不写入任务历史、通知、日志或诊断。标题可能取自首条
 用户消息，并进入现有本地历史与用户开启的通知；该摘录可能包含用户写入的敏感内容。
 除下述有界任务清单外，默认监测不会另外提取或保存完整提示词、回复、推理、工具参数或凭据字段，也不传输会话
 内容；唯一额外提取回复的路径是下述独立可选的完成结果回顾。设置中关闭监测会清除其实时观察；已有历史沿用原有保留

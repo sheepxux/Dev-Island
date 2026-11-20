@@ -23,6 +23,8 @@ struct TaskCard: View {
     var namesProject = false
     /// The model and effort the session runs with, when its Agent says.
     var model: AgentModelLabel? = nil
+    /// How fast this turn was written, when the user asked to see it.
+    var outputSpeed: AgentOutputSpeed? = nil
     let onTap: () -> Void
 
     @State private var isHovering = false
@@ -92,7 +94,9 @@ struct TaskCard: View {
         .buttonStyle(PressableButtonStyle())
         .onHover { isHovering = $0 }
         .pointingHandCursor()
-        .help([task.title, projectBranch, model?.displayText].compactMap { $0 }.joined(separator: "\n"))
+        .help([task.title, projectBranch, model?.displayText,
+               outputSpeed.map { IslandOutputSpeed.text($0, language: language) }]
+            .compactMap { $0 }.joined(separator: "\n"))
         .animation(Motion.colorTransition, value: isHighlighted)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary(at: referenceDate))
@@ -111,7 +115,17 @@ struct TaskCard: View {
     /// away. The full branch remains in the tooltip and VoiceOver summary.
     private func metadata(at referenceDate: Date) -> some View {
         // The model gives way first, then the branch, then the Agent's name.
+        // A speed the user asked to see stays longest; the model and branch
+        // are still in the tooltip.
         ViewThatFits(in: .horizontal) {
+            if outputSpeed != nil {
+                metadataLine(at: referenceDate, includesBranch: true, includesModel: true, includesSpeed: true)
+                    .fixedSize(horizontal: true, vertical: false)
+                metadataLine(at: referenceDate, includesBranch: true, includesSpeed: true)
+                    .fixedSize(horizontal: true, vertical: false)
+                metadataLine(at: referenceDate, includesBranch: false, includesSpeed: true)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
             if model != nil {
                 metadataLine(at: referenceDate, includesBranch: true, includesModel: true)
                     .fixedSize(horizontal: true, vertical: false)
@@ -133,12 +147,18 @@ struct TaskCard: View {
     }
 
     private func metadataLine(at referenceDate: Date, includesBranch: Bool,
-                              includesModel: Bool = false) -> some View {
+                              includesModel: Bool = false, includesSpeed: Bool = false) -> some View {
         HStack(spacing: 5) {
             Text(agentDisplayName)
             separator
             if includesModel, let model {
                 Text(verbatim: model.displayText)
+                    .foregroundStyle(Palette.textTertiary)
+                separator
+            }
+            if includesSpeed, let outputSpeed {
+                Text(verbatim: IslandOutputSpeed.text(outputSpeed, language: language))
+                    .monospacedDigit()
                     .foregroundStyle(Palette.textTertiary)
                 separator
             }
@@ -210,7 +230,9 @@ struct TaskCard: View {
         // A title that already names the project is not followed by it again.
         let accessibleTitle = visibleTitle == task.title || namesProject ? visibleTitle
             : [visibleTitle, task.title].joined(separator: L10n.string(", ", language: language))
-        let details = [model?.displayText, projectBranch, displayedPhase == statusLabel ? nil : displayedPhase]
+        let details = [model?.displayText,
+                       outputSpeed.map { IslandOutputSpeed.spokenText($0, language: language) },
+                       projectBranch, displayedPhase == statusLabel ? nil : displayedPhase]
             .compactMap { $0 }
             .map { L10n.format(", %@", language: language, $0) }
             .joined()

@@ -1294,6 +1294,20 @@ fi
 rg -Fq 'trimmed.unicodeScalars.allSatisfy({ $0.isASCII && allowed.contains($0) })' \
   IslandCore/Sources/IslandCore/Models/AgentModelLabel.swift \
   || fail "A model label must be a short plain ASCII identifier"
+# The output speed is numbers from Codex's own log, shown and never stored:
+# no task row carries it, and timing a reply looks at its kind and time only.
+if rg -n 'outputSpeed|AgentOutputSpeed|tokens' IslandCore/Sources/IslandCore/Models/AgentTask.swift; then
+  fail "A task row must not carry an output speed: it would reach SQLite history"
+fi
+speed_timing="$(awk '/private mutating func timeReply/,/^    }$/' \
+  IslandCore/Sources/IslandCore/Connectors/Codex/CodexSessionLogParser.swift)"
+[[ -n "$speed_timing" ]] || fail "Reply timing must stay in its own function"
+if grep -Eq '"(content|text|arguments|output|summary|input|name)"' <<<"$speed_timing"; then
+  fail "Timing a reply must read only its kind and role, never its content"
+fi
+rg -Fq 'CFGetTypeID(number) != CFBooleanGetTypeID()' \
+  IslandCore/Sources/IslandCore/Connectors/Codex/CodexSessionLogParser.swift \
+  || fail "A token count must be a JSON number, never a Boolean"
 # Whether the person is away is read as flags and one number, on demand. No
 # input is seen, and of the login session only its two flags are read.
 PRESENCE=IslandAppLib/Presentation/UserPresence.swift

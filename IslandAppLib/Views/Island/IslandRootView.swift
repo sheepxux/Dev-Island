@@ -94,6 +94,8 @@ struct IslandRootView: View {
     @State private var navigationFailureOwner: UUID?
     @AppStorage(TaskNotificationPreferences.autoExpandAttentionKey)
     private var autoExpandAttention = true
+    @AppStorage(IslandOutputSpeed.preferenceKey)
+    private var showsOutputSpeed = IslandOutputSpeed.defaultValue
     @AppStorage(IslandHoverOpen.preferenceKey)
     private var hoverOpen = IslandHoverOpen.defaultValue.rawValue
     /// The pending open of a pointer that came to rest on the bar. A new
@@ -421,6 +423,8 @@ struct IslandRootView: View {
                 codexTaskChecklists: coordinator.tutorialDemo == nil && store.codexTaskChecklistsEnabled
                     ? store.codexTaskChecklists : [:],
                 sessionModels: coordinator.tutorialDemo == nil ? store.codexSessionModels : [:],
+                sessionOutputSpeeds: showsOutputSpeed && coordinator.tutorialDemo == nil
+                    ? store.codexSessionOutputSpeeds : [:],
                 // The panel stays in the tree while collapsed so it can keep
                 // reporting the height the silhouette morphs to. Continuous
                 // effects remain paused until the surface has settled.

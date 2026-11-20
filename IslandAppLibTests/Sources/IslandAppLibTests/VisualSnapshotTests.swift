@@ -116,6 +116,40 @@ final class VisualSnapshotTests: XCTestCase {
         )
     }
 
+    func testCaptureTaskCardModelAndOutputSpeed() throws {
+        guard let outputDirectory = try snapshotDirectory() else { return }
+        configureApplicationIconForPackageTests()
+
+        let now = Date(timeIntervalSince1970: 1_788_060_000)
+        let task = AgentTask(id: "speed-row", source: "codex", title: "Tidy the release notes",
+            status: .running, currentPhase: "Running tests", createdAt: now.addingTimeInterval(-180),
+            updatedAt: now.addingTimeInterval(-30), taskURL: "")
+        let model = AgentModelLabel(model: "gpt-6.2-astra", effort: "ultra")
+        func rows(width: CGFloat) -> some View {
+            VStack(spacing: 4) {
+                TaskCard(task: task, now: now, isLive: false, model: model,
+                         outputSpeed: AgentOutputSpeed(outputTokens: 2_436, seconds: 101), onTap: {})
+                TaskCard(task: task, now: now, isLive: false, model: model,
+                         outputSpeed: AgentOutputSpeed(outputTokens: 74, seconds: 10), onTap: {})
+                TaskCard(task: task, now: now, isLive: false, model: model, onTap: {})
+            }
+            .frame(width: width)
+        }
+        let content = VStack(alignment: .leading, spacing: 12) {
+            rows(width: 600)
+            rows(width: 406)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.notchBlack)
+        .preferredColorScheme(.dark)
+
+        for language in [DevIslandLanguage.english, .simplifiedChinese] {
+            try render(content, language: language, size: NSSize(width: 624, height: 6 * (TaskCardMetrics.minHeight + 4) + 48),
+                to: outputDirectory.appendingPathComponent("63-task-card-model-speed-\(language.rawValue).png"))
+        }
+    }
+
     func testCaptureWelcomeTour() throws {
         guard let outputPath = ProcessInfo.processInfo.environment[
             "DEV_ISLAND_VISUAL_SNAPSHOT_DIR"

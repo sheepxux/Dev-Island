@@ -3651,6 +3651,8 @@ private struct GeneralSection: View {
     private var glassLevel = IslandGlassLevel.defaultValue.rawValue
     @AppStorage(IslandGlassReadability.preferenceKey)
     private var glassReadability = IslandGlassReadability.defaultValue.rawValue
+    @AppStorage(IslandOutputSpeed.preferenceKey)
+    private var showsOutputSpeed = IslandOutputSpeed.defaultValue
     @AppStorage(TerminalAutomation.preferenceKey)
     private var terminalTabAutomationEnabled = false
     @State private var terminalAutomationEntries: [TerminalAutomationPresentation.Entry] = []
@@ -3780,6 +3782,12 @@ private struct GeneralSection: View {
                         }
                     }
                 }
+
+                SettingsToggleRow(
+                    title: "Show Output Speed",
+                    subtitle: "After the model name on a Codex session, show how fast this turn's replies were written, in tokens per second, waiting for the first token included.",
+                    isOn: $showsOutputSpeed
+                )
 
                 SettingsToggleRow(
                     title: "Jump to the Exact Terminal Tab",

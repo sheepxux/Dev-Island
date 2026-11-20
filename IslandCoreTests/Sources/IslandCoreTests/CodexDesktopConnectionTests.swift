@@ -39,6 +39,30 @@ final class CodexDesktopConnectionTests: XCTestCase {
         }
     }
 
+    func testAnUnreviewedInstalledVersionIsRefusedBeforeAnythingIsVerified() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("codex-precheck-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func plist(_ contents: [String: Any]) throws -> URL {
+            let url = folder.appendingPathComponent("\(UUID().uuidString).plist")
+            try PropertyListSerialization.data(fromPropertyList: contents, format: .xml, options: 0).write(to: url)
+            return url
+        }
+        // A version this build reviewed is not refused: the full check decides.
+        XCTAssertFalse(CodexDesktopVersionPrecheck.refuses(infoPlist: try plist([
+            "CFBundleShortVersionString": "26.1021.31345", "CFBundleVersion": "21828"])))
+        // Any other version or build is refused at once.
+        XCTAssertTrue(CodexDesktopVersionPrecheck.refuses(infoPlist: try plist([
+            "CFBundleShortVersionString": "26.1111.71704", "CFBundleVersion": "29030"])))
+        XCTAssertTrue(CodexDesktopVersionPrecheck.refuses(infoPlist: try plist([
+            "CFBundleShortVersionString": "26.1021.31345", "CFBundleVersion": "21829"])))
+        // What cannot be read is left to the full check, which fails closed.
+        XCTAssertFalse(CodexDesktopVersionPrecheck.refuses(infoPlist: folder.appendingPathComponent("missing.plist")))
+        XCTAssertFalse(CodexDesktopVersionPrecheck.refuses(infoPlist: try plist([
+            "CFBundleShortVersionString": 26, "CFBundleVersion": "21828"])))
+    }
+
     func testFixtureConnectionDoesNotGainReviewedReplyCapability() async throws {
         let (connection, peer) = try await connected()
         defer { peer.close() }

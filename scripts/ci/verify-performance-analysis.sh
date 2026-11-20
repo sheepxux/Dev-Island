@@ -983,4 +983,27 @@ for regression in \
     || fail "Panel clock regression missing: $regression"
 done
 
+# An installed Codex app this build has not reviewed is refused from its
+# Info.plist before the socket is opened. Validating the whole 2 GB bundle
+# first cost about a second of CPU and a full read of it on every retry,
+# once a minute, for an app that could never be admitted. The full static
+# validation still guards every admission.
+CODEX_DESKTOP_CONNECTION=IslandCore/Sources/IslandCore/Connectors/Codex/CodexDesktopConnection.swift
+codex_open="$(awk '/static func openVerifiedEndpoint/,/^    }$/' "$CODEX_DESKTOP_CONNECTION")"
+precheck_line="$(grep -n 'CodexDesktopVersionPrecheck.refuses(' <<<"$codex_open" | head -1 | cut -d: -f1 || true)"
+open_line="$(grep -n 'CodexDesktopEndpointSelection.open(' <<<"$codex_open" | head -1 | cut -d: -f1 || true)"
+[[ -n "$precheck_line" && -n "$open_line" && "$precheck_line" -lt "$open_line" ]] \
+  || fail "An unreviewed Codex app must be refused before its socket is opened or its bundle validated"
+{ grep -A1 'CodexDesktopVersionPrecheck.refuses(' <<<"$codex_open" || true; } | rg -Fq 'throw CodexDesktopConnectionError.unsupportedDesktopVersion' \
+  || fail "The Codex version precheck may only refuse"
+for invariant in \
+  'SecStaticCodeCheckValidity(staticCode, SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures), requirement)' \
+  'CodexDesktopCompatibility.isReviewed(version: version, build: build) else {'; do
+  rg -Fq "$invariant" "$CODEX_DESKTOP_CONNECTION" \
+    || fail "Codex desktop admission must still validate the bundle in full: $invariant"
+done
+rg -q 'testAnUnreviewedInstalledVersionIsRefusedBeforeAnythingIsVerified' \
+  IslandCoreTests/Sources/IslandCoreTests/CodexDesktopConnectionTests.swift \
+  || fail "Codex version precheck regression missing"
+
 echo "Performance analysis invariants: PASS"

@@ -1,7 +1,43 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-20 | 版本: v7.2.34（Codex 会话行的输出速度；液态玻璃面板见 v7.2.33）
+> 最后更新: 2026-11-20 | 版本: v7.2.35（未审核的 Codex 桌面版不再每分钟被完整校验；输出速度见 v7.2.34）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 未审核的 Codex 桌面版先按版本拒绝（v7.2.35）
+
+**对照**
+
+- Vibe Island README："Native Swift — under 50 MB RAM, near-zero idle CPU"。本机实测 Dev Island 内存约 51 MB，
+  但空闲时每分钟有一次约 1–1.7 秒的 CPU 突发，平均约 3–6%。
+
+**原因**
+
+- Codex 桌面版（`/Applications/ChatGPT.app`）的问答通道每次连接，都会先连本地套接字、核对对端签名，再对整个
+  App 做静态签名校验（`kSecCSStrictValidate | kSecCSCheckAllArchitectures`，逐个哈希约 4,000 个文件、约 1.9 GB），
+  最后才比对版本。本机安装的是未审核的 26.1111.71704（29030），每次都在最后一步被拒绝；失败后的重试上限是
+  60 秒，于是每分钟都把整个 App 读一遍、哈希一遍。
+
+**规则**
+
+- `CodexDesktopVersionPrecheck`：连接前先读已安装 App 自己的 `Contents/Info.plist`。其版本与构建号若不在审核表里，
+  立即按 `unsupportedDesktopVersion` 处理（设置中的状态仍是"版本不受支持"），不打开套接字、不询问对端、不做静态校验。
+- 预检只能拒绝，不能放行：读不到、缺字段或类型不对时不拒绝，交给完整检查（它会失败关闭）。审核过的版本照旧要经过
+  对端签名、整个 App 的静态校验，以及校验之后再读一次的版本比对。
+- 重试节奏不变（2 秒起，翻倍到 60 秒）；未审核版本的每次重试只剩一次读 plist。
+
+**测试**
+
+- `CodexDesktopConnectionTests.testAnUnreviewedInstalledVersionIsRefusedBeforeAnythingIsVerified`：审核过的版本不拒绝；
+  其它版本或构建号立即拒绝；读不到或类型不对时交给完整检查。
+- `verify-performance-analysis`：预检必须在 `openVerifiedEndpoint` 里、打开端点之前，且只能抛出
+  `unsupportedDesktopVersion`；静态完整校验与校验后的版本比对必须保留。删掉预检时门禁会报错。
+
+**未做的事**
+
+- 不把 26.1111.71704 加入审核表：新版本的问答与审批协议需要另行核对。在那之前，这台 Mac 上 Codex 桌面版的岛内问答与审批
+  仍不可用，会话监测不受影响。
 
 ---
 
@@ -5336,6 +5372,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-20 | v7.2.35 | **未审核的 Codex 桌面版先按版本拒绝**：问答通道连接前先读 `ChatGPT.app` 的 Info.plist，版本不在审核表里就直接拒绝，不再连接、询问对端或静态校验整个约 1.9 GB 的 App；此前每分钟一次的重试都会完整读取并哈希它，空闲时每分钟约 1–1.7 秒 CPU。预检只能拒绝；审核过的版本照旧完整校验。 | `[S][contract] perf: refuse an unreviewed Codex app before validating it` |
 | 2026-11-20 | v7.2.34 | **Codex 会话行的输出速度**（对照 Vibe Island 1.0.56）：设置 › 通用 › 岛 › 显示输出速度（默认关闭）后，Codex 会话行在模型名后显示本轮的 tok/s；由已有任务监测从会话日志的用量记录（新版 `token_usage_record`，旧版 `token_count`）与记录时间计算，每次回复从输入算到最后一项，只看类型与时间；行窄时速度保留最久；只在内存中。同时修复 `TaskStore` 重建观察时丢掉模型标签、v7.2.31 的模型名从未显示的问题。未在运行中的 App 里看到真实会话行。 | `[S][contract] feat: Codex rows can show this turn's output speed` |
 | 2026-11-20 | v7.2.33 | **可选的液态玻璃面板外观**（对照 Vibe Island 1.0.56）：macOS 26 及以上可在设置 › 通用 › 岛 把展开的面板换成液态玻璃，并选玻璃程度（淡/适中/通透）与可读性（标准/高）；默认黑色。岛条始终纯黑，面板保留 35%–85% 黑色，玻璃为深色变体；"降低透明度"时整个岛保持黑色；玻璃层只在面板展开期间绘制，阴影副本遮去内部。屏幕上的玻璃效果与帧开销未验证。 | `[S][contract] feat: an optional Liquid Glass panel` |
 | 2026-11-20 | v7.2.32 | **离开时的用量提醒等你回来**（对照 Vibe Island 1.0.56）：显示器睡眠、锁屏、切换到其他用户或两分钟无输入时，通过检查的用量提醒在内存里等待（每个供应方每个窗口一条，较晚取代较早），回来并持续 1 秒后显示；显示前用同窗口最新读数更新，仍须 15 分钟内且窗口未重置，否则等待新读数或丢弃。关闭、改阈值、系统睡眠与停止时随已投递的一起清除。只读即时标志与闲置秒数，不监听输入、不需权限、不存储。未在真实锁屏或闲置中触发过真实提醒。 | `[S][contract] feat: usage alerts wait until you are back` |

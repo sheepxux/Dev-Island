@@ -548,6 +548,25 @@ enum CodexDesktopCompatibility {
     }
 }
 
+/// A cheap answer that can only refuse. The installed app's own Info.plist
+/// names its version; one this build has not reviewed is refused before the
+/// socket is opened, the peer is asked anything, or the 2 GB bundle is
+/// hashed. Without it every retry, once a minute, re-validated every file of
+/// an app that could never be admitted. Nothing is ever accepted on this
+/// file: admission still needs the connected peer's signature, the bundle's
+/// full static validation and the version read after it.
+enum CodexDesktopVersionPrecheck {
+    static func refuses(infoPlist: URL) -> Bool {
+        guard let dictionary = NSDictionary(contentsOf: infoPlist),
+              let version = dictionary["CFBundleShortVersionString"] as? String,
+              let build = dictionary["CFBundleVersion"] as? String else {
+            // Unreadable: the full check decides, and fails closed.
+            return false
+        }
+        return !CodexDesktopCompatibility.isReviewed(version: version, build: build)
+    }
+}
+
 /// Owns each candidate descriptor until completion transfers it to the wire.
 /// Only connection-stage availability failures permit a fallback: path trust,
 /// peer identity, version admission and wire setup always fail closed.
@@ -587,7 +606,12 @@ enum CodexDesktopEndpointSelection {
 }
 
 private enum CodexDesktopPeer {
+    static let application = URL(fileURLWithPath: "/Applications/ChatGPT.app")
+
     static func openVerifiedEndpoint() throws -> (wire: CodexDesktopWire, version: String, build: String) {
+        if CodexDesktopVersionPrecheck.refuses(infoPlist: application.appendingPathComponent("Contents/Info.plist")) {
+            throw CodexDesktopConnectionError.unsupportedDesktopVersion
+        }
         let uid = getuid()
         let home = ProcessInfo.processInfo.environment["CODEX_HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil }
             ?? NSHomeDirectory() + "/.codex"
@@ -667,10 +691,10 @@ private enum CodexDesktopPeer {
               SecCodeCopySigningInformation(guestStaticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &signingInfo) == errSecSuccess,
               let info = signingInfo as? [String: Any],
               let executable = info[kSecCodeInfoMainExecutable as String] as? URL,
-              executable.standardizedFileURL.path == "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT" else {
+              executable.standardizedFileURL.path == application.appendingPathComponent("Contents/MacOS/ChatGPT").path else {
             throw CodexDesktopConnectionError.untrustedPeer
         }
-        let bundle = URL(fileURLWithPath: "/Applications/ChatGPT.app")
+        let bundle = application
         var staticCode: SecStaticCode?
         guard SecStaticCodeCreateWithPath(bundle as CFURL, [], &staticCode) == errSecSuccess,
               let staticCode,

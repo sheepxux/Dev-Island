@@ -99,6 +99,13 @@ struct IslandRootView: View {
     /// The pending open of a pointer that came to rest on the bar. A new
     /// entry, a departure or any open supersedes it.
     @State private var hoverOpenID: UUID?
+    @AppStorage(IslandPanelLook.preferenceKey)
+    private var panelLook = IslandPanelLook.defaultValue.rawValue
+    @AppStorage(IslandGlassLevel.preferenceKey)
+    private var glassLevel = IslandGlassLevel.defaultValue.rawValue
+    @AppStorage(IslandGlassReadability.preferenceKey)
+    private var glassReadability = IslandGlassReadability.defaultValue.rawValue
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var accessibilityContrast
@@ -334,7 +341,13 @@ struct IslandRootView: View {
             borderWidth: InterfaceContrastPolicy.borderWidth(
                 increased: InterfaceContrastPolicy.usesIncreasedContrast(accessibilityContrast),
                 standard: 0.5
-            )
+            ),
+            glass: IslandPanelLook.glass(storedLook: panelLook, storedLevel: glassLevel,
+                                         storedReadability: glassReadability,
+                                         reduceTransparency: reduceTransparency),
+            // From the moment the panel starts to open until it has closed:
+            // the bar's black covers the glass whole at either end.
+            drawsGlass: !panelContentHidden
         ) {
             NotchPanelView(
                 tasks: presentation.tasks,

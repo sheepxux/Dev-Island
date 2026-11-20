@@ -846,6 +846,12 @@ rg -q 'IslandMorphSurface\(' "$ISLAND_ROOT" \
   || fail "The root must draw the bar and the panel on the one morph surface"
 rg -q 'alignment: \.top\)' "$ISLAND_MORPH_SURFACE" \
   || fail "The morph surface must pin its content to its top edge"
+# Liquid Glass is drawn only while the panel is open or opening; at rest
+# the bar's black covers it whole, so it would only cost compositing.
+rg -Fq 'if glass != nil, drawsGlass {' "$ISLAND_MORPH_SURFACE" \
+  || fail "The island's glass must have its own switch"
+rg -Fq 'drawsGlass: !panelContentHidden' "$ISLAND_ROOT" \
+  || fail "The island's glass must not be drawn while the panel is closed"
 # The window server computes a window's shadow once, from the shape it has
 # when asked. The island's shape changes on every frame of the morph, so the
 # panel's shadow is cast inside the window by the surface and the window

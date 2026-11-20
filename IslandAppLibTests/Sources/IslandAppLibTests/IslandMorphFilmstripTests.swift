@@ -155,6 +155,34 @@ final class IslandMorphFilmstripTests: XCTestCase {
         XCTAssertEqual(try barInk(IslandBloom.barGoneAt + 0.02), 0)
     }
 
+    /// Liquid Glass thins the open panel's black so the desktop shows
+    /// through, and nothing black is left behind the glass, not even the
+    /// copy of the outline that casts the shadow. The bar stays the black of
+    /// the notch. An offscreen frame has no window server behind it to show
+    /// through glass, so this looks at the black thinning out with the glass
+    /// layer left out; how the glass looks has to be seen on screen.
+    func testLiquidGlassThinsTheOpenPanelsBlackAndLeavesTheBarBlack() throws {
+        let stage = try makeStage()
+        let glass = IslandGlassStyle(level: .balanced, readability: .standard)
+        func centre(_ bitmap: NSBitmapImageRep, height: CGFloat) throws -> CGFloat {
+            let scale = CGFloat(bitmap.pixelsWide) / canvas.width
+            return try luminance(bitmap, bitmap.pixelsWide / 2, Int(height / 2 * scale))
+        }
+        let black = try centre(render(stage, progress: 1, showsPanel: false, showsBar: false),
+                               height: stage.panel.height)
+        let glassy = try centre(render(stage, progress: 1, showsPanel: false, showsBar: false, glass: glass,
+                                       drawsGlass: false), height: stage.panel.height)
+        // With the glass itself it still draws: offscreen, where nothing is
+        // behind the window, macOS draws the dark glass as plain dark.
+        _ = try render(stage, progress: 1, showsPanel: false, showsBar: false, glass: glass)
+        XCTAssertLessThan(black, 0.02)
+        XCTAssertGreaterThan(glassy, black + 0.1, "the desktop shows through the open panel")
+        XCTAssertLessThan(glassy, desktop - 0.1, "the panel is still darkened")
+        let bar = try centre(render(stage, progress: 0, showsPanel: false, showsBar: false, glass: glass),
+                             height: stage.compact.height)
+        XCTAssertLessThan(bar, 0.02, "the bar stays as black as the notch")
+    }
+
     func testWriteTheFilmstripWhenAsked() throws {
         guard let path = ProcessInfo.processInfo.environment["DEV_ISLAND_MORPH_FILMSTRIP_DIR"], !path.isEmpty else {
             throw XCTSkip("Set DEV_ISLAND_MORPH_FILMSTRIP_DIR to write the frames.")
@@ -303,7 +331,9 @@ final class IslandMorphFilmstripTests: XCTestCase {
         _ stage: Stage,
         progress: CGFloat,
         showsPanel: Bool = true,
-        showsBar: Bool = true
+        showsBar: Bool = true,
+        glass: IslandGlassStyle? = nil,
+        drawsGlass: Bool = true
     ) throws -> NSBitmapImageRep {
         let frame = VStack(spacing: 0) {
             IslandMorphSurface(
@@ -311,7 +341,9 @@ final class IslandMorphFilmstripTests: XCTestCase {
                 compact: stage.compact,
                 progress: progress,
                 showsBar: showsBar,
-                barProgress: progress
+                barProgress: progress,
+                glass: glass,
+                drawsGlass: drawsGlass
             ) {
                 if showsPanel {
                     panelView(tasks: stage.tasks, presentation: stage.presentation)

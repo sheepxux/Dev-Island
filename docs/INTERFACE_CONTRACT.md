@@ -1,7 +1,42 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-20 | 版本: v7.2.32（离开时的用量提醒等你回来；Codex 模型标签见 v7.2.31）
+> 最后更新: 2026-11-20 | 版本: v7.2.33（可选的液态玻璃面板外观；离开时的用量提醒见 v7.2.32）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 可选的液态玻璃面板外观（v7.2.33）
+
+**对照**
+
+- Vibe Island 1.0.56：macOS 26 及以上，设置里的 Panel look 可把展开的面板从黑色换成 Liquid Glass，并可调玻璃程度与可读性；
+  默认仍是黑色。
+
+**规则**
+
+- **只在 macOS 26 及以上提供**：设置 › 通用 › 岛 里的"面板外观"（黑色 / 液态玻璃），选液态玻璃后出现"玻璃程度"
+  （淡 / 适中 / 通透）与"可读性"（标准 / 高）。偏好键 `island.appearance.panelLook`、`island.appearance.glassLevel`、
+  `island.appearance.glassReadability`；默认黑色、适中、标准，未知值回到默认。更早的系统不显示这些选项，按黑色绘制。
+- **收起的岛条始终是刘海的纯黑**；玻璃只在面板展开时随黑色变淡而透出：面板上保留的黑色从岛条的 100% 随展开过渡到
+  所选程度（淡 65%、适中 50%、通透 35%，可读性"高"再加 20%，限制在 35%–85%，`IslandGlassStyle`）。玻璃本身是深色变体，
+  带 20% 黑色色调，所以岛上原有的浅色文字不变。
+- **"降低透明度"开启时整个岛保持黑色**，与系统设置一致。
+- **黑色随展开动画变化，玻璃层的出现与消失不随动画**：玻璃层只在面板从开始展开到收起结束之间绘制（`drawsGlass`），
+  此时两端都被岛条的黑色完全覆盖，所以它的加入与移除不可见；收起静止时不绘制玻璃，不占合成开销。
+- **阴影**：玻璃模式下，投射阴影的那份轮廓副本被遮去内部，只留阴影，避免黑色从玻璃后面透出。
+- 选黑色时，绘制与此前完全相同。不涉及任何数据流。
+
+**测试**
+
+- `IslandPanelLookTests`（4 项）：默认黑色、未知值回落；只有选了液态玻璃、系统支持且未开"降低透明度"才用玻璃；
+  岛条 100% 黑、展开到所选程度且在范围内，越通透黑色越少、可读性高更暗；每个选项都有自己的中文。
+- `IslandMorphFilmstripTests` 新增 1 项：不画玻璃层时，玻璃模式展开的面板黑色变淡、能透出背后的灰色（亮度约 0.38，黑色模式为 0），
+  岛条仍是纯黑；阴影副本没有把黑色留在面板里。
+
+**未做的验证**
+
+- 屏幕外渲染没有窗口服务器在背后，玻璃层画成纯深色，看不到真正的玻璃效果；屏幕上的样子、在亮/暗桌面上的可读性，
+  以及玻璃对展开动画每一帧开销的影响都没有验证，需要在本机打开后亲眼看。
 
 ---
 
@@ -5257,6 +5292,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-20 | v7.2.33 | **可选的液态玻璃面板外观**（对照 Vibe Island 1.0.56）：macOS 26 及以上可在设置 › 通用 › 岛 把展开的面板换成液态玻璃，并选玻璃程度（淡/适中/通透）与可读性（标准/高）；默认黑色。岛条始终纯黑，面板保留 35%–85% 黑色，玻璃为深色变体；"降低透明度"时整个岛保持黑色；玻璃层只在面板展开期间绘制，阴影副本遮去内部。屏幕上的玻璃效果与帧开销未验证。 | `[S][contract] feat: an optional Liquid Glass panel` |
 | 2026-11-20 | v7.2.32 | **离开时的用量提醒等你回来**（对照 Vibe Island 1.0.56）：显示器睡眠、锁屏、切换到其他用户或两分钟无输入时，通过检查的用量提醒在内存里等待（每个供应方每个窗口一条，较晚取代较早），回来并持续 1 秒后显示；显示前用同窗口最新读数更新，仍须 15 分钟内且窗口未重置，否则等待新读数或丢弃。关闭、改阈值、系统睡眠与停止时随已投递的一起清除。只读即时标志与闲置秒数，不监听输入、不需权限、不存储。未在真实锁屏或闲置中触发过真实提醒。 | `[S][contract] feat: usage alerts wait until you are back` |
 | 2026-11-19 | v7.2.31 | **Codex 会话行显示模型与推理强度**（对照 Vibe Island 1.0.43）：已有的 Codex 任务监测从每轮的 `turn_context` 读取 `model` 与 `effort`，只接受简短的普通标识符；显示在说明行 Agent 名之后，行窄时最先让位；只在内存中，不入 SQLite、通知、日志或诊断。未在运行中的 App 里看到真实会话行。 |
 | 2026-11-19 | v7.2.30 | **悬停打开**（对照 Vibe Island）：指针停在收起的岛上 0.4 秒（可选 0.2–0.8 秒或仅点击）即以点击的方式打开；经过不打开，只有新的一次进入才计时。取代 2026-09-30 审计中“悬停只加宽、点击展开”的决定。未在运行中的 App 里验证。 |

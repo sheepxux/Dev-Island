@@ -3645,6 +3645,12 @@ private struct GeneralSection: View {
     private var expandedTextSize = IslandExpandedTextSize.standard.rawValue
     @AppStorage(IslandHoverOpen.preferenceKey)
     private var hoverOpen = IslandHoverOpen.defaultValue.rawValue
+    @AppStorage(IslandPanelLook.preferenceKey)
+    private var panelLook = IslandPanelLook.defaultValue.rawValue
+    @AppStorage(IslandGlassLevel.preferenceKey)
+    private var glassLevel = IslandGlassLevel.defaultValue.rawValue
+    @AppStorage(IslandGlassReadability.preferenceKey)
+    private var glassReadability = IslandGlassReadability.defaultValue.rawValue
     @AppStorage(TerminalAutomation.preferenceKey)
     private var terminalTabAutomationEnabled = false
     @State private var terminalAutomationEntries: [TerminalAutomationPresentation.Entry] = []
@@ -3727,6 +3733,52 @@ private struct GeneralSection: View {
                         title: "Expanded text size",
                         subtitle: "Make questions and commands easier to read on the island."
                     )
+                }
+
+                if IslandPanelLook.isGlassAvailable {
+                    Picker(selection: Binding(
+                        get: { IslandPanelLook(storedValue: panelLook).rawValue },
+                        set: { panelLook = $0 }
+                    )) {
+                        ForEach(IslandPanelLook.allCases) { option in
+                            Text(L10n.string(option.labelKey, language: language)).tag(option.rawValue)
+                        }
+                    } label: {
+                        SettingsRowLabel(
+                            title: "Panel look",
+                            subtitle: "Liquid Glass lets the desktop show through the open island. The bar stays black, and Reduce Transparency keeps the whole island black."
+                        )
+                    }
+
+                    if IslandPanelLook(storedValue: panelLook) == .liquidGlass {
+                        Picker(selection: Binding(
+                            get: { IslandGlassLevel(storedValue: glassLevel).rawValue },
+                            set: { glassLevel = $0 }
+                        )) {
+                            ForEach(IslandGlassLevel.allCases) { option in
+                                Text(L10n.string(option.labelKey, language: language)).tag(option.rawValue)
+                            }
+                        } label: {
+                            SettingsRowLabel(
+                                title: "Glass level",
+                                subtitle: "How much of the desktop shows through the glass."
+                            )
+                        }
+
+                        Picker(selection: Binding(
+                            get: { IslandGlassReadability(storedValue: glassReadability).rawValue },
+                            set: { glassReadability = $0 }
+                        )) {
+                            ForEach(IslandGlassReadability.allCases) { option in
+                                Text(L10n.string(option.labelKey, language: language)).tag(option.rawValue)
+                            }
+                        } label: {
+                            SettingsRowLabel(
+                                title: "Readability",
+                                subtitle: "High keeps the glass darker behind text over a bright desktop."
+                            )
+                        }
+                    }
                 }
 
                 SettingsToggleRow(

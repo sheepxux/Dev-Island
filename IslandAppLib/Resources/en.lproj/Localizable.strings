@@ -1067,3 +1067,17 @@
 "Not running" = "Not running";
 "Could not check" = "Could not check";
 "%@: %@" = "%@: %@";
+
+/* Island panel look (Liquid Glass) */
+"Black" = "Black";
+"Liquid Glass" = "Liquid Glass";
+"Subtle" = "Subtle";
+"Balanced" = "Balanced";
+"See-through" = "See-through";
+"High" = "High";
+"Panel look" = "Panel look";
+"Liquid Glass lets the desktop show through the open island. The bar stays black, and Reduce Transparency keeps the whole island black." = "Liquid Glass lets the desktop show through the open island. The bar stays black, and Reduce Transparency keeps the whole island black.";
+"Glass level" = "Glass level";
+"How much of the desktop shows through the glass." = "How much of the desktop shows through the glass.";
+"Readability" = "Readability";
+"High keeps the glass darker behind text over a bright desktop." = "High keeps the glass darker behind text over a bright desktop.";

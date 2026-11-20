@@ -23,6 +23,13 @@ The island is always dark and does not resolve per appearance
 (`IslandTone`): pure black so it is seamless with the notch, Apple's
 neutral grays for type.
 
+On macOS 26 and later the open panel can be Liquid Glass instead
+(`IslandPanelLook`, off by default). It stays dark: the glass is the dark
+variant with a black tint, and 35–85% of the panel's black is kept over it
+(`IslandGlassStyle.blackRange`), so the same light type reads on it. The
+bar is the notch's black in either look, and Reduce Transparency keeps the
+whole island black.
+
 ## State
 
 State uses Apple's system hues, and color still ranks urgency: only waiting

@@ -31,6 +31,13 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
     /// A hidden panel keeps its layout but should not keep a blur filter.
     var panelBlurs = true
     var borderWidth: CGFloat = 0.5
+    /// Liquid Glass under the open panel, or nil for the black island. The
+    /// bar is black either way; the glass shows as the black thins out.
+    var glass: IslandGlassStyle? = nil
+    /// Whether the glass is drawn at all. Off while the island rests as the
+    /// bar, where the black covers it whole. Its own switch, so turning it
+    /// on or off never touches the black, which rides the morph's animation.
+    var drawsGlass = true
     @ViewBuilder var panel: Panel
     @ViewBuilder var bar: Bar
 
@@ -40,8 +47,13 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
         // absolute black that blends into a physical notch.
         let tone = Double(IslandBloom.ramp(progress, from: 0, to: 1))
         ZStack(alignment: .top) {
-            outline.fill(Palette.notchBlack)
-            outline.fill(Palette.islandTop).opacity(tone)
+            if glass != nil, drawsGlass {
+                IslandGlassBackdrop(outline: outline)
+            }
+            outline.fill(Palette.notchBlack).opacity(glass?.blackOpacity(tone: tone) ?? 1)
+            if glass == nil {
+                outline.fill(Palette.islandTop).opacity(tone)
+            }
             outline.stroke(Palette.islandBorder.opacity(tone), lineWidth: borderWidth)
 
             panel
@@ -61,13 +73,25 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
         // computes that once, from whatever shape the window has when
         // asked, and the shape changes on every frame of the morph.
         .background {
-            outline
+            let shadow = outline
                 .fill(Palette.notchBlack)
                 .shadow(
                     color: .black.opacity(Self.shadowOpacity * tone),
                     radius: Self.shadowRadius,
                     y: Self.shadowOffset
                 )
+            if glass == nil {
+                shadow
+            } else {
+                // Only the shadow: a black copy left inside the outline
+                // would be what the glass shows through.
+                shadow.mask {
+                    Rectangle()
+                        .padding(-(Self.shadowRadius * 3 + Self.shadowOffset))
+                        .overlay { outline.blendMode(.destinationOut) }
+                        .compositingGroup()
+                }
+            }
         }
         .overlay(alignment: .top) {
             if showsBar {
@@ -114,6 +138,20 @@ extension View {
         transaction(value: value) { transaction in
             guard isCompact else { return }
             transaction.animation = moves ? Motion.compactResize : nil
+        }
+    }
+}
+
+/// The glass the open panel is laid on. Always the dark variant: the
+/// island's type is light whatever the Mac's appearance.
+private struct IslandGlassBackdrop: View {
+    let outline: NotchPanelShape
+
+    var body: some View {
+        if #available(macOS 26, *) {
+            Color.clear
+                .glassEffect(.regular.tint(.black.opacity(IslandGlassStyle.tintOpacity)), in: outline)
+                .environment(\.colorScheme, .dark)
         }
     }
 }

@@ -171,6 +171,14 @@ public final class TaskStore {
     /// history, notification or diagnostics representation.
     public private(set) var codexTaskChecklistsEnabled = true
     public private(set) var codexTaskChecklists: [TaskIdentity: CodexTaskChecklist] = [:]
+    /// The model and effort each observed Codex session's latest turn runs
+    /// with, read from its own session log. In memory only, and empty
+    /// whenever the log monitor is off.
+    public var codexSessionModels: [TaskIdentity: AgentModelLabel] {
+        Dictionary(codexSessionObservations.compactMap { observation in
+            observation.model.map { (observation.task.identity, $0) }
+        }, uniquingKeysWith: { _, last in last })
+    }
     @ObservationIgnored private var codexChecklistExpiryTask: Task<Void, Never>?
     @ObservationIgnored private var codexChecklistConfigurationRevision: UInt64 = 0
     @ObservationIgnored private var codexEarliestPlanCallAt: Date?

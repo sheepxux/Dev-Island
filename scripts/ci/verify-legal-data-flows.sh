@@ -102,6 +102,8 @@ done
 require_documented 'ManagedConfigFile' docs/DATA_FLOW_INVENTORY.md "Managed Hook transaction source map"
 require_documented 'Local Agent Hook request authorization' docs/DATA_FLOW_INVENTORY.md "Local Hook request-authorization data flow"
 require_documented 'holds the request body in its own memory \(never a file\)' docs/DATA_FLOW_INVENTORY.md "Launcher re-ask after a restart keeps the body in memory"
+require_documented 'the latest turn.s `model` and `effort` from `turn_context`' docs/DATA_FLOW_INVENTORY.md "Codex model label is an in-memory field of task monitoring"
+require_documented 'model name and reasoning effort' PRIVACY.md "Codex model label disclosed in the privacy notice"
 require_documented 'X-Dev-Island-Hook: v1' docs/DATA_FLOW_INVENTORY.md "Local Hook non-simple request marker"
 require_documented '256-bit random `X-Dev-Island-Authorization`' docs/DATA_FLOW_INVENTORY.md "Local Hook cross-user credential"
 require_documented 'local-hook-authorization\.header' docs/DATA_FLOW_INVENTORY.md "Local Hook private credential file"
@@ -195,7 +197,7 @@ require_documented '仅在 macOS 报告该目录发生变化' PRIVACY.md "Chines
 require_documented 'one FSEvents subscription' docs/DATA_FLOW_INVENTORY.md "Event-driven Codex monitoring data flow"
 require_documented 'expectedVersion' docs/codex-integration-field-notes.md "Codex trust concurrent-edit boundary"
 
-require_documented '版本: v7\.2\.30' docs/INTERFACE_CONTRACT.md "Current interface-contract version"
+require_documented '版本: v7\.2\.31' docs/INTERFACE_CONTRACT.md "Current interface-contract version"
 require_documented 'only when you press Install for that editor' PRIVACY.md "Editor extension is installed only on request"
 require_documented 'asks macOS, not the editor' PRIVACY.md "Editor terminal match is decided by the kernel"
 require_documented '只有当你在设置里为某个编辑器点.安装.时' PRIVACY.md "Editor extension is installed only on request (zh-Hans)"

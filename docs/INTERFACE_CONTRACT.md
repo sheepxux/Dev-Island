@@ -1,7 +1,40 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-19 | 版本: v7.2.30（悬停打开：指针停在岛上 0.4 秒即打开；会话切换器见 v7.2.29）
+> 最后更新: 2026-11-19 | 版本: v7.2.31（Codex 会话行显示模型与推理强度；悬停打开见 v7.2.30）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## Codex 会话行显示模型与推理强度（v7.2.31）
+
+**对照**
+
+- Vibe Island 1.0.43：会话卡片显示每个 Agent 实际使用的模型与推理强度，包括与父会话不同的子代理。
+
+**规则**
+
+- **来源**：Codex 每一轮在会话日志里写一条 `turn_context`，其中有 `model` 与 `effort`。已有的 Codex 任务监测
+  （`CodexSessionLogParser`，读取范围与预算不变）从中读取这两个字段，作为该会话最新一轮的模型标签
+  （`AgentModelLabel`）。下一轮换了模型，标签随之更新。只有 `turn_context` 不会让会话出现在岛上。
+- **只接受简短的普通标识符**：模型名 1–48 个 ASCII 字母、数字或 `._-:/+`；推理强度 1–16 个 ASCII 字母、数字或
+  `_-`，`none` 视为没有。其它任何值（含空格、换行、控制或方向字符、非 ASCII、过长、非字符串）都不显示；
+  若之前有合格的标签则保留之前的。
+- **显示**：会话行的说明行在 Agent 名之后显示 `模型 强度`（例如 `gpt-6.2-astra ultra`），颜色比其它说明更淡；
+  行太窄时模型最先让位，其次是分支。也出现在悬停提示与 VoiceOver 的说明中。
+- **不保存**：标签只在内存里（`TaskStore.codexSessionModels` 由当前的观察即时得出），不写入 SQLite、通知、日志、
+  诊断或支持导出；关闭 Codex 任务监测时随观察一起清空。Welcome 演示时不显示。
+- **范围**：仅 Codex。Claude Code 的 Hook 不带模型名，读取对话记录文件是新的数据流，本节不做。
+
+**测试**
+
+- `CodexSessionLogParserTests`（新增 3 项）：每轮的上下文给出模型与强度，下一轮换模型时跟随；只有上下文不算运行中的工作；
+  不合格的值不显示并保留之前的标签；标签只接受简短的普通标识符。
+- 渲染检查（未提交的临时测试）：三行会话，两行带 `gpt-6.2-astra ultra`，说明行完整显示。
+
+**未做的验证**
+
+- 只核对了本机最新一个 Codex 会话日志里 `turn_context` 的字段名与模型、强度两个值；没有在运行中的 App 里看到真实会话行。
+- 子代理以单独的行出现时同样显示自己的模型；归在父会话下的子代理活动列表不显示模型。
 
 ---
 
@@ -5179,6 +5212,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-19 | v7.2.31 | **Codex 会话行显示模型与推理强度**（对照 Vibe Island 1.0.43）：已有的 Codex 任务监测从每轮的 `turn_context` 读取 `model` 与 `effort`，只接受简短的普通标识符；显示在说明行 Agent 名之后，行窄时最先让位；只在内存中，不入 SQLite、通知、日志或诊断。未在运行中的 App 里看到真实会话行。 |
 | 2026-11-19 | v7.2.30 | **悬停打开**（对照 Vibe Island）：指针停在收起的岛上 0.4 秒（可选 0.2–0.8 秒或仅点击）即以点击的方式打开；经过不打开，只有新的一次进入才计时。取代 2026-09-30 审计中“悬停只加宽、点击展开”的决定。未在运行中的 App 里验证。 |
 | 2026-11-19 | v7.2.29 | **会话切换器**（对照 Vibe Island）：⌥G 打开并高亮最需要处理的会话，按住 ⌥ 再按 G 前进、⌥⇧G 后退、⌥Esc 取消，松开 ⌥ 跳转（与点击会话行同一路径）；0.15 秒内松开不打开岛。切换器打开期间每秒 60 次读取修饰键状态，不装事件监听，无需辅助功能权限。默认开启，开启时 ⌥G 不再输入 ©。未在运行中的 App 里按过。 |
 | 2026-11-19 | v7.2.28 | **岛上每个按钮都对按下有反应**（对照 Vibe Island 1.0.56）：9 个 `.buttonStyle(.plain)` 改为 `PressableButtonStyle`（行 0.997、图标 0.92，减弱动态效果时只变不透明度）；岛的视图里不再允许 `.plain`。未在运行中的 App 里验证。 |

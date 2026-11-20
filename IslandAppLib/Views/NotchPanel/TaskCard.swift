@@ -21,6 +21,8 @@ struct TaskCard: View {
     /// For a row with no project heading above it: the title carries the
     /// project as well as the session, so two sessions stay tellable apart.
     var namesProject = false
+    /// The model and effort the session runs with, when its Agent says.
+    var model: AgentModelLabel? = nil
     let onTap: () -> Void
 
     @State private var isHovering = false
@@ -90,7 +92,7 @@ struct TaskCard: View {
         .buttonStyle(PressableButtonStyle())
         .onHover { isHovering = $0 }
         .pointingHandCursor()
-        .help([task.title, projectBranch].compactMap { $0 }.joined(separator: "\n"))
+        .help([task.title, projectBranch, model?.displayText].compactMap { $0 }.joined(separator: "\n"))
         .animation(Motion.colorTransition, value: isHighlighted)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary(at: referenceDate))
@@ -108,7 +110,12 @@ struct TaskCard: View {
     /// Preserve the phase and clock before a branch name can squeeze them
     /// away. The full branch remains in the tooltip and VoiceOver summary.
     private func metadata(at referenceDate: Date) -> some View {
+        // The model gives way first, then the branch, then the Agent's name.
         ViewThatFits(in: .horizontal) {
+            if model != nil {
+                metadataLine(at: referenceDate, includesBranch: true, includesModel: true)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
             metadataLine(at: referenceDate, includesBranch: true)
                 .fixedSize(horizontal: true, vertical: false)
             metadataLine(at: referenceDate, includesBranch: false)
@@ -125,10 +132,16 @@ struct TaskCard: View {
         .foregroundStyle(Palette.textSecondary)
     }
 
-    private func metadataLine(at referenceDate: Date, includesBranch: Bool) -> some View {
+    private func metadataLine(at referenceDate: Date, includesBranch: Bool,
+                              includesModel: Bool = false) -> some View {
         HStack(spacing: 5) {
             Text(agentDisplayName)
             separator
+            if includesModel, let model {
+                Text(verbatim: model.displayText)
+                    .foregroundStyle(Palette.textTertiary)
+                separator
+            }
             if includesBranch, let branch = projectBranch {
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.triangle.branch")
@@ -197,7 +210,7 @@ struct TaskCard: View {
         // A title that already names the project is not followed by it again.
         let accessibleTitle = visibleTitle == task.title || namesProject ? visibleTitle
             : [visibleTitle, task.title].joined(separator: L10n.string(", ", language: language))
-        let details = [projectBranch, displayedPhase == statusLabel ? nil : displayedPhase]
+        let details = [model?.displayText, projectBranch, displayedPhase == statusLabel ? nil : displayedPhase]
             .compactMap { $0 }
             .map { L10n.format(", %@", language: language, $0) }
             .joined()

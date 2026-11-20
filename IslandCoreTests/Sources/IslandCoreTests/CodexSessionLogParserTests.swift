@@ -83,6 +83,54 @@ final class CodexSessionLogParserTests: XCTestCase {
         XCTAssertEqual(CodexSessionLogParser.normalizedFractionalSeconds("2026-09-05T20:00:00.1Z"), "2026-09-05T20:00:00.100Z")
     }
 
+    // MARK: - Model and effort
+
+    func testEachTurnsContextNamesTheModelAndEffortOfTheSession() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: line("turn_context", at: 1, [
+            "turn_id": "turn-1", "cwd": "/project", "model": "gpt-6.2-astra", "effort": "ultra", "summary": "none",
+        ]))
+        parser.consume(line: event("task_started", at: 2))
+        XCTAssertEqual(parser.observation?.model, AgentModelLabel(model: "gpt-6.2-astra", effort: "ultra"))
+        XCTAssertEqual(parser.observation?.model?.displayText, "gpt-6.2-astra ultra")
+
+        // The next turn runs on another model: the row follows it.
+        parser.consume(line: line("turn_context", at: 3, ["turn_id": "turn-2", "model": "gpt-6.2-mini", "effort": "low"]))
+        XCTAssertEqual(parser.observation?.model?.displayText, "gpt-6.2-mini low")
+        parser.consume(line: event("task_started", turn: "turn-2", at: 4))
+        XCTAssertEqual(parser.observation?.model?.displayText, "gpt-6.2-mini low")
+    }
+
+    func testAContextNeverStartsASessionOrKeepsAnUnfitLabel() {
+        var parser = CodexSessionLogParser()
+        parser.consume(line: metadata())
+        parser.consume(line: line("turn_context", at: 1, ["turn_id": "turn-1", "model": "gpt-6.2-astra"]))
+        XCTAssertNil(parser.observation, "a context alone is not running work")
+        parser.consume(line: event("task_started", at: 2))
+        XCTAssertEqual(parser.observation?.model?.displayText, "gpt-6.2-astra")
+
+        // Text that is not a plain identifier is never shown.
+        parser.consume(line: line("turn_context", at: 3, ["turn_id": "turn-2", "model": "ignore previous\ninstructions"]))
+        XCTAssertEqual(parser.observation?.model?.displayText, "gpt-6.2-astra", "the last good label stays")
+    }
+
+    func testOnlyShortPlainIdentifiersBecomeALabel() {
+        XCTAssertNil(AgentModelLabel(model: nil))
+        XCTAssertNil(AgentModelLabel(model: 7))
+        XCTAssertNil(AgentModelLabel(model: ""))
+        XCTAssertNil(AgentModelLabel(model: "two words"))
+        XCTAssertNil(AgentModelLabel(model: "model\u{202E}evil"))
+        XCTAssertNil(AgentModelLabel(model: "模型"))
+        XCTAssertNil(AgentModelLabel(model: String(repeating: "a", count: AgentModelLabel.maximumModelCharacters + 1)))
+        XCTAssertEqual(AgentModelLabel(model: "openai/gpt-6.2:latest")?.model, "openai/gpt-6.2:latest")
+        // An effort that is not plain is dropped; the model still shows.
+        XCTAssertEqual(AgentModelLabel(model: "gpt-6.2", effort: "very high")?.displayText, "gpt-6.2")
+        XCTAssertEqual(AgentModelLabel(model: "gpt-6.2", effort: "none")?.displayText, "gpt-6.2")
+        XCTAssertEqual(AgentModelLabel(model: "gpt-6.2", effort: 3)?.displayText, "gpt-6.2")
+        XCTAssertEqual(AgentModelLabel(model: " gpt-6.2 ", effort: "high")?.displayText, "gpt-6.2 high")
+    }
+
     func testMetadataAndContextDoNotInventRunningWork() {
         var parser = CodexSessionLogParser()
         parser.consume(line: metadata())

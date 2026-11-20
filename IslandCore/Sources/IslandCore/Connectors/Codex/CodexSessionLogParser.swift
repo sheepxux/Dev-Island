@@ -8,6 +8,8 @@ struct CodexSessionObservation: Equatable, Sendable {
     let turnID: String?
     var completionRecap: CodexCompletionRecap? = nil
     var taskChecklist: CodexTaskChecklist? = nil
+    /// The model and effort of the latest turn's context.
+    var model: AgentModelLabel? = nil
 }
 
 /// Consumes complete JSONL records into bounded task metadata. A separate,
@@ -25,6 +27,7 @@ struct CodexSessionLogParser {
     private var sessionID: String?
     private var cwd: String?
     private var sessionCreatedAt: Date?
+    private var modelLabel: AgentModelLabel?
     private var humanTitle: String?
     private var parentIdentity: TaskIdentity?
     private var subagentTitle: String?
@@ -134,6 +137,16 @@ struct CodexSessionLogParser {
             if threadID != sessionID { return }
         }
         if let previous = observation, date < previous.task.updatedAt { return }
+
+        if type == "turn_context" {
+            // Each turn records the model and effort it runs with. A value
+            // that is not a short plain identifier is ignored, not shown.
+            if let label = AgentModelLabel(model: payload["model"], effort: payload["effort"]) {
+                modelLabel = label
+                observation?.model = label
+            }
+            return
+        }
 
         if type == "response_item" {
             if allowsTaskChecklistExtraction { consumeChecklistResponse(payload, at: date) }
@@ -395,7 +408,8 @@ struct CodexSessionLogParser {
                 parentIdentity: parentIdentity
             ),
             turnID: turnID,
-            taskChecklist: checklist
+            taskChecklist: checklist,
+            model: modelLabel
         )
     }
 

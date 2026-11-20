@@ -1286,6 +1286,14 @@ for invariant in \
 done
 rg -Fq "[ \"\$ANSWER\" != '\\(departureResponse)' ]" IslandCore/Sources/IslandCore/Connectors/Framework/LocalHooksInstaller.swift \
   || fail "The launcher must never print the coming-back signal"
+# The model label read from Codex's own log is shown, never stored: the task
+# rows written to SQLite carry no model, and only plain identifiers pass.
+if rg -n 'model' IslandCore/Sources/IslandCore/Models/AgentTask.swift; then
+  fail "A task row must not carry a model label: it would reach SQLite history"
+fi
+rg -Fq 'trimmed.unicodeScalars.allSatisfy({ $0.isASCII && allowed.contains($0) })' \
+  IslandCore/Sources/IslandCore/Models/AgentModelLabel.swift \
+  || fail "A model label must be a short plain ASCII identifier"
 # The session switcher sees keys only through Carbon hot keys and reads only
 # whether Option is held, only while it is open. It never watches the
 # keyboard, which would need Accessibility or Input Monitoring.

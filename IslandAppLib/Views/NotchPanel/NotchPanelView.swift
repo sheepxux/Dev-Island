@@ -64,6 +64,8 @@ struct NotchPanelView: View {
     var presentationFamilies: TaskFamilyPresentation? = nil
     var codexCompletionRecaps: [TaskIdentity: CodexCompletionRecap] = [:]
     var codexTaskChecklists: [TaskIdentity: CodexTaskChecklist] = [:]
+    /// The model and effort a session runs with, where its Agent records it.
+    var sessionModels: [TaskIdentity: AgentModelLabel] = [:]
     /// Deterministic final-state input for DEBUG/QA snapshot hosts, which do
     /// not advance the run loop long enough for the asynchronous renderer.
     /// Production leaves this empty and always uses the off-main path.
@@ -1036,6 +1038,7 @@ struct NotchPanelView: View {
         VStack(spacing: 0) {
             TaskCard(task: task, isHighlighted: task.identity == highlightedTask,
                      isLive: isLive, projectContextTitle: projectContextTitle, namesProject: namesProject,
+                     model: sessionModels[task.identity],
                      onTap: { cancelPendingNavigation(); onTaskTap(task) })
             if let checklist = codexTaskChecklists[task.identity] {
                 TaskChecklistView(task: task, checklist: checklist, isLive: isLive)

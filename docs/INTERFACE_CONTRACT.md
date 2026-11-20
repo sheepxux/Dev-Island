@@ -1,7 +1,52 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-19 | 版本: v7.2.31（Codex 会话行显示模型与推理强度；悬停打开见 v7.2.30）
+> 最后更新: 2026-11-20 | 版本: v7.2.32（离开时的用量提醒等你回来；Codex 模型标签见 v7.2.31）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 离开时的用量提醒等你回来（v7.2.32）
+
+**对照**
+
+- Vibe Island 1.0.56："Alerts wait until you're back"：Mac 睡眠、锁定或闲置时，用量与重置卡提醒等你回来再出现。
+  Dev Island 没有重置卡，本节只涉及用量提醒。
+
+**规则**
+
+- **离开**：以下任一即算离开，都在需要时即时读取（`UserPresence.current()`）：主显示器睡眠（`CGDisplayIsAsleep`）；
+  屏幕已锁定（登录会话字典中的 `CGSSessionScreenIsLocked`）；会话不在前台（`kCGSessionOnConsoleKey` 为否，即已切换到
+  其他用户）；两分钟没有键盘、鼠标或触控板输入（`CGEventSource.secondsSinceLastEventType`，只读一个秒数）。
+  不看、不截获、不监听任何输入事件，不需要辅助功能或输入监控权限；会话字典里除这两个标志外不读、不存。
+  读不到闲置时间（非有限值）时不算离开。
+- **等待**：通过开关、阈值与 15 分钟新鲜度检查的提醒，若此时离开，不交给 macOS，而在内存里等待（`UsageAlertHold`）。
+  每个供应方的每个窗口最多一条，较晚的事件取代较早的（例如离开期间先接近上限再耗尽，只留耗尽）。
+- **回来**：有提醒等待时每秒检查一次，连续在场 1 秒后显示，避免落在解锁或唤醒显示器的过程中。没有提醒等待时不检查。
+- **显示规则不放宽**：显示前用同一窗口的最新读数更新数字，读数仍须在 15 分钟以内、窗口仍未重置。读数已旧的提醒
+  继续等待同一窗口的新读数（通常就是你回来后再次使用该 Agent 时）；窗口已重置或已进入新周期则丢弃；最新读数低于
+  提醒所说（接近上限却已低于阈值、耗尽却低于 100%）也丢弃。显示时再查一次开关与阈值。为此两个用量 controller
+  把每次读数（不论有无提醒）交给 `TaskNotifier.noteUsageReading`。
+- **清除**：关闭提醒或用量、修改阈值、系统睡眠与 App 停止时，等待中的提醒随已投递的一起清除，沿用
+  "睡眠后静默建立基线、不补发"的规则。因此只在系统保持唤醒（显示器睡眠、锁屏、闲置）期间等待；Mac 进入睡眠后，
+  此前等待的提醒不再出现。这一点与 Vibe Island 的说明不同。
+- **不变**：通知内容、声音规则、点击路由、去重与基线规则不变；不新增设置项，Settings 用量提醒的说明加一句
+  "你离开时出现的提醒会等你回来再显示"。任务通知（等待你、已完成、待处理提醒）不在本节范围，照常立即发送。
+- **数据**：只在内存；不新增 SQLite、日志、诊断或网络。
+
+**测试**
+
+- `UsageAlertHoldTests`（10 项）：15 分钟内回来原样显示；同窗口新读数更新数字；读数已旧时等待新读数；窗口结束或进入
+  新周期丢弃；同窗口较晚事件取代较早的、乱序的较早事件不能取代；窗口与供应方分开等待且顺序稳定；读数回落丢弃；
+  其他供应方的读数不影响；按供应方清除；来自未来的提醒不显示。
+- `UserPresenceTests`（4 项）：每个信号单独即算离开，闲置未满两分钟或读不到不算；回来须持续 1 秒，期间再离开重新计时；
+  时钟回拨重新计时。
+- `AgentUsageControllerTests`、`ClaudeUsageControllerTests` 各补一处断言：没有提醒的读数也交给通知方。
+
+**未做的验证**
+
+- 没有在真实的锁屏、显示器睡眠或闲置期间触发过真实用量提醒，也没有看到回来后弹出的横幅。
+- `CGSSessionScreenIsLocked` 是 macOS 未公开、但长期存在的键；本机只在解锁状态下核对过它不出现，锁屏时的取值
+  没有实测（实测需要锁住你的屏幕）。
 
 ---
 
@@ -5212,6 +5257,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-20 | v7.2.32 | **离开时的用量提醒等你回来**（对照 Vibe Island 1.0.56）：显示器睡眠、锁屏、切换到其他用户或两分钟无输入时，通过检查的用量提醒在内存里等待（每个供应方每个窗口一条，较晚取代较早），回来并持续 1 秒后显示；显示前用同窗口最新读数更新，仍须 15 分钟内且窗口未重置，否则等待新读数或丢弃。关闭、改阈值、系统睡眠与停止时随已投递的一起清除。只读即时标志与闲置秒数，不监听输入、不需权限、不存储。未在真实锁屏或闲置中触发过真实提醒。 | `[S][contract] feat: usage alerts wait until you are back` |
 | 2026-11-19 | v7.2.31 | **Codex 会话行显示模型与推理强度**（对照 Vibe Island 1.0.43）：已有的 Codex 任务监测从每轮的 `turn_context` 读取 `model` 与 `effort`，只接受简短的普通标识符；显示在说明行 Agent 名之后，行窄时最先让位；只在内存中，不入 SQLite、通知、日志或诊断。未在运行中的 App 里看到真实会话行。 |
 | 2026-11-19 | v7.2.30 | **悬停打开**（对照 Vibe Island）：指针停在收起的岛上 0.4 秒（可选 0.2–0.8 秒或仅点击）即以点击的方式打开；经过不打开，只有新的一次进入才计时。取代 2026-09-30 审计中“悬停只加宽、点击展开”的决定。未在运行中的 App 里验证。 |
 | 2026-11-19 | v7.2.29 | **会话切换器**（对照 Vibe Island）：⌥G 打开并高亮最需要处理的会话，按住 ⌥ 再按 G 前进、⌥⇧G 后退、⌥Esc 取消，松开 ⌥ 跳转（与点击会话行同一路径）；0.15 秒内松开不打开岛。切换器打开期间每秒 60 次读取修饰键状态，不装事件监听，无需辅助功能权限。默认开启，开启时 ⌥G 不再输入 ©。未在运行中的 App 里按过。 |

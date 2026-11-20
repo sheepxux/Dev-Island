@@ -15,6 +15,8 @@ struct ClaudeUsageDependencies {
     var install: () throws -> Void
     var uninstall: () throws -> Void
     var deliver: ([UsageAlertPolicy.Alert]) -> Void
+    /// Every reading, alert or not, so a waiting alert can be brought up to date.
+    var noteReading: (AgentUsageSnapshot?) -> Void = { _ in }
     var clearNotifications: () -> Void
 
     static var live: Self {
@@ -31,6 +33,7 @@ struct ClaudeUsageDependencies {
              },
              uninstall: { try ClaudeStatusLineInstaller.uninstall() },
              deliver: { TaskNotifier.shared.deliverUsageAlerts($0) },
+             noteReading: { TaskNotifier.shared.noteUsageReading($0, provider: .claudeCode) },
              clearNotifications: { TaskNotifier.shared.clearUsageNotifications(for: .claudeCode) })
     }
 }
@@ -207,6 +210,7 @@ public final class ClaudeUsageController {
             enabled: configuration?.alerts == true,
             threshold: configuration?.threshold ?? UsagePreferences.defaultThreshold,
             now: referenceDate)
+        dependencies.noteReading(snapshot)
         if !alerts.isEmpty { dependencies.deliver(alerts) }
         schedulePresentationDeadline()
     }

@@ -146,6 +146,8 @@ final class ClaudeUsageControllerTests: XCTestCase {
         harness.report(fiveHour: 88, sevenDay: 96, api: 300)
         await waitUntil { controller.snapshot?.windows.first?.usedPercent == 88 }
         XCTAssertEqual(harness.alerts.count, 1)
+        // A reading with no alert still reaches the notifier.
+        XCTAssertEqual(harness.readings.last??.windows.first?.usedPercent, 88)
 
         let cleared = harness.clearCount
         harness.defaults.set(false, forKey: UsagePreferences.alertsEnabledKey)
@@ -435,6 +437,7 @@ private final class ClaudeUsageHarness {
     var connectionReads = 0
     var clearCount = 0
     var alerts: [[UsageAlertPolicy.Alert]] = []
+    var readings: [AgentUsageSnapshot?] = []
     private struct Sleep {
         let deadline: Date
         let delay: TimeInterval
@@ -457,7 +460,8 @@ private final class ClaudeUsageHarness {
             connection: { self.connectionReads += 1; return self.state },
             install: { self.installs += 1; if let error = self.installError { throw error } },
             uninstall: { self.uninstalls += 1; if let error = self.uninstallError { throw error } },
-            deliver: { self.alerts.append($0) }, clearNotifications: { self.clearCount += 1 }))
+            deliver: { self.alerts.append($0) }, noteReading: { self.readings.append($0) },
+            clearNotifications: { self.clearCount += 1 }))
     }
 
     private func sleep(_ seconds: TimeInterval) async throws {

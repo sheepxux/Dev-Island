@@ -111,6 +111,9 @@ final class AgentUsageControllerTests: XCTestCase {
         harness.completeRead(0, with: .loaded(harness.snapshot(percent: 70, reset: reset)))
         await waitUntil { controller.status == .available }
         XCTAssertTrue(harness.alerts.isEmpty, "First fresh reading only establishes a baseline")
+        // Every reading reaches the notifier, alert or not, so an alert
+        // waiting for the person can be brought up to date.
+        XCTAssertEqual(harness.readings.last??.windows.first?.usedPercent, 70)
         harness.advance(1)
         let high = harness.snapshot(percent: 85, reset: reset)
         controller.refresh()
@@ -233,6 +236,7 @@ private final class UsageControllerHarness {
     var clearCount = 0
     var readReturns = 0
     var alerts: [[UsageAlertPolicy.Alert]] = []
+    var readings: [AgentUsageSnapshot?] = []
     private var reads: [CheckedContinuation<AgentUsageLoadResult, Never>?] = []
     private struct Sleep {
         let deadline: TimeInterval
@@ -257,7 +261,9 @@ private final class UsageControllerHarness {
             setActivityHandler: {
                 self.activity = $0
                 if $0 != nil { self.handlerInstalls += 1 }
-            }, deliver: { self.alerts.append($0) }, clearNotifications: { self.clearCount += 1 }))
+            }, deliver: { self.alerts.append($0) },
+            noteReading: { self.readings.append($0) },
+            clearNotifications: { self.clearCount += 1 }))
     }
 
     private func read() async -> AgentUsageLoadResult {

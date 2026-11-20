@@ -980,7 +980,7 @@
 "Claude Code usage is nearing its limit" = "Claude Code 用量即将达到上限";
 "Claude Code usage limit reached" = "Claude Code 用量已达上限";
 "New Claude Code usage window detected" = "检测到新的 Claude Code 额度周期";
-"Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts." = "开启后，在用量达到提醒阈值、额度耗尽或检测到新的额度周期时提醒。旧快照不会触发提醒。";
+"Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts, and alerts that come while you're away wait until you're back." = "开启后，在用量达到提醒阈值、额度耗尽或检测到新的额度周期时提醒。旧快照不会触发提醒；你离开时出现的提醒会等你回来再显示。";
 "Alert threshold" = "提醒阈值";
 "Alerts are checked when local usage data updates. Sounds follow your notification preferences." = "本地用量数据更新时检查提醒，声音遵循通知偏好设置。";
 "%@, %@, %@" = "%@，%@，%@";

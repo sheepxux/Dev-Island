@@ -203,6 +203,8 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
     public static let shared = TaskNotifier()
 
     private var usageNotifications = UsageNotificationLedger()
+    private var usageAlertHold = UsageAlertHold()
+    private var presenceWatch: Task<Void, Never>?
     lazy var usageNotificationTest = UsageNotificationTestController(dependencies: .init(
         isAvailable: { [weak self] in self?.usageTestAvailable == true },
         authorization: {
@@ -643,6 +645,13 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// delete a later alert. One provider's change leaves the other's alone.
     func clearUsageNotifications(for provider: AgentUsageSnapshot.Provider? = nil) {
         usageNotificationTest.invalidateIfUnavailable()
+        // Waiting alerts go with the shown ones: off, a new threshold or
+        // sleep starts over from a new baseline, with nothing left to replay.
+        usageAlertHold.drop(provider: provider)
+        if usageAlertHold.isEmpty {
+            presenceWatch?.cancel()
+            presenceWatch = nil
+        }
         let identifiers = usageNotifications.clear(provider: provider)
         guard Self.hasNotificationSupport, !identifiers.isEmpty else { return }
         let center = UNUserNotificationCenter.current()
@@ -712,45 +721,94 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// lifecycle and freshness immediately before asking macOS to show a banner.
     func deliverUsageAlerts(_ alerts: [UsageAlertPolicy.Alert]) {
         let now = Date.now
+        let showable = alerts.filter {
+            usageAlertsEnabled(for: $0.provider) && $0.threshold == usageAlertThreshold
+                && UsageNotificationPresentation.isCurrent($0, at: now)
+        }
+        guard !showable.isEmpty else { return }
+        // A banner nobody is there to see is gone by the time they are back;
+        // it waits for them instead.
+        if UserPresence.current().isAway {
+            for alert in showable { usageAlertHold.hold(alert) }
+            watchForReturn()
+            return
+        }
+        for alert in showable { postUsageAlert(alert, at: now) }
+    }
+
+    /// Each usage reading, so a waiting alert can be shown with the newest
+    /// numbers, or as soon as a fresh reading confirms it.
+    func noteUsageReading(_ snapshot: AgentUsageSnapshot?, provider: AgentUsageSnapshot.Provider) {
+        usageAlertHold.observe(snapshot, provider: provider)
+        releaseHeldUsageAlerts()
+    }
+
+    private func releaseHeldUsageAlerts() {
+        guard !usageAlertHold.isEmpty else { return }
+        guard !UserPresence.current().isAway else { watchForReturn(); return }
+        let now = Date.now
+        // Preferences may have changed while the alerts waited.
+        for alert in usageAlertHold.release(now: now) where usageAlertsEnabled(for: alert.provider)
+            && alert.threshold == usageAlertThreshold {
+            postUsageAlert(alert, at: now)
+        }
+    }
+
+    /// Looks for the person's return once a second, only while an alert
+    /// waits for it.
+    private func watchForReturn() {
+        guard presenceWatch == nil else { return }
+        presenceWatch = Task { @MainActor [weak self] in
+            var comeback = UserPresenceReturn()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(UserPresence.pollInterval))
+                guard let self, !Task.isCancelled else { return }
+                guard !self.usageAlertHold.isEmpty else { self.presenceWatch = nil; return }
+                if comeback.update(away: UserPresence.current().isAway, now: .now) {
+                    self.presenceWatch = nil
+                    self.releaseHeldUsageAlerts()
+                    return
+                }
+            }
+        }
+    }
+
+    private func postUsageAlert(_ alert: UsageAlertPolicy.Alert, at now: Date) {
         let center = UNUserNotificationCenter.current()
-        for alert in alerts where usageAlertsEnabled(for: alert.provider)
-            && alert.threshold == usageAlertThreshold
-            && UsageNotificationPresentation.isCurrent(alert, at: now) {
-            let content = UNMutableNotificationContent()
-            content.title = UsageNotificationPresentation.title(for: alert, language: .current)
-            content.subtitle = UsageNotificationPresentation.providerName(alert.provider)
-            content.body = UsageNotificationPresentation.body(for: alert, language: .current)
-            content.userInfo = [usageNotificationKey: true]
-            let kind: TaskNotificationKind = alert.kind == .resetConfirmed ? .completed : .waiting
-            if signalSoundGate.shouldEmit(kind, at: now,
-                enabled: UserDefaults.standard.bool(forKey: TaskNotificationPreferences.signalSoundsKey)) {
-                content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: kind.signalSoundFileName))
-            }
-            let registration = usageNotifications.begin(alert)
-            let emission = registration.emission
-            let identifier = emission.identifier
-            if let replaced = registration.replacedIdentifier {
-                center.removePendingNotificationRequests(withIdentifiers: [replaced])
-                center.removeDeliveredNotifications(withIdentifiers: [replaced])
-            }
-            center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { [weak self] error in
-                let errorCode = (error as NSError?)?.code
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    guard self.usageNotifications.isCurrent(emission),
-                          self.usageAlertsEnabled(for: alert.provider),
-                          alert.threshold == self.usageAlertThreshold,
-                          UsageNotificationPresentation.isCurrent(alert, at: .now) else {
-                        let currentCenter = UNUserNotificationCenter.current()
-                        currentCenter.removePendingNotificationRequests(withIdentifiers: [identifier])
-                        currentCenter.removeDeliveredNotifications(withIdentifiers: [identifier])
-                        self.usageNotifications.retire(emission)
-                        return
-                    }
-                    if let errorCode {
-                        self.usageNotifications.retire(emission)
-                        AppLogger.notifier.error("Adding usage alert failed: code=\(errorCode)")
-                    }
+        let content = UNMutableNotificationContent()
+        content.title = UsageNotificationPresentation.title(for: alert, language: .current)
+        content.subtitle = UsageNotificationPresentation.providerName(alert.provider)
+        content.body = UsageNotificationPresentation.body(for: alert, language: .current)
+        content.userInfo = [usageNotificationKey: true]
+        let kind: TaskNotificationKind = alert.kind == .resetConfirmed ? .completed : .waiting
+        if signalSoundGate.shouldEmit(kind, at: now,
+            enabled: UserDefaults.standard.bool(forKey: TaskNotificationPreferences.signalSoundsKey)) {
+            content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: kind.signalSoundFileName))
+        }
+        let registration = usageNotifications.begin(alert)
+        let emission = registration.emission
+        let identifier = emission.identifier
+        if let replaced = registration.replacedIdentifier {
+            center.removePendingNotificationRequests(withIdentifiers: [replaced])
+            center.removeDeliveredNotifications(withIdentifiers: [replaced])
+        }
+        center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { [weak self] error in
+            let errorCode = (error as NSError?)?.code
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard self.usageNotifications.isCurrent(emission),
+                      self.usageAlertsEnabled(for: alert.provider),
+                      alert.threshold == self.usageAlertThreshold,
+                      UsageNotificationPresentation.isCurrent(alert, at: .now) else {
+                    let currentCenter = UNUserNotificationCenter.current()
+                    currentCenter.removePendingNotificationRequests(withIdentifiers: [identifier])
+                    currentCenter.removeDeliveredNotifications(withIdentifiers: [identifier])
+                    self.usageNotifications.retire(emission)
+                    return
+                }
+                if let errorCode {
+                    self.usageNotifications.retire(emission)
+                    AppLogger.notifier.error("Adding usage alert failed: code=\(errorCode)")
                 }
             }
         }

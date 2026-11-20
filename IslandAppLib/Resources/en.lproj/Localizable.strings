@@ -980,7 +980,7 @@
 "Claude Code usage is nearing its limit" = "Claude Code usage is nearing its limit";
 "Claude Code usage limit reached" = "Claude Code usage limit reached";
 "New Claude Code usage window detected" = "New Claude Code usage window detected";
-"Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts." = "Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts.";
+"Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts, and alerts that come while you're away wait until you're back." = "Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts, and alerts that come while you're away wait until you're back.";
 "Alert threshold" = "Alert threshold";
 "Alerts are checked when local usage data updates. Sounds follow your notification preferences." = "Alerts are checked when local usage data updates. Sounds follow your notification preferences.";
 "%@, %@, %@" = "%@, %@, %@";

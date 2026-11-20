@@ -23,6 +23,8 @@ struct AgentUsageDependencies {
     var sleep: (TimeInterval) async throws -> Void
     var setActivityHandler: ((@MainActor () -> Void)?) -> Void
     var deliver: ([UsageAlertPolicy.Alert]) -> Void
+    /// Every reading, alert or not, so a waiting alert can be brought up to date.
+    var noteReading: (AgentUsageSnapshot?) -> Void = { _ in }
     var clearNotifications: () -> Void
 
     static var live: Self {
@@ -38,6 +40,7 @@ struct AgentUsageDependencies {
                  try await Task.sleep(for: .seconds(seconds))
              }, setActivityHandler: { TaskStore.shared.onCodexUsageActivity = $0 },
              deliver: { TaskNotifier.shared.deliverUsageAlerts($0) },
+             noteReading: { TaskNotifier.shared.noteUsageReading($0, provider: .codex) },
              clearNotifications: { TaskNotifier.shared.clearUsageNotifications(for: .codex) })
     }
 }
@@ -222,6 +225,7 @@ public final class AgentUsageController {
                 enabled: self.configuration?.alerts == true,
                 threshold: self.configuration?.threshold ?? UsagePreferences.defaultThreshold,
                 now: self.referenceDate)
+            self.dependencies.noteReading(self.snapshot)
             if !alerts.isEmpty { self.dependencies.deliver(alerts) }
             self.schedulePresentationDeadline()
             self.scheduleActivityRead()

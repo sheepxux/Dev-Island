@@ -1294,6 +1294,21 @@ fi
 rg -Fq 'trimmed.unicodeScalars.allSatisfy({ $0.isASCII && allowed.contains($0) })' \
   IslandCore/Sources/IslandCore/Models/AgentModelLabel.swift \
   || fail "A model label must be a short plain ASCII identifier"
+# Whether the person is away is read as flags and one number, on demand. No
+# input is seen, and of the login session only its two flags are read.
+PRESENCE=IslandAppLib/Presentation/UserPresence.swift
+if rg -n 'tapCreate|CGEventTap|addGlobalMonitorForEvents|addLocalMonitorForEvents|IOHIDManager|UserDefaults|FileManager|AppLogger|URLSession' "$PRESENCE"; then
+  fail "The presence check must not watch input, store or send anything"
+fi
+if [ "$(rg -o 'session\?\[[^]]+\]' "$PRESENCE" | sort -u | tr '\n' ' ')" != 'session?["CGSSessionScreenIsLocked"] session?[kCGSessionOnConsoleKey] ' ]; then
+  fail "The presence check may read only the lock and console flags of the login session"
+fi
+rg -Fq 'if UserPresence.current().isAway {' IslandAppLib/Notifications/TaskNotifier.swift \
+  || fail "Usage alerts must wait while the person is away"
+rg -Fq 'usageAlertHold.drop(provider: provider)' IslandAppLib/Notifications/TaskNotifier.swift \
+  || fail "Waiting usage alerts must be cleared with the shown ones"
+rg -Fq 'UsageNotificationPresentation.isCurrent(alert, at: now) ? .ready(alert) : .waiting' IslandAppLib/Usage/UsageAlertHold.swift \
+  || fail "A waiting usage alert must pass the same freshness rule when shown"
 # The session switcher sees keys only through Carbon hot keys and reads only
 # whether Option is held, only while it is open. It never watches the
 # keyboard, which would need Accessibility or Input Monitoring.

@@ -641,6 +641,16 @@ or stopped, and removes previous-run quota notices at startup. Only the user's
 display/alert preferences and chosen threshold persist in Dev Island; current
 observations and deduplication state stay in memory.
 
+**Usage alerts wait while you are away.** Before showing one, Dev Island checks,
+on this Mac only, whether the display is asleep, the screen is locked, another
+user is switched in, or there has been no keyboard, mouse or trackpad input for
+two minutes. It reads only those flags and the number of seconds since the last
+input; it never sees, records or monitors the input itself, and needs no extra
+permission. An alert that comes while you are away waits in memory and is shown
+when you are back, with the newest reading of the same window, which must still
+be at most 15 minutes old. Waiting alerts are cleared with the shown ones when
+alerts are turned off, the threshold changes, the Mac sleeps or the app stops.
+
 **A test notification is sent only after an explicit user action in Usage
 settings.** It is clearly labelled as a test, contains no real provider data,
 quota percentage, task/session details, prompt, answer, path, account or
@@ -1552,6 +1562,12 @@ Pro、Max 和 Ultra 订阅提供这些限额，只在终端会话中、且在会
 点击只打开用量设置；已投递通知由 macOS 存储。关闭、重新配置、休眠或停止时，App
 会请求移除自身的额度通知，并在启动时清理上次运行遗留的额度通知。Dev Island 只持久
 保存显示/提醒偏好和选定阈值，当前观测与去重状态仅留在内存。
+
+**你离开时，用量提醒会等你回来。** 显示提醒前，Dev Island 只在本机检查显示器是否睡眠、
+屏幕是否锁定、是否切换到了其他用户，以及是否已两分钟没有键盘、鼠标或触控板输入。
+它只读这几个标志和距上次输入的秒数，从不查看、记录或监听输入本身，也不需要额外权限。
+离开期间出现的提醒在内存里等待，你回来后用同一窗口的最新读数显示，读数仍须在 15 分钟
+以内。关闭提醒、修改阈值、Mac 睡眠或 App 停止时，等待中的提醒随已投递的一起清除。
 
 **测试通知只在用户于用量设置中主动点击后发送。** 通知明确标为测试，不含真实供应商
 数据、额度百分比、任务/会话详情、Prompt、回答、路径、账号或凭据，不伪造额度事件，

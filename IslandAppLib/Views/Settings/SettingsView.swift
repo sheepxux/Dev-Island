@@ -517,7 +517,7 @@ private struct UsageInsightsSection: View {
                 Section {
                     SettingsToggleRow(
                         title: "Usage Alerts",
-                        subtitle: "Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts.",
+                        subtitle: "Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts, and alerts that come while you're away wait until you're back.",
                         isOn: $alertsEnabled
                     )
                     if alertsEnabled {

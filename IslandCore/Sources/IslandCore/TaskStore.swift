@@ -421,6 +421,10 @@ public final class TaskStore {
 
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
+    private var appTerminateObserver: NSObjectProtocol?
+    private var appLaunchObserver: NSObjectProtocol?
+    /// One pending "this app quit" check per app (`HostAppExitPolicy`).
+    private var hostExitTasks: [String: Task<Void, Never>] = [:]
     /// A wake must never overtake the suspend launched by the preceding sleep
     /// notification. The task is retained until exactly one current wake has
     /// observed its completion; duplicate wakes remain idempotent.
@@ -1071,6 +1075,13 @@ public final class TaskStore {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
             self.wakeObserver = nil
         }
+        for observer in [appTerminateObserver, appLaunchObserver].compactMap({ $0 }) {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        appTerminateObserver = nil
+        appLaunchObserver = nil
+        for task in hostExitTasks.values { task.cancel() }
+        hostExitTasks = [:]
 
         let task = Task<TaskStoreShutdownResult, Never> {
             var cleanupPending = false
@@ -2476,7 +2487,7 @@ public final class TaskStore {
         let knownObservations = observations.map {
             // The model and speed are carried over; the row shows them.
             CodexSessionObservation(task: codexSubagentParents.applying(to: $0.task), turnID: $0.turnID,
-                                    model: $0.model, outputSpeed: $0.outputSpeed)
+                                    model: $0.model, outputSpeed: $0.outputSpeed, isDesktopApp: $0.isDesktopApp)
         }
         if !isInitialSnapshot {
             let previousTurns = Dictionary(codexSessionObservations.compactMap { observation in
@@ -4064,6 +4075,126 @@ public final class TaskStore {
                 await self?.handleSystemDidWake()
             }
         }
+
+        // Only the bundle identifier of the app that quit or launched is
+        // read, to end the sessions that lived in it (`HostAppExitPolicy`).
+        appTerminateObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            let bundle = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
+                .bundleIdentifier
+            Task { @MainActor [weak self] in
+                if let bundle { self?.hostApplicationDidTerminate(bundleIdentifier: bundle) }
+            }
+        }
+        appLaunchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            let bundle = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
+                .bundleIdentifier
+            Task { @MainActor [weak self] in
+                if let bundle { self?.hostApplicationDidLaunch(bundleIdentifier: bundle) }
+            }
+        }
+    }
+
+    // MARK: - Host app exit
+
+    nonisolated static func isApplicationRunning(_ bundleIdentifier: String) -> Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).isEmpty
+    }
+
+    /// An app quit. If it is still gone after the grace period, the sessions
+    /// that lived in it end. Only apps that host a session are waited on.
+    internal func hostApplicationDidTerminate(
+        bundleIdentifier: String,
+        gracePeriod: TimeInterval = HostAppExitPolicy.gracePeriod,
+        isRunning: @escaping @Sendable (String) -> Bool = TaskStore.isApplicationRunning
+    ) {
+        guard !shutdownRequested, hostsSessions(bundleIdentifier) else { return }
+        hostExitTasks[bundleIdentifier]?.cancel()
+        hostExitTasks[bundleIdentifier] = Task { @MainActor [weak self] in
+            if gracePeriod > 0 {
+                do { try await Task.sleep(for: .seconds(gracePeriod)) } catch { return }
+            }
+            guard let self, !Task.isCancelled, !self.shutdownRequested else { return }
+            self.hostExitTasks[bundleIdentifier] = nil
+            guard !isRunning(bundleIdentifier) else { return }
+            await self.endSessions(hostedBy: bundleIdentifier)
+        }
+    }
+
+    /// The check a quit left pending, so a caller can wait for it.
+    internal func pendingHostExitCheck(for bundleIdentifier: String) -> Task<Void, Never>? {
+        hostExitTasks[bundleIdentifier]
+    }
+
+    /// The app is back (a restart, an update): its sessions stay.
+    internal func hostApplicationDidLaunch(bundleIdentifier: String) {
+        hostExitTasks[bundleIdentifier]?.cancel()
+        hostExitTasks[bundleIdentifier] = nil
+    }
+
+    private var pendingRequestIdentities: Set<TaskIdentity> {
+        Set(pendingActionRequests.map(\.taskIdentity))
+            .union(codexQuestions.nativeApprovals.map(\.taskIdentity))
+    }
+
+    private var codexDesktopSessionIDs: Set<String> {
+        Set(codexSessionObservations.filter(\.isDesktopApp).map(\.task.id))
+    }
+
+    private func hostsSessions(_ bundleIdentifier: String) -> Bool {
+        !HostAppExitPolicy.hookSessions(endedByExitOf: bundleIdentifier, tasks: tasks, pending: []).isEmpty
+            || !HostAppExitPolicy.codexDesktopSessions(endedByExitOf: bundleIdentifier,
+                desktopSessionIDs: codexDesktopSessionIDs, pending: []).isEmpty
+    }
+
+    /// End the sessions that lived in an app that quit, as their missing
+    /// session-end events would have. A session with a request still
+    /// waiting, and one an event touched in the meantime, are left alone.
+    internal func endSessions(hostedBy bundleIdentifier: String, now: Date = .now) async {
+        guard !shutdownRequested else { return }
+        let pending = pendingRequestIdentities
+        let hooked = HostAppExitPolicy.hookSessions(endedByExitOf: bundleIdentifier, tasks: tasks, pending: pending)
+        for task in hooked where task.source != "codex" {
+            guard let connector = localConnectors[task.source],
+                  let receipt = await connector.endSessionWhoseHostQuit(
+                      id: task.id, observedUpdatedAt: task.updatedAt, now: now)
+            else { continue }
+            guard !shutdownRequested, localConnectors[task.source] === connector else { return }
+            cancelLocalActivityFlush(source: task.source)
+            localActivityThrottle.didPublish(source: task.source, now: .now)
+            IslandLogger.store.info("Ended a session whose host app quit")
+            await applyLocalSnapshot(source: task.source, receipt.tasks)
+        }
+
+        let desktop = HostAppExitPolicy.codexDesktopSessions(endedByExitOf: bundleIdentifier,
+            desktopSessionIDs: codexDesktopSessionIDs, pending: pending)
+        guard !desktop.isEmpty, !shutdownRequested else { return }
+        // As a Codex session-end Hook does: nothing the log recorded up to
+        // now shows again; a record written later (the app is back and the
+        // session goes on) does.
+        codexEndedSessions = codexEndedSessions.filter { now.timeIntervalSince($0.value) < 7_200 }
+        for id in desktop {
+            codexEndedSessions[id] = now
+            codexQuestions.observeCompletionTurnBoundary(conversationID: id, turnID: nil)
+            Self.rememberCodexBoundary(now, for: TaskIdentity(source: "codex", id: id),
+                in: &codexRunningHookBoundaries)
+            if let connector = localConnectors["codex"],
+               let row = codexHookSnapshot.first(where: { $0.id == id }),
+               let receipt = await connector.endSessionWhoseHostQuit(
+                   id: id, observedUpdatedAt: row.updatedAt, now: now) {
+                guard !shutdownRequested else { return }
+                await applyLocalSnapshot(source: "codex", receipt.tasks)
+            }
+        }
+        while codexEndedSessions.count > 256,
+              let oldest = codexEndedSessions.min(by: { $0.value < $1.value })?.key {
+            codexEndedSessions.removeValue(forKey: oldest)
+        }
+        IslandLogger.store.info("Ended Codex desktop sessions whose app quit")
+        await publishCodexSessions()
     }
 }
 

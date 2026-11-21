@@ -1,7 +1,33 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.49（有请求在等时面板不收起、智能抑制；会话卡的三行布局见 v7.2.48）
+> 最后更新: 2026-11-21 | 版本: v7.2.50（桌面 App 退出后结束它的会话；面板保持打开与智能抑制见 v7.2.49）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 桌面 App 退出后结束它的会话（v7.2.50）
+
+**来由**
+
+- 本机 Vibe Island 1.0.56 实测：会话一结束（进程退出），它立刻从会话数里去掉。Dev Island 里，住在终端里的会话由终端存活检查在一两分钟内结束；住在桌面 App 里的会话没有终端可查，没有结束事件时卡片最长留 24 小时（Codex 记录来的会话运行中 30 分钟、结束后 2 小时）。
+
+**规则**
+
+- `TaskStore` 监听 `NSWorkspace.didTerminateApplicationNotification` 与 `didLaunchApplicationNotification`，只读退出或启动的 App 的 bundle id。某个 App 退出后等 20 秒（`HostAppExitPolicy.gracePeriod`，给自己更新重启的 App 留时间）；期间它重新启动，或到时它已在运行，就什么都不做。只有确实住着会话的 App 才会开始等。
+- 到时仍未运行，住在它里面的会话按缺失的结束事件那样结束（`TaskStore.endSessions(hostedBy:)`）：
+  - Hook 会话（`HostAppExitPolicy.hookSessions`）：Hook 报告的宿主正是这个 App，并且没有终端设备、不在 tmux 等复用器里。运行中、等待中、已完成的都算。由 `LocalAgentConnector.endSessionWhoseHostQuit` 结束；这期间被任何事件碰过的会话视为还活着，不结束。Claude 桌面版里的 Claude Code 会话属于这一类。
+  - Codex 桌面版的会话（`HostAppExitPolicy.codexDesktopSessions`）：会话记录第一条的 `originator` 是 “Codex Desktop”（`CodexSessionObservation.isDesktopApp`），且退出的是 `com.openai.codex`。和 Codex 的结束 Hook 一样记下结束时刻：此前记录里的内容不再显示；App 重新打开、会话继续写出新记录时重新出现。
+- 永不结束的：还有请求在等用户的会话（Hook 请求或 Codex 桌面版的原生审批）；有终端设备或在复用器里的会话（仍由终端存活检查负责）；宿主不是退出的那个 App 的会话。
+- 历史记录不受影响；没有新增读取或网络。`PRIVACY.md` 写明只记下退出 App 的 bundle id（中英文）。
+
+**测试**
+
+- `HostAppExitPolicyTests`：只有住在退出的 App 里、没有终端设备的会话才算（运行中与已完成都算）；终端里、带终端设备、在 tmux 里、宿主未知或有请求在等的都不算；Codex 桌面版的会话只随 `com.openai.codex` 结束；只有 originator 为 “Codex Desktop” 的会话标为桌面版会话。
+- `HostAppExitStoreTests`：App 退出并保持关闭后会话结束；到时已重新运行则保留；重新启动会取消等待；别的 App 和终端会话不受影响，也不会为它们开始等待；有请求在等的会话不结束；Codex 桌面版的会话随 App 退出离开，之前的记录不会把它带回来，App 重开后写出新记录时重新出现。
+
+**未做的验证**
+
+- 没有在真机上退出 Codex 或 Claude 桌面版来验证（不操作你正在用的 App）。Claude 桌面版里的会话是否总是把自己报告为宿主、且没有终端设备，取决于它启动 Hook 时的环境，未在真机上确认。
 
 ---
 
@@ -5799,6 +5825,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.50 | **桌面 App 退出后结束它的会话**：住在桌面 App 里的会话没有终端可查，此前没有结束事件时卡片最长留 24 小时。现在 App 退出并保持关闭 20 秒后，Hook 报告以它为宿主且没有终端设备的会话，以及 Codex 记录写明由桌面版发起的会话，按缺失的结束事件那样结束；有请求在等的会话、终端里的会话不受影响。只读退出 App 的 bundle id。真机未验证。 | `[S][contract] feat: a desktop app's sessions end when the app quits` |
 | 2026-11-21 | v7.2.49 | **有请求在等时面板不收起、智能抑制**：照本机 Vibe Island 1.0.56 实测，只要还有待处理的请求，面板不因指针离开而收起（此前只有专注模式）；新增“智能抑制”（默认开）：会话所在的 App 已在最前面时不自动展开岛，只读前台 App 的 bundle id，请求、橙色灯光与快捷键不变。真实屏幕未验证。 | `[S][contract] feat: a waiting request holds the panel open; smart suppression` |
 | 2026-11-21 | v7.2.48 | **会话卡按 Vibe Island 的三行布局**：第一行粗体“项目 ⎇ 分支 · 标题”，第二行“你：最近一条提示的第一行”（新的只在内存的 `latestPrompt`，Claude Code 来自提示 Hook，Codex 来自会话记录），第三行是进行中的步骤或本轮阶段；右侧 Agent 标签与时间胶囊（“<1m”），未读时换绿点；悬停加描边。真实屏幕未验证。 | `[S][contract] feat: the session card in Vibe Island's three lines` |
 | 2026-11-21 | v7.2.47 | **无刘海屏等待时岛中间显示待批准的命令**：照本机 Vibe Island 1.0.56 实测，无刘海屏等待时左侧保持橙色灯光与问号，中间显示“工具: 命令第一行”（密钥先遮盖）或要改的文件名；刘海屏仍是 Agent 图标与名字。真实屏幕未验证。 | `[S][contract] feat: without a notch, the waiting island centres the command to approve` |

@@ -358,6 +358,18 @@ public actor LocalAgentConnector: AgentConnector {
         return receipt.acceptedMutation ? receipt : nil
     }
 
+    /// End a session whose host app quit, whatever state it was in, exactly
+    /// as its missing session-end event would have. `nil` when any event
+    /// touched the session since it was observed: it is alive after all.
+    public func endSessionWhoseHostQuit(
+        id: String, observedUpdatedAt: Date, now: Date = .now
+    ) -> LocalAgentConnectorReceipt? {
+        guard let task = table.snapshot().first(where: { $0.id == id }),
+              task.updatedAt == observedUpdatedAt else { return nil }
+        let receipt = applyWithReceipt(LocalAgentEvent(sessionId: id, action: .sessionEnd), now: now)
+        return receipt.acceptedMutation ? receipt : nil
+    }
+
     // MARK: - Generation guard
 
     /// Record the stop and decide whether it may repaint the session.

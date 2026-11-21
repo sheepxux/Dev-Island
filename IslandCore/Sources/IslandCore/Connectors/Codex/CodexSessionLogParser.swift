@@ -13,6 +13,9 @@ struct CodexSessionObservation: Equatable, Sendable {
     var model: AgentModelLabel? = nil
     /// How fast the current turn's replies were written, once measured.
     var outputSpeed: AgentOutputSpeed? = nil
+    /// Codex's desktop app started this session (its first record says so):
+    /// it lives in that app, so it ends when the app quits.
+    var isDesktopApp: Bool = false
 }
 
 /// Consumes complete JSONL records into bounded task metadata. A separate,
@@ -42,6 +45,8 @@ struct CodexSessionLogParser {
     /// history.
     private var latestPrompt: String?
     private var parentIdentity: TaskIdentity?
+    /// The session's first record names the desktop app as its originator.
+    private var isDesktopApp = false
     private var subagentTitle: String?
     private var retiredTurnIDs: [String] = []
 
@@ -302,6 +307,7 @@ struct CodexSessionLogParser {
             sessionId: validID, cwd: payload["cwd"] as? String, action: .ignored
         ).cwd
         sessionCreatedAt = sessionCreatedAt ?? Self.date(payload["timestamp"]) ?? timestamp
+        isDesktopApp = payload["originator"] as? String == HostAppExitPolicy.codexDesktopOriginator
     }
 
     private mutating func beginTurn(_ turnID: String?, at date: Date) {
@@ -519,7 +525,8 @@ struct CodexSessionLogParser {
             turnID: turnID,
             taskChecklist: checklist,
             model: modelLabel,
-            outputSpeed: speedMeter.speed
+            outputSpeed: speedMeter.speed,
+            isDesktopApp: isDesktopApp
         )
     }
 

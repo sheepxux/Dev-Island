@@ -595,7 +595,11 @@ the bundle identifier of the frontmost app (as macOS reports it, with no
 permission) with the app a session lives in: the terminal or editor its Hook
 reported, else the Agent's own desktop app. Nothing of that app's windows, tabs
 or contents is read, and the comparison is not stored, logged or sent anywhere.
-Turn it off under Notifications to have every request open the island.
+Turn it off under Notifications to have every request open the island. In the
+same way, when an app quits Dev Island notes only its bundle identifier, to end
+the sessions that lived in that app (a session whose Hook named that app as its
+host and has no terminal, or a Codex session its own log says the desktop app
+started) once the app has stayed closed for about twenty seconds.
 
 **Local Usage Insights is off by default.** When enabled, one shared local
 snapshot supplies the island and Settings with Codex-authored `token_count`
@@ -1655,7 +1659,9 @@ Dev Island 只会通过属于当前用户的 no-follow descriptor，从该会话
 **智能抑制只看哪个 App 在最前面。** 为了不在你正看着的会话上弹开岛，Dev Island 把最前面 App 的
 bundle id（由 macOS 提供，不需要授权）与会话所在的 App 比较：会话的 Hook 报告的终端或编辑器，
 否则是 Agent 自己的桌面 App。不读取该 App 的窗口、标签页或内容，比较结果不保存、不记录、不发送。
-在“通知”设置里关闭它，每个请求都会照常展开岛。
+在“通知”设置里关闭它，每个请求都会照常展开岛。同样，某个 App 退出时，Dev Island 只记下它的
+bundle id，在它保持关闭约二十秒后，结束住在这个 App 里的会话（Hook 报告以它为宿主且没有终端的会话，
+或 Codex 自己的记录写明由桌面版发起的会话）。
 
 标准化任务记录及 Manus 进度事件可能保存在：
 

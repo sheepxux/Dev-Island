@@ -1247,24 +1247,48 @@ struct PlanMarkdownView: View {
     }
 }
 
-/// A decision's title with its key equivalent printed beside it, so the
-/// shortcut is discoverable without hovering for a tooltip. Only the oldest
-/// pending request owns shortcuts, so only it shows them.
-private struct ActionDecisionLabel: View {
+/// A decision's title with its key equivalent. Only the oldest pending
+/// request owns shortcuts, so only it shows them. As Vibe Island places it,
+/// a button that spans its row keeps the title centred and the key at its
+/// far end; the key rests faint, so it stays discoverable, and comes up
+/// fully under the pointer.
+struct ActionDecisionLabel: View {
     let title: String
     let shortcut: String?
     var isPrimary = false
 
+    @Environment(\.islandPillHovered) private var isHovered
+    @Environment(\.islandPillFillsWidth) private var fillsWidth
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How present the key is: faint at rest, full under the pointer.
+    static func shortcutOpacity(hovered: Bool) -> Double { hovered ? 1 : 0.45 }
+
     var body: some View {
-        HStack(spacing: 6) {
-            Text(title)
-            if let shortcut {
-                Text(verbatim: shortcut)
-                    .font(Typo.islandNumeric)
-                    .foregroundStyle(isPrimary ? Palette.islandActionShortcut : Palette.textSecondary)
-                    .accessibilityHidden(true)
+        if let shortcut, fillsWidth {
+            HStack(spacing: 6) {
+                key(shortcut).hidden()
+                Spacer(minLength: 0)
+                Text(title)
+                Spacer(minLength: 0)
+                key(shortcut)
+            }
+        } else {
+            HStack(spacing: 6) {
+                Text(title)
+                if let shortcut { key(shortcut) }
             }
         }
+    }
+
+    private func key(_ shortcut: String) -> some View {
+        Text(verbatim: shortcut)
+            .font(Typo.islandNumeric)
+            .foregroundStyle(isPrimary ? Palette.islandActionShortcut : Palette.textSecondary)
+            .opacity(Self.shortcutOpacity(hovered: isHovered))
+            .animation(Motion.respectingReducedMotion(reduceMotion, preferred: Motion.hoverHighlight),
+                       value: isHovered)
+            .accessibilityHidden(true)
     }
 }
 

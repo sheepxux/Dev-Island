@@ -1417,6 +1417,38 @@ final class VisualSnapshotTests: XCTestCase {
         }
     }
 
+    func testCaptureDecisionShortcutHints() throws {
+        guard let outputDirectory = try snapshotDirectory() else { return }
+        func pill(_ title: String, _ key: String, primary: Bool, hovered: Bool) -> some View {
+            ActionDecisionLabel(title: title, shortcut: key, isPrimary: primary)
+                .environment(\.islandPillFillsWidth, true)
+                .environment(\.islandPillHovered, hovered)
+                .font(Typo.islandControl)
+                .foregroundStyle(primary ? Palette.islandTop : Palette.textPrimary)
+                .lineLimit(1)
+                .padding(.horizontal, IslandPillMetrics.horizontalPadding)
+                .frame(maxWidth: .infinity)
+                .frame(height: IslandPillMetrics.height)
+                .background(Capsule(style: .continuous).fill(primary
+                    ? (hovered ? Palette.islandActionHover : Palette.textPrimary)
+                    : (hovered ? Palette.islandControlHover : Palette.islandTile)))
+        }
+        let content = VStack(spacing: 12) {
+            ForEach([false, true], id: \.self) { hovered in
+                HStack(spacing: IslandPillMetrics.pairSpacing) {
+                    pill("Deny", "⌘D", primary: false, hovered: hovered)
+                    pill("Allow once", "⌘↩", primary: true, hovered: hovered)
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 420)
+        .background(Palette.islandRaised)
+        .preferredColorScheme(.dark)
+        try render(content, size: NSSize(width: 420, height: 120),
+                   to: outputDirectory.appendingPathComponent("69-decision-shortcut-hints.png"))
+    }
+
     func testCaptureApprovalSurface() throws {
         guard let outputDirectory = try snapshotDirectory() else { return }
         configureApplicationIconForPackageTests()

@@ -1,7 +1,29 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.42（会话卡与岛中间的实时工具行；审批专注模式见 v7.2.41）
+> 最后更新: 2026-11-21 | 版本: v7.2.43（审批按钮的快捷键提示；实时工具行见 v7.2.42）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 审批按钮的快捷键提示（v7.2.43）
+
+**对照**
+
+- 本机 Vibe Island 1.0.56 实测：审批卡两个等宽按钮“拒绝 / 允许一次”，悬停时按钮右端淡入快捷键。
+
+**规则**
+
+- 拥有快捷键的请求卡（最早的一个）上，横跨整行的“拒绝 / 允许一次”按钮把标题保持居中，快捷键（`⌘D` / `⌘↩`）放在按钮右端；平时以 45% 的透明度显示，仍能被发现，指针移上去时淡入到完整（`ActionDecisionLabel`，跟随按钮自己的悬停状态，Reduce Motion 下不做过渡）。不横跨整行的按钮保持快捷键紧跟标题，同样平时淡、悬停时完整。
+- 快捷键本身、哪个请求拥有快捷键都不变。
+
+**测试**
+
+- `AttentionFocusTests.testADecisionKeyRestsFaintAndComesUpUnderThePointer`：平时淡但可见，悬停时完整。
+- `VisualSnapshotTests.testCaptureDecisionShortcutHints`（仅设置快照目录时运行）：平时与悬停两种样子。
+
+**未做的验证**
+
+- 真实屏幕上的悬停过渡未看到（还没有 Dev Island 的屏幕控制权限）。
 
 ---
 
@@ -5571,6 +5593,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.43 | **审批按钮的快捷键提示**：照本机 Vibe Island 1.0.56 实测，横跨整行的“拒绝 / 允许一次”标题居中、快捷键在按钮右端，平时淡显、悬停时完整。真实屏幕未验证。 | `[S][contract] feat: the decision keys sit at the buttons' far end, faint until hovered` |
 | 2026-11-21 | v7.2.42 | **会话卡与岛中间的实时工具行**：照本机 Vibe Island 1.0.56 实测，运行中的会话卡多一行实时工具活动（蓝色等宽工具名、灰色对象）；无刘海屏收起的岛中间显示正在调用的工具，最宽 168pt 截断，工作期间岛保持一个宽度。真实屏幕未验证。 | `[S][contract] feat: the tool call in flight, on the card and in the island` |
 | 2026-11-21 | v7.2.41 | **审批专注模式**：照本机 Vibe Island 1.0.56 实测，面板因等待用户的请求而从收起状态自己打开时，只显示最早的一个请求和一行“显示全部 N 个会话”；答完自动推进到下一个；专注期间指针离开不自动收起。用户自己打开的面板不变。真实屏幕未验证。 | `[S][contract] feat: an approval that opens the panel has it to itself` |
 | 2026-11-21 | v7.2.40 | **完成的未读点与用户中断**：照本机 Vibe Island 1.0.56 实测，实时完成的会话卡右侧显示绿色未读点，从 Dev Island 打开或下一轮开始时清除；用户自己按 Esc 中断的回合不算失败：岛上按完成显示，不出现红色感叹号或红色闪光，立即排到运行之下，卡片是中性停止徽标与橙色“已中断”。只在 App 展示层与内存。真实屏幕未验证。 | `[S][contract] feat: finished turns stay unread; the user's own stop rests` |

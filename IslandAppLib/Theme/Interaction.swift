@@ -106,6 +106,22 @@ struct IslandPillButtonStyle: ButtonStyle {
     }
 }
 
+/// What a pill button tells its label: whether the pointer is over it, and
+/// whether it spans its row, so a label can place a key hint at its far end.
+private struct IslandPillHoveredKey: EnvironmentKey { static let defaultValue = false }
+private struct IslandPillFillsWidthKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    var islandPillHovered: Bool {
+        get { self[IslandPillHoveredKey.self] }
+        set { self[IslandPillHoveredKey.self] = newValue }
+    }
+    var islandPillFillsWidth: Bool {
+        get { self[IslandPillFillsWidthKey.self] }
+        set { self[IslandPillFillsWidthKey.self] = newValue }
+    }
+}
+
 enum IslandPillMetrics {
     static let height: CGFloat = 30
     static let horizontalPadding: CGFloat = 14
@@ -125,6 +141,8 @@ private struct IslandPillButtonBody: View {
     var body: some View {
         let capsule = Capsule(style: .continuous)
         configuration.label
+            .environment(\.islandPillHovered, isHovering)
+            .environment(\.islandPillFillsWidth, fillsWidth)
             .font(Typo.islandControl)
             .foregroundStyle(foreground)
             .lineLimit(1)

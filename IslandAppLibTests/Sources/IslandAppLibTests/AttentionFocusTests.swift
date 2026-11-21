@@ -247,6 +247,13 @@ final class AttentionFocusTests: XCTestCase {
         XCTAssertEqual(coordinator.mode, .expanded, "opens anyway; the grace covers the card after")
     }
 
+    func testADecisionKeyRestsFaintAndComesUpUnderThePointer() {
+        XCTAssertEqual(ActionDecisionLabel.shortcutOpacity(hovered: true), 1)
+        let resting = ActionDecisionLabel.shortcutOpacity(hovered: false)
+        XCTAssertGreaterThan(resting, 0.3, "still there to be found")
+        XCTAssertLessThan(resting, 0.6, "quiet until the pointer comes")
+    }
+
     func testTheShowAllRowCountsWhatTheFocusLeavesOut() {
         XCTAssertEqual(AttentionFocusPolicy.hiddenCount(attention: 1, shown: 1, waiting: 0, shownWaiting: 0,
                                                         fallbackQuestions: 0, grouped: 0), 0,

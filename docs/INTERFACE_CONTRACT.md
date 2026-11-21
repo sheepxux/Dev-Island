@@ -1,7 +1,34 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.48（会话卡按 Vibe Island 的三行布局；无刘海屏等待时的岛见 v7.2.47）
+> 最后更新: 2026-11-21 | 版本: v7.2.49（有请求在等时面板不收起、智能抑制；会话卡的三行布局见 v7.2.48）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 有请求在等时面板不收起、智能抑制（v7.2.49）
+
+**对照**
+
+- 本机 Vibe Island 1.0.56 实测：有审批在等时，鼠标离开面板也不收起。设置 › 通用 › 展开里有“智能抑制”（默认开）：Agent 所在的终端标签页在前台时不自动展开。
+
+**规则**
+
+- **有请求在等时面板不收起**（`AttentionFocusPolicy.holdsPanelOpen`，由 `NotchPanelView.onPendingRequestHoldChanged` 单独上报，不与答案回执的保持混在一起）：只要还有待处理的请求，面板不因指针离开而自动收起，不论它是自己弹开的还是用户悬停、点击打开的（此前只有专注模式这样）。Esc 和点面板外照旧收起。最后一个请求处理完时，如果指针已经不在岛上，面板随即按平常的延迟收起；岛自己弹开的面板照旧不自动收起，直到指针进出一次。
+- **智能抑制**（`SmartSuppression`，设置 › 通知 › “智能抑制”，偏好 `island.notifications.smartSuppression`，默认开，只在“需要输入时展开”开着时显示）：新请求或失败到达时，如果这个会话所在的 App 正在最前面，岛不自动展开。
+  - 会话所在的 App：命令行会话取它经 Hook 报告的终端或编辑器；没有报告终端的会话取 Agent 自己的桌面 App（Codex 为 `com.openai.codex`，Claude Code 为 Claude 桌面版）。没有报告终端的会话不会被猜成某个终端。
+  - 前台 App 只读 `NSWorkspace.frontmostApplication` 的 bundle id：不需要授权，不读窗口、标签页或内容。因此只精确到 App：最前面的终端里别的标签页发来的请求同样不弹开。
+  - 只跳过“自动展开”这一步。请求照常进入列表；收起的岛照常变橙、显示铃铛和待批准的命令；通知、声音、跟进提醒和全局快捷键都不变。
+- 没有改动数据、读取或网络。
+
+**测试**
+
+- `NativeQuestionRetentionHostTests`：真实面板里，有问题在等时发出“保持打开”的信号（与答案回执的信号分开），面板不再可见或问题已答时撤回。
+- `SmartSuppressionTests`：命令行会话住在它报告的终端里；没有终端的会话住在 Agent 的桌面 App 里；只有会话自己的 App 在最前面才抑制（别的 App 在前、桌面 App 在前而会话在终端、未知前台、开关关闭都不抑制）；没有会话的请求从不被抑制，开关默认开；有请求在等时面板保持打开，没有时照旧。
+
+**未做的验证**
+
+- 真实屏幕上没有验证：需要一次真实的审批请求和指针操作（Codex 命令行当天没有发出工具调用，也没有 Dev Island 的控制权限）。
+- 桌面 App 退出后结束它的会话（对照表同一组的第三项）没有包含在这一步里。
 
 ---
 
@@ -5772,6 +5799,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.49 | **有请求在等时面板不收起、智能抑制**：照本机 Vibe Island 1.0.56 实测，只要还有待处理的请求，面板不因指针离开而收起（此前只有专注模式）；新增“智能抑制”（默认开）：会话所在的 App 已在最前面时不自动展开岛，只读前台 App 的 bundle id，请求、橙色灯光与快捷键不变。真实屏幕未验证。 | `[S][contract] feat: a waiting request holds the panel open; smart suppression` |
 | 2026-11-21 | v7.2.48 | **会话卡按 Vibe Island 的三行布局**：第一行粗体“项目 ⎇ 分支 · 标题”，第二行“你：最近一条提示的第一行”（新的只在内存的 `latestPrompt`，Claude Code 来自提示 Hook，Codex 来自会话记录），第三行是进行中的步骤或本轮阶段；右侧 Agent 标签与时间胶囊（“<1m”），未读时换绿点；悬停加描边。真实屏幕未验证。 | `[S][contract] feat: the session card in Vibe Island's three lines` |
 | 2026-11-21 | v7.2.47 | **无刘海屏等待时岛中间显示待批准的命令**：照本机 Vibe Island 1.0.56 实测，无刘海屏等待时左侧保持橙色灯光与问号，中间显示“工具: 命令第一行”（密钥先遮盖）或要改的文件名；刘海屏仍是 Agent 图标与名字。真实屏幕未验证。 | `[S][contract] feat: without a notch, the waiting island centres the command to approve` |
 | 2026-11-21 | v7.2.46 | **失败只领头一分钟，之后留一个圆点**：失败的会话行最长保留 2 小时，此前一直排在运行中的会话前面，收起的岛看不到正在工作的会话。现在失败领头 60 秒（完成仍 15 秒），之后让位给运行中的会话；让位后会话数前留一个圆点（失败红色、未读完成绿色），打开该会话或它开始下一轮时清除。 | `[S][contract] feat: a failure leads for a minute, then leaves a dot` |

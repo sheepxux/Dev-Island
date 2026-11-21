@@ -40,6 +40,10 @@ struct NotchPanelView: View {
     var onNavigation: () -> Void = {}
     var onRequestsHandled: () -> Bool = { false }
     var onAutomaticCollapseSuppressionChanged: (Bool) -> Void = { _ in }
+    /// A request waits on the user (or none does any more): the panel stays
+    /// open against the pointer leaving while one does. Separate from the
+    /// hold above, which is for answers on their way and their receipts.
+    var onPendingRequestHoldChanged: (Bool) -> Void = { _ in }
     let onTaskTap: (AgentTask) -> Void
     var onActionDecision: (UUID, AgentActionDecision) -> Bool = { _, _ in false }
     var onActionAcceptRule: (UUID, AgentPermissionRule) -> Bool = { _, _ in false }
@@ -233,6 +237,9 @@ struct NotchPanelView: View {
         .onChange(of: suppressesAutomaticCollapse, initial: true) { _, suppressed in
             onAutomaticCollapseSuppressionChanged(suppressed)
         }
+        .onChange(of: holdsOpenForPendingRequests, initial: true) { _, holds in
+            onPendingRequestHoldChanged(holds)
+        }
         // A new focused open starts focused again.
         .onChange(of: focusesAttention) { _, _ in showsAllSessions = false }
         .onChange(of: AttentionFocusReport(shown: isFocusingAttention,
@@ -309,6 +316,7 @@ struct NotchPanelView: View {
         .onDisappear {
             navigation.cancelPendingReveal()
             onAutomaticCollapseSuppressionChanged(false)
+            onPendingRequestHoldChanged(false)
             nativeQuestions?.setPresentationRetention(groupIDs: [], owner: nativeRetentionOwner)
             openClawQuestions?.setPresentationRetention(groupIDs: [], owner: nativeRetentionOwner)
         }
@@ -1146,6 +1154,13 @@ struct NotchPanelView: View {
             || selectedNativeQuestion?.currentState == .submitting
             || selectedNativeQuestion?.currentState == .awaitingConfirmation
             || hasVisibleExpandedRecap || isFocusingAttention)
+    }
+
+    /// While anything waits on the user the panel stays open when the
+    /// pointer leaves, however it was opened, as Vibe Island's does. Escape
+    /// and a click outside still close it.
+    private var holdsOpenForPendingRequests: Bool {
+        isLive && AttentionFocusPolicy.holdsPanelOpen(pendingCount: attentionPresentation.items.count)
     }
 
     /// While the panel focuses on a request it stays open when the pointer

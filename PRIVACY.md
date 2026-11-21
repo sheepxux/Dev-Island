@@ -589,6 +589,14 @@ prefix reaches the interface. No other project file is opened, and the branch
 is never logged, stored in the database, copied into diagnostics, or sent
 anywhere.
 
+**Smart suppression looks only at which app is in front.** So that the island
+does not pop open for a session you are already looking at, Dev Island compares
+the bundle identifier of the frontmost app (as macOS reports it, with no
+permission) with the app a session lives in: the terminal or editor its Hook
+reported, else the Agent's own desktop app. Nothing of that app's windows, tabs
+or contents is read, and the comparison is not stored, logged or sent anywhere.
+Turn it off under Notifications to have every request open the island.
+
 **Local Usage Insights is off by default.** When enabled, one shared local
 snapshot supplies the island and Settings with Codex-authored `token_count`
 rate-limit events. Refreshes can follow existing Codex log-change activity,
@@ -1643,6 +1651,11 @@ Dev Island 只会通过属于当前用户的 no-follow descriptor，从该会话
 八层父目录）的 `.git` 条目与 `HEAD` 文件读取至多 4 KiB。界面只会收到有界的分支名或
 七位提交前缀；不会打开项目中的其他文件，分支也不会被记录到日志、数据库、诊断或发送到
 任何地方。
+
+**智能抑制只看哪个 App 在最前面。** 为了不在你正看着的会话上弹开岛，Dev Island 把最前面 App 的
+bundle id（由 macOS 提供，不需要授权）与会话所在的 App 比较：会话的 Hook 报告的终端或编辑器，
+否则是 Agent 自己的桌面 App。不读取该 App 的窗口、标签页或内容，比较结果不保存、不记录、不发送。
+在“通知”设置里关闭它，每个请求都会照常展开岛。
 
 标准化任务记录及 Manus 进度事件可能保存在：
 

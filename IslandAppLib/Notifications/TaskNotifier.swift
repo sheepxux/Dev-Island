@@ -52,6 +52,9 @@ public enum TaskNotificationPreferences {
     public static let completionsKey = "island.notifications.completions"
     public static let signalSoundsKey = "island.notifications.signalSounds"
     public static let autoExpandAttentionKey = "island.notifications.autoExpandAttention"
+    /// Hold the automatic opening back while the session's own app is in
+    /// front (`SmartSuppression`); on by default, as in Vibe Island.
+    public static let smartSuppressionKey = "island.notifications.smartSuppression"
     public static let followUpRemindersKey = "island.notifications.followUpReminders"
     public static let followUpReminderMinutesKey = "island.notifications.followUpReminderMinutes"
     public static let codexCompletionRemindersKey = "island.notifications.codexCompletionReminders"
@@ -65,6 +68,7 @@ public enum TaskNotificationPreferences {
             completionsKey: false,
             signalSoundsKey: true,
             autoExpandAttentionKey: true,
+            smartSuppressionKey: true,
             followUpRemindersKey: false,
             followUpReminderMinutesKey: PendingRequestReminderPolicy.defaultMinutes,
             codexCompletionRemindersKey: false,
@@ -826,7 +830,8 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         if IslandAutomaticExpansionPolicy.shouldExpand(
             for: transition,
             enabled: defaults.bool(forKey: TaskNotificationPreferences.autoExpandAttentionKey)
-        ) {
+        ), !SmartSuppression.suppressesAutomaticOpen(for: transition.task.identity, in: [transition.task],
+                                                     defaults: defaults) {
             // A session that now waits on the user may focus the panel on
             // its request; a failure opens the full list on its row.
             if IslandAutomaticExpansionPolicy.focusesAttention(for: transition) {

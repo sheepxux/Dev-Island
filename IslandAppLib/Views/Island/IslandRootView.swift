@@ -39,6 +39,10 @@ struct IslandRootView: View {
 
     private let coordinator = IslandCoordinator.shared
     @State private var isHovering = false
+    /// Whether the pointer is over the island, in either mode: when a hold
+    /// on the open panel ends while the pointer is elsewhere, the collapse
+    /// the user was owed still happens.
+    @State private var pointerIsOverIsland = false
     @State private var store = TaskStore.shared
     /// The checkout each live session runs in, for the live strip's
     /// context line. Rows share the same cache.
@@ -93,6 +97,7 @@ struct IslandRootView: View {
     @State private var openClawApprovalAttention = OpenClawApprovalPresentationAttentionTracker()
     @State private var observedHookRequestIDs: Set<UUID> = []
     @State private var nativeQuestionReceiptOwner = UUID()
+    @State private var pendingRequestHoldOwner = UUID()
     @State private var nativeAppHandoff = NativeAppHandoffState()
     @State private var navigationFailure: IslandNavigationFailure?
     @State private var navigationFailureOwner: UUID?
@@ -197,6 +202,7 @@ struct IslandRootView: View {
         .onDisappear {
             invalidateNavigationPresentation()
             coordinator.setAutomaticCollapseSuppressed(false, owner: nativeQuestionReceiptOwner)
+            coordinator.setAutomaticCollapseSuppressed(false, owner: pendingRequestHoldOwner)
         }
         .alert(navigationFailure?.title(language: language)
             ?? L10n.string("Unable to open app", language: language), isPresented: Binding(
@@ -413,6 +419,13 @@ struct IslandRootView: View {
                 onAutomaticCollapseSuppressionChanged: { isVisible in
                     coordinator.setAutomaticCollapseSuppressed(isVisible, owner: nativeQuestionReceiptOwner)
                 },
+                onPendingRequestHoldChanged: { holds in
+                    coordinator.setAutomaticCollapseSuppressed(holds, owner: pendingRequestHoldOwner)
+                    // The pointer left while a request held the panel open:
+                    // once none does, it folds as it would have. A panel the
+                    // island opened by itself was never armed to.
+                    if !holds, !pointerIsOverIsland { coordinator.scheduleCollapse() }
+                },
                 onTaskTap: handleTaskTap,
                 onActionDecision: decide,
                 onActionAcceptRule: acceptSuggestedRule,
@@ -484,33 +497,44 @@ struct IslandRootView: View {
             let currentIDs = Set(requestIDs)
             let newIDs = currentIDs.subtracting(observedHookRequestIDs)
             observedHookRequestIDs = currentIDs
-            guard autoExpandAttention,
-                  let request = store.pendingActionRequests.first(where: { newIDs.contains($0.id) }) else { return }
+            guard let request = store.pendingActionRequests.first(where: { newIDs.contains($0.id) }),
+                  opensByItself(for: request.taskIdentity) else { return }
             coordinator.expandForAttention(highlighting: request.taskIdentity)
         }
         .onChange(of: nativeQuestionPresentation, initial: true) { _, snapshot in
             guard let conversationID = nativeQuestionAttention.consume(snapshot) else { return }
-            guard autoExpandAttention else { return }
-            coordinator.expandForAttention(highlighting: TaskIdentity(source: "codex", id: conversationID))
+            let identity = TaskIdentity(source: "codex", id: conversationID)
+            guard opensByItself(for: identity) else { return }
+            coordinator.expandForAttention(highlighting: identity)
         }
         .onChange(of: openClawQuestionPresentation, initial: true) { _, snapshot in
-            guard let session = openClawQuestionAttention.consume(snapshot), autoExpandAttention else { return }
-            coordinator.expandForAttention(highlighting: TaskIdentity(source: "openclaw", id: session))
+            guard let session = openClawQuestionAttention.consume(snapshot) else { return }
+            let identity = TaskIdentity(source: "openclaw", id: session)
+            guard opensByItself(for: identity) else { return }
+            coordinator.expandForAttention(highlighting: identity)
         }
         .onChange(of: codexApprovalEntries, initial: true) { _, entries in
-            guard let identity = codexApprovalAttention.consume(entries), autoExpandAttention else { return }
+            guard let identity = codexApprovalAttention.consume(entries), opensByItself(for: identity) else { return }
             coordinator.expandForAttention(highlighting: identity)
         }
         .onChange(of: HermesApprovalAttentionSnapshot(entries: hermesApprovalEntries), initial: true) { _, snapshot in
-            guard let identity = hermesApprovalAttention.consume(snapshot), autoExpandAttention else { return }
+            guard let identity = hermesApprovalAttention.consume(snapshot), opensByItself(for: identity) else { return }
             coordinator.expandForAttention(highlighting: identity)
         }
         .onChange(of: OpenClawApprovalPresentationAttentionSnapshot(entries: openClawApprovalEntries,
             isConnectionReady: store.openClawApprovals.connectionState == .ready), initial: true) { _, snapshot in
-            guard let candidate = openClawApprovalAttention.consume(snapshot), autoExpandAttention else { return }
+            guard let candidate = openClawApprovalAttention.consume(snapshot),
+                  opensByItself(for: candidate.taskIdentity) else { return }
             if let identity = candidate.taskIdentity { coordinator.expandForAttention(highlighting: identity) }
             else { coordinator.expandForAttention() }
         }
+    }
+
+    /// Whether a new request may open the panel: the user wants requests to
+    /// open it, and the session's own app is not already in front
+    /// (`SmartSuppression`). The request itself is shown either way.
+    private func opensByItself(for identity: TaskIdentity?) -> Bool {
+        autoExpandAttention && !SmartSuppression.suppressesAutomaticOpen(for: identity, in: store.tasks)
     }
 
     // MARK: - Silhouette
@@ -943,6 +967,7 @@ struct IslandRootView: View {
     // MARK: - Event handlers
 
     private func handleHover(_ hovering: Bool) {
+        pointerIsOverIsland = hovering
         switch mode {
         case .collapsed:
             guard visualPhase == .collapsed else { return }

@@ -677,6 +677,8 @@
 "More tools and connection help" = "更多工具与连接帮助";
 "Show a system notification when a task needs input or fails." = "任务需要输入或失败时显示系统通知。";
 "Expand when input is needed" = "需要输入时展开";
+"Smart suppression" = "智能抑制";
+"Don't open the island while the session's own app is in front. The request still shows on the island and the shortcuts still answer." = "会话所在的 App 已在最前面时，不自动展开岛。请求仍会显示在岛上，快捷键照常可用。";
 "Keep questions and approvals visible without switching apps." = "自动展开问题和审批，无需切换应用。";
 "Safely restart and connect" = "安全重启并连接";
 "Check Gateway authentication in OpenClaw before requesting a safe restart." = "请先在 OpenClaw 中检查 Gateway 认证设置，再安全重启。";

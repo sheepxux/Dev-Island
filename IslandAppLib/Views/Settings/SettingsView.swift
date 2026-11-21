@@ -1315,6 +1315,8 @@ private struct NotificationsSection: View {
 
     @AppStorage(TaskNotificationPreferences.autoExpandAttentionKey)
     private var autoExpandAttention = true
+    @AppStorage(TaskNotificationPreferences.smartSuppressionKey)
+    private var smartSuppression = true
 
     @AppStorage(TaskNotificationPreferences.signalSoundsKey)
     private var signalSounds = true
@@ -1365,6 +1367,13 @@ private struct NotificationsSection: View {
                     subtitle: "Keep questions and approvals visible without switching apps.",
                     isOn: $autoExpandAttention
                 )
+                if autoExpandAttention {
+                    SettingsToggleRow(
+                        title: "Smart suppression",
+                        subtitle: "Don't open the island while the session's own app is in front. The request still shows on the island and the shortcuts still answer.",
+                        isOn: $smartSuppression
+                    )
+                }
                 SettingsToggleRow(
                     title: "Task Completed",
                     subtitle: "Optionally notify when a task finishes.",

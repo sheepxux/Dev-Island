@@ -7,6 +7,11 @@ import SwiftUI
 /// panel stays open while one waits. Opening the panel any other way shows
 /// everything, as before.
 enum AttentionFocusPolicy {
+    /// A waiting request holds the panel open against the pointer leaving,
+    /// focused or not: the user opened it to answer, and Vibe Island keeps
+    /// it there until they have.
+    static func holdsPanelOpen(pendingCount: Int) -> Bool { pendingCount > 0 }
+
     /// Focus holds while the panel opened by itself for a request, the user
     /// has not asked for everything, and a request waits.
     static func isFocusing(opensForAttention: Bool, showsAll: Bool, attentionCount: Int) -> Bool {

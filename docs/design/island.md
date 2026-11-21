@@ -126,10 +126,15 @@ of the session it opened for when that session has no card, then one row
 under them:
 "Show all N sessions" in `islandMeta`, `textSecondary`, brighter under the
 pointer (`AttentionShowAllRow`). Answering brings the next request into
-focus; with none left the list returns. While focused, leaving with the
-pointer does not collapse the panel; Escape and a click outside do. A panel
-the user opened shows everything, as before, and so does an open for a
-failure. The hidden panel is laid out focused a frame before it opens, so
+focus; with none left the list returns. While anything waits on the user,
+focused or not and however the panel was opened, leaving with the pointer
+does not collapse it (`AttentionFocusPolicy.holdsPanelOpen`); Escape and a
+click outside do, and once nothing waits a panel the pointer already left
+folds as it would have. A panel the user opened shows everything, as
+before, and so does an open for a failure. The island does not open by
+itself for a session whose own app is already in front (`SmartSuppression`,
+a setting, on by default): the request still shows on the compact island
+and in the list. The hidden panel is laid out focused a frame before it opens, so
 the silhouette morphs to the focused height in one spring.
 
 ## Request card

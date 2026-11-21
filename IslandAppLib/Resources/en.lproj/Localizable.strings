@@ -677,6 +677,8 @@
 "More tools and connection help" = "More tools and connection help";
 "Show a system notification when a task needs input or fails." = "Show a system notification when a task needs input or fails.";
 "Expand when input is needed" = "Expand when input is needed";
+"Smart suppression" = "Smart suppression";
+"Don't open the island while the session's own app is in front. The request still shows on the island and the shortcuts still answer." = "Don't open the island while the session's own app is in front. The request still shows on the island and the shortcuts still answer.";
 "Keep questions and approvals visible without switching apps." = "Keep questions and approvals visible without switching apps.";
 "Safely restart and connect" = "Safely restart and connect";
 "Check Gateway authentication in OpenClaw before requesting a safe restart." = "Check Gateway authentication in OpenClaw before requesting a safe restart.";

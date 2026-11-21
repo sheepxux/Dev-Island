@@ -15,6 +15,8 @@ final class NativeQuestionRetentionHostTests: XCTestCase {
         try await host.settle()
         XCTAssertEqual(model.questions.entry(id: Model.oldGroup.id)?.currentState, .editing)
         XCTAssertFalse(model.suppressesCollapse)
+        XCTAssertTrue(model.holdsForPendingRequest,
+                      "A question waits: the real panel holds itself open, on a signal of its own")
 
         model.confirmOldQuestionAndBeginNextTurn()
         try await host.settle()
@@ -26,11 +28,14 @@ final class NativeQuestionRetentionHostTests: XCTestCase {
                       "With no sends or other receipts, this proves the real panel created its native answer receipt")
         XCTAssertNotNil(model.questions.entry(id: Model.newGroup.id))
 
+        XCTAssertTrue(model.holdsForPendingRequest, "the next turn's question waits now")
+
         model.isLive = false
         try await host.settle()
 
         XCTAssertFalse(model.isPanelHidden)
         XCTAssertFalse(model.suppressesCollapse)
+        XCTAssertFalse(model.holdsForPendingRequest, "a panel that is no longer live holds nothing")
         XCTAssertNotNil(model.questions.entry(id: Model.oldGroup.id),
                         "A fading receipt still owns retention although its live timer has stopped")
 
@@ -50,6 +55,7 @@ final class NativeQuestionRetentionHostTests: XCTestCase {
         XCTAssertEqual(model.questions.entry(id: Model.oldGroup.id)?.currentState, .answered)
         XCTAssertFalse(model.suppressesCollapse,
                        "An already-terminal selection must not invent a fresh answer receipt")
+        XCTAssertFalse(model.holdsForPendingRequest, "an answered question no longer waits")
 
         model.confirmOldQuestionAndBeginNextTurn()
         try await host.settle()
@@ -77,6 +83,7 @@ final class NativeQuestionRetentionHostTests: XCTestCase {
         @Published var isPanelHidden = false
         @Published var isMounted = true
         var suppressesCollapse = false
+        var holdsForPendingRequest = false
 
         init(selectedTerminalQuestion: Bool = false) {
             initialSelection = selectedTerminalQuestion ? Self.oldGroup.id : nil
@@ -124,6 +131,7 @@ final class NativeQuestionRetentionHostTests: XCTestCase {
                         highlightedTask: nil, revealCoordinator: model.coordinator,
                         nativeQuestions: model.questions,
                         onAutomaticCollapseSuppressionChanged: { model.suppressesCollapse = $0 },
+                        onPendingRequestHoldChanged: { model.holdsForPendingRequest = $0 },
                         onTaskTap: { _ in }, onSettingsTap: {}, onConnectTap: {},
                         isLive: model.isLive, isPanelHidden: model.isPanelHidden,
                         navigation: .init(selectedNativeQuestionID: model.initialSelection))

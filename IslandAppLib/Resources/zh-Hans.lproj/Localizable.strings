@@ -852,6 +852,8 @@
 // Current-turn progress and compact session context.
 "Session · %@" = "会话 · %@";
 "Task checklists" = "任务清单";
+"Tool activity" = "工具活动";
+"Show the step a running Codex turn is on, as Codex records it: a command's first line with obvious secrets masked, a file name, or a tool. Kept in memory only; requires Task activity." = "显示 Codex 当前这一轮正在做的步骤，取自 Codex 自己的记录：命令的第一行（明显的密钥会被遮盖）、文件名或工具名。只保存在内存中；需要开启“任务活动”。";
 "Show confirmed steps from the current Codex turn. Turning this off clears them; turning it back on shows subsequent plan updates. Kept in memory only; requires Task activity." = "显示当前 Codex 轮次中已确认的步骤。关闭会清空内容；重新开启后显示后续清单更新。仅保存在内存中，需要开启“任务活动”。";
 "Task checklist" = "任务清单";
 "%d of %d complete" = "已完成 %d / %d";

@@ -1,7 +1,42 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.44（运行是蓝色，橙色只留给需要你；快捷键提示见 v7.2.43）
+> 最后更新: 2026-11-21 | 版本: v7.2.45（Codex 的实时工具行；运行改蓝色见 v7.2.44）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## Codex 的实时工具行（v7.2.45）
+
+**来由**
+
+- 逐项对照表（`docs/vibe-island-parity-20261121.md`）里每天价值最高的缺口：实时工具行（v7.2.42）只有 Claude Code 有，所有者主要用的 Codex 只显示“工作中”。Codex 不经 Hook 报告工具调用，而 Dev Island 已经在有界地读取 Codex 自己写的会话记录。
+- 本机 Vibe Island 1.0.56 对 Codex 也在岛中间和卡片第三行显示正在调用的命令。
+
+**规则**
+
+- `CodexSessionLogParser` 在一轮运行期间保留这一轮当前的步骤（`AgentTask.currentActivity`，由 `CodexToolActivity` 从记录得出）：
+  - 命令行版发出 shell 调用时（`response_item` 的 `function_call`，名为 `exec_command`，无命名空间或为 `functions`）：`Bash` 加命令的第一行，进行中；同一 `call_id` 的结果到达后变为已完成。结果只读 Codex 写在 “Output:” 之前的简短抬头（`CodexToolActivity.outcome`，最多 16 行），命令自己打印的内容一概不读：抬头为 “aborted by user” 时显示“已中断”；为 Dev Island 的拒绝消息（“Denied in Dev Island.”）或含 “rejected by user”“denied by user”“declined by user” 时，这个调用从未运行，步骤丢弃。`apply_patch`：`Edit` 加补丁里第一个文件名，多个文件时为“N 个文件”，单个文件时为“+增 −删”行数。
+  - 桌面版在每一步完成后记录（`event_msg` 的 `item_completed`）：`CommandExecution` 按 Codex 自己的分类（`parsed_cmd`）显示 `Read` 文件名、`Search` 搜索词、`List` 文件夹名，其余或混合类型显示 `Bash` 加命令（登录 shell 的 `-lc` 脚本即命令），失败时结果为“失败”，状态为 declined、rejected 或 denied 时步骤丢弃；`McpToolCall` 显示“服务器: 工具”，不读参数和结果；`FileChange` 显示 `Edit` 加文件名与行数；`WebSearch` 显示搜索词。搜索词与命令一样先遮盖密钥。代码模式的 `exec` 单元不读取。
+  - 只认当前运行中的这一轮（带 `turn_id` 的记录必须与当前轮次一致）；一轮结束、失败、被中断、换轮或跳读记录时丢弃；没有运行中的轮次时不产生步骤，单独一条调用也不会让会话变成运行中。步骤本身算作一次活动，刷新会话的更新时间。
+  - 命令的第一行在保留前由 `CommandTextRedaction` 遮盖明显的密钥：名称表明是凭据的赋值（`GITHUB_TOKEN=•••`）与参数（`--token •••`、`--password=•••`，含 `--admin-password`、`--access-token`、`--passphrase` 这类带前缀的参数）、带引号的同类键（`{"password":"•••"}`）、`Authorization` 与 API key 请求头、URL 中的密码（含没有用户名的 `redis://:•••@host`）、`curl -u 用户:•••`、`mysql -p•••`、`sshpass -p •••`、常见令牌格式（`sk-`、`ghp_`、`github_pat_`、`xoxb-`、`AKIA`、`glpat-`、`AIza`）以及 40 个字符以上的字母数字混合串；最多处理 2 KiB。Claude Code 的 `Bash` 在没有说明文字、退回显示命令时同样遮盖。
+  - 文件与文件夹只保留路径的最后一段；命令按原样保留第一行（可能含有路径）；不保留命令输出、文件内容、diff、MCP 参数与结果、推理、会话的工作目录或读取、编辑的文件所在的文件夹。长度沿用 `AgentToolActivity` 的上限（工具 64、对象 96、结果 48 字符）。
+  - 在岛上回答 Codex 的审批：允许时，这个调用（会话记录里进行中的那一步）在运行期间继续显示在决定后的会话行上（`restoreSessionAfterDecision`），否则这个比记录更新的决定会让岛在命令运行期间只显示“工作中”；拒绝时不显示。这只是记录里那一步的副本：记录不再显示这同一个进行中的调用时（它结束了、被别的步骤取代、观察被丢弃，或关闭了任务活动监测），副本随即去掉（`dropUnbackedCodexSteps`），不会比它来自的读取活得更久。
+- 显示与 Claude Code 相同：岛中间（无刘海屏，最宽 168pt）和运行中卡片的第三行。结果片段 “failed” 按界面语言显示（“失败”）。`IslandLiveTint` 把 `Search`、`List` 归为读取类波形。
+- 新开关 设置 › Codex › “工具活动”（`TaskStore.codexToolActivityEnabled`，偏好 `island.codex.toolActivity`，默认开）：关闭时立即从岛和卡片上去掉步骤（`clearCodexToolActivity`，包括审批决定后保留的那一步），读取器在下一轮读取起不再保留步骤；关闭前已读出、尚未发布的一轮结果在发布时去掉步骤；重新开启只显示之后的新步骤。开关只唤醒现有的读取流程，不增加读取目录或定时器。
+- 步骤只在内存中：`currentActivity` 不参与编码，历史行（`CodexPersistedRow`）不含它，不进入通知、日志、诊断或支持导出。`PRIVACY.md` 的 Codex 监测段落随之更新（中英文）。安全门禁对被动监测“不授权、不联网、不记日志”的检查扩展到 `CodexToolActivity.swift` 与 `CommandTextRedaction.swift`。
+- 已知限制：桌面版只在一步完成后才记录，所以长命令运行期间岛上显示的是上一步，直到它完成；代码模式单元本身不读。
+
+**测试**
+
+- `CodexToolActivityTests`：shell 调用的第一行；其他命名空间不能冒充；超长调用跳过；补丁只取文件名并计行；结果只读抬头，命令打印的内容不能让它显得被中断或被拒绝；被拒绝的调用不再是步骤；`parsed_cmd` 的读取、搜索、列目录、混合与失败；这些标签里不出现工作目录；MCP 不带参数；文件改动；其他类型不是步骤；搜索词与命令里的密钥被遮盖。
+- `CommandTextRedactionTests`：各种凭据形态被遮盖（含带前缀的参数、带引号的键、无用户名的 URL 密码、`curl -u`、`mysql -p`、`sshpass -p`）、普通命令原样保留（含 `--passWithNoTests`、`--max-tokens`、`git push -u`、`ssh -p 22`、`mkdir -p`、`mysql -p` 不带密码）、只扫描有界前缀、Claude 的命令退回同样遮盖且说明文字优先。
+- `CodexSessionToolActivityParserTests`：从调用到下一步；随轮次结束、中断、失败而丢弃；没有结束记录就换轮时丢弃，旧调用的迟到结果也不算；被拒绝的调用与桌面版 declined 的步骤丢弃；其他轮次的调用不算；运行前不产生步骤；关闭时不保留、关闭立即清除、重开只显示新步骤；遮盖后的命令进入观察；步骤不会被编码进历史。
+- `CodexToolActivityStoreTests`：经真实监控与 store，步骤到达会话行；关闭立即去掉，之后的读取不再保留，重开显示新步骤；关闭前读出的一轮不能把步骤带回来；在岛上允许时调用继续显示、拒绝时不显示，关闭开关也去掉决定后保留的那一步；调用结束或关闭任务活动监测后，决定后保留的副本不再显示。
+- `ToolActivityPresentationTests`（“failed” 的中英文）、`IslandLiveActivityPresentationTests`（`Search`、`List` 的波形）；`VisualSnapshotTests.testCaptureCodexLiveSteps`（仅设置快照目录时运行）：Codex 各类步骤在卡片上的样子，中英文各一张。
+
+**未做的验证**
+
+- 真实屏幕：用一次真实的 Codex 会话截屏查看岛中间与卡片（结果见提交说明）。
 
 ---
 
@@ -5632,6 +5667,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.45 | **Codex 的实时工具行**：Codex 不经 Hook 报告工具调用，岛中间和卡片第三行改为显示 Codex 会话记录里当前这一步（命令第一行、读取的文件名、搜索词、文件夹、编辑的文件与行数、MCP 服务器与工具），只在内存中、随轮次结束丢弃；命令里明显的密钥先遮盖（Claude 的命令退回显示时同样遮盖）；设置 › Codex 新增“工具活动”开关，默认开。`PRIVACY.md` 同步更新。 | `[S][contract] feat: Codex's live tool line, from its own session log` |
 | 2026-11-21 | v7.2.44 | **运行是蓝色，橙色只留给需要你**：按所有者要求，运行中的灯光、边缘闪光、卡片徽标、面板标题和历史窗口的状态符号与圆点用系统蓝（岛上 `#409CFF`），灯光不再按工具换成暖棕或琥珀；历史窗口里等待中的会话圆点为橙色；橙色只表示等待与需要用户答复，用户自己中断的“已中断”改为灰色。设置里的检查与服务、面板里的重连标记保持中性。 | `[S][contract] feat: running is blue; orange means the user is needed` |
 | 2026-11-21 | v7.2.43 | **审批按钮的快捷键提示**：照本机 Vibe Island 1.0.56 实测，横跨整行的“拒绝 / 允许一次”标题居中、快捷键在按钮右端，平时淡显、悬停时完整。真实屏幕未验证。 | `[S][contract] feat: the decision keys sit at the buttons' far end, faint until hovered` |
 | 2026-11-21 | v7.2.42 | **会话卡与岛中间的实时工具行**：照本机 Vibe Island 1.0.56 实测，运行中的会话卡多一行实时工具活动（蓝色等宽工具名、灰色对象）；无刘海屏收起的岛中间显示正在调用的工具，最宽 168pt 截断，工作期间岛保持一个宽度。真实屏幕未验证。 | `[S][contract] feat: the tool call in flight, on the card and in the island` |

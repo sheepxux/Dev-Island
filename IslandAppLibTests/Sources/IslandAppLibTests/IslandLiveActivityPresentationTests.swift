@@ -165,6 +165,8 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
         XCTAssertEqual(IslandLiveTint(toolName: "Edit"), .making)
         XCTAssertEqual(IslandLiveTint(toolName: "Bash"), .running)
         XCTAssertEqual(IslandLiveTint(toolName: "github: search"), .thinking)
+        XCTAssertEqual(IslandLiveTint(toolName: "Search"), .reading, "Codex's own search step")
+        XCTAssertEqual(IslandLiveTint(toolName: "List"), .reading, "Codex's own listing step")
 
         var working = task("a", source: "claude-code", title: "app", status: .running)
         XCTAssertEqual(IslandLiveActivityPresentation.tint(for: working, needsYou: false), .thinking)

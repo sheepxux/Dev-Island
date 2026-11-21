@@ -218,6 +218,50 @@ final class VisualSnapshotTests: XCTestCase {
         }
     }
 
+    /// Codex's steps as its session log names them: each kind of step on a
+    /// running card's live line, a failed command's result in the island's
+    /// language.
+    func testCaptureCodexLiveSteps() throws {
+        guard let outputDirectory = try snapshotDirectory() else { return }
+        configureApplicationIconForPackageTests()
+
+        let now = Date(timeIntervalSince1970: 1_788_060_000)
+        func task(_ id: String, _ title: String, _ activity: AgentToolActivity?) -> AgentTask {
+            var task = AgentTask(id: id, source: "codex", title: title, status: .running, currentPhase: nil,
+                                 createdAt: now.addingTimeInterval(-300), updatedAt: now, taskURL: "")
+            task.currentActivity = activity
+            return task
+        }
+        let rows = [
+            task("read", "Tidy the release notes",
+                 AgentToolActivity(tool: "Read", subject: "TaskCard.swift", stage: .finished)),
+            task("search", "Find the live line",
+                 AgentToolActivity(tool: "Search", subject: "currentActivity", stage: .finished)),
+            task("edit", "Rename the build flags",
+                 AgentToolActivity(tool: "Edit", subject: "Package.swift", detail: "+2 −1", stage: .finished)),
+            task("bash", "Run the card tests",
+                 AgentToolActivity(tool: "Bash", subject: "swift test --filter TaskCardTests",
+                                   detail: "failed", stage: .finished)),
+            task("mcp", "Check the panel on screen",
+                 AgentToolActivity(tool: "computer-use: computer_batch", stage: .finished)),
+        ]
+        let content = VStack(spacing: 4) {
+            ForEach(rows, id: \.id) { row in
+                TaskCard(task: row, now: now, isLive: false, onTap: {})
+            }
+        }
+        .frame(width: 420)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.notchBlack)
+        .preferredColorScheme(.dark)
+
+        for language in [DevIslandLanguage.english, .simplifiedChinese] {
+            try render(content, language: language, size: NSSize(width: 444, height: 5 * (TaskCardMetrics.minHeight + 22) + 24),
+                to: outputDirectory.appendingPathComponent("69-codex-live-steps-\(language.rawValue).png"))
+        }
+    }
+
     func testCaptureCompactIslandVibeLayout() throws {
         guard let outputDirectory = try snapshotDirectory() else { return }
         configureApplicationIconForPackageTests()

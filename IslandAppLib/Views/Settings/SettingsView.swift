@@ -2938,6 +2938,21 @@ private struct AgentConnectionRow: View {
                     }
                     settingsDivider
                     detailLine(
+                        title: L10n.string("Tool activity", language: language),
+                        subtitle: L10n.string(
+                            "Show the step a running Codex turn is on, as Codex records it: a command's first line with obvious secrets masked, a file name, or a tool. Kept in memory only; requires Task activity.",
+                            language: language)
+                    ) {
+                        Toggle(L10n.string("Tool activity", language: language), isOn: Binding(
+                            get: { store.codexToolActivityEnabled },
+                            set: { store.setCodexToolActivityEnabled($0) }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                    }
+                    settingsDivider
+                    detailLine(
                         title: L10n.string("Final reply previews", language: language),
                         subtitle: L10n.string(
                             "Shows new final replies from local session logs for five minutes after completion. Kept in memory only; never saved. Requires Task activity.",

@@ -2,12 +2,14 @@ import Foundation
 import IslandCore
 
 /// A tool call in words the island's language can carry. The Claude Code
-/// parser writes a call's result as a fixed English fragment ("741 lines",
-/// "3 matches", "2 files", "interrupted"); the island shows those in the
-/// user's language and anything else ("+3 −1") as it came.
+/// and Codex readers write a call's result as a fixed English fragment
+/// ("741 lines", "3 matches", "2 files", "interrupted", "failed"); the
+/// island shows those in the user's language and anything else ("+3 −1")
+/// as it came.
 enum ToolActivityPresentation {
     static func detail(_ detail: String, language: DevIslandLanguage = .current) -> String {
         if detail == "interrupted" { return L10n.string("Interrupted", language: language) }
+        if detail == "failed" { return L10n.string("Failed", language: language) }
         let parts = detail.split(separator: " ", maxSplits: 1)
         guard parts.count == 2, let count = Int64(parts[0]) else { return detail }
         let key: String

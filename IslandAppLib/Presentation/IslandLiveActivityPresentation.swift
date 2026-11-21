@@ -176,7 +176,8 @@ enum IslandLiveTint: Hashable {
     init(toolName: String) {
         let name = toolName.lowercased()
         switch name {
-        case "read", "grep", "glob", "ls", "webfetch", "websearch", "notebookread", "todoread":
+        case "read", "grep", "glob", "ls", "webfetch", "websearch", "notebookread", "todoread",
+             "search", "list":
             self = .reading
         case "edit", "write", "multiedit", "notebookedit", "apply_patch", "applypatch":
             self = .making

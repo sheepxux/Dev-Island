@@ -314,7 +314,7 @@ reply and the times of the reply's records (not their content); they are never
 written to task history, notifications, logs or diagnostics. The title may
 come from the first user message and can enter the existing local task history
 and user-enabled notifications. This excerpt can contain whatever the user
-wrote, including sensitive text. Apart from the bounded checklist below, monitoring does not separately extract or
+wrote, including sensitive text. Apart from the bounded checklist and tool activity below, monitoring does not separately extract or
 store complete prompts, assistant responses, reasoning, tool arguments, or
 credential fields, and does not transmit session content. The separately optional
 completed reply recap below is the only final-response extraction path.
@@ -340,6 +340,29 @@ After a response ends,
 the reported steps remain for at most five minutes and are never automatically
 marked complete. Current, fully bound plans may be restored from the existing
 bounded read on launch; this does not create a notification or approval.
+
+**Codex tool activity.** Enabled with task activity by default and independently
+switchable in Codex settings ("Tool activity"). While a turn runs, the existing
+reader keeps in memory one short label for the step it is on, so the island and
+the session row can say what Codex is doing, as they do for Claude Code: the kind
+of step Codex itself recorded (a read, a search, a listing, a command, an edit, an
+MCP tool), and one of: a file's or folder's last path component, a search query,
+the first line of a command as written, or an MCP server and tool name, plus a
+line or file count or whether the command failed or was interrupted. A command's
+first line can contain paths and arguments; obvious secrets in it and in a search
+query (credential-named assignments, flags and quoted keys, authorization headers,
+URL passwords, `curl -u`, `mysql -p` and `sshpass -p` passwords, well-known token
+shapes and long mixed letter-and-digit runs) are masked before it is kept, which
+is best effort, not a guarantee. Of a call's result only Codex's short header is
+read, to tell whether it was interrupted or refused; a refused call stops being
+shown. Command output, file contents, diffs, MCP arguments and results, reasoning,
+the session's working directory and the folders of files read or edited are not
+kept. Each label is at most 64 characters for the step and 96 for its subject. It
+never enters SQLite, task history, notifications, logs, diagnostics or support
+exports, is dropped when its turn ends, fails or is interrupted, and is cleared at
+once when the switch, monitoring or the App is turned off. When you allow the
+request a call waits on in the island, that call stays shown while it runs. No
+new directory is read and nothing is transmitted.
 
 **Claude Code child activity.** Explicit `SubagentStart` and `SubagentStop` Hooks
 link a bounded agent ID and role to their owner session ID. Child records require
@@ -1444,10 +1467,23 @@ JSONL（当 `CODEX_HOME` 指向绝对路径时读取 `$CODEX_HOME/sessions`）�
 目录、来源时间、回复状态和最多 120 字符 / 512 UTF-8 字节的标题。为在会话行上显示，监测还会在内存中
 保留 Codex 为最新一轮记录的模型名与推理强度（仅当二者都是简短的普通标识符时），以及为可选的输出速度读取的每次回复的输出 token 数与其记录时间（不读内容），不写入任务历史、通知、日志或诊断。标题可能取自首条
 用户消息，并进入现有本地历史与用户开启的通知；该摘录可能包含用户写入的敏感内容。
-除下述有界任务清单外，默认监测不会另外提取或保存完整提示词、回复、推理、工具参数或凭据字段，也不传输会话
+除下述有界任务清单与工具活动外，默认监测不会另外提取或保存完整提示词、回复、推理、工具参数或凭据字段，也不传输会话
 内容；唯一额外提取回复的路径是下述独立可选的完成结果回顾。设置中关闭监测会清除其实时观察；已有历史沿用原有保留
 与删除控制。日志不产生审批请求，真实待处理的 Hook 审批始终优先。历史发现保持静默，
 不从归档目录恢复会话。
+
+**Codex 工具活动**随任务活动默认开启，也可在 Codex 设置中独立关闭（“工具活动”）。一轮运行期间，
+现有读取器在内存中为当前步骤保留一条简短标签，让岛和会话行像对 Claude Code 一样显示 Codex
+正在做什么：Codex 自己记录的步骤类别（读取、搜索、列目录、命令、编辑、MCP 工具），以及以下之一：
+文件或文件夹路径的最后一段、搜索词、按原样的命令第一行、MCP 服务器与工具名，外加行数或文件数，或命令
+是否失败、被中断。命令的第一行可能含有路径与参数；其中以及搜索词里明显的密钥（名称表明是凭据的赋值、
+参数与带引号的键、授权头、URL 中的密码、`curl -u`、`mysql -p` 与 `sshpass -p` 的密码、常见令牌格式
+以及较长的字母数字混合串）会在保留前遮盖，这只是尽力而为，不是保证。调用结果只读 Codex 写在前面的简短
+抬头，用来判断是否被中断或被拒绝；被拒绝的调用不再显示。命令输出、文件内容、diff、MCP 参数与结果、
+推理、会话的工作目录以及读取或编辑的文件所在的文件夹都不保留。步骤名最多 64 字符，对象最多 96 字符。
+不进入 SQLite、任务历史、通知、日志、诊断或支持导出；所属轮次结束、失败或被中断时丢弃；关闭此开关、
+关闭监测或退出 App 时立即清除。在岛上允许某个调用所等的请求后，这个调用在运行期间继续显示。不扩大
+读取目录，不传输任何内容。
 
 **Codex 任务清单**随任务活动默认开启，也可在 Codex 设置中独立关闭。现有读取器只在
 完整观察到当前轮次开始、`update_plan` 调用及其精确匹配的成功结果后保留步骤文字与

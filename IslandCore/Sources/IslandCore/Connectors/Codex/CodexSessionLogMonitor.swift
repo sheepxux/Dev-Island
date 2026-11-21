@@ -45,6 +45,8 @@ public actor CodexSessionLogMonitor {
     private let root: URL
     private let limits: Limits
     private var taskChecklistConfiguration: CodexTaskChecklistConfiguration
+    /// Whether readers keep the step a running turn is on (`CodexToolActivity`).
+    private var toolActivityEnabled: Bool
     private let completionRecapsEnabledSince: Date?
     private var files: [String: FileState] = [:]
     private var candidateCache: [String: Candidate] = [:]
@@ -53,19 +55,23 @@ public actor CodexSessionLogMonitor {
 
     public init(root: URL = CodexSessionLogMonitor.defaultRoot,
                 taskChecklistsEnabled: Bool = true,
-                completionRecapsEnabledSince: Date? = nil) {
+                completionRecapsEnabledSince: Date? = nil,
+                toolActivityEnabled: Bool = true) {
         self.root = root
         self.limits = Limits()
         self.taskChecklistConfiguration = CodexTaskChecklistConfiguration(isEnabled: taskChecklistsEnabled)
+        self.toolActivityEnabled = toolActivityEnabled
         self.completionRecapsEnabledSince = completionRecapsEnabledSince
     }
 
     /// Smaller limits let tests exercise the production bounds without large
     /// fixtures. These controls are intentionally not exposed as app settings.
-    init(root: URL, limits: Limits, taskChecklistsEnabled: Bool = true, completionRecapsEnabledSince: Date? = nil) {
+    init(root: URL, limits: Limits, taskChecklistsEnabled: Bool = true, completionRecapsEnabledSince: Date? = nil,
+         toolActivityEnabled: Bool = true) {
         self.root = root
         self.limits = limits
         self.taskChecklistConfiguration = CodexTaskChecklistConfiguration(isEnabled: taskChecklistsEnabled)
+        self.toolActivityEnabled = toolActivityEnabled
         self.completionRecapsEnabledSince = completionRecapsEnabledSince
     }
 
@@ -87,6 +93,7 @@ public actor CodexSessionLogMonitor {
     /// Ended turns retain their two-hour limit and never revive through mtime.
     func poll(now: Date = .now, forceDiscovery: Bool = false,
               taskChecklistConfiguration: CodexTaskChecklistConfiguration? = nil,
+              toolActivityEnabled: Bool? = nil,
               desktopRunningTurns: Set<CodexDesktopRunningTurn> = []) -> [CodexSessionObservation] {
         continuousRunningTurns = []
         continuousRunningCandidates = []
@@ -95,6 +102,12 @@ public actor CodexSessionLogMonitor {
             self.taskChecklistConfiguration = configuration
             for key in files.keys {
                 files[key]?.parser.applyTaskChecklistConfiguration(configuration)
+            }
+        }
+        if let enabled = toolActivityEnabled, enabled != self.toolActivityEnabled {
+            self.toolActivityEnabled = enabled
+            for key in files.keys {
+                files[key]?.parser.applyToolActivity(enabled: enabled)
             }
         }
         hasDeferredReads = false
@@ -456,7 +469,8 @@ public actor CodexSessionLogMonitor {
         let isNew = previous == nil
         var state = previous ?? FileState(metadata: metadata,
             parser: CodexSessionLogParser(completionRecapsEnabledSince: completionRecapsEnabledSince,
-                taskChecklistConfiguration: taskChecklistConfiguration))
+                taskChecklistConfiguration: taskChecklistConfiguration,
+                toolActivityEnabled: toolActivityEnabled))
         if isNew {
             files.removeValue(forKey: candidate.key)
             let headerLength = metadata.size > off_t(limits.tailBytes) ? min(Int(metadata.size), limits.headerBytes) : 0

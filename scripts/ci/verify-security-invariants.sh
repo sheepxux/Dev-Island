@@ -4569,7 +4569,9 @@ for regression in \
 done
 if rg -n 'CodexHookAuthorization|config/batchWrite|URLSession|IslandLogger|os_log|NSLog|print\(' \
   "$CODEX_SESSION_DIR/CodexSessionLogMonitor.swift" \
-  "$CODEX_SESSION_DIR/CodexSessionLogParser.swift"; then
+  "$CODEX_SESSION_DIR/CodexSessionLogParser.swift" \
+  "$CODEX_SESSION_DIR/CodexToolActivity.swift" \
+  IslandCore/Sources/IslandCore/Models/CommandTextRedaction.swift; then
   fail "Passive Codex monitoring must not authorize, network or log session records"
 fi
 # The trust writer obeys every prohibition the read-only probe obeys.

@@ -2,8 +2,8 @@ import XCTest
 import IslandCore
 @testable import IslandAppLib
 
-/// The Claude Code parser writes a call's result in English; the island
-/// shows it in the user's language.
+/// The Claude Code and Codex readers write a call's result in English; the
+/// island shows it in the user's language.
 final class ToolActivityPresentationTests: XCTestCase {
     func testTheFixedResultsReadInTheIslandsLanguage() {
         XCTAssertEqual(ToolActivityPresentation.detail("741 lines", language: .english), "741 lines")
@@ -13,6 +13,9 @@ final class ToolActivityPresentationTests: XCTestCase {
         XCTAssertEqual(ToolActivityPresentation.detail("1 match", language: .simplifiedChinese), "1 处匹配")
         XCTAssertEqual(ToolActivityPresentation.detail("2 files", language: .simplifiedChinese), "2 个文件")
         XCTAssertEqual(ToolActivityPresentation.detail("interrupted", language: .simplifiedChinese), "已中断")
+        XCTAssertEqual(ToolActivityPresentation.detail("failed", language: .simplifiedChinese), "失败",
+                       "the Codex reader's failed command")
+        XCTAssertEqual(ToolActivityPresentation.detail("failed", language: .english), "Failed")
     }
 
     func testAnythingElseReadsAsItCame() {

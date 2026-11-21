@@ -852,6 +852,8 @@
 // Current-turn progress and compact session context.
 "Session · %@" = "Session · %@";
 "Task checklists" = "Task checklists";
+"Tool activity" = "Tool activity";
+"Show the step a running Codex turn is on, as Codex records it: a command's first line with obvious secrets masked, a file name, or a tool. Kept in memory only; requires Task activity." = "Show the step a running Codex turn is on, as Codex records it: a command's first line with obvious secrets masked, a file name, or a tool. Kept in memory only; requires Task activity.";
 "Show confirmed steps from the current Codex turn. Turning this off clears them; turning it back on shows subsequent plan updates. Kept in memory only; requires Task activity." = "Show confirmed steps from the current Codex turn. Turning this off clears them; turning it back on shows subsequent plan updates. Kept in memory only; requires Task activity.";
 "Task checklist" = "Task checklist";
 "%d of %d complete" = "%d of %d complete";

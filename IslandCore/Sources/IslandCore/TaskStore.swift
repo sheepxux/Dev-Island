@@ -195,6 +195,11 @@ public final class TaskStore {
             isEnabled: codexTaskChecklistsEnabled, earliestPlanCallAt: codexEarliestPlanCallAt)
     }
     private static let codexChecklistsPreference = "island.codex.taskChecklists"
+    /// Whether the session log reader keeps the step a running Codex turn is
+    /// on (a command line with secrets masked, a file name, a tool name) for
+    /// the island's live line. In memory only, like the checklist.
+    public private(set) var codexToolActivityEnabled = true
+    private static let codexToolActivityPreference = "island.codex.toolActivity"
     /// A prompt Hook can precede its rollout record. Keep only a bounded
     /// identity/time fence so the previous plan cannot reappear in that gap.
     private var codexChecklistHookBoundaries: [TaskIdentity: Date] = [:]
@@ -462,6 +467,9 @@ public final class TaskStore {
             codexCompletionRecapsEnabled = UserDefaults.standard.bool(forKey: Self.codexRecapsPreference)
             codexTaskChecklistsEnabled = UserDefaults.standard.object(
                 forKey: Self.codexChecklistsPreference
+            ) as? Bool ?? true
+            codexToolActivityEnabled = UserDefaults.standard.object(
+                forKey: Self.codexToolActivityPreference
             ) as? Bool ?? true
             localHookServiceStatus = .starting
             bootstrapTask = Task { @MainActor [weak self] in
@@ -1946,6 +1954,19 @@ public final class TaskStore {
         setCodexTaskChecklistsEnabled(enabled, now: .now)
     }
 
+    /// Off drops every shown Codex step at once; the reader stops keeping
+    /// them on its next pass, which this nudges.
+    public func setCodexToolActivityEnabled(_ enabled: Bool) {
+        guard !shutdownRequested, enabled != codexToolActivityEnabled else { return }
+        codexToolActivityEnabled = enabled
+        if permitsSessionMonitoring {
+            UserDefaults.standard.set(enabled, forKey: Self.codexToolActivityPreference)
+        }
+        if !enabled { clearCodexToolActivity() }
+        guard permitsSessionMonitoring, codexSessionMonitoringEnabled else { return }
+        codexSessionMonitorNudge?()
+    }
+
     internal func setCodexTaskChecklistsEnabled(_ enabled: Bool, now: Date) {
         guard !shutdownRequested, enabled != codexTaskChecklistsEnabled else { return }
         codexTaskChecklistsEnabled = enabled
@@ -1959,6 +1980,53 @@ public final class TaskStore {
         // Keep the reader's explicit start, recap eligibility and once-only
         // transfer state. The next pass applies only the content preference.
         codexSessionMonitorNudge?()
+    }
+
+    /// A step an allowed decision carried onto a Hook-owned row is only a
+    /// copy of the call the session log shows in flight. Once the log no
+    /// longer shows that very call (it finished, another step replaced it,
+    /// the observation was dropped, or the log is no longer read), the copy
+    /// goes, so it can never outlive the reader it came from.
+    private func dropUnbackedCodexSteps() {
+        guard codexHookSnapshot.contains(where: { $0.currentActivity != nil }) else { return }
+        let inFlight = Dictionary(codexSessionObservations.compactMap { observation in
+            observation.task.currentActivity.map { (observation.task.identity, $0) }
+        }, uniquingKeysWith: { _, last in last })
+        codexHookSnapshot = codexHookSnapshot.map { row in
+            guard let step = row.currentActivity, inFlight[row.identity] != step else { return row }
+            var cleared = row
+            cleared.currentActivity = nil
+            return cleared
+        }
+    }
+
+    /// Drops every shown Codex step now, without waiting for the reader:
+    /// from the log's observations, from rows a decision restored, and from
+    /// the published rows.
+    private func clearCodexToolActivity() {
+        guard codexSessionObservations.contains(where: { $0.task.currentActivity != nil })
+                || codexHookSnapshot.contains(where: { $0.currentActivity != nil })
+                || tasks.contains(where: { $0.source == "codex" && $0.currentActivity != nil })
+        else { return }
+        codexSessionObservations = codexSessionObservations.map { observation in
+            var cleared = observation
+            cleared.task.currentActivity = nil
+            return cleared
+        }
+        codexHookSnapshot = codexHookSnapshot.map { task in
+            var cleared = task
+            cleared.currentActivity = nil
+            return cleared
+        }
+        let stripped = tasks.map { task -> AgentTask in
+            guard task.source == "codex", task.currentActivity != nil else { return task }
+            var cleared = task
+            cleared.currentActivity = nil
+            return cleared
+        }
+        tasks = stripped
+        setTasks(tasks.filter { $0.source != "codex" } + mergedCodexSessions(),
+                 suppressingTransitionsFor: Set(tasks.filter { $0.source == "codex" }.map(\.identity)))
     }
 
     private func clearCodexTaskChecklists() {
@@ -2154,6 +2222,8 @@ public final class TaskStore {
         let preceding = codexSessionMonitorTask
         preceding?.cancel()
         codexSessionObservations = []
+        // A step a decision carried onto a Hook row came from the log too.
+        dropUnbackedCodexSteps()
         codexContinuousRunningTurns = []
         codexContinuousRunningCandidates = []
         codexQuestions.setDesktopRunningScope([])
@@ -2214,7 +2284,8 @@ public final class TaskStore {
                   self?.shutdownRequested == false else { return }
             let monitor = CodexSessionLogMonitor(taskChecklistsEnabled: self?.codexTaskChecklistsEnabled == true,
                 completionRecapsEnabledSince:
-                self?.codexCompletionRecapsEnabled == true ? .now : nil)
+                self?.codexCompletionRecapsEnabled == true ? .now : nil,
+                toolActivityEnabled: self?.codexToolActivityEnabled != false)
             let signal = CodexSessionChangeSignal()
             let nudge: @Sendable () -> Void = { Task { await signal.signal() } }
             let watcher = CodexSessionLogWatcher(root: CodexSessionLogMonitor.defaultRoot, onChange: nudge)
@@ -2291,6 +2362,7 @@ public final class TaskStore {
         let runningProof = codexQuestions.desktopRunningProof
         let observations = await monitor.poll(now: now, forceDiscovery: forceDiscovery,
             taskChecklistConfiguration: configuration,
+            toolActivityEnabled: codexToolActivityEnabled,
             desktopRunningTurns: isSystemSleeping ? [] : runningProof.turns)
         let continuousTurns = await monitor.continuousRunningTurns
         let continuityCandidates = await monitor.continuousRunningCandidates
@@ -2371,7 +2443,14 @@ public final class TaskStore {
         continuityNow: Date? = nil
     ) async {
         guard !shutdownRequested, codexSessionMonitoringEnabled else { return }
-        let nonRevertingObservations = observations.filter(followsCodexNeutralWithdrawal)
+        // A pass read before tool activity was switched off may still carry
+        // steps; they never reach a row once it is off.
+        let nonRevertingObservations = observations.filter(followsCodexNeutralWithdrawal).map { observation in
+            guard !codexToolActivityEnabled, observation.task.currentActivity != nil else { return observation }
+            var stripped = observation
+            stripped.task.currentActivity = nil
+            return stripped
+        }
         let currentObservations = continuityNow.map { now in
             nonRevertingObservations.filter { observation in
                 !isOverageCodexRunning(observation, now: now)
@@ -2447,6 +2526,7 @@ public final class TaskStore {
         }
         let changed = knownObservations != codexSessionObservations
         codexSessionObservations = knownObservations
+        dropUnbackedCodexSteps()
         // Keep a verified relationship on a live Hook row even after the log
         // monitor prunes its passive observation or is switched off.
         codexHookSnapshot = codexHookSnapshot.map(codexSubagentParents.applying(to:))
@@ -2800,7 +2880,19 @@ public final class TaskStore {
             updated.waitingMessage = nil
             // The Agent sends no event for a call it was refused; the next
             // one, or the end of the turn, will say what it does instead.
-            if turnedDown { updated.currentActivity = nil }
+            if turnedDown {
+                updated.currentActivity = nil
+            } else if updated.currentActivity == nil, request.source == "codex", codexToolActivityEnabled,
+                      let observed = codexSessionObservations.first(where: {
+                          $0.task.identity == request.taskIdentity })?.task,
+                      observed.status == .running,
+                      let step = observed.currentActivity, step.stage == .started {
+                // Codex names its calls only in its session log. The call it
+                // was waiting on is the one the log shows in flight, and an
+                // allowed call runs next; without this the decision, newer
+                // than the log, would show only "Working" while it runs.
+                updated.currentActivity = step
+            }
             updated.updatedAt = .now
             return updated
         })

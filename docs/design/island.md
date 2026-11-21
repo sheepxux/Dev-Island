@@ -76,7 +76,9 @@ black and only its edge lights; it fades out as the panel opens.
   `hairline` ring as well as a tint; a tint alone is indistinguishable from
   hover.
 - A running row whose Agent reports the tool it is calling carries a third
-  line: the tool in `islandToolName` blue and what it acts on in
+  line (Claude Code through its Hooks; Codex, which reports no calls through
+  Hooks, from the step its own session log records, `CodexToolActivity`):
+  the tool in `islandToolName` blue and what it acts on in
   `textSecondary`, both `islandCode`; the result, once there is one, in
   `textTertiary`. The compact island of a display without a notch centres
   the same call (tool and subject), at most 168pt wide, and keeps that

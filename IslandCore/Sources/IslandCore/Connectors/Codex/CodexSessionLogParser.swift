@@ -4,7 +4,8 @@ import CoreFoundation
 /// A read-only observation, never an approval request. The timestamp belongs
 /// to the recorded event, so replaying a file cannot make old work look live.
 struct CodexSessionObservation: Equatable, Sendable {
-    let task: AgentTask
+    /// Mutable only so a shown step can be dropped in place.
+    var task: AgentTask
     let turnID: String?
     var completionRecap: CodexCompletionRecap? = nil
     var taskChecklist: CodexTaskChecklist? = nil
@@ -45,6 +46,11 @@ struct CodexSessionLogParser {
     private var taskChecklistConfiguration: CodexTaskChecklistConfiguration
     private var checklistTurnID: String?
     private var pendingChecklist: PendingChecklist?
+    /// The step the current turn is on (`CodexToolActivity`), and the call a
+    /// started step waits on. In memory only; dropped when the turn ends.
+    private var toolActivityEnabled: Bool
+    private var toolActivity: AgentToolActivity?
+    private var toolActivityCallID: String?
 
     private struct PendingChecklist {
         let callID: String
@@ -54,10 +60,26 @@ struct CodexSessionLogParser {
     }
 
     init(taskChecklistsEnabled: Bool = true, completionRecapsEnabledSince: Date? = nil,
-         taskChecklistConfiguration: CodexTaskChecklistConfiguration? = nil) {
+         taskChecklistConfiguration: CodexTaskChecklistConfiguration? = nil,
+         toolActivityEnabled: Bool = true) {
         self.taskChecklistConfiguration = taskChecklistConfiguration
             ?? CodexTaskChecklistConfiguration(isEnabled: taskChecklistsEnabled)
         self.completionRecapsEnabledSince = completionRecapsEnabledSince
+        self.toolActivityEnabled = toolActivityEnabled
+    }
+
+    /// Turning tool activity off drops the step at once; turning it back on
+    /// shows the next step the session records.
+    mutating func applyToolActivity(enabled: Bool) {
+        guard enabled != toolActivityEnabled else { return }
+        toolActivityEnabled = enabled
+        clearToolActivity()
+    }
+
+    private mutating func clearToolActivity() {
+        toolActivity = nil
+        toolActivityCallID = nil
+        observation?.task.currentActivity = nil
     }
 
     /// The monitor transfers final text once, then drops its own copy.
@@ -106,6 +128,8 @@ struct CodexSessionLogParser {
     /// label, but do not apply the previous turn's ordering guard to its tail.
     mutating func resetAfterSkippedRecords() {
         observation = nil
+        toolActivity = nil
+        toolActivityCallID = nil
         speedMeter.reset()
         lastOutputTokenTotal = nil
         recapTurnID = nil
@@ -165,6 +189,7 @@ struct CodexSessionLogParser {
         if type == "response_item" {
             timeReply(payload, at: date)
             if allowsTaskChecklistExtraction { consumeChecklistResponse(payload, at: date) }
+            if toolActivityEnabled { consumeToolResponse(payload, at: date) }
             return
         }
         guard type == "event_msg" else { return }
@@ -378,7 +403,56 @@ struct CodexSessionLogParser {
         // An individual tool can fail and the agent can recover. Neither its
         // failure nor its completion establishes the outcome of the response.
         if let previous = observation, previous.task.status != .running { return }
+        if toolActivityEnabled {
+            if CodexToolActivity.isRefused(item: item) {
+                // A declined step never ran; the next step will say what runs.
+                toolActivity = nil
+                toolActivityCallID = nil
+            } else if let step = CodexToolActivity.finished(item: item) {
+                toolActivity = step
+                toolActivityCallID = nil
+            }
+        }
         update(at: date, turnID: turnID ?? activeTurnID, status: .running, phase: nil)
+    }
+
+    /// The CLI records a shell call or a patch when it is issued and its
+    /// result when it returns. Only the running turn's calls count.
+    private mutating func consumeToolResponse(_ payload: [String: Any], at date: Date) {
+        guard let current = observation, current.task.status == .running,
+              let kind = payload["type"] as? String else { return }
+        if let metadata = payload["internal_chat_message_metadata_passthrough"], !(metadata is NSNull) {
+            guard let metadata = metadata as? [String: Any] else { return }
+            if let rawTurn = metadata["turn_id"], !(rawTurn is NSNull) {
+                guard let scoped = rawTurn as? String, scoped == current.turnID else { return }
+            }
+        }
+        if let rawTurn = payload["turn_id"], !(rawTurn is NSNull) {
+            guard let scoped = rawTurn as? String, scoped == current.turnID else { return }
+        }
+        let callID = LocalAgentEvent.validSessionId(payload["call_id"] as? String)
+        let step: AgentToolActivity?
+        switch kind {
+        case "function_call":
+            step = CodexToolActivity.started(functionCall: payload["name"] as? String,
+                namespace: payload["namespace"], arguments: payload["arguments"])
+        case "custom_tool_call":
+            step = CodexToolActivity.started(customToolCall: payload["name"] as? String,
+                input: payload["input"])
+        case "function_call_output", "custom_tool_call_output":
+            guard let callID, callID == toolActivityCallID, let started = toolActivity else { return }
+            step = CodexToolActivity.finished(started, output: payload["output"])
+            toolActivity = step
+            toolActivityCallID = nil
+            update(at: date, turnID: current.turnID, status: .running, phase: nil)
+            return
+        default:
+            return
+        }
+        guard let step else { return }
+        toolActivity = step
+        toolActivityCallID = callID
+        update(at: date, turnID: current.turnID, status: .running, phase: nil)
     }
 
     private mutating func finishTurn(
@@ -415,6 +489,11 @@ struct CodexSessionLogParser {
         if observation?.turnID != turnID || status != .running {
             pendingChecklist = nil
             checklistTurnID = nil
+            // A step belongs to its turn and is shown only while it runs.
+            if observation != nil {
+                toolActivity = nil
+                toolActivityCallID = nil
+            }
         }
         let url = cwd.map { URL(fileURLWithPath: $0, isDirectory: true) }
         let fallback = url?.lastPathComponent ?? "Codex session"
@@ -428,7 +507,8 @@ struct CodexSessionLogParser {
                 status: status, currentPhase: phase,
                 createdAt: observation?.task.createdAt ?? min(sessionCreatedAt ?? date, date),
                 updatedAt: date, taskURL: url?.absoluteString ?? "",
-                parentIdentity: parentIdentity
+                parentIdentity: parentIdentity,
+                currentActivity: status == .running && toolActivityEnabled ? toolActivity : nil
             ),
             turnID: turnID,
             taskChecklist: checklist,

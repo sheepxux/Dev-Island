@@ -166,8 +166,9 @@ enum ClaudeToolActivityPresentation {
             subject = input.notebookPath.flatMap(fileName)
         case "Bash":
             // Claude's own one-line description is preferred over echoing a
-            // command line that may embed arguments the user never typed.
-            subject = input.description ?? input.command.flatMap(firstLine)
+            // command line that may embed arguments the user never typed; a
+            // command shown instead has its obvious secrets masked.
+            subject = input.description ?? input.command.flatMap(firstLine).map(CommandTextRedaction.redacted)
         case "Grep", "Glob":
             subject = input.pattern
         case "WebFetch":

@@ -22,8 +22,9 @@ struct TaskStatusSummary: Equatable {
         var waiting = 0
         var failed = 0
         var completed = 0
+        // A turn the user stopped rests with the finished ones.
         for task in tasks {
-            switch task.status {
+            switch task.presentedStatus {
             case .running:   running += 1
             case .waiting:   waiting += 1
             case .failed:    failed += 1

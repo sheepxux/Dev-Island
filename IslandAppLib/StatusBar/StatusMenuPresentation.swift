@@ -91,9 +91,11 @@ enum StatusMenuPresentation {
             return L10n.string("Dev Island is running", language: language)
         }
 
-        let count = tasks.count(where: { $0.status == primary.status })
+        // A turn the user stopped reads as finished, as on the island.
+        let status = primary.presentedStatus
+        let count = tasks.count(where: { $0.presentedStatus == status })
         let key: String
-        switch primary.status {
+        switch status {
         case .waiting:
             key = count == 1 ? "%lld session needs attention" : "%lld sessions need attention"
         case .failed:

@@ -29,7 +29,7 @@ struct IslandPresentationSnapshot {
         summary = TaskStatusSummary(tasks: families.roots)
         primaryTask = families.roots.first
         state = BarState.derive(
-            fromPrimaryStatus: families.roots.first?.status
+            fromPrimaryStatus: families.roots.first?.presentedStatus
         )
     }
 }

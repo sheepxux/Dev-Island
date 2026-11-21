@@ -1087,3 +1087,4 @@
 "After the model name on a Codex session, show how fast this turn's replies were written, in tokens per second, waiting for the first token included." = "After the model name on a Codex session, show how fast this turn's replies were written, in tokens per second, waiting for the first token included.";
 "%@ tok/s" = "%@ tok/s";
 "%@ tokens per second" = "%@ tokens per second";
+"Unread" = "Unread";

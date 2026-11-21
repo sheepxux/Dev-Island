@@ -57,6 +57,7 @@ black and only its edge lights; it fades out as the panel opens.
 
 ## Panel
 
+
 - Header: `[state matrix] [state word] [count] · [n sessions]`. The state
   word names what the count counts: Needs you / Failed / Completed /
   Running; No sessions when idle, with no count. Beside a hardware notch the
@@ -73,6 +74,17 @@ black and only its edge lights; it fades out as the panel opens.
   hover.
 - Empty state: the header already names the state; the body is one
   sentence plus "Connect an agent", aligned under the header text.
+
+### Finished and stopped turns
+
+A turn the user stopped (Esc) is not a failure (`AgentTask.isUserInterruption`):
+the island counts it with the finished sessions and rests green with the
+cursor, it sinks below live work at once, and its card shows a neutral
+stop badge with the phase in `stateWaiting` orange. A turn that finishes
+live is unread (`CompletionReadMarks`) until the user opens that session
+from Dev Island or its next turn starts: a 7pt `stateCompleted` dot sits
+where the row's chevron appears on hover, and gives way to it under the
+pointer.
 
 ## Request card
 

@@ -798,7 +798,7 @@ for invariant in \
   'IslandPresentationSnapshot' \
   'TaskFamilyPresentation\(tasks: orderedTasks\)' \
   'TaskStatusSummary\(tasks: families\.roots\)' \
-  'fromPrimaryStatus: families\.roots\.first\?\.status'; do
+  'fromPrimaryStatus: families\.roots\.first\?\.presentedStatus'; do
   rg -q "$invariant" "$ISLAND_PRESENTATION" \
     || fail "Root-island single-snapshot invariant missing: $invariant"
 done

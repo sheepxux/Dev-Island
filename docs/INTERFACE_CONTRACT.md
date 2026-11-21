@@ -1,7 +1,38 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.39（紧凑岛的状态字形与铃铛；字体见 v7.2.38，布局与边缘光见 v7.2.37）
+> 最后更新: 2026-11-21 | 版本: v7.2.40（完成的未读点与用户中断；状态字形与铃铛见 v7.2.39）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 完成的未读点与用户中断（v7.2.40）
+
+**对照**
+
+- 本机 Vibe Island 1.0.56 实测：会话完成后，会话卡右侧出现一个绿色未读点，下一轮开始时消失；完成和被打断的卡片挪到列表下面；按 Esc 打断时，精灵是绿色加闪烁竖条，卡片上是橙色的"已中断"，不当作失败。
+
+**规则**
+
+- **用户中断不是失败**（`AgentTask.isUserInterruption` / `presentedStatus`，只在 App 展示层）：Codex 记录为失败且阶段是中断（`turn_aborted`），Kimi Code 与 Hermes 记录为完成且阶段是 "Interrupted"。
+  - 岛上按完成显示：计数归入完成，不计失败；岛的状态是完成（绿色灯光与光标），不出现红色感叹号或红色边缘闪光；真正的失败在旁边时仍由失败领头。
+  - 排序：不当作新结果，立即排到运行中的会话下面（普通完成仍在 15 秒内领先）。
+  - 会话卡：状态徽标是中性的停止符号（`stop.fill`），不是红叉；阶段文字（"已中断"）为橙色。
+  - 菜单栏菜单的标题同样按完成计数（“1 个会话已完成”，不是“需要查看”）。
+  - 通知与提示音已不把中断当失败，不变。
+- **未读点**（`CompletionReadMarks`，只在内存）：
+  - 会话由运行、等待或失败实时转为完成（不是用户中断）时记为未读；Dev Island 启动时或第一次看到时已经完成的会话不算。
+  - 从 Dev Island 打开该会话（点卡片、⌃G 切换器跳转、历史记录）后清除；会话开始下一轮（状态离开完成）时清除；同一会话被重新第一次看到时清除旧标记。
+  - 会话卡右侧画一个 7pt 绿色圆点，位置与悬停时出现的箭头相同，悬停时让给箭头；VoiceOver 读出"未读"。
+  - 状态转换来自 `TaskStore.onTaskTransition`，由 `TaskNotifier` 转交，不增加新的读取或网络。
+
+**测试**
+
+- `TaskRestPresentationTests`：中断与真正失败的区分；中断在计数、岛状态、边缘闪光中按完成；真正失败仍领头；菜单栏标题按完成计数；中断立即排到运行之下；完成后未读、打开后已读；下一轮清除、再次完成重新未读；旧完成、中断、失败、等待都不是未读；重新第一次看到时清除旧标记。
+- `VisualSnapshotTests.testCaptureTaskCardRestStates`（仅设置快照目录时运行）：未读、已读、用户中断、真正失败四张卡，中英文各一张。
+
+**未做的验证**
+
+- 真实屏幕上的未读点与中断卡片未看到（没有 Dev Island 的屏幕控制授权）。
 
 ---
 
@@ -5475,6 +5506,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.40 | **完成的未读点与用户中断**：照本机 Vibe Island 1.0.56 实测，实时完成的会话卡右侧显示绿色未读点，从 Dev Island 打开或下一轮开始时清除；用户自己按 Esc 中断的回合不算失败：岛上按完成显示，不出现红色感叹号或红色闪光，立即排到运行之下，卡片是中性停止徽标与橙色“已中断”。只在 App 展示层与内存。真实屏幕未验证。 | `[S][contract] feat: finished turns stay unread; the user's own stop rests` |
 | 2026-11-21 | v7.2.39 | **紧凑岛的状态字形与铃铛**：照本机 Vibe Island 1.0.56 实测，灯光旁加 3 × 5 像素状态字形（等待问号上跳、完成光标闪烁、失败感叹号明暗），等待时会话数前加橙色铃铛；合成器离散动画，跟墙上时钟同拍，布局刷新不重启，完成与失败约 30 秒后静止。真实屏幕未验证。 | `[S][contract] feat: the compact island says each state beside its light` |
 | 2026-11-21 | v7.2.38 | **紧凑岛改用 SF Mono 等宽粗体**：照本机 Vibe Island 1.0.56 实测，数字、Agent 名字与中间状态都用 SF Mono 13 bold；测量字体同步。 | `[S][contract] fix: the compact island in SF Mono, as Vibe Island sets it` |
 | 2026-11-20 | v7.2.37 | **紧凑岛按 Vibe Island 的布局**：去掉 logo、实时文字与刘海下的状态条；左侧灯光动画，只在等待用户时换成 Agent 图标与名字；右侧会话总数；SF Pro Rounded；等待时常亮等待色边缘光，会话开始、完成、失败时闪一次对应颜色的边缘光，光晕只在岛外。真实屏幕上的效果未验证。 | `[S][contract] feat: the compact island as Vibe Island lays it out` |

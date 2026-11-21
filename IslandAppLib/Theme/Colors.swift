@@ -219,7 +219,7 @@ enum BarState: Equatable {
         let status = TaskPresentationPolicy.primaryTask(
             in: tasks,
             now: now
-        )?.status
+        )?.presentedStatus
         return derive(fromPrimaryStatus: status)
     }
 

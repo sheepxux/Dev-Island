@@ -1087,3 +1087,4 @@
 "After the model name on a Codex session, show how fast this turn's replies were written, in tokens per second, waiting for the first token included." = "在 Codex 会话的模型名后显示本轮回复的生成速度，单位是每秒 token 数，含等待第一个 token 的时间。";
 "%@ tok/s" = "%@ tok/s";
 "%@ tokens per second" = "每秒 %@ 个 token";
+"Unread" = "未读";

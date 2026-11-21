@@ -1042,6 +1042,7 @@ struct NotchPanelView: View {
                      isLive: isLive, projectContextTitle: projectContextTitle, namesProject: namesProject,
                      model: sessionModels[task.identity],
                      outputSpeed: sessionOutputSpeeds[task.identity],
+                     isUnread: CompletionReadMarks.shared.isUnread(task),
                      onTap: { cancelPendingNavigation(); onTaskTap(task) })
             if let checklist = codexTaskChecklists[task.identity] {
                 TaskChecklistView(task: task, checklist: checklist, isLive: isLive)

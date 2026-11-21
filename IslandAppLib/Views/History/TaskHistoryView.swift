@@ -194,6 +194,7 @@ struct TaskHistoryView: View {
 
     private func openTask(_ task: AgentTask) {
         invalidateNavigation()
+        CompletionReadMarks.shared.markRead(task.identity)
         guard let request = navigation.begin() else { return }
         let operation = Task { @MainActor in
             defer { coordinator.clearNavigationCancellation(owner: request.id) }

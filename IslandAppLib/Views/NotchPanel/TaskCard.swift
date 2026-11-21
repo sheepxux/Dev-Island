@@ -4,7 +4,8 @@ import IslandCore
 /// One task row in the panel.
 ///
 /// Layout: Agent tile with status badge • session title +
-/// agent·phase·duration • chevron.
+/// agent·phase·duration • chevron on hover (a green dot in its place on a
+/// finished turn the user has not opened).
 /// Rows stay transparent until hovered so the panel reads as one calm
 /// surface instead of a stack of animated cards.
 struct TaskCard: View {
@@ -25,6 +26,10 @@ struct TaskCard: View {
     var model: AgentModelLabel? = nil
     /// How fast this turn was written, when the user asked to see it.
     var outputSpeed: AgentOutputSpeed? = nil
+    /// A finished turn the user has not opened yet (`CompletionReadMarks`):
+    /// a green dot where the chevron appears on hover, as Vibe Island marks
+    /// it.
+    var isUnread: Bool = false
     let onTap: () -> Void
 
     @State private var isHovering = false
@@ -50,7 +55,8 @@ struct TaskCard: View {
     private func card(at referenceDate: Date) -> some View {
         Button(action: onTap) {
             HStack(spacing: 11) {
-                AgentStatusTile(source: task.source, status: task.status, isLive: isLive)
+                AgentStatusTile(source: task.source, status: task.status, isLive: isLive,
+                                isInterruption: task.isUserInterruption)
                     .frame(
                         width: TaskCardLeadingIdentityMetrics.width,
                         alignment: .leading
@@ -68,12 +74,22 @@ struct TaskCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Palette.textTertiary)
-                    .opacity(isHovering ? 1 : 0)
-                    .animation(Motion.hoverHighlight, value: isHovering)
-                    .accessibilityHidden(true)
+                ZStack {
+                    if isUnread {
+                        Circle()
+                            .fill(Palette.stateCompleted)
+                            .frame(width: TaskCardMetrics.unreadDotSize, height: TaskCardMetrics.unreadDotSize)
+                            .opacity(isHovering ? 0 : 1)
+                            .transition(.opacity.combined(with: .scale(scale: 0.4)))
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Palette.textTertiary)
+                        .opacity(isHovering ? 1 : 0)
+                }
+                .animation(Motion.hoverHighlight, value: isHovering)
+                .animation(Motion.colorTransition, value: isUnread)
+                .accessibilityHidden(true)
             }
             .padding(.horizontal, TaskCardMetrics.horizontalPadding)
             .padding(.vertical, 8)
@@ -136,6 +152,8 @@ struct TaskCard: View {
                 .fixedSize(horizontal: true, vertical: false)
             HStack(spacing: 5) {
                 Text(displayedPhase ?? agentDisplayName)
+                    .foregroundStyle(displayedPhase != nil && task.isUserInterruption
+                                     ? Palette.stateWaiting : Palette.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)
@@ -172,7 +190,9 @@ struct TaskCard: View {
                 separator
             }
             if let phase = displayedPhase {
+                // The user's own stop, in orange as Vibe Island words it.
                 Text(phase)
+                    .foregroundStyle(task.isUserInterruption ? Palette.stateWaiting : Palette.textSecondary)
                 separator
             }
             timing(at: referenceDate)
@@ -230,7 +250,8 @@ struct TaskCard: View {
         // A title that already names the project is not followed by it again.
         let accessibleTitle = visibleTitle == task.title || namesProject ? visibleTitle
             : [visibleTitle, task.title].joined(separator: L10n.string(", ", language: language))
-        let details = [model?.displayText,
+        let details = [isUnread ? L10n.string("Unread", language: language) : nil,
+                       model?.displayText,
                        outputSpeed.map { IslandOutputSpeed.spokenText($0, language: language) },
                        projectBranch, displayedPhase == statusLabel ? nil : displayedPhase]
             .compactMap { $0 }
@@ -320,6 +341,8 @@ struct AgentStatusTile: View {
     var isLive: Bool = true
     /// The surface behind the tile, so the badge reads as cut out of it.
     var ringColor: Color = Palette.islandTop
+    /// The user stopped this turn: a neutral stop, not a red cross.
+    var isInterruption: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -360,6 +383,7 @@ struct AgentStatusTile: View {
     }
 
     private var symbolName: String {
+        if isInterruption { return "stop.fill" }
         switch status {
         case .running:   return "ellipsis"
         case .waiting:   return "exclamationmark"
@@ -369,6 +393,7 @@ struct AgentStatusTile: View {
     }
 
     private var badgeColor: Color {
+        if isInterruption { return Palette.islandBadgeNeutral }
         switch status {
         case .running:   return Palette.islandBadgeNeutral
         case .waiting:   return Palette.stateWaiting
@@ -378,7 +403,7 @@ struct AgentStatusTile: View {
     }
 
     private var glyphColor: Color {
-        status == .running ? Palette.textPrimary : Palette.notchBlack
+        status == .running || isInterruption ? Palette.textPrimary : Palette.notchBlack
     }
 }
 
@@ -387,6 +412,8 @@ struct AgentStatusTile: View {
 enum TaskCardMetrics {
     static let horizontalPadding: CGFloat = 12
     static let minHeight: CGFloat = 52
+    /// The green dot on a finished turn the user has not opened.
+    static let unreadDotSize: CGFloat = 7
 }
 
 /// A session's state as a bare SF Symbol, for nested rows too small for an

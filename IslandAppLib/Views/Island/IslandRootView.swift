@@ -1093,6 +1093,7 @@ struct IslandRootView: View {
             return
         }
         invalidateNavigationPresentation()
+        CompletionReadMarks.shared.markRead(task.identity)
         openDestination(failure: .session(source: task.source)) {
             await store.navigateToTaskAwaitingHandoff(task)
         }

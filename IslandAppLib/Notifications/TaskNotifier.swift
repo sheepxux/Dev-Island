@@ -815,6 +815,7 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func handle(_ transition: TaskTransition) {
+        CompletionReadMarks.shared.note(transition)
         let defaults = UserDefaults.standard
         if IslandAutomaticExpansionPolicy.shouldExpand(
             for: transition,

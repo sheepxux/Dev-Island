@@ -98,6 +98,8 @@ enum TaskPresentationPolicy {
         for task: AgentTask,
         now: Date
     ) -> Int {
+        // The user's own stop is not news: below live work at once.
+        if task.isUserInterruption { return 4 }
         guard task.status == .completed else { return rank(for: task.status) }
         let age = now.timeIntervalSince(task.updatedAt)
         return age <= recentResultDuration ? 2 : 4

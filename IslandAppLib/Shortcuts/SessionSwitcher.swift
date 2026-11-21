@@ -230,6 +230,7 @@ public final class SessionSwitcherService {
     private func jumpWithoutTheIsland(to target: TaskIdentity) {
         let store = TaskStore.shared
         guard let task = store.tasks.first(where: { $0.identity == target }) else { return }
+        CompletionReadMarks.shared.markRead(target)
         Task { @MainActor in
             let result = await store.navigateToTaskAwaitingHandoff(task)
             if result == .unavailable {

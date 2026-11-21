@@ -150,6 +150,36 @@ final class VisualSnapshotTests: XCTestCase {
         }
     }
 
+    func testCaptureTaskCardRestStates() throws {
+        guard let outputDirectory = try snapshotDirectory() else { return }
+        configureApplicationIconForPackageTests()
+
+        let now = Date(timeIntervalSince1970: 1_788_060_000)
+        func task(_ id: String, _ title: String, _ status: TaskStatus, _ phase: String?) -> AgentTask {
+            AgentTask(id: id, source: "codex", title: title, status: status, currentPhase: phase,
+                      createdAt: now.addingTimeInterval(-600), updatedAt: now.addingTimeInterval(-40), taskURL: "")
+        }
+        let finished = task("done", "Tidy the release notes", .completed, CodexSessionPhase.responseFinished)
+        let stopped = task("stopped", "Rename the build flags", .failed, CodexSessionPhase.interrupted)
+        let broken = task("broken", "Migrate the cache", .failed, CodexSessionPhase.responseFailed)
+        let content = VStack(spacing: 4) {
+            TaskCard(task: finished, now: now, isLive: false, isUnread: true, onTap: {})
+            TaskCard(task: finished, now: now, isLive: false, onTap: {})
+            TaskCard(task: stopped, now: now, isLive: false, onTap: {})
+            TaskCard(task: broken, now: now, isLive: false, onTap: {})
+        }
+        .frame(width: 420)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.notchBlack)
+        .preferredColorScheme(.dark)
+
+        for language in [DevIslandLanguage.english, .simplifiedChinese] {
+            try render(content, language: language, size: NSSize(width: 444, height: 4 * (TaskCardMetrics.minHeight + 4) + 24),
+                to: outputDirectory.appendingPathComponent("66-task-card-rest-\(language.rawValue).png"))
+        }
+    }
+
     func testCaptureCompactIslandVibeLayout() throws {
         guard let outputDirectory = try snapshotDirectory() else { return }
         configureApplicationIconForPackageTests()

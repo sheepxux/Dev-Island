@@ -101,13 +101,18 @@ struct NotchBarView: View {
     // MARK: - Content
 
     /// The Agent's icon and name stand in for the light only while it waits
-    /// for the user.
-    static func showsAgentIdentity(state: BarState, attentionCount: Int, source: String?) -> Bool {
-        source != nil && (state == .waiting || attentionCount > 0)
+    /// for the user, and only beside a hardware notch, where the camera
+    /// leaves no room for words. On a display without a notch Vibe Island
+    /// keeps the light, orange with its "?", and centres what waits (the
+    /// command to approve), so Dev Island does the same there.
+    static func showsAgentIdentity(state: BarState, attentionCount: Int, source: String?,
+                                   hasNotch: Bool) -> Bool {
+        hasNotch && source != nil && (state == .waiting || attentionCount > 0)
     }
 
     private var showsIdentity: Bool {
-        Self.showsAgentIdentity(state: state, attentionCount: attentionCount, source: source)
+        Self.showsAgentIdentity(state: state, attentionCount: attentionCount, source: source,
+                                hasNotch: layout.hasNotch)
     }
 
     /// The centre stays empty beside the Agent's name and while idle.

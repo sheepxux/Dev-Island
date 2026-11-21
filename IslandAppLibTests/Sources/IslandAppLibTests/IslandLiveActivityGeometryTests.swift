@@ -1,4 +1,5 @@
 import XCTest
+@testable import IslandCore
 @testable import IslandAppLib
 
 /// The compact island is sized before SwiftUI lays its slots out, so the
@@ -16,13 +17,18 @@ final class IslandLiveActivityGeometryTests: XCTestCase {
 
     // MARK: - Compact island, laid out as Vibe Island's
 
-    func testTheAgentStandsInForTheLightOnlyWhileItWaits() {
-        XCTAssertFalse(NotchBarView.showsAgentIdentity(state: .running, attentionCount: 0, source: "codex"))
-        XCTAssertFalse(NotchBarView.showsAgentIdentity(state: .completed, attentionCount: 0, source: "codex"))
-        XCTAssertTrue(NotchBarView.showsAgentIdentity(state: .waiting, attentionCount: 0, source: "codex"))
-        XCTAssertTrue(NotchBarView.showsAgentIdentity(state: .running, attentionCount: 2, source: "codex"))
-        XCTAssertFalse(NotchBarView.showsAgentIdentity(state: .waiting, attentionCount: 1, source: nil),
-                       "no Agent to name: the light stays")
+    func testTheAgentStandsInForTheLightOnlyWhileItWaitsBesideANotch() {
+        func identity(_ state: BarState, _ attention: Int, _ source: String?, notch: Bool = true) -> Bool {
+            NotchBarView.showsAgentIdentity(state: state, attentionCount: attention, source: source, hasNotch: notch)
+        }
+        XCTAssertFalse(identity(.running, 0, "codex"))
+        XCTAssertFalse(identity(.completed, 0, "codex"))
+        XCTAssertTrue(identity(.waiting, 0, "codex"))
+        XCTAssertTrue(identity(.running, 2, "codex"))
+        XCTAssertFalse(identity(.waiting, 1, nil), "no Agent to name: the light stays")
+        // Without a notch Vibe Island keeps the light and centres what waits.
+        XCTAssertFalse(identity(.waiting, 1, "codex", notch: false))
+        XCTAssertFalse(identity(.running, 2, "codex", notch: false))
     }
 
     func testSlotsAreMeasuredFromWhatTheyShow() {
@@ -184,5 +190,59 @@ final class IslandLiveActivityGeometryTests: XCTestCase {
                 )
             }
         }
+    }
+}
+
+/// On a display without a notch the compact island's centre says what
+/// waits, as Vibe Island does there ("Bash: echo h…").
+final class IslandAttentionCompactLineTests: XCTestCase {
+    private let binding = CodexQuestionBinding(epoch: UUID(), ownerClientID: "synthetic-owner")
+
+    private func permission(title: String = "Approve Bash", detail: String?,
+                            fileChange: AgentFileChange? = nil) -> IslandAttentionItem {
+        .action(AgentActionRequest(source: "codex", sessionId: "s1", kind: .permission, title: title,
+                                   message: "Allow this?", detail: detail, fileChange: fileChange))
+    }
+
+    func testAPendingCommandReadsAsItsToolAndFirstLine() {
+        XCTAssertEqual(permission(detail: "npm run build\necho done").compactLine, "Bash: npm run build")
+        XCTAssertEqual(permission(detail: nil).compactLine, "Bash", "no details reported: the tool alone")
+        XCTAssertEqual(permission(detail: "   ").compactLine, "Bash")
+        XCTAssertEqual(permission(title: "Approve github: search", detail: "{\"q\":\"x\"}").compactLine,
+                       "github: search: {\"q\":\"x\"}")
+    }
+
+    func testObviousSecretsAreMaskedOnTheAlwaysVisibleIsland() {
+        XCTAssertEqual(permission(detail: "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123 gh api user").compactLine,
+                       "Bash: GITHUB_TOKEN=••• gh api user")
+    }
+
+    func testAFileChangeNamesItsFileOnly() throws {
+        let change = try XCTUnwrap(AgentFileChange(toolInput: [
+            "file_path": .string("/Users/someone/Secret Project/Sources/TaskCard.swift"),
+            "old_string": .string("a"), "new_string": .string("b"),
+        ], workingDirectory: "/Users/someone/Secret Project"))
+        XCTAssertEqual(permission(title: "Approve Edit", detail: "{…}", fileChange: change).compactLine,
+                       "Edit: TaskCard.swift")
+    }
+
+    func testCodexDesktopApprovalsReadTheSameWay() {
+        func approval(_ details: CodexNativeApprovalDetails?) -> IslandAttentionItem {
+            .codexApproval(CodexNativeApproval(id: "a", requestFingerprint: "f",
+                conversationID: "11111111-2222-3333-4444-555555555555", kind: .command,
+                binding: binding, isCurrent: true, details: details))
+        }
+        XCTAssertEqual(approval(.command(command: "swift test --filter Card", cwd: "/p", reason: nil)).compactLine,
+                       "Bash: swift test --filter Card")
+        XCTAssertEqual(approval(.fileChange(cwd: "/p", reason: nil, grantRoot: nil, changes: [
+            CodexNativeFileChange(path: "/p/Sources/App/Card.swift", kind: "update", diff: "", movePath: nil),
+        ])).compactLine, "Edit: Card.swift")
+        XCTAssertNil(approval(nil).compactLine)
+    }
+
+    func testQuestionsAndPlansHaveNoSuchLine() {
+        let question = AgentActionRequest(source: "claude-code", sessionId: "s", kind: .question,
+                                          title: "Claude asks", message: "Which one?")
+        XCTAssertNil(IslandAttentionItem.action(question).compactLine)
     }
 }

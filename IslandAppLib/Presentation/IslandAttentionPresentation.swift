@@ -38,6 +38,51 @@ enum IslandAttentionItem: Identifiable {
     }
 }
 
+extension IslandAttentionItem {
+    /// What waits, as one short line for the centre of the compact island
+    /// on a display without a notch, as Vibe Island shows it there ("Bash:
+    /// echo h…"): the tool, then the first line of the command or the file
+    /// it would change. The island is always on screen, so obvious secrets
+    /// in a command are masked here (`CommandTextRedaction`); the approval
+    /// card itself still shows the whole command to decide on. `nil` when
+    /// the item has no such line (a question, a plan, a request whose
+    /// details the Agent does not report).
+    var compactLine: String? {
+        switch self {
+        case .action(let request):
+            guard request.kind == .permission else { return nil }
+            let prefix = "Approve "
+            let tool = request.title.hasPrefix(prefix) ? String(request.title.dropFirst(prefix.count)) : request.title
+            if let change = request.fileChange {
+                return Self.line(tool: tool, subject: change.fileName, masks: false)
+            }
+            return Self.line(tool: tool, subject: request.detail, masks: true)
+        case .codexApproval(let approval):
+            switch approval.details {
+            case .command(let command, _, _)?:
+                return Self.line(tool: "Bash", subject: command, masks: true)
+            case .fileChange(_, _, _, let changes)?:
+                let name = changes.first.map { ($0.path as NSString).lastPathComponent }
+                return Self.line(tool: "Edit", subject: name, masks: false)
+            case nil:
+                return nil
+            }
+        case .nativeQuestion, .hermesApproval, .openClawApproval:
+            return nil
+        }
+    }
+
+    private static func line(tool: String, subject: String?, masks: Bool) -> String? {
+        let tool = tool.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tool.isEmpty else { return nil }
+        let first = subject?.split(whereSeparator: \.isNewline).first
+            .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        guard !first.isEmpty else { return tool }
+        let shown = masks ? CommandTextRedaction.redacted(first) : first
+        return "\(tool): \(String(shown.prefix(AgentToolActivity.maximumSubjectCharacters)))"
+    }
+}
+
 /// Cross-transport order is the order this panel first observes a request.
 /// Native questions have no comparable creation timestamp. When first seen
 /// together, retain each source's order with blocking Hook requests first.

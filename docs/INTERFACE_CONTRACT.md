@@ -1,7 +1,37 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.46（失败只领头一分钟，之后留一个圆点；Codex 的实时工具行见 v7.2.45）
+> 最后更新: 2026-11-21 | 版本: v7.2.47（无刘海屏等待时岛中间显示待批准的命令；失败只领头一分钟见 v7.2.46）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 无刘海屏等待时岛中间显示待批准的命令（v7.2.47）
+
+**对照**
+
+- 本机 Vibe Island 1.0.56 实测（无刘海外接屏）：等待审批时，收起的岛左侧仍是灯光，变橙并带会动的问号，中间是待批准的命令（“Bash: echo h…”），右侧是铃铛和会话数。所有者 2026-11-21：这类还没定的地方直接照 Vibe 做。
+- 所有者此前发的照片（有刘海的 Mac）上，等待时左侧是 Agent 的图标与名字；那是刘海屏的样子，保持不变。
+
+**规则**
+
+- `NotchBarView.showsAgentIdentity(state:attentionCount:source:hasNotch:)`：只有在刘海旁，等待时左侧才换成 Agent 图标与名字（取代 v7.2.37 中不分屏幕的写法）。无刘海屏等待时左侧保持橙色灯光与问号。
+- 无刘海屏等待时，岛中间显示第一个待处理项的一行（`IslandAttentionItem.compactLine`）：
+  - Hook 的权限请求：工具名加命令的第一行（“Bash: npm run build”）；是文件编辑时为工具名加文件名（“Edit: TaskCard.swift”，只有文件名）；Agent 没给出细节时只有工具名。
+  - Codex 桌面版的原生审批：命令为 “Bash: 命令”，文件改动为 “Edit: 文件名”。
+  - 提问、计划审阅、Hermes 与 OpenClaw 的审批没有这样一行，仍显示“需要你处理”。
+  - 岛始终在屏幕上，命令里明显的密钥在这一行里先遮盖（`CommandTextRedaction`）；审批卡本身照旧显示完整命令，供你决定。
+- 这一行和运行时的工具调用一样占满中间的固定宽度（最宽 168pt），过长截断。右侧的铃铛与会话数、常亮的橙色边缘光都不变。
+- 没有改动数据、读取或网络。
+
+**测试**
+
+- `IslandLiveActivityGeometryTests.testTheAgentStandsInForTheLightOnlyWhileItWaitsBesideANotch`：只有刘海旁才显示 Agent 名字。
+- `IslandAttentionCompactLineTests`：命令读作“工具: 第一行”；没有细节时只有工具名；密钥被遮盖；文件编辑只给文件名；Codex 桌面版的审批同样；提问没有这一行。
+- `VisualSnapshotTests.testCaptureCompactIslandVibeLayout`（仅设置快照目录时运行）：无刘海屏的等待行是橙色灯光、问号、命令、铃铛；刘海屏仍是 Agent 图标与名字。
+
+**未做的验证**
+
+- 真实屏幕上没有看到：需要一次真实的审批请求，而 2026-11-21 这台 Mac 上的 Codex 命令行没有发出任何工具调用。
 
 ---
 
@@ -5709,6 +5739,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.47 | **无刘海屏等待时岛中间显示待批准的命令**：照本机 Vibe Island 1.0.56 实测，无刘海屏等待时左侧保持橙色灯光与问号，中间显示“工具: 命令第一行”（密钥先遮盖）或要改的文件名；刘海屏仍是 Agent 图标与名字。真实屏幕未验证。 | `[S][contract] feat: without a notch, the waiting island centres the command to approve` |
 | 2026-11-21 | v7.2.46 | **失败只领头一分钟，之后留一个圆点**：失败的会话行最长保留 2 小时，此前一直排在运行中的会话前面，收起的岛看不到正在工作的会话。现在失败领头 60 秒（完成仍 15 秒），之后让位给运行中的会话；让位后会话数前留一个圆点（失败红色、未读完成绿色），打开该会话或它开始下一轮时清除。 | `[S][contract] feat: a failure leads for a minute, then leaves a dot` |
 | 2026-11-21 | v7.2.45 | **Codex 的实时工具行**：Codex 不经 Hook 报告工具调用，岛中间和卡片第三行改为显示 Codex 会话记录里当前这一步（命令第一行、读取的文件名、搜索词、文件夹、编辑的文件与行数、MCP 服务器与工具），只在内存中、随轮次结束丢弃；命令里明显的密钥先遮盖（Claude 的命令退回显示时同样遮盖）；设置 › Codex 新增“工具活动”开关，默认开。`PRIVACY.md` 同步更新。 | `[S][contract] feat: Codex's live tool line, from its own session log` |
 | 2026-11-21 | v7.2.44 | **运行是蓝色，橙色只留给需要你**：按所有者要求，运行中的灯光、边缘闪光、卡片徽标、面板标题和历史窗口的状态符号与圆点用系统蓝（岛上 `#409CFF`），灯光不再按工具换成暖棕或琥珀；历史窗口里等待中的会话圆点为橙色；橙色只表示等待与需要用户答复，用户自己中断的“已中断”改为灰色。设置里的检查与服务、面板里的重连标记保持中性。 | `[S][contract] feat: running is blue; orange means the user is needed` |

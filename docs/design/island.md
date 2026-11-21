@@ -32,9 +32,13 @@ tool, waiting orange; the kind of work changes only its wave); the trailing
 slot is the number of sessions in SF Mono bold, `textPrimary`. No
 logo. On a display without a notch the capsule centres one short status
 (the session's phase, else its state word), as Vibe Island does there;
-beside a notch the camera takes the middle. Only while something waits on the user does the leading
-slot become the Agent: its icon as a white app icon and its name in SF Mono
-bold.
+beside a notch the camera takes the middle. While something waits on the
+user, a notched display's leading slot becomes the Agent (its icon as a
+white app icon and its name in SF Mono bold); a display without a notch
+keeps the light, orange with its "?", and centres what waits, as Vibe Island
+does there: the tool and the first line of the command to approve ("Bash:
+npm run build", obvious secrets masked), or the file an edit would change
+(`IslandAttentionItem.compactLine`).
 
 Beside the light, a 3 × 5 pixel glyph in the state's hue says what the
 state asks (`IslandStateGlyph`): a "?" that rises one pixel and settles

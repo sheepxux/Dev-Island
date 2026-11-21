@@ -542,13 +542,13 @@ struct IslandRootView: View {
         let source = barSource(for: presentation)
         let leading = IslandBarMetrics.leadingWidth(
             showsIdentity: NotchBarView.showsAgentIdentity(state: state,
-                attentionCount: attentionPresentation.count, source: source),
+                attentionCount: attentionPresentation.count, source: source, hasNotch: baseLayout.hasNotch),
             source: source, state: state)
         let trailing = IslandBarMetrics.trailingWidth(total: presentation.summary.total,
             showsBell: NotchBarView.showsBell(state: state),
             showsResultDot: NotchBarView.shownResultMark(resultMark(presentation), state: state) != nil)
         let center = IslandBarMetrics.centerWidth(centerStatus(live, state: state, source: source),
-                                                  reservesToolCallWidth: live?.centerIsToolCall == true)
+            reservesToolCallWidth: live?.centerIsToolCall == true || waitingLine != nil)
         // Nothing to show: the bar, or on a notched display the notch alone.
         guard leading > 0 || trailing > 0 else {
             return CompactGeometry(live: live,
@@ -566,8 +566,16 @@ struct IslandRootView: View {
     private func centerStatus(_ live: IslandLiveActivityPresentation?, state: BarState, source: String?) -> String? {
         guard !baseLayout.hasNotch, state != .idle,
               !NotchBarView.showsAgentIdentity(state: state, attentionCount: attentionPresentation.count,
-                                               source: source) else { return nil }
-        return live?.centerLine
+                                               source: source, hasNotch: baseLayout.hasNotch) else { return nil }
+        // While something waits, the centre says what: the command to
+        // approve, as Vibe Island shows on a display without a notch.
+        return waitingLine ?? live?.centerLine
+    }
+
+    /// The first pending item in one short line ("Bash: npm test"), when it
+    /// has one.
+    private var waitingLine: String? {
+        attentionPresentation.items.first?.compactLine
     }
 
     /// The state the bar shows: waiting whenever anything waits on the user.

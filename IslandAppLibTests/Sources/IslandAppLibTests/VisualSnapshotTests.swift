@@ -273,8 +273,10 @@ final class VisualSnapshotTests: XCTestCase {
         struct Case { let name: String; let state: BarState; let summary: TaskStatusSummary; let attention: Int; let glow: IslandEdgeGlow?; var status = "Compacting"; var source: String? = "codex"; var toolCall = false; var mark: ResultMark? = nil }
         let cases = [
             Case(name: "running", state: .running, summary: .init(running: 9), attention: 0, glow: nil),
+            // Beside a notch the Agent's icon and name; without one, the
+            // light with its "?" and the command to approve in the centre.
             Case(name: "waiting", state: .waiting, summary: .init(running: 8, waiting: 1), attention: 1,
-                 glow: .init(color: Palette.stateWaiting, strength: 1)),
+                 glow: .init(color: Palette.stateWaiting, strength: 1), status: "Bash: npm run build", toolCall: true),
             Case(name: "tool-call", state: .running, summary: .init(running: 3), attention: 0, glow: nil,
                  status: "Bash npm run build -- --verbose", toolCall: true),
             Case(name: "waiting-unnamed", state: .waiting, summary: .init(running: 8, waiting: 1), attention: 1,
@@ -296,7 +298,8 @@ final class VisualSnapshotTests: XCTestCase {
             let rows = VStack(alignment: .center, spacing: 26) {
                 ForEach(cases, id: \.name) { item in
                     let source = item.source
-                    let identity = NotchBarView.showsAgentIdentity(state: item.state, attentionCount: item.attention, source: source)
+                    let identity = NotchBarView.showsAgentIdentity(state: item.state, attentionCount: item.attention,
+                                                                   source: source, hasNotch: layout.hasNotch)
                     let status: String? = identity || layout.hasNotch ? nil : item.status
                     let width = IslandBarMetrics.width(
                         leading: IslandBarMetrics.leadingWidth(showsIdentity: identity, source: source, state: item.state),

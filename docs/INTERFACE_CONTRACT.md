@@ -1,7 +1,37 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.38（紧凑岛改用 SF Mono 等宽粗体；布局与边缘光见 v7.2.37）
+> 最后更新: 2026-11-21 | 版本: v7.2.39（紧凑岛的状态字形与铃铛；字体见 v7.2.38，布局与边缘光见 v7.2.37）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 紧凑岛的状态字形与铃铛（v7.2.39）
+
+**对照**
+
+- 在本机 Vibe Island 1.0.56 上用真实 Codex 会话触发：等待审批时精灵变橙，旁边多一个会动的像素问号，右侧数字前多一个橙色铃铛；会话结束等你输入时，绿色精灵旁有一个像终端光标一样闪的竖条。失败的样子没有触发出来。
+
+**规则**
+
+- **状态字形**（`IslandStateGlyph`，3 × 5 像素，与灯光同高、同为状态色，`IslandBarMetrics.glyphSpacing` 4pt 间距）：灯光旁只在三种状态下出现。
+  - 等待：问号，每 1.2 秒上跳一个像素再落回；
+  - 完成：光标竖条，每 1.06 秒亮半拍、灭半拍；
+  - 失败：感叹号，每 1.6 秒暗一下再亮回。
+  - 运行与空闲没有字形，运行只由灯光表达。Agent 名字代替灯光时（等待且知道是哪个 Agent），字形也一起不显示。
+- **铃铛**（`BarAttentionBell`，16pt 深色圆底、橙色 `bell.fill`）：岛处于等待状态（有请求等待用户）时，放在右侧会话数前，间距 4pt；没有会话数时不显示。
+- **动效**：都在合成器上跑（一个离散关键帧动画），岛本身不重绘；离散模式下关键时间比值多一个、从 0 到 1；跟墙上时钟对齐相位，中途出现或重建的字形与其他字形同拍；布局刷新不重启循环。完成与失败的循环只跑约 30 秒（整数个周期）后停在亮着的样子，和灯光一样静止，安静的岛不占合成器；等待一直循环。帧率提示 8–15 帧。Reduce Motion 下或岛在变形时字形静止并亮着。
+- **宽度**：`IslandBarMetrics.leadingWidth` 计入字形宽，`trailingWidth(total:showsBell:)` 计入铃铛与间距，岛的轮廓与点击区先于 SwiftUI 布局就知道。
+- VoiceOver 不读字形与铃铛，读出的内容不变。
+
+**测试**
+
+- `IslandStateGlyphMotionTests`：把字形放进离屏窗口，停住图层时钟逐相位读取呈现层：光标亮半拍灭半拍并循环；问号上跳一个像素再落回；感叹号变暗再亮回；布局刷新不重启循环；相位跟墙上时钟；静止时没有循环且亮着；完成与失败循环结束后亮着停住；关键时间比值多一个；像素数与网格一致。设置快照目录时输出每种字形一周期 8 帧的帧条（`65-state-glyph-frames.png`）。
+- `IslandLiveActivityGeometryTests`：各状态对应的字形与宽度；铃铛只在等待时出现，并计入右侧宽度。
+- `VisualSnapshotTests.testCaptureCompactIslandVibeLayout`：增加不知道 Agent 的等待（灯光 + 问号 + 铃铛）与完成后静止两种。
+
+**未做的验证**
+
+- 真实屏幕上的字形、铃铛与帧开销未验证（没有 Dev Island 的屏幕控制授权）；帧条是用呈现层逐相位画出的，不是屏幕录像。
 
 ---
 
@@ -5445,6 +5475,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.39 | **紧凑岛的状态字形与铃铛**：照本机 Vibe Island 1.0.56 实测，灯光旁加 3 × 5 像素状态字形（等待问号上跳、完成光标闪烁、失败感叹号明暗），等待时会话数前加橙色铃铛；合成器离散动画，跟墙上时钟同拍，布局刷新不重启，完成与失败约 30 秒后静止。真实屏幕未验证。 | `[S][contract] feat: the compact island says each state beside its light` |
 | 2026-11-21 | v7.2.38 | **紧凑岛改用 SF Mono 等宽粗体**：照本机 Vibe Island 1.0.56 实测，数字、Agent 名字与中间状态都用 SF Mono 13 bold；测量字体同步。 | `[S][contract] fix: the compact island in SF Mono, as Vibe Island sets it` |
 | 2026-11-20 | v7.2.37 | **紧凑岛按 Vibe Island 的布局**：去掉 logo、实时文字与刘海下的状态条；左侧灯光动画，只在等待用户时换成 Agent 图标与名字；右侧会话总数；SF Pro Rounded；等待时常亮等待色边缘光，会话开始、完成、失败时闪一次对应颜色的边缘光，光晕只在岛外。真实屏幕上的效果未验证。 | `[S][contract] feat: the compact island as Vibe Island lays it out` |
 | 2026-11-20 | v7.2.36 | **放行 Codex 桌面版 26.1111.71704 / 29030**：打包重排后前后端 62 个区域逐项重读；`thread-stream-state-changed` 升到 v13，连接按精确构建记录状态版本（29030 为 13，旧构建 11），只读该版本；durable 模式或 aeon 线程里的异步问题只显示、不从岛上发送；`steerAcknowledged` 也算已回答。生产握手通过；真实问答/审批经岛发送未验收。 | `[S][contract] feat: admit Codex desktop 26.1111 and read its v13 state` |

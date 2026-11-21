@@ -33,7 +33,18 @@ logo. On a display without a notch the capsule centres one short status
 (the session's phase, else its state word), as Vibe Island does there;
 beside a notch the camera takes the middle. Only while something waits on the user does the leading
 slot become the Agent: its icon as a white app icon and its name in SF Mono
-bold. Beside a hardware notch the two slots sit in the ears;
+bold.
+
+Beside the light, a 3 × 5 pixel glyph in the state's hue says what the
+state asks (`IslandStateGlyph`): a "?" that rises one pixel and settles
+while something waits (1.2 s), a cursor bar that blinks once the session is
+done (1.06 s), a "!" that dims and returns after a failure (1.6 s). Running
+has none; the light says it. While anything waits, an orange bell in a dark
+16pt disc stands before the count (`BarAttentionBell`). The glyph loops on
+the compositor in discrete steps, keeps the wall-clock beat, and is not
+restarted by layout; the cursor and the "!" loop for about 30 s and then
+rest lit, like the sprite, so a quiet island costs nothing. Still under
+Reduce Motion or while the silhouette morphs. Beside a hardware notch the two slots sit in the ears;
 without one they sit at the capsule's ends. The island is never narrower
 than the compact bar and never wider than the panel; an Agent's name widens
 both ears alike (`IslandBarMetrics`).

@@ -5,11 +5,13 @@ import IslandCore
 /// Collapsed bar, laid out as Vibe Island's compact island.
 ///
 /// Leading: the light animation (the pixel sprite, hued by the work or the
-/// state) while sessions run, finish or fail; the Agent's icon and name in
-/// its place only while a session waits for the user. Trailing: how many
-/// sessions there are. No logo otherwise, and no words: the panel says the
-/// rest. The edge glow that goes with each state is drawn by the surface
-/// (`IslandMorphSurface.edgeGlow`).
+/// state) while sessions run, finish or fail, with the state's pixel glyph
+/// beside it (a blinking cursor once done, a pulsing "!" after a failure, a
+/// bobbing "?" while something waits); the Agent's icon and name in its
+/// place only while a session waits for the user. Trailing: how many
+/// sessions there are, after an orange bell while anything waits. No logo
+/// otherwise, and no words: the panel says the rest. The edge glow that
+/// goes with each state is drawn by the surface (`IslandMorphSurface.edgeGlow`).
 ///
 /// Two shapes by `NotchMetrics.Layout`:
 /// - **Notched display**: the two slots sit in the ears either side of the
@@ -160,26 +162,46 @@ struct NotchBarView: View {
                 BarAgentIdentity(source: source)
                     .transition(.opacity)
             } else if state != .idle {
-                IslandLiveMark(state: state, tint: liveTint, isLive: liveIsAnimated,
-                               size: IslandBarMetrics.markSize)
-                    .transition(.opacity)
+                HStack(spacing: IslandBarMetrics.glyphSpacing) {
+                    IslandLiveMark(state: state, tint: liveTint, isLive: liveIsAnimated,
+                                   size: IslandBarMetrics.markSize)
+                    if let glyph = IslandStateGlyphKind.glyph(for: state) {
+                        IslandStateGlyph(kind: glyph, color: state.color,
+                                         isAnimated: liveIsAnimated)
+                            .id(glyph)
+                            .transition(.opacity)
+                    }
+                }
+                .transition(.opacity)
             }
         }
+        .animation(Motion.colorTransition, value: state)
     }
 
     @ViewBuilder
     private var trailingSlot: some View {
         if summary.total > 0 {
-            // `verbatim`: see the panel header's counts.
-            Text(verbatim: "\(summary.total)")
-                .font(Typo.compactCount)
-                .monospacedDigit()
-                .foregroundStyle(Palette.textPrimary)
-                .contentTransition(.numericText(value: Double(summary.total)))
-                .animation(Motion.symbolSwap, value: summary.total)
-                .fixedSize()
+            HStack(spacing: BarAttentionBell.spacing) {
+                if Self.showsBell(state: state) {
+                    BarAttentionBell()
+                        .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                }
+                // `verbatim`: see the panel header's counts.
+                Text(verbatim: "\(summary.total)")
+                    .font(Typo.compactCount)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.textPrimary)
+                    .contentTransition(.numericText(value: Double(summary.total)))
+                    .animation(Motion.symbolSwap, value: summary.total)
+                    .fixedSize()
+            }
+            .animation(Motion.colorTransition, value: Self.showsBell(state: state))
         }
     }
+
+    /// The bell before the count says something waits on the user; the bar
+    /// is in the waiting state whenever a request is pending.
+    static func showsBell(state: BarState) -> Bool { state == .waiting }
 
     private var accessibilitySummary: String {
         var parts: [String] = []
@@ -224,6 +246,8 @@ enum IslandBarMetrics {
     static let slotGap: CGFloat = 12
     /// Room between a slot and the notch or the ear's outer edge.
     static let earInset: CGFloat = 10
+    /// Gap between the light and the state's glyph beside it.
+    static let glyphSpacing: CGFloat = 4
     /// Sub-point differences between AppKit and SwiftUI text measurement
     /// must never clip a name.
     static let measurementSlack: CGFloat = 4
@@ -239,11 +263,15 @@ enum IslandBarMetrics {
             return ceil(iconSize + NotchBarView.identitySpacing
                 + width(of: agentName(source), font: Typo.compactLabelNSFont)) + measurementSlack
         }
-        return state == .idle ? 0 : markSize
+        guard state != .idle else { return 0 }
+        guard IslandStateGlyphKind.glyph(for: state) != nil else { return markSize }
+        return markSize + glyphSpacing + IslandStateGlyph.width(forHeight: markSize)
     }
 
-    static func trailingWidth(total: Int) -> CGFloat {
-        total > 0 ? ceil(width(of: "\(total)", font: Typo.compactCountNSFont)) + measurementSlack : 0
+    static func trailingWidth(total: Int, showsBell: Bool = false) -> CGFloat {
+        guard total > 0 else { return 0 }
+        let bell = showsBell ? BarAttentionBell.diameter + BarAttentionBell.spacing : 0
+        return ceil(bell + width(of: "\(total)", font: Typo.compactCountNSFont)) + measurementSlack
     }
 
     static func centerWidth(_ status: String?) -> CGFloat {

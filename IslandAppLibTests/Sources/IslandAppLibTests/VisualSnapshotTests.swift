@@ -158,26 +158,32 @@ final class VisualSnapshotTests: XCTestCase {
                                         notchWidth: NotchMetrics.defaultNotchWidth, topMargin: 0)
         let notched = NotchMetrics.Layout(hasNotch: true, barHeight: 32, notchHeight: 32, menuBarHeight: 32,
                                           notchWidth: NotchMetrics.defaultNotchWidth, topMargin: 0)
-        struct Case { let name: String; let state: BarState; let summary: TaskStatusSummary; let attention: Int; let glow: IslandEdgeGlow?; var status = "Compacting" }
+        struct Case { let name: String; let state: BarState; let summary: TaskStatusSummary; let attention: Int; let glow: IslandEdgeGlow?; var status = "Compacting"; var source: String? = "codex" }
         let cases = [
             Case(name: "running", state: .running, summary: .init(running: 9), attention: 0, glow: nil),
             Case(name: "waiting", state: .waiting, summary: .init(running: 8, waiting: 1), attention: 1,
                  glow: .init(color: Palette.stateWaiting, strength: 1)),
+            Case(name: "waiting-unnamed", state: .waiting, summary: .init(running: 8, waiting: 1), attention: 1,
+                 glow: .init(color: Palette.stateWaiting, strength: 1), status: "Bash: echo h", source: nil),
             Case(name: "completed-flash", state: .completed, summary: .init(running: 8, completed: 1), attention: 0,
                  glow: .init(color: Palette.stateCompleted, strength: 1), status: "Done"),
+            Case(name: "completed-rest", state: .completed, summary: .init(completed: 2), attention: 0,
+                 glow: nil, status: "Done"),
             Case(name: "failed-flash", state: .failed, summary: .init(running: 8, failed: 1), attention: 0,
                  glow: .init(color: Palette.stateFailed, strength: 1), status: "Failed"),
         ]
         for layout in [plain, notched] {
             let rows = VStack(alignment: .center, spacing: 26) {
                 ForEach(cases, id: \.name) { item in
-                    let source = "codex"
+                    let source = item.source
                     let identity = NotchBarView.showsAgentIdentity(state: item.state, attentionCount: item.attention, source: source)
                     let status: String? = identity || layout.hasNotch ? nil : item.status
                     let width = IslandBarMetrics.width(
                         leading: IslandBarMetrics.leadingWidth(showsIdentity: identity, source: source, state: item.state),
                         center: IslandBarMetrics.centerWidth(status),
-                        trailing: IslandBarMetrics.trailingWidth(total: item.summary.total), for: layout)
+                        trailing: IslandBarMetrics.trailingWidth(total: item.summary.total,
+                                                                 showsBell: NotchBarView.showsBell(state: item.state)),
+                        for: layout)
                     let radius = layout.hasNotch ? NotchMetrics.cornerRadius : NotchMetrics.syntheticCornerRadius
                     let outline = IslandOutline(width: width, height: layout.barHeight, cornerRadius: radius)
                     IslandMorphSurface(surface: outline, compact: outline, progress: 0, showsBar: true, edgeGlow: item.glow) {
@@ -191,11 +197,11 @@ final class VisualSnapshotTests: XCTestCase {
                 }
             }
             .padding(.vertical, 20)
-            .frame(width: 520, height: 4 * (layout.barHeight + 26) + 40, alignment: .top)
+            .frame(width: 520, height: CGFloat(cases.count) * (layout.barHeight + 26) + 40, alignment: .top)
             .background(LinearGradient(colors: [Color(red: 0.82, green: 0.86, blue: 0.80), Color(red: 0.62, green: 0.74, blue: 0.86)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing))
             .preferredColorScheme(.dark)
-            try render(rows, size: NSSize(width: 520, height: 4 * (layout.barHeight + 26) + 40),
+            try render(rows, size: NSSize(width: 520, height: CGFloat(cases.count) * (layout.barHeight + 26) + 40),
                        to: outputDirectory.appendingPathComponent("64-compact-vibe-\(layout.hasNotch ? "notched" : "plain").png"))
         }
     }

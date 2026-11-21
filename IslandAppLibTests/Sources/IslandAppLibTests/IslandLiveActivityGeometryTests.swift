@@ -39,6 +39,40 @@ final class IslandLiveActivityGeometryTests: XCTestCase {
         XCTAssertGreaterThan(IslandBarMetrics.trailingWidth(total: 12), IslandBarMetrics.trailingWidth(total: 9))
     }
 
+    func testEachStateSaysWhatItAsksBesideTheLight() {
+        XCTAssertNil(IslandStateGlyphKind.glyph(for: .running), "work is said by the light alone")
+        XCTAssertNil(IslandStateGlyphKind.glyph(for: .idle))
+        XCTAssertEqual(IslandStateGlyphKind.glyph(for: .waiting), .question)
+        XCTAssertEqual(IslandStateGlyphKind.glyph(for: .completed), .cursor, "done: a cursor waits for the next prompt")
+        XCTAssertEqual(IslandStateGlyphKind.glyph(for: .failed), .exclamation)
+        for kind in [IslandStateGlyphKind.question, .cursor, .exclamation] {
+            XCTAssertEqual(kind.cells.count, 15, "a 3 × 5 pixel grid")
+            XCTAssertTrue(kind.cells.contains(true))
+            XCTAssertGreaterThan(kind.period, 0.5, "a calm loop, not a flicker")
+        }
+        // The glyph's width is reserved before SwiftUI lays the slot out.
+        let glyph = IslandStateGlyph.width(forHeight: IslandBarMetrics.markSize)
+        XCTAssertEqual(glyph, IslandBarMetrics.markSize / 5 * 3)
+        for state in [BarState.waiting, .completed, .failed] {
+            XCTAssertEqual(IslandBarMetrics.leadingWidth(showsIdentity: false, source: nil, state: state),
+                           IslandBarMetrics.markSize + IslandBarMetrics.glyphSpacing + glyph)
+        }
+        // The Agent's name replaces the light and its glyph alike.
+        XCTAssertEqual(IslandBarMetrics.leadingWidth(showsIdentity: true, source: "codex", state: .waiting),
+                       IslandBarMetrics.leadingWidth(showsIdentity: true, source: "codex", state: .running))
+    }
+
+    func testTheBellComesBeforeTheCountOnlyWhileSomethingWaits() {
+        XCTAssertTrue(NotchBarView.showsBell(state: .waiting))
+        for state in [BarState.idle, .running, .completed, .failed] {
+            XCTAssertFalse(NotchBarView.showsBell(state: state))
+        }
+        XCTAssertEqual(IslandBarMetrics.trailingWidth(total: 3, showsBell: true),
+                       IslandBarMetrics.trailingWidth(total: 3) + BarAttentionBell.diameter + BarAttentionBell.spacing,
+                       accuracy: 1)
+        XCTAssertEqual(IslandBarMetrics.trailingWidth(total: 0, showsBell: true), 0, "no sessions, no bell")
+    }
+
     func testTheIslandStaysBetweenTheCompactBarAndThePanel() {
         for layout in [notched, plain] {
             let panel = NotchMetrics.panelWidth(for: layout)

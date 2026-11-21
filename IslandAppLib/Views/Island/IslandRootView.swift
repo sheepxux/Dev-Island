@@ -543,7 +543,8 @@ struct IslandRootView: View {
             showsIdentity: NotchBarView.showsAgentIdentity(state: state,
                 attentionCount: attentionPresentation.count, source: source),
             source: source, state: state)
-        let trailing = IslandBarMetrics.trailingWidth(total: presentation.summary.total)
+        let trailing = IslandBarMetrics.trailingWidth(total: presentation.summary.total,
+                                                      showsBell: NotchBarView.showsBell(state: state))
         let center = IslandBarMetrics.centerWidth(centerStatus(live, state: state, source: source))
         // Nothing to show: the bar, or on a notched display the notch alone.
         guard leading > 0 || trailing > 0 else {

@@ -77,22 +77,17 @@ enum Typo {
 
     // MARK: Compact island
     //
-    // SF Pro Rounded, as Vibe Island and the Dynamic Island set compact
-    // text: heavier and rounder than the panel's reading type, so a count
-    // and a name read at a glance against black.
+    // SF Mono bold, as Vibe Island sets its compact island (checked on its
+    // 1.0.56 here: the count's 1 has SF Mono's foot): a terminal's voice,
+    // heavy enough to read at a glance against black. Han text falls back
+    // to the system's CJK face.
 
     /// The number of sessions at the compact island's trailing end.
-    static let compactCount = Font.system(size: 14, weight: .bold, design: .rounded)
+    static let compactCount = Font.system(size: 13, weight: .bold, design: .monospaced)
     /// The waiting Agent's name beside its icon, and the short status
     /// centred in the capsule of a display without a notch.
-    static let compactLabel = Font.system(size: 13, weight: .semibold, design: .rounded)
+    static let compactLabel = Font.system(size: 13, weight: .bold, design: .monospaced)
     /// AppKit twins, for measuring the compact island before layout.
-    static let compactCountNSFont = roundedNSFont(size: 14, weight: .bold)
-    static let compactLabelNSFont = roundedNSFont(size: 13, weight: .semibold)
-
-    private static func roundedNSFont(size: CGFloat, weight: NSFont.Weight) -> NSFont {
-        let base = NSFont.systemFont(ofSize: size, weight: weight)
-        guard let rounded = base.fontDescriptor.withDesign(.rounded) else { return base }
-        return NSFont(descriptor: rounded, size: size) ?? base
-    }
+    static let compactCountNSFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .bold)
+    static let compactLabelNSFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .bold)
 }

@@ -28,12 +28,12 @@ dim. Never a plain `Circle()` status dot. On a window, pass
 
 Laid out as Vibe Island's: `[light] … [n]`. The leading slot is the light
 animation (`IslandLiveMark`, hued by the work or the state); the trailing
-slot is the number of sessions in SF Pro Rounded bold, `textPrimary`. No
+slot is the number of sessions in SF Mono bold, `textPrimary`. No
 logo. On a display without a notch the capsule centres one short status
 (the session's phase, else its state word), as Vibe Island does there;
 beside a notch the camera takes the middle. Only while something waits on the user does the leading
-slot become the Agent: its icon as a white app icon and its name in SF Pro
-Rounded semibold. Beside a hardware notch the two slots sit in the ears;
+slot become the Agent: its icon as a white app icon and its name in SF Mono
+bold. Beside a hardware notch the two slots sit in the ears;
 without one they sit at the capsule's ends. The island is never narrower
 than the compact bar and never wider than the panel; an Agent's name widens
 both ears alike (`IslandBarMetrics`).

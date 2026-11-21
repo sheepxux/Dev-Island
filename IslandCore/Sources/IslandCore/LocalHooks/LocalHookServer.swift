@@ -72,6 +72,7 @@ actor LocalHookEventDelivery {
         var isReplaceableState: Bool {
             guard isPassive, receiptPermit == nil, let event,
                   event.sessionTitle == nil,
+                  event.latestPrompt == nil,
                   event.generationId == nil,
                   !event.rejectsSupersededGenerationRestart,
                   event.runtimeOrigin == nil,

@@ -166,3 +166,90 @@ final class ClaudeSessionTitleConnectorTests: XCTestCase {
         XCTAssertFalse(encoded.contains("sessionTitle"))
     }
 }
+
+/// The card's "You: …" line: the first line of the latest prompt, kept only
+/// in memory and replaced by each new prompt.
+final class LatestPromptTests: XCTestCase {
+    private let session = "33333333-3333-4333-8333-333333333333"
+
+    private func event(_ json: String) -> LocalAgentEvent? {
+        LocalAgentDescriptor.claudeCode.decodeEvent(Data(json.utf8))
+    }
+
+    private func applied(_ connector: LocalAgentConnector, _ json: String,
+                         file: StaticString = #filePath, line: UInt = #line) async throws -> AgentTask {
+        let task = await connector.apply(event(json)).first { $0.id == session }
+        return try XCTUnwrap(task, file: file, line: line)
+    }
+
+    func testEachPromptReplacesTheLastAndToolEventsKeepIt() async throws {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        var task = try await applied(connector,
+            #"{"hook_event_name":"UserPromptSubmit","session_id":"\#(session)","cwd":"/Users/dev/app","prompt":"Fix the login bug\nDetails follow"}"#)
+        XCTAssertEqual(task.latestPrompt, "Fix the login bug")
+        task = try await applied(connector,
+            #"{"hook_event_name":"PreToolUse","session_id":"\#(session)","tool_name":"Read","tool_input":{"file_path":"/Users/dev/app/a.swift"}}"#)
+        XCTAssertEqual(task.latestPrompt, "Fix the login bug", "a tool call carries no prompt and changes none")
+        task = try await applied(connector, #"{"hook_event_name":"Stop","session_id":"\#(session)"}"#)
+        XCTAssertEqual(task.latestPrompt, "Fix the login bug")
+        task = try await applied(connector,
+            #"{"hook_event_name":"UserPromptSubmit","session_id":"\#(session)","prompt":"Now add a test"}"#)
+        XCTAssertEqual(task.latestPrompt, "Now add a test")
+        XCTAssertEqual(task.sessionTitle?.text, "Fix the login bug", "the title stays the first prompt")
+        task = try await applied(connector,
+            #"{"hook_event_name":"UserPromptSubmit","session_id":"\#(session)","prompt":"continue"}"#)
+        XCTAssertEqual(task.latestPrompt, "Now add a test", "a prompt that says nothing does not replace it")
+    }
+
+    func testOnlyTheUsersOwnFirstLineIsKept() {
+        XCTAssertNil(event(#"{"hook_event_name":"UserPromptSubmit","session_id":"\#(session)","agent_id":"child-1","prompt":"Search the repo"}"#)?.latestPrompt,
+                     "a subagent's prompt is not the user's")
+        XCTAssertNil(event(#"{"hook_event_name":"UserPromptSubmit","session_id":"\#(session)","prompt":42}"#)?.latestPrompt)
+        XCTAssertNil(event(#"{"hook_event_name":"PreToolUse","session_id":"\#(session)","tool_name":"Bash","tool_input":{"command":"ls"},"prompt":"not a prompt event"}"#)?.latestPrompt)
+        XCTAssertNil(event(#"{"hook_event_name":"UserPromptSubmit","session_id":"\#(session)","prompt":"<task-notification>\ndone\n</task-notification>"}"#)?.latestPrompt,
+                     "a prompt the Agent wrote itself is not shown as the user's")
+    }
+
+    func testThePromptNeverEntersPersistedTaskData() async throws {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        let task = try await applied(connector,
+            #"{"hook_event_name":"UserPromptSubmit","session_id":"\#(session)","cwd":"/Users/dev/app","prompt":"secret-sentinel-prompt"}"#)
+        XCTAssertEqual(task.latestPrompt, "secret-sentinel-prompt")
+        let encoded = String(decoding: try JSONEncoder().encode(task), as: UTF8.self)
+        XCTAssertFalse(encoded.contains("secret-sentinel-prompt"))
+        XCTAssertFalse(encoded.contains("latestPrompt"))
+    }
+
+    func testCodexsLogSuppliesTheLatestPromptAndTheReconcilerKeepsIt() {
+        let base = Date(timeIntervalSince1970: 1_788_696_000)
+        func line(_ type: String, at offset: TimeInterval, _ payload: [String: Any]) -> Data {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return try! JSONSerialization.data(withJSONObject: [
+                "type": type, "timestamp": formatter.string(from: base.addingTimeInterval(offset)), "payload": payload,
+            ])
+        }
+        var parser = CodexSessionLogParser()
+        parser.consume(line: line("session_meta", at: 0, ["id": "session-1", "cwd": "/Users/dev/app", "source": "cli"]))
+        parser.consume(line: line("event_msg", at: 1, ["type": "task_started", "turn_id": "turn-1"]))
+        parser.consume(line: line("event_msg", at: 2, ["type": "user_message", "turn_id": "turn-1",
+                                                       "message": "Fix the login bug\nDetails follow"]))
+        XCTAssertEqual(parser.observation?.task.latestPrompt, "Fix the login bug")
+        parser.consume(line: line("event_msg", at: 3, ["type": "task_complete", "turn_id": "turn-1"]))
+        XCTAssertEqual(parser.observation?.task.latestPrompt, "Fix the login bug", "a finished turn keeps what was asked")
+        parser.consume(line: line("event_msg", at: 4, ["type": "task_started", "turn_id": "turn-2"]))
+        parser.consume(line: line("event_msg", at: 5, ["type": "user_message", "turn_id": "turn-2",
+                                                       "message": "Now add a test"]))
+        let observed = parser.observation!.task
+        XCTAssertEqual(observed.latestPrompt, "Now add a test")
+        XCTAssertEqual(observed.title, "Fix the login bug", "the title stays the first prompt")
+
+        // A newer Hook row owns the status; what the user asked still shows.
+        let hook = AgentTask(id: "session-1", source: "codex", title: "app", status: .running,
+                             createdAt: base, updatedAt: base.addingTimeInterval(60), taskURL: "")
+        let merged = CodexSessionReconciler.reconcile(hooks: [hook],
+            observations: [CodexSessionObservation(task: observed, turnID: "turn-2")])
+        XCTAssertEqual(merged.first?.latestPrompt, "Now add a test")
+        XCTAssertEqual(merged.first?.updatedAt, hook.updatedAt)
+    }
+}

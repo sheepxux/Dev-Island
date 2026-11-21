@@ -10,7 +10,10 @@ import IslandCore
 final class SubagentActivityLayoutTests: XCTestCase {
     private let referenceDate = Date(timeIntervalSince1970: 1_791_000_000)
 
-    func testLongSessionTitlesUseTwoLinesWithoutGrowingEveryRow() throws {
+    /// As on Vibe Island's card, the first line is one bold line: a long
+    /// title is cut with an ellipsis and stays whole in the tooltip and for
+    /// VoiceOver, so every row keeps the same height.
+    func testLongSessionTitlesStayOnOneLineLikeEveryRow() throws {
         for language in [DevIslandLanguage.english, .simplifiedChinese] {
             for textSize in IslandExpandedTextSize.allCases {
                 let short = task("short", title: "Session")
@@ -36,11 +39,11 @@ final class SubagentActivityLayoutTests: XCTestCase {
                 let longFrame = try XCTUnwrap(geometry.values["long"])
                 let referenceFrame = try XCTUnwrap(geometry.values["reference"])
                 for frame in [shortFrame, longFrame, referenceFrame] { assertVisible(frame, in: host) }
-                XCTAssertGreaterThan(longFrame.height, shortFrame.height + 4,
-                                     "A long title must receive a second reading line")
-                XCTAssertLessThan(longFrame.height, 90, "Long titles are bounded to two lines")
+                XCTAssertEqual(longFrame.height, shortFrame.height, accuracy: 1,
+                               "A long title is cut on its one line; the row does not grow")
                 XCTAssertEqual(referenceFrame.height, shortFrame.height, accuracy: 1,
                                "Ordinary and folder-reference rows keep their compact height")
+                XCTAssertLessThanOrEqual(longFrame.width, 400 + 1, "and it never widens the list")
                 XCTAssertGreaterThanOrEqual(referenceFrame.minY, longFrame.maxY - 1)
                 XCTAssertFalse(host.window.isVisible)
                 try host.captureIfRequested("06-session-titles-\(language.rawValue)-\(textSize.rawValue).png")

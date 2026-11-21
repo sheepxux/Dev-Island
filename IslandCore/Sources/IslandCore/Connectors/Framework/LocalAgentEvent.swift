@@ -71,6 +71,10 @@ public struct LocalAgentEvent: Sendable, Equatable {
     /// A session name or prompt line for a `.running` event. Display-only
     /// and memory-only, like `toolActivity`.
     public let sessionTitle: AgentSessionTitle?
+    /// The first line of the prompt behind a `.running` event, when the
+    /// vendor reports the prompt. Display-only and memory-only, like
+    /// `sessionTitle`; the rest of the prompt is never kept.
+    public let latestPrompt: String?
     public let action: Action
     /// The Agent process the managed launcher ran under, resolved by the
     /// listener while the hook was still in flight. Memory-only evidence for
@@ -92,6 +96,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
         openClawSubagentObservation: OpenClawSubagentObservation? = nil,
         toolActivity: AgentToolActivity? = nil,
         sessionTitle: AgentSessionTitle? = nil,
+        latestPrompt: String? = nil,
         action: Action
     ) {
         self.sessionId = sessionId
@@ -105,6 +110,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
         self.openClawSubagentObservation = openClawSubagentObservation
         self.toolActivity = toolActivity
         self.sessionTitle = sessionTitle
+        self.latestPrompt = latestPrompt
         self.action = Self.bounded(action)
     }
 
@@ -121,6 +127,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
             openClawSubagentObservation: openClawSubagentObservation,
             toolActivity: toolActivity,
             sessionTitle: sessionTitle,
+            latestPrompt: latestPrompt,
             action: action
         )
         result.agentProcess = agentProcess

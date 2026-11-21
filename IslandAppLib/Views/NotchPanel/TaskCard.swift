@@ -1,11 +1,14 @@
 import SwiftUI
 import IslandCore
 
-/// One task row in the panel.
+/// One task row in the panel, laid out as Vibe Island's session card.
 ///
-/// Layout: Agent tile with status badge • session title +
-/// agent·phase·duration • chevron on hover (a green dot in its place on a
-/// finished turn the user has not opened).
+/// Agent tile with status badge, then three lines: "project ⎇ branch ·
+/// title" in bold; "You: …", the first line of the latest prompt; and the
+/// step in flight or the turn's phase. At the right, level with the first
+/// line: the Agent's name as a label and a short time capsule ("<1m"),
+/// which gives way to a green dot on a finished turn the user has not
+/// opened, and to a chevron under the pointer.
 /// Rows stay transparent until hovered so the panel reads as one calm
 /// surface instead of a stack of animated cards.
 struct TaskCard: View {
@@ -54,7 +57,7 @@ struct TaskCard: View {
 
     private func card(at referenceDate: Date) -> some View {
         Button(action: onTap) {
-            HStack(spacing: 11) {
+            HStack(alignment: .top, spacing: 11) {
                 AgentStatusTile(source: task.source, status: task.status, isLive: isLive,
                                 isInterruption: task.isUserInterruption)
                     .frame(
@@ -63,39 +66,24 @@ struct TaskCard: View {
                     )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(visibleTitle)
-                        .font(Typo.islandTitle(textSize))
-                        .foregroundStyle(Palette.textPrimary)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    metadata(at: referenceDate)
-
-                    if let activity = liveActivity {
-                        activityLine(activity)
-                            .transition(.opacity)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        titleLine
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        trailingMarks(at: referenceDate)
                     }
+
+                    if let prompt = promptLine {
+                        Text(verbatim: prompt)
+                            .font(Typo.islandMeta(textSize))
+                            .foregroundStyle(Palette.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+
+                    statusLine
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(Motion.colorTransition, value: liveActivity == nil)
-
-                ZStack {
-                    if isUnread {
-                        Circle()
-                            .fill(Palette.stateCompleted)
-                            .frame(width: TaskCardMetrics.unreadDotSize, height: TaskCardMetrics.unreadDotSize)
-                            .opacity(isHovering ? 0 : 1)
-                            .transition(.opacity.combined(with: .scale(scale: 0.4)))
-                    }
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Palette.textTertiary)
-                        .opacity(isHovering ? 1 : 0)
-                }
-                .animation(Motion.hoverHighlight, value: isHovering)
-                .animation(Motion.colorTransition, value: isUnread)
-                .accessibilityHidden(true)
             }
             .padding(.horizontal, TaskCardMetrics.horizontalPadding)
             .padding(.vertical, 8)
@@ -106,9 +94,12 @@ struct TaskCard: View {
                     .animation(Motion.hoverHighlight, value: isHovering)
             }
             .overlay {
-                if isHighlighted {
+                // Under the pointer a quiet ring, as Vibe Island's cards
+                // have; the row the island opened for keeps a stronger one,
+                // so the two stay distinct.
+                if isHighlighted || isHovering {
                     RoundedRectangle(cornerRadius: NotchMetrics.panelRowRadius, style: .continuous)
-                        .strokeBorder(Palette.hairline, lineWidth: 0.75)
+                        .strokeBorder(isHighlighted ? Palette.textTertiary : Palette.hairline, lineWidth: 0.75)
                         .allowsHitTesting(false)
                 }
             }
@@ -116,8 +107,9 @@ struct TaskCard: View {
         .buttonStyle(PressableButtonStyle())
         .onHover { isHovering = $0 }
         .pointingHandCursor()
-        .help([task.title, projectBranch, model?.displayText,
-               outputSpeed.map { IslandOutputSpeed.text($0, language: language) }]
+        // The first line is cut when it is long; the tooltip keeps it whole.
+        .help([titleParts.session == task.title ? nil : titleParts.session, task.title, projectBranch,
+               model?.displayText, outputSpeed.map { IslandOutputSpeed.text($0, language: language) }]
             .compactMap { $0 }.joined(separator: "\n"))
         .animation(Motion.colorTransition, value: isHighlighted)
         .accessibilityElement(children: .ignore)
@@ -133,76 +125,131 @@ struct TaskCard: View {
 
     // MARK: - Pieces
 
-    /// Preserve the phase and clock before a branch name can squeeze them
-    /// away. The full branch remains in the tooltip and VoiceOver summary.
-    private func metadata(at referenceDate: Date) -> some View {
-        // The model gives way first, then the branch, then the Agent's name.
-        // A speed the user asked to see stays longest; the model and branch
-        // are still in the tooltip.
+    /// "project ⎇ branch · title", bold, on one line. The branch gives way
+    /// first when the row is narrow; it stays in the tooltip and VoiceOver.
+    private var titleLine: some View {
         ViewThatFits(in: .horizontal) {
-            if outputSpeed != nil {
-                metadataLine(at: referenceDate, includesBranch: true, includesModel: true, includesSpeed: true)
-                    .fixedSize(horizontal: true, vertical: false)
-                metadataLine(at: referenceDate, includesBranch: true, includesSpeed: true)
-                    .fixedSize(horizontal: true, vertical: false)
-                metadataLine(at: referenceDate, includesBranch: false, includesSpeed: true)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            if model != nil {
-                metadataLine(at: referenceDate, includesBranch: true, includesModel: true)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            metadataLine(at: referenceDate, includesBranch: true)
+            titleRow(includesBranch: true)
                 .fixedSize(horizontal: true, vertical: false)
-            metadataLine(at: referenceDate, includesBranch: false)
-                .fixedSize(horizontal: true, vertical: false)
-            HStack(spacing: 5) {
-                Text(displayedPhase ?? agentDisplayName)
-                    .foregroundStyle(Palette.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 4)
-                timing(at: referenceDate)
-            }
+            titleRow(includesBranch: false)
         }
-        .font(Typo.islandMeta(textSize))
-        .foregroundStyle(Palette.textSecondary)
+        .font(Typo.islandTitle(textSize))
     }
 
-    private func metadataLine(at referenceDate: Date, includesBranch: Bool,
-                              includesModel: Bool = false, includesSpeed: Bool = false) -> some View {
-        HStack(spacing: 5) {
-            Text(agentDisplayName)
-            separator
-            if includesModel, let model {
-                Text(verbatim: model.displayText)
-                    .foregroundStyle(Palette.textTertiary)
-                separator
-            }
-            if includesSpeed, let outputSpeed {
-                Text(verbatim: IslandOutputSpeed.text(outputSpeed, language: language))
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.textTertiary)
-                separator
+    private func titleRow(includesBranch: Bool) -> some View {
+        let parts = titleParts
+        return HStack(spacing: 5) {
+            if let project = parts.project {
+                Text(verbatim: project)
+                    .foregroundStyle(Palette.textPrimary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
             if includesBranch, let branch = projectBranch {
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.triangle.branch")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10, weight: .semibold))
                         .accessibilityHidden(true)
-                    Text(branch)
+                    Text(verbatim: branch)
+                        .font(Typo.islandMeta(textSize))
                 }
-                separator
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(1)
             }
-            if let phase = displayedPhase {
-                // The user's own stop asks nothing of them, so it is not
-                // orange (Vibe Island's is): orange means "needs you" alone.
-                Text(phase)
-                    .foregroundStyle(Palette.textSecondary)
-                separator
+            if let session = parts.session {
+                if parts.project != nil || (includesBranch && projectBranch != nil) { separator }
+                Text(verbatim: session)
+                    .foregroundStyle(Palette.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
-            timing(at: referenceDate)
         }
+    }
+
+    /// The project (when no heading above names it) and the session's own
+    /// title. A session without a title of its own is named by its project
+    /// or a short reference alone.
+    private var titleParts: (project: String?, session: String?) {
+        TaskCardPresentation.titleParts(for: task, namesProject: namesProject,
+                                        projectContextTitle: projectContextTitle, language: language)
+    }
+
+    /// "You: …": what the user last asked, when the Agent reports it and it
+    /// says more than the title already does.
+    private var promptLine: String? {
+        TaskCardPresentation.promptLine(for: task, title: titleParts.session, language: language)
+    }
+
+    /// The third line: the step in flight while the session works, else the
+    /// turn's phase ("Reply finished", "Interrupted"). The model and the
+    /// speed follow quietly when there is room.
+    @ViewBuilder
+    private var statusLine: some View {
+        let extras = [model?.displayText,
+                      outputSpeed.map { IslandOutputSpeed.text($0, language: language) }].compactMap { $0 }
+        if let activity = liveActivity {
+            activityLine(activity)
+                .transition(.opacity)
+        } else if displayedPhase != nil || !extras.isEmpty {
+            HStack(spacing: 5) {
+                if let phase = displayedPhase {
+                    // The user's own stop asks nothing of them, so it is not
+                    // orange (Vibe Island's is): orange means "needs you" alone.
+                    Text(phase)
+                        .foregroundStyle(Palette.textSecondary)
+                        .lineLimit(1)
+                }
+                ForEach(Array(extras.enumerated()), id: \.offset) { index, extra in
+                    if index > 0 || displayedPhase != nil { separator }
+                    Text(verbatim: extra)
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.textTertiary)
+                        .lineLimit(1)
+                }
+            }
+            .font(Typo.islandMeta(textSize))
+        }
+    }
+
+    /// The Agent's name as a label, then the time capsule; a green dot in
+    /// the capsule's place on an unread finish, a chevron under the pointer.
+    private func trailingMarks(at referenceDate: Date) -> some View {
+        HStack(spacing: 6) {
+            Text(verbatim: agentDisplayName)
+                .font(Typo.islandMeta)
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1.5)
+                .background(Capsule().fill(Palette.islandTile))
+
+            ZStack {
+                Text(verbatim: PanelClockPresentation.compactElapsed(for: task, at: referenceDate))
+                    .font(Typo.islandMeta)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.textTertiary)
+                    .fixedSize()
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(Palette.islandTile))
+                    .opacity(isUnread || isHovering ? 0 : 1)
+                if isUnread {
+                    Circle()
+                        .fill(Palette.stateCompleted)
+                        .frame(width: TaskCardMetrics.unreadDotSize, height: TaskCardMetrics.unreadDotSize)
+                        .opacity(isHovering ? 0 : 1)
+                        .transition(.opacity.combined(with: .scale(scale: 0.4)))
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Palette.textTertiary)
+                    .opacity(isHovering ? 1 : 0)
+            }
+            .animation(Motion.hoverHighlight, value: isHovering)
+            .animation(Motion.colorTransition, value: isUnread)
+        }
+        .accessibilityHidden(true)
     }
 
     /// The tool call in flight while the session works: its third line, as
@@ -236,13 +283,6 @@ struct TaskCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func timing(at referenceDate: Date) -> some View {
-        Text(durationString(at: referenceDate))
-            .font(Typo.islandMeta)
-            .monospacedDigit()
-            .fixedSize()
     }
 
     private var separator: some View {
@@ -290,6 +330,7 @@ struct TaskCard: View {
         let accessibleTitle = visibleTitle == task.title || namesProject ? visibleTitle
             : [visibleTitle, task.title].joined(separator: L10n.string(", ", language: language))
         let details = [isUnread ? L10n.string("Unread", language: language) : nil,
+                       promptLine,
                        liveActivity.map { ToolActivityPresentation.summary($0, language: language) },
                        model?.displayText,
                        outputSpeed.map { IslandOutputSpeed.spokenText($0, language: language) },
@@ -341,6 +382,26 @@ enum TaskCardPresentation {
         let project = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !project.isEmpty else { return session }
         return L10n.format("%@ · %@", language: language, project, session)
+    }
+
+    /// The two halves of a card's first line: the project, when no heading
+    /// above already names it, and the session's own title.
+    static func titleParts(for task: AgentTask, namesProject: Bool, projectContextTitle: String?,
+                           language: DevIslandLanguage = .current) -> (project: String?, session: String?) {
+        guard let session = task.sessionTitle?.text else {
+            return (nil, title(for: task, projectContextTitle: projectContextTitle, language: language))
+        }
+        let project = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (namesProject && !project.isEmpty ? project : nil, session)
+    }
+
+    /// "You: fix the card": the first line of the latest prompt. None when
+    /// the Agent reports no prompt, or when the title is that same line.
+    static func promptLine(for task: AgentTask, title: String?,
+                           language: DevIslandLanguage = .current) -> String? {
+        guard let prompt = task.latestPrompt?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !prompt.isEmpty, prompt != title, prompt != task.title else { return nil }
+        return L10n.format("You: %@", language: language, prompt)
     }
 
     /// A live session's name or first prompt wins. Otherwise folder-only

@@ -306,7 +306,13 @@ Change callbacks never record event paths. Between passes the monitor keeps at
 most one unterminated record (up to 256 KiB) and a 128-byte identity prefix per
 tracked file in memory, nothing on disk. Raw records may transiently contain conversation content;
 only session ID, project directory, source timestamps, response status, and a
-title of at most 120 characters / 512 UTF-8 bytes are retained. To show it on the
+title of at most 120 characters / 512 UTF-8 bytes are retained. For the row's
+"You: …" line the monitor also keeps in memory the first line of the latest
+message you wrote (at most 80 characters / 320 UTF-8 bytes; pasted blocks,
+messages the Agent wrote itself and a bare "continue" are skipped); unlike the
+title it is never written to task history, notifications, logs or diagnostics,
+and it goes when the session leaves the island. Claude Code's prompt Hook supplies
+the same one line for Claude Code sessions, kept the same way. To show it on the
 session row, the monitor also keeps in memory the model name and reasoning effort
 Codex records for the latest turn, when each is a short plain identifier, and,
 for the optional output speed, the output-token count Codex records for each
@@ -1466,7 +1472,10 @@ JSONL（当 `CODEX_HOME` 指向绝对路径时读取 `$CODEX_HOME/sessions`）�
 每个被追踪文件最多在内存中保留一条未换行的记录（不超过 256 KiB）和 128 字节的身份前缀，
 不落盘。
 原始记录可能瞬时包含对话内容，但仅保留会话 ID、项目
-目录、来源时间、回复状态和最多 120 字符 / 512 UTF-8 字节的标题。为在会话行上显示，监测还会在内存中
+目录、来源时间、回复状态和最多 120 字符 / 512 UTF-8 字节的标题。为了会话行上的“你：…”一行，监测还在
+内存中保留你最近一条消息的第一行（最多 80 字符 / 320 UTF-8 字节；粘贴的内容块、Agent 自己写的消息和
+单独一句“继续”会跳过）；它与标题不同，不写入任务历史、通知、日志或诊断，会话离开岛时一并消失。
+Claude Code 的会话由它的提示 Hook 提供同样的一行，保存方式相同。为在会话行上显示，监测还会在内存中
 保留 Codex 为最新一轮记录的模型名与推理强度（仅当二者都是简短的普通标识符时），以及为可选的输出速度读取的每次回复的输出 token 数与其记录时间（不读内容），不写入任务历史、通知、日志或诊断。标题可能取自首条
 用户消息，并进入现有本地历史与用户开启的通知；该摘录可能包含用户写入的敏感内容。
 除下述有界任务清单与工具活动外，默认监测不会另外提取或保存完整提示词、回复、推理、工具参数或凭据字段，也不传输会话

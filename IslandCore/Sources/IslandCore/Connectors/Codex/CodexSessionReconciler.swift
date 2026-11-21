@@ -27,6 +27,8 @@ enum CodexSessionReconciler {
                 // logs provide a human label even while a Hook owns status.
                 merged.jumpContext = hook.jumpContext ?? observed.jumpContext
                 merged.title = observed.title
+                // Only the log knows what the user last wrote.
+                merged.latestPrompt = observed.latestPrompt ?? hook.latestPrompt
                 // Status ownership can move to a newer Hook without promoting
                 // an observed child into another top-level session.
                 merged.parentIdentity = parentIdentity(of: observed) ?? parentIdentity(of: hook)

@@ -1090,6 +1090,7 @@
 "%@ tok/s" = "%@ tok/s";
 "%@ tokens per second" = "每秒 %@ 个 token";
 "Unread" = "未读";
+"You: %@" = "你：%@";
 "A session failed" = "有会话失败";
 "Show all %lld sessions" = "显示全部 %lld 个会话";
 "Show all sessions" = "显示全部会话";

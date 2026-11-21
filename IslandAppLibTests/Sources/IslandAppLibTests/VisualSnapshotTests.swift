@@ -218,6 +218,52 @@ final class VisualSnapshotTests: XCTestCase {
         }
     }
 
+    /// The session card as Vibe Island lays it out: "project · title" in
+    /// bold, "You: …" under it, the step or the phase on the third line,
+    /// and the Agent's label with the time capsule at the right.
+    func testCaptureTaskCardVibeLayout() throws {
+        guard let outputDirectory = try snapshotDirectory() else { return }
+        configureApplicationIconForPackageTests()
+
+        let now = Date(timeIntervalSince1970: 1_788_060_000)
+        func task(_ id: String, _ source: String, status: TaskStatus = .running, phase: String? = nil,
+                  title: String?, prompt: String?, activity: AgentToolActivity? = nil,
+                  age: TimeInterval = 40) -> AgentTask {
+            var task = AgentTask(id: id, source: source, title: "Dev-Island", status: status, currentPhase: phase,
+                                 createdAt: now.addingTimeInterval(-age), updatedAt: now, taskURL: "")
+            task.sessionTitle = title.flatMap { AgentSessionTitle(prompt: $0) }
+            task.latestPrompt = prompt
+            task.currentActivity = activity
+            return task
+        }
+        let rows: [(AgentTask, Bool)] = [
+            (task("a", "codex", title: "Fix the session card", prompt: "Now move the time capsule to the right",
+                  activity: AgentToolActivity(tool: "Bash", subject: "swift test --filter TaskCardPresentationTests",
+                                              stage: .started)), false),
+            (task("b", "claude-code", title: "Tidy the release notes", prompt: "Shorten the second paragraph",
+                  activity: AgentToolActivity(tool: "Edit", subject: "CHANGELOG.md", detail: "+3 −1", stage: .finished),
+                  age: 5 * 60), false),
+            (task("c", "codex", status: .completed, phase: CodexSessionPhase.responseFinished,
+                  title: "Rename the build flags", prompt: "Use the new names everywhere", age: 3 * 3_600), true),
+            (task("d", "claude-code", title: nil, prompt: nil, age: 2 * 86_400), false),
+        ]
+        let content = VStack(spacing: 4) {
+            ForEach(rows, id: \.0.id) { row in
+                TaskCard(task: row.0, now: now, isLive: false, namesProject: true, isUnread: row.1, onTap: {})
+            }
+        }
+        .frame(width: 420)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.notchBlack)
+        .preferredColorScheme(.dark)
+
+        for language in [DevIslandLanguage.english, .simplifiedChinese] {
+            try render(content, language: language, size: NSSize(width: 444, height: 4 * (TaskCardMetrics.minHeight + 26) + 24),
+                to: outputDirectory.appendingPathComponent("70-task-card-vibe-layout-\(language.rawValue).png"))
+        }
+    }
+
     /// Codex's steps as its session log names them: each kind of step on a
     /// running card's live line, a failed command's result in the island's
     /// language.

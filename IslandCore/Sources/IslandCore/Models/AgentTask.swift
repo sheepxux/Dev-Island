@@ -42,6 +42,12 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
     /// like `currentActivity`, so prompt text never enters persistent history;
     /// `title` keeps naming the project.
     public var sessionTitle: AgentSessionTitle? = nil
+    /// The first line of the latest prompt the user wrote in this session,
+    /// for the card's "You: …" line as Vibe Island shows it. Transient like
+    /// `sessionTitle`: Codable omits it and SQLite never writes it, so
+    /// prompt text never enters persistent history, and it goes with the
+    /// live session.
+    public var latestPrompt: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id, source, title, status, currentPhase, createdAt, updatedAt
@@ -61,7 +67,8 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
         jumpContext: SessionJumpContext? = nil,
         parentIdentity: TaskIdentity? = nil,
         currentActivity: AgentToolActivity? = nil,
-        sessionTitle: AgentSessionTitle? = nil
+        sessionTitle: AgentSessionTitle? = nil,
+        latestPrompt: String? = nil
     ) {
         self.id = id
         self.source = source
@@ -75,6 +82,7 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
         self.jumpContext = jumpContext
         self.currentActivity = currentActivity
         self.sessionTitle = sessionTitle
+        self.latestPrompt = latestPrompt
         if let parentIdentity, parentIdentity.source == source,
            parentIdentity.id != id,
            LocalAgentEvent.validSessionId(parentIdentity.id) != nil {

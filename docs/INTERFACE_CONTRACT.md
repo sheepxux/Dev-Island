@@ -1,7 +1,40 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.47（无刘海屏等待时岛中间显示待批准的命令；失败只领头一分钟见 v7.2.46）
+> 最后更新: 2026-11-21 | 版本: v7.2.48（会话卡按 Vibe Island 的三行布局；无刘海屏等待时的岛见 v7.2.47）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 会话卡按 Vibe Island 的三行布局（v7.2.48）
+
+**对照**
+
+- 本机 Vibe Island 1.0.56 实测：会话卡固定三行，第一行粗体“工作区 ⎇ 分支 · 会话标题”，第二行“你：最后一句提示”，第三行实时活动；卡片右侧是 Agent 标签和时间胶囊（“<1m”），有未读完成时换成绿点；悬停时卡片套圆角描边。所有者 2026-11-21：这类地方直接照 Vibe 做。
+
+**规则**
+
+- `TaskCard` 的三行：
+  - 第一行（粗体，单行）：“项目 ⎇ 分支 · 标题”。上方已有项目标题时不重复项目名（`TaskCardPresentation.titleParts`）；没有自己标题的会话只显示项目名或短编号。行太窄时分支先让位，它仍在提示和 VoiceOver 里。
+  - 第二行：“你：…”，即用户最近一条提示的第一行（`AgentTask.latestPrompt`）。Agent 不报告提示时没有这一行；它与标题相同时不重复显示（`TaskCardPresentation.promptLine`）。
+  - 第三行：运行中显示正在进行的步骤（v7.2.42、v7.2.45）；否则显示本轮的阶段文字（“本轮回复已结束”“已中断”等），后面安静地跟着模型与输出速度。
+- 右侧，与第一行同高：Agent 名字的标签，加时间胶囊（`PanelClockPresentation.compactElapsed`：“<1m”“5m”“2h”“3d”，量的仍是长标签那段时间）。未读的完成在胶囊的位置显示绿点；指针移上去时换成箭头。Agent 标签是中性的灰色，不用 Vibe 的品牌色（橙色只表示需要你）。
+- 悬停：卡片底色提亮并加一圈细描边；因请求而被岛点名的那一行用更明显的描边，两者仍分得开。
+- 新数据 `AgentTask.latestPrompt`（只在内存，不参与编码，不进历史、通知、日志、诊断）：
+  - Claude Code：`UserPromptSubmit` Hook 的提示第一行，规则与提示标题相同（跳过粘贴块、Agent 自己写的提示、单独的斜杠命令和“继续”）；每条新提示替换上一条，工具事件不改动它；子 Agent 的提示不算。
+  - Codex：会话记录里用户消息的第一行，子会话不带；Hook 行领头时由记录补上（`CodexSessionReconciler`）。
+  - 最多 80 字符 / 320 UTF-8 字节。`PRIVACY.md` 与数据流清单随之更新。
+- 面板仍按项目分组，这一点与 Vibe 的平铺列表不同，留到后续。
+
+**测试**
+
+- `LatestPromptTests`（核心）：每条提示替换上一条、工具事件与结束都保留它、空洞的“继续”不替换；只取用户自己的第一行（子 Agent、非提示事件、Agent 自己写的提示都不算）；不进入编码后的任务数据；Codex 记录提供最新提示且对账后保留。
+- `TaskCardPresentationTests`：第一行何时带项目名；第二行的有无与中英文；与标题相同时不重复。
+- `PanelClockPresentationTests.testTheTimeCapsuleUsesTheFewestCharacters`：胶囊的四档与时钟回拨；已结束的 Claude Code 回合保持长度，Codex 会话继续计龄。
+- `VisualSnapshotTests.testCaptureTaskCardVibeLayout`（仅设置快照目录时运行）：四张卡的中英文快照。
+
+**未做的验证**
+
+- 真实屏幕上没有看到新卡片（没有打开 Dev Island 面板的控制权限）；悬停描边只能在真机上看。
 
 ---
 
@@ -5739,6 +5772,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.48 | **会话卡按 Vibe Island 的三行布局**：第一行粗体“项目 ⎇ 分支 · 标题”，第二行“你：最近一条提示的第一行”（新的只在内存的 `latestPrompt`，Claude Code 来自提示 Hook，Codex 来自会话记录），第三行是进行中的步骤或本轮阶段；右侧 Agent 标签与时间胶囊（“<1m”），未读时换绿点；悬停加描边。真实屏幕未验证。 | `[S][contract] feat: the session card in Vibe Island's three lines` |
 | 2026-11-21 | v7.2.47 | **无刘海屏等待时岛中间显示待批准的命令**：照本机 Vibe Island 1.0.56 实测，无刘海屏等待时左侧保持橙色灯光与问号，中间显示“工具: 命令第一行”（密钥先遮盖）或要改的文件名；刘海屏仍是 Agent 图标与名字。真实屏幕未验证。 | `[S][contract] feat: without a notch, the waiting island centres the command to approve` |
 | 2026-11-21 | v7.2.46 | **失败只领头一分钟，之后留一个圆点**：失败的会话行最长保留 2 小时，此前一直排在运行中的会话前面，收起的岛看不到正在工作的会话。现在失败领头 60 秒（完成仍 15 秒），之后让位给运行中的会话；让位后会话数前留一个圆点（失败红色、未读完成绿色），打开该会话或它开始下一轮时清除。 | `[S][contract] feat: a failure leads for a minute, then leaves a dot` |
 | 2026-11-21 | v7.2.45 | **Codex 的实时工具行**：Codex 不经 Hook 报告工具调用，岛中间和卡片第三行改为显示 Codex 会话记录里当前这一步（命令第一行、读取的文件名、搜索词、文件夹、编辑的文件与行数、MCP 服务器与工具），只在内存中、随轮次结束丢弃；命令里明显的密钥先遮盖（Claude 的命令退回显示时同样遮盖）；设置 › Codex 新增“工具活动”开关，默认开。`PRIVACY.md` 同步更新。 | `[S][contract] feat: Codex's live tool line, from its own session log` |

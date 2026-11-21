@@ -104,7 +104,15 @@ extension ClaudeCodeEvent {
             }
         }
         return LocalAgentEvent(sessionId: id, cwd: cwd, toolActivity: toolActivity,
-                               sessionTitle: liveSessionTitle, action: action)
+                               sessionTitle: liveSessionTitle, latestPrompt: latestPromptLine, action: action)
+    }
+
+    /// The first line the user wrote in this prompt, by the same rules as a
+    /// prompt title: pasted blocks, prompts the Agent wrote itself, bare
+    /// slash commands and a bare "continue" give none.
+    private var latestPromptLine: String? {
+        guard hookEventName == .userPromptSubmit else { return nil }
+        return AgentSessionTitle(prompt: prompt?.value)?.text
     }
 
     /// A name the user set always wins; otherwise a prompt may title it.

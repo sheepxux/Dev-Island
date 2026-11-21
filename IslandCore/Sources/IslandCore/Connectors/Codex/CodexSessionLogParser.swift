@@ -37,6 +37,10 @@ struct CodexSessionLogParser {
     private var writesUsageRecords = false
     private var lastOutputTokenTotal: Int?
     private var humanTitle: String?
+    /// The first line of the latest prompt the user wrote, for the card's
+    /// "You: …" line. In memory only; unlike the title it never reaches
+    /// history.
+    private var latestPrompt: String?
     private var parentIdentity: TaskIdentity?
     private var subagentTitle: String?
     private var retiredTurnIDs: [String] = []
@@ -372,6 +376,7 @@ struct CodexSessionLogParser {
         guard let message = Self.humanMessage(text) else { return }
         if let current = observation?.turnID, let turnID, current != turnID { return }
         humanTitle = humanTitle ?? Self.safeHumanTitle(message.text)
+        if let line = AgentSessionTitle(prompt: message.text)?.text { latestPrompt = line }
         if let previous = observation, previous.task.status != .running,
            turnID != nil, previous.turnID == turnID { return }
         retirePreviousTurn(replacingWith: turnID ?? activeTurnID)
@@ -508,7 +513,8 @@ struct CodexSessionLogParser {
                 createdAt: observation?.task.createdAt ?? min(sessionCreatedAt ?? date, date),
                 updatedAt: date, taskURL: url?.absoluteString ?? "",
                 parentIdentity: parentIdentity,
-                currentActivity: status == .running && toolActivityEnabled ? toolActivity : nil
+                currentActivity: status == .running && toolActivityEnabled ? toolActivity : nil,
+                latestPrompt: parentIdentity == nil ? latestPrompt : nil
             ),
             turnID: turnID,
             taskChecklist: checklist,

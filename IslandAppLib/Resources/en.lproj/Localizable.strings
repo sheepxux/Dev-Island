@@ -1090,6 +1090,7 @@
 "%@ tok/s" = "%@ tok/s";
 "%@ tokens per second" = "%@ tokens per second";
 "Unread" = "Unread";
+"You: %@" = "You: %@";
 "A session failed" = "A session failed";
 "Show all %lld sessions" = "Show all %lld sessions";
 "Show all sessions" = "Show all sessions";

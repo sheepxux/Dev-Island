@@ -25,6 +25,18 @@ enum PanelClockPresentation {
         return L10n.format("Session · %lldm", language: language, Int64(elapsed / 60))
     }
 
+    /// The card's time capsule, as Vibe Island words it: "<1m", "5m",
+    /// "2h", "3d". The same span the long label measures (a live session's
+    /// age; a finished one's length), in the fewest characters.
+    static func compactElapsed(for task: AgentTask, at now: Date) -> String {
+        let reference = taskNeedsLiveTick(task.status) || task.source == "codex" ? now : task.updatedAt
+        let elapsed = max(0, Int(reference.timeIntervalSince(task.createdAt)))
+        if elapsed >= 86_400 { return "\(elapsed / 86_400)d" }
+        if elapsed >= 3_600 { return "\(elapsed / 3_600)h" }
+        if elapsed >= 60 { return "\(elapsed / 60)m" }
+        return "<1m"
+    }
+
     static func taskNeedsLiveTick(_ status: TaskStatus) -> Bool {
         switch status {
         case .running, .waiting:

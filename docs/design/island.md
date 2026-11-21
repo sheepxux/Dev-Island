@@ -75,15 +75,25 @@ black and only its edge lights; it fades out as the panel opens.
   never truncates. VoiceOver always hears the full summary.
 - The connection mark appears only while a transport is reconnecting or
   broken. A healthy connection shows nothing.
-- Rows: the Agent's logo on a tile with its state in a corner badge
+- Rows are laid out as Vibe Island's session card (`TaskCard`): the
+  Agent's logo on a tile with its state in a corner badge
   (`AgentStatusTile`: running blue, waiting orange, done green, failed red,
-  each with a black glyph; a stop neutral), then title (`islandTitle`,
-  `textPrimary`) over `agent · branch · phase · time` (`islandMeta`,
-  `textSecondary`). State leads the row; the logo identifies. Leading
-  marks, the header mark and receipts share one column
-  (`TaskCardMetrics.horizontalPadding`). The row the island opened for has a
-  `hairline` ring as well as a tint; a tint alone is indistinguishable from
-  hover.
+  each with a black glyph; a stop neutral), then three lines. First, bold
+  on one line (`islandTitle`, `textPrimary`), "project ⎇ branch · title":
+  the project only when no heading above names it, the branch in
+  `textSecondary`, giving way first when the row is narrow. Second, "You:
+  …" (`islandMeta`, `textSecondary`), the first line of the latest prompt,
+  when the Agent reports it and it is not the title itself. Third, the step
+  in flight, else the turn's phase, with the model and speed after it in
+  `textTertiary`. At the right of the first line: the Agent's name as a
+  neutral label and a time capsule ("<1m", "5m", "2h", "3d", `islandTile`
+  capsules); an unread finish shows its green dot in the capsule's place,
+  and under the pointer a chevron takes it. State leads the row; the logo
+  identifies. Leading marks, the header mark and receipts share one column
+  (`TaskCardMetrics.horizontalPadding`). Under the pointer the row gains a
+  tint and a `hairline` ring; the row the island opened for has a stronger
+  tint and a `textTertiary` ring, since a tint alone is indistinguishable
+  from hover.
 - A running row whose Agent reports the tool it is calling carries a third
   line (Claude Code through its Hooks; Codex, which reports no calls through
   Hooks, from the step its own session log records, `CodexToolActivity`):

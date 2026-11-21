@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import IslandAppLib
-import IslandCore
+@testable import IslandCore
 
 /// Window-level keyboard contracts for the borderless island surface.
 ///
@@ -12,7 +12,7 @@ import IslandCore
 /// disabled, or accidentally destructive shortcuts before a release.
 @MainActor
 final class ActionRequestKeyboardContractTests: XCTestCase {
-    func testPrimaryPermissionCommandReturnAllowsOnce() {
+    func testPrimaryPermissionControlYAllowsOnce() {
         var decisions: [AgentActionDecision] = []
         let request = permissionRequest(session: "primary-allow")
         let host = host(
@@ -24,11 +24,11 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
             )
         )
 
-        XCTAssertTrue(host.perform(commandReturn(in: host.window)))
+        XCTAssertTrue(host.perform(controlY(in: host.window)))
         XCTAssertEqual(decisions, [.allow])
     }
 
-    func testPrimaryPermissionCommandDDeniesButEscapeNeverDecides() {
+    func testPrimaryPermissionControlNDeniesButEscapeNeverDecides() {
         var decisions: [AgentActionDecision] = []
         let request = permissionRequest(session: "primary-deny")
         let host = host(
@@ -40,7 +40,7 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
             )
         )
 
-        XCTAssertTrue(host.perform(commandD(in: host.window)))
+        XCTAssertTrue(host.perform(controlN(in: host.window)))
         XCTAssertEqual(decisions, [.deny])
 
         decisions.removeAll()
@@ -60,8 +60,9 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
             )
         )
 
-        XCTAssertFalse(host.perform(commandReturn(in: host.window)))
-        XCTAssertFalse(host.perform(commandD(in: host.window)))
+        XCTAssertFalse(host.perform(controlY(in: host.window)))
+        XCTAssertFalse(host.perform(controlN(in: host.window)))
+        XCTAssertFalse(host.perform(controlA(in: host.window)))
         XCTAssertTrue(decisions.isEmpty)
     }
 
@@ -82,15 +83,15 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
             )
         )
 
-        XCTAssertTrue(host.perform(commandO(in: host.window)))
+        XCTAssertTrue(host.perform(controlT(in: host.window)))
         XCTAssertEqual(deferredCount, 1)
         XCTAssertTrue(decisions.isEmpty)
 
-        XCTAssertTrue(host.perform(commandD(in: host.window)))
+        XCTAssertTrue(host.perform(controlN(in: host.window)))
         XCTAssertEqual(decisions, [.deny])
         XCTAssertEqual(deferredCount, 1)
 
-        XCTAssertTrue(host.perform(commandReturn(in: host.window)))
+        XCTAssertTrue(host.perform(controlY(in: host.window)))
         XCTAssertEqual(decisions, [.deny, .allow])
         XCTAssertEqual(deferredCount, 1)
     }
@@ -109,14 +110,14 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
             )
         )
 
-        XCTAssertFalse(host.perform(commandD(in: host.window)))
-        XCTAssertFalse(host.perform(commandReturn(in: host.window)))
+        XCTAssertFalse(host.perform(controlN(in: host.window)))
+        XCTAssertFalse(host.perform(controlY(in: host.window)))
         XCTAssertTrue(decisions.isEmpty)
-        XCTAssertTrue(host.perform(commandO(in: host.window)))
+        XCTAssertTrue(host.perform(controlT(in: host.window)))
         XCTAssertEqual(deferredCount, 1)
     }
 
-    func testQuestionCannotCommandReturnWithoutSelectionAndCanContinueInClaude() {
+    func testQuestionCannotControlReturnWithoutSelectionAndCanContinueInClaude() {
         var answers: [[AgentQuestionAnswer]] = []
         var deferredCount = 0
         let request = questionRequest()
@@ -134,15 +135,98 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
         // The primary button is disabled until the visible question has a
         // selection. The key equivalent must remain unhandled and cannot
         // submit an empty answer object.
-        XCTAssertFalse(host.perform(commandReturn(in: host.window)))
+        XCTAssertFalse(host.perform(controlReturn(in: host.window)))
         XCTAssertTrue(answers.isEmpty)
 
-        XCTAssertTrue(host.perform(commandO(in: host.window)))
+        XCTAssertTrue(host.perform(controlT(in: host.window)))
         XCTAssertEqual(deferredCount, 1)
         XCTAssertTrue(answers.isEmpty)
     }
 
-    func testCommandROpensTheReasonEditorAndNothingDecidesWhileWriting() {
+    func testControlReturnSubmitsAChosenAnswer() throws {
+        var answers: [[AgentQuestionAnswer]] = []
+        let request = questionRequest()
+        let question = try XCTUnwrap(request.questions.first)
+        var draft = QuestionAnswerDraft(questions: request.questions)
+        draft.toggle(try XCTUnwrap(question.options.first), in: question)
+        let host = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                initialQuestionDraft: draft,
+                onDecision: { _ in XCTFail("Question must not emit a permission decision") },
+                onAnswer: { answers.append($0) }
+            )
+        )
+        host.settle()
+
+        XCTAssertTrue(host.perform(controlReturn(in: host.window)))
+        XCTAssertEqual(answers.count, 1)
+        XCTAssertEqual(answers.first?.first?.selectedLabels, ["Unit tests"])
+    }
+
+    func testWhileAnAnswerIsTypedControlTStaysWithTheEditor() throws {
+        // In a text editor Control-T swaps two characters. Handing the
+        // question back to the Agent there would drop what was typed.
+        var deferredCount = 0
+        let request = questionRequest()
+        let question = try XCTUnwrap(request.questions.first)
+        var draft = QuestionAnswerDraft(questions: request.questions)
+        draft.useFreeText(in: question)
+        draft.setText("Run both.", in: question)
+        let host = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                initialQuestionDraft: draft,
+                onDecision: { _ in XCTFail("Question must not emit a permission decision") },
+                onDeferToAgent: { deferredCount += 1 }
+            )
+        )
+        host.settle()
+
+        XCTAssertFalse(host.perform(controlT(in: host.window)))
+        XCTAssertFalse(host.perform(controlReturn(in: host.window)), "the editor's own key is Command-Return")
+        XCTAssertEqual(deferredCount, 0)
+    }
+
+    func testControlAAcceptsTheSuggestedRuleAndOnlyThat() {
+        var decisions: [AgentActionDecision] = []
+        var accepted: [AgentPermissionRule] = []
+        let request = permissionRequest(session: "always", suggestedRule: true)
+        let host = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                onDecision: { decisions.append($0) },
+                onAcceptSuggestedRule: { accepted.append($0) }
+            )
+        )
+
+        XCTAssertTrue(host.perform(controlA(in: host.window)))
+        XCTAssertEqual(accepted.count, 1)
+        XCTAssertTrue(decisions.isEmpty)
+    }
+
+    func testARequestWithoutASuggestedRuleLeavesControlAAlone() {
+        var decisions: [AgentActionDecision] = []
+        let request = permissionRequest(session: "no-rule")
+        let host = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                onDecision: { decisions.append($0) }
+            )
+        )
+        XCTAssertFalse(host.perform(controlA(in: host.window)))
+        XCTAssertTrue(decisions.isEmpty)
+    }
+
+    func testControlROpensTheReasonEditorAndNothingDecidesWhileWriting() {
         var decisions: [AgentActionDecision] = []
         var reasons: [AgentDenialReason] = []
         var drafts: [String?] = []
@@ -158,14 +242,16 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
             )
         )
 
-        XCTAssertTrue(host.perform(commandR(in: host.window)))
+        XCTAssertTrue(host.perform(controlR(in: host.window)))
         host.settle()
         XCTAssertEqual(drafts.last, .some(""), "the editor opened")
         XCTAssertTrue(decisions.isEmpty)
 
         // The decision row is gone while a reason is written: neither Deny
-        // nor Allow once can fire, and an empty reason cannot be sent.
-        _ = host.perform(commandD(in: host.window))
+        // nor Allow once can fire, and an empty reason cannot be sent. In
+        // the editor Control-N and Control-Y are editing keys again.
+        XCTAssertFalse(host.perform(controlN(in: host.window)))
+        XCTAssertFalse(host.perform(controlY(in: host.window)))
         _ = host.perform(commandReturn(in: host.window))
         XCTAssertTrue(decisions.isEmpty)
         XCTAssertTrue(reasons.isEmpty)
@@ -178,28 +264,38 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
         XCTAssertTrue(decisions.isEmpty)
     }
 
-    func testChordsOnDOtherThanCommandDAreNeverBound() {
+    func testTheFormerCommandKeysNoLongerDecide() {
+        // Until contract v7.2.51 these were Command-Return, Command-D,
+        // Command-R and Shift-Command-Return. A hand that still knows them
+        // must not allow or deny anything.
         var decisions: [AgentActionDecision] = []
+        var accepted: [AgentPermissionRule] = []
         var drafts: [String?] = []
-        let request = permissionRequest(session: "dock-chord")
+        let request = permissionRequest(session: "former-keys", suggestedRule: true)
         let host = host(
             ActionRequestSurface(
                 request: request,
                 now: request.createdAt,
                 isKeyboardPrimary: true,
                 onDecision: { decisions.append($0) },
+                onAcceptSuggestedRule: { accepted.append($0) },
                 onDenialDraftChange: { drafts.append($0) }
             )
         )
+        XCTAssertFalse(host.perform(commandReturn(in: host.window)))
+        XCTAssertFalse(host.perform(shiftCommandReturn(in: host.window)))
+        XCTAssertFalse(host.perform(commandD(in: host.window)))
+        XCTAssertFalse(host.perform(commandR(in: host.window)))
         // Option-Command-D turns Dock hiding on and off system-wide.
         XCTAssertFalse(host.perform(optionCommandD(in: host.window)))
         host.settle()
         XCTAssertTrue(drafts.isEmpty)
+        XCTAssertTrue(accepted.isEmpty)
         XCTAssertTrue(decisions.isEmpty)
     }
 
     func testOpeningTheReasonEditorLeavesPlainRejectAndApproveOnThePlanCard() throws {
-        // A second chord on the same letter once swallowed Command-D here.
+        // A second chord on the same letter once swallowed the reject key here.
         var decisions: [AgentActionDecision] = []
         let request = try planReviewRequest()
         let host = host(
@@ -211,7 +307,7 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
                 onDecision: { decisions.append($0) }
             )
         )
-        XCTAssertTrue(host.perform(commandD(in: host.window)))
+        XCTAssertTrue(host.perform(controlN(in: host.window)))
         XCTAssertEqual(decisions, [.deny])
     }
 
@@ -230,9 +326,11 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
             )
         )
 
+        XCTAssertFalse(host.perform(controlY(in: host.window)))
+        XCTAssertFalse(host.perform(controlN(in: host.window)))
+        XCTAssertFalse(host.perform(controlR(in: host.window)))
+        XCTAssertFalse(host.perform(controlA(in: host.window)))
         _ = host.perform(commandReturn(in: host.window))
-        _ = host.perform(commandD(in: host.window))
-        _ = host.perform(commandR(in: host.window))
         XCTAssertTrue(decisions.isEmpty)
         XCTAssertTrue(reasons.isEmpty, "only the focused editor or the send button sends")
     }
@@ -249,7 +347,7 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
                 onDenialDraftChange: { drafts.append($0) }
             )
         )
-        XCTAssertFalse(secondaryHost.perform(commandR(in: secondaryHost.window)))
+        XCTAssertFalse(secondaryHost.perform(controlR(in: secondaryHost.window)))
 
         let plan = try planReviewRequest()
         let planHost = host(
@@ -261,7 +359,7 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
                 onDenialDraftChange: { drafts.append($0) }
             )
         )
-        XCTAssertFalse(planHost.perform(commandR(in: planHost.window)),
+        XCTAssertFalse(planHost.perform(controlR(in: planHost.window)),
                        "a plan cannot be rejected before it can be read")
         planHost.settle()
         XCTAssertTrue(drafts.isEmpty)
@@ -281,9 +379,10 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
                 onDenialDraftChange: { drafts.append($0) }
             )
         )
-        XCTAssertTrue(host.perform(commandR(in: host.window)))
+        XCTAssertTrue(host.perform(controlR(in: host.window)))
         host.settle()
         XCTAssertEqual(drafts.last, .some(""))
+        XCTAssertFalse(host.perform(controlY(in: host.window)))
         _ = host.perform(commandReturn(in: host.window))
         XCTAssertTrue(decisions.isEmpty, "Approve plan is not reachable while writing feedback")
     }
@@ -331,20 +430,182 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
         let editor = try XCTUnwrap(descendants(host.hostingView).compactMap { $0 as? NativeQuestionNSTextView }.first)
         XCTAssertTrue(host.window.makeFirstResponder(editor))
 
+        XCTAssertFalse(host.perform(controlY(in: host.window)))
+        XCTAssertFalse(host.perform(controlN(in: host.window)))
         _ = host.perform(commandReturn(in: host.window))
         XCTAssertTrue(decisions.isEmpty, "the oldest request was not what the user was answering")
         XCTAssertEqual(answers.count, 1, "the focused editor sends for its own card")
         XCTAssertEqual(answers.first?.first?.freeText, "Run both, unit tests first.")
     }
 
-    private func permissionRequest(session: String) -> AgentActionRequest {
+    // MARK: - The system-wide keys go with the decision buttons
+
+    override func setUp() async throws {
+        await MainActor.run { DecisionKeyClaims.shared.releaseAll() }
+    }
+
+    override func tearDown() async throws {
+        await MainActor.run { DecisionKeyClaims.shared.releaseAll() }
+    }
+
+    func testThePrimaryCardHoldsTheKeysOnlyWhileItsTwoButtonsAreShowing() {
+        let request = permissionRequest(session: "claim")
+        let host = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                onDecision: { _ in }
+            )
+            .environment(\.islandDecisionKeysLive, true)
+        )
+        host.settle()
+        XCTAssertEqual(DecisionKeyClaims.shared.owner, .action(request.id))
+
+        // A reason is being written: the decision row has left, and in the
+        // editor Control-Y and Control-N are editing keys.
+        XCTAssertTrue(host.perform(controlR(in: host.window)))
+        host.settle()
+        XCTAssertNil(DecisionKeyClaims.shared.owner)
+    }
+
+    func testACardThatDoesNotOwnThePanelsKeysNeverClaimsThem() {
+        let request = permissionRequest(session: "no-claim")
+        let secondary = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: false,
+                onDecision: { _ in }
+            )
+            .environment(\.islandDecisionKeysLive, true)
+        )
+        secondary.settle()
+        XCTAssertNil(DecisionKeyClaims.shared.owner)
+
+        // Outside the real panel (a preview, a snapshot, the Welcome tour)
+        // nothing takes the keys from other apps.
+        let preview = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                onDecision: { _ in }
+            )
+        )
+        preview.settle()
+        XCTAssertNil(DecisionKeyClaims.shared.owner)
+    }
+
+    func testAPlanOrAQuestionNeverClaimsTheSystemWideKeys() throws {
+        let plan = try planReviewRequest()
+        let planHost = host(
+            ActionRequestSurface(
+                request: plan,
+                now: plan.createdAt,
+                isKeyboardPrimary: true,
+                initialPlanDocument: .render(try XCTUnwrap(plan.planReview).markdown),
+                onDecision: { _ in }
+            )
+            .environment(\.islandDecisionKeysLive, true)
+        )
+        planHost.settle()
+        XCTAssertNil(DecisionKeyClaims.shared.owner, "a plan is approved in the panel, with the panel's keyboard")
+
+        let question = questionRequest()
+        let questionHost = host(
+            ActionRequestSurface(
+                request: question,
+                now: question.createdAt,
+                isKeyboardPrimary: true,
+                onDecision: { _ in }
+            )
+            .environment(\.islandDecisionKeysLive, true)
+        )
+        questionHost.settle()
+        XCTAssertNil(DecisionKeyClaims.shared.owner)
+    }
+
+    func testACodexApprovalAnswersTheKeysThroughItsOwnButtons() {
+        var decisions: [CodexNativeApprovalDecision] = []
+        let entry = codexApproval()
+        let host = host(
+            CodexNativeApprovalRow(
+                entry: entry,
+                sessionTitle: "Release",
+                isKeyboardPrimary: true,
+                canRespond: true,
+                onDecision: { decisions.append($0) },
+                onOpen: {}
+            )
+            .environment(\.islandDecisionKeysLive, true)
+        )
+        host.settle()
+        XCTAssertEqual(DecisionKeyClaims.shared.owner, .codexApproval(entry.id))
+
+        // What the hot-key service sends when Control-Y arrives from any app.
+        DecisionKeyClaims.shared.presses.send(.init(owner: .codexApproval(entry.id), shortcut: .allow))
+        DecisionKeyClaims.shared.presses.send(.init(owner: .codexApproval("another"), shortcut: .deny))
+        XCTAssertEqual(decisions, [.allowOnce], "a press for another card is not this card's")
+
+        // With the panel's keyboard the same keys work without the service.
+        XCTAssertTrue(host.perform(controlN(in: host.window)))
+        XCTAssertEqual(decisions, [.allowOnce, .deny])
+    }
+
+    func testACodexApprovalThatCannotBeAnsweredHereHoldsNoKeys() {
+        var decisions: [CodexNativeApprovalDecision] = []
+        let entry = codexApproval()
+        for (primary, canRespond) in [(true, false), (false, true)] {
+            let host = host(
+                CodexNativeApprovalRow(
+                    entry: entry,
+                    sessionTitle: "Release",
+                    isKeyboardPrimary: primary,
+                    canRespond: canRespond,
+                    onDecision: { decisions.append($0) },
+                    onOpen: {}
+                )
+                .environment(\.islandDecisionKeysLive, true)
+            )
+            host.settle()
+            XCTAssertNil(DecisionKeyClaims.shared.owner)
+            XCTAssertFalse(host.perform(controlY(in: host.window)))
+            XCTAssertFalse(host.perform(controlN(in: host.window)))
+        }
+        XCTAssertTrue(decisions.isEmpty)
+
+        let stale = CodexNativeApproval(
+            id: "stale", requestFingerprint: "f", conversationID: "thread", kind: .command,
+            binding: .init(epoch: UUID(), ownerClientID: "owner"), isCurrent: false,
+            details: .command(command: "swift test", cwd: "/tmp/project", reason: nil)
+        )
+        XCTAssertFalse(CodexNativeApprovalRow.decisionKeysAreBound(isKeyboardPrimary: true, canRespond: true, entry: stale))
+        let unprojected = CodexNativeApproval(
+            id: "bare", requestFingerprint: "f", conversationID: "thread", kind: .permissions,
+            binding: .init(epoch: UUID(), ownerClientID: "owner"), isCurrent: true
+        )
+        XCTAssertFalse(CodexNativeApprovalRow.decisionKeysAreBound(isKeyboardPrimary: true, canRespond: true, entry: unprojected),
+                       "a request with nothing to read is answered in Codex")
+    }
+
+    private func codexApproval() -> CodexNativeApproval {
+        CodexNativeApproval(
+            id: "approval", requestFingerprint: "f", conversationID: "thread", kind: .command,
+            binding: .init(epoch: UUID(), ownerClientID: "owner"), isCurrent: true,
+            details: .command(command: "swift test", cwd: "/tmp/project", reason: nil)
+        )
+    }
+
+    private func permissionRequest(session: String, suggestedRule: Bool = false) -> AgentActionRequest {
         AgentActionRequest(
-            source: "codex",
+            source: suggestedRule ? "claude-code" : "codex",
             sessionId: session,
             kind: .permission,
             title: "Allow shell command?",
             message: "Codex wants to verify the app bundle.",
             detail: "codesign --verify --deep --strict 'Dev Island.app'",
+            suggestedAllowRule: suggestedRule ? Self.suggestedRule : nil,
             createdAt: fixedNow,
             timeout: 90
         )
@@ -387,6 +648,13 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
             createdAt: fixedNow,
             timeout: 90
         )
+    }
+
+    /// A rule as Claude Code suggests one, decoded the way the Hook does.
+    private static var suggestedRule: AgentPermissionRule? {
+        let json = #"{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"codesign:*"}],"behavior":"allow","destination":"localSettings"}"#
+        guard let value = try? JSONDecoder().decode(HookJSONValue.self, from: Data(json.utf8)) else { return nil }
+        return AgentPermissionRule(suggestion: value)
     }
 
     private var fixedNow: Date {
@@ -446,20 +714,53 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
         )
     }
 
+    private func shiftCommandReturn(in window: NSWindow) -> NSEvent {
+        keyEvent(
+            characters: "\r",
+            modifiers: [.command, .shift],
+            keyCode: 36,
+            window: window
+        )
+    }
+
+    private func controlReturn(in window: NSWindow) -> NSEvent {
+        keyEvent(
+            characters: "\r",
+            modifiers: [.control],
+            keyCode: 36,
+            window: window
+        )
+    }
+
+    /// A Control chord as the system delivers it: the typed character is
+    /// the control code, the unmodified one the letter.
+    private func control(_ letter: Character, keyCode: UInt16, in window: NSWindow) -> NSEvent {
+        let code = UnicodeScalar(letter.asciiValue! - 96)
+        return NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [.control],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: String(Character(code)),
+            charactersIgnoringModifiers: String(letter),
+            isARepeat: false,
+            keyCode: keyCode
+        )!
+    }
+
+    private func controlY(in window: NSWindow) -> NSEvent { control("y", keyCode: 16, in: window) }
+    private func controlN(in window: NSWindow) -> NSEvent { control("n", keyCode: 45, in: window) }
+    private func controlT(in window: NSWindow) -> NSEvent { control("t", keyCode: 17, in: window) }
+    private func controlR(in window: NSWindow) -> NSEvent { control("r", keyCode: 15, in: window) }
+    private func controlA(in window: NSWindow) -> NSEvent { control("a", keyCode: 0, in: window) }
+
     private func commandD(in window: NSWindow) -> NSEvent {
         keyEvent(
             characters: "d",
             modifiers: [.command],
             keyCode: 2,
-            window: window
-        )
-    }
-
-    private func commandO(in window: NSWindow) -> NSEvent {
-        keyEvent(
-            characters: "o",
-            modifiers: [.command],
-            keyCode: 31,
             window: window
         )
     }

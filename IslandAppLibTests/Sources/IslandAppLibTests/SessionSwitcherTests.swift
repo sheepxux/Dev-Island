@@ -84,9 +84,10 @@ final class SessionSwitcherTests: XCTestCase {
         XCTAssertEqual(SessionSwitcherKey.previous.carbonModifiers, UInt32(optionKey | shiftKey))
         XCTAssertEqual(SessionSwitcherKey.cancel.carbonKeyCode, UInt32(kVK_Escape))
         XCTAssertEqual(SessionSwitcherKey.cancel.carbonModifiers, UInt32(optionKey))
-        // None of them is one of the decision chords.
+        // None of them is one of the decision keys.
         for key in SessionSwitcherKey.allCases {
             XCTAssertNotEqual(key.carbonModifiers, GlobalDecisionShortcut.carbonModifiers)
+            XCTAssertFalse(GlobalDecisionShortcut.allCases.map(\.carbonKeyCode).contains(key.carbonKeyCode))
         }
     }
 

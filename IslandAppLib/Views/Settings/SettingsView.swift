@@ -3730,7 +3730,7 @@ private struct GeneralSection: View {
             Section(L10n.string("Island", language: language)) {
                 SettingsToggleRow(
                     title: "Decide from Anywhere",
-                    subtitle: "Press ⌃⌥⌘Y to allow or ⌃⌥⌘N to deny the request at the front of the island while any app is active. Questions and plan reviews open the island instead.",
+                    subtitle: "While a request’s Allow and Deny buttons are showing on the island, press ⌃Y to allow or ⌃N to deny from any app. The rest of the time the two keys stay with the app you are in. Plan reviews and questions are answered on the island.",
                     isOn: $globalDecisionShortcutsEnabled
                 )
 

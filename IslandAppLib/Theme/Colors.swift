@@ -167,7 +167,7 @@ enum Palette {
     /// The request card's primary button under the pointer and pressed.
     static let islandActionHover   = Color(hex: IslandTone.actionHover)
     static let islandActionPressed = Color(hex: IslandTone.actionPressed)
-    /// A printed shortcut (⌘↩) on the light primary button: 4.7:1.
+    /// A printed shortcut (⌃Y) on the light primary button: 4.7:1.
     static let islandActionShortcut = Color(hex: IslandTone.actionShortcut)
     static let islandToolName = Color(hex: IslandTone.toolName)
 

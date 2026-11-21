@@ -265,8 +265,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             TaskNotifier.shared.start()
             AgentUsageController.shared.start()
             ClaudeUsageController.shared.start()
-            // System-wide ⌃⌥⌘Y / ⌃⌥⌘N for the front permission request. Carbon
-            // hot keys reach a background app without Accessibility access.
+            // ⌃Y / ⌃N for the front permission request, from any app, while
+            // its buttons are on screen. Carbon hot keys reach a background
+            // app without Accessibility access.
             GlobalDecisionShortcutService.shared.start()
             // Option-G goes through the sessions; letting go of Option
             // jumps to the highlighted one.

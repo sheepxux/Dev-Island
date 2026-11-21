@@ -10,7 +10,8 @@
 2. 记录原生窗口截图，并保存同一时刻的 AX 树。AX 至少应包含 `Dev Island` 窗口名、
    Agent/本地会话指纹、请求正文、选项状态、可用动作和倒计时。
 3. 验证自动展开不改变前台编辑器；用户点击岛后，真实 key window 路由必须允许最早请求
-   接收 `⌘↩`、`⌘D` 或 `⌘O`。Escape 只收起岛。
+   接收面板快捷键（契约 v7.2.51 起为 `⌃Y`、`⌃N`、`⌃T`；此前为 `⌘↩`、`⌘D`、`⌘O`）。Escape 只收起岛。
+   权限请求的 `⌃Y` / `⌃N` 另外在两个按钮显示时从任何 App 生效，不需要先点岛。
 4. AskUserQuestion 逐项验证：未选时 Next disabled；单选替换；多选 toggle；Back 保留；
    缺任一答案不能提交；最终输出顺序与界面顺序一致。
 5. 分别在系统 Reduce Motion 和 Increase Contrast 下人工检查。Reduce Motion 不得出现

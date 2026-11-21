@@ -457,6 +457,9 @@ struct IslandRootView: View {
                 reportingNotice: panelReportingNotice
             )
                 .allowsHitTesting(panelContentVisible && visualPhase == .expanded)
+                // The decision keys belong to this panel alone, and not to
+                // the example requests of the Welcome tour.
+                .environment(\.islandDecisionKeysLive, coordinator.tutorialDemo == nil)
         } bar: {
             collapsedBarContent(presentation, compact)
         }

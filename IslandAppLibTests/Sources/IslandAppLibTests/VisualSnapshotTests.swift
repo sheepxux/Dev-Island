@@ -1536,8 +1536,8 @@ final class VisualSnapshotTests: XCTestCase {
         let content = VStack(spacing: 12) {
             ForEach([false, true], id: \.self) { hovered in
                 HStack(spacing: IslandPillMetrics.pairSpacing) {
-                    pill("Deny", "⌘D", primary: false, hovered: hovered)
-                    pill("Allow once", "⌘↩", primary: true, hovered: hovered)
+                    pill("Deny", "⌃N", primary: false, hovered: hovered)
+                    pill("Allow once", "⌃Y", primary: true, hovered: hovered)
                 }
             }
         }

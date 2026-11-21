@@ -4402,13 +4402,43 @@ done
 test -s "$KEYBOARD_CONTRACT_TESTS" \
   || fail "Window-level action-request keyboard contract tests are missing"
 for regression in \
-  'testPrimaryPermissionCommandReturnAllowsOnce' \
-  'testPrimaryPermissionCommandDDeniesButEscapeNeverDecides' \
+  'testPrimaryPermissionControlYAllowsOnce' \
+  'testPrimaryPermissionControlNDeniesButEscapeNeverDecides' \
   'testSecondaryPermissionDoesNotOwnPanelShortcuts' \
   'testPlanReviewRoutesApproveRejectAndContinueToDistinctCallbacks' \
-  'testQuestionCannotCommandReturnWithoutSelectionAndCanContinueInClaude'; do
+  'testQuestionCannotControlReturnWithoutSelectionAndCanContinueInClaude' \
+  'testTheFormerCommandKeysNoLongerDecide' \
+  'testThePrimaryCardHoldsTheKeysOnlyWhileItsTwoButtonsAreShowing' \
+  'testACardThatDoesNotOwnThePanelsKeysNeverClaimsThem' \
+  'testAPlanOrAQuestionNeverClaimsTheSystemWideKeys'; do
   rg -q "$regression" "$KEYBOARD_CONTRACT_TESTS" \
     || fail "Action-request keyboard regression missing: $regression"
+done
+# Control-Y and Control-N are editing keys in every other app. They are
+# registered system-wide only while a card that prints them is on screen in
+# the real panel, and a press is checked against the queue again.
+for invariant in \
+  'static let carbonModifiers = UInt32(controlKey)' \
+  'GlobalDecisionShortcutPolicy.registersKeys(' \
+  'isEnabled && owner != nil' \
+  'guard let owner, islandIsExpanded, !tourIsRunning else { return .stale }' \
+  'if pendingRequestIDs.first == id { return .request(id) }'; do
+  rg -Fq -- "$invariant" IslandAppLib/Shortcuts/GlobalDecisionShortcuts.swift \
+    || fail "Decision keys must be registered only while their buttons are on screen: $invariant"
+done
+rg -Fq '.environment(\.islandDecisionKeysLive, coordinator.tutorialDemo == nil)' "$ISLAND_ROOT_VIEW" \
+  || fail "Only the real panel, outside the Welcome tour, may claim the decision keys"
+rg -Fq 'static let defaultValue = false' IslandAppLib/Shortcuts/DecisionKeyClaim.swift \
+  || fail "A card outside the real panel must not claim the decision keys"
+rg -Fq '.modifier(DecisionKeyClaim(id: .action(request.id), isActive: isKeyboardPrimary && isLive))' \
+  IslandAppLib/Views/NotchPanel/ActionRequestSurface.swift \
+  || fail "The decision keys must go with the permission card's two buttons"
+for regression in \
+  'testTheKeysAreRegisteredOnlyWhileACardShowsItsDecisionButtons' \
+  'testAPressDecidesOnlyTheFrontRequestWhoseButtonsAreShowing' \
+  'testOnlyTheOwnerCanGiveTheKeysUp'; do
+  rg -q "$regression" IslandAppLibTests/Sources/IslandAppLibTests/GlobalDecisionShortcutPolicyTests.swift \
+    || fail "Decision-key claim regression missing: $regression"
 done
 if rg -n 'keyboardShortcut\(\.cancelAction\)' \
   IslandAppLib/Views/NotchPanel/ActionRequestSurface.swift; then

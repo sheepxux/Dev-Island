@@ -153,7 +153,7 @@ The one thing in the panel that asks for something, raised as a card
 3. The command in an `islandWell`, at full strength: it is what is being
    approved.
 4. Actions on the right: secondary, then primary. The request that owns
-   shortcuts shows `⌘D` / `⌘↩` on its buttons. On the paired full-width
+   shortcuts shows `⌃N` / `⌃Y` on its buttons. On the paired full-width
    Deny / Allow once, as Vibe Island places them, the title stays centred
    and the key sits at the button's far end, faint at rest (45%) so it can
    still be found, and fully present under the pointer

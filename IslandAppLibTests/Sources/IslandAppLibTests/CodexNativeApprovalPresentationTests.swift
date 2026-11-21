@@ -136,6 +136,50 @@ final class CodexNativeApprovalPresentationTests: XCTestCase {
         }
     }
 
+    /// The answerable row prints Control-N and Control-Y on its two buttons
+    /// (contract v7.2.51). With "Review in Codex" beside them the row is at
+    /// its widest, so each label must still be whole at every reading size.
+    @MainActor
+    func testAnAnswerableRowKeepsItsButtonsWholeWithTheirKeys() throws {
+        _ = NSApplication.shared
+        for language in [DevIslandLanguage.english, .simplifiedChinese] {
+            for size in IslandExpandedTextSize.allCases {
+                let approval = CodexNativeApproval(
+                    id: "answerable", requestFingerprint: "answerable", conversationID: thread, kind: .command,
+                    binding: binding, isCurrent: true,
+                    details: .command(command: "swift test --filter IslandCoreTests", cwd: "/Users/synthetic/project", reason: nil)
+                )
+                let row = CodexNativeApprovalRow(
+                    entry: approval, sessionTitle: "Synthetic session",
+                    isKeyboardPrimary: true, canRespond: true,
+                    onDecision: { _ in XCTFail("Layout must never decide") },
+                    onOpen: { XCTFail("Layout must never navigate") }
+                )
+                .environment(\.islandExpandedTextSize, size)
+                let fixed = NSHostingView(rootView: LocalizedAppRoot(language: language) {
+                    row.frame(width: 396).fixedSize(horizontal: false, vertical: true)
+                        .padding(12).background(Palette.notchBlack)
+                })
+                // The same row left to take the width its labels ask for.
+                let ideal = NSHostingView(rootView: LocalizedAppRoot(language: language) {
+                    row.fixedSize().padding(12)
+                })
+                let window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 420, height: 420),
+                    styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                defer { window.contentView = nil; window.close() }
+                window.contentView = fixed
+                fixed.frame.size = fixed.fittingSize
+                fixed.layoutSubtreeIfNeeded()
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+                XCTAssertEqual(fixed.fittingSize.width, 420, accuracy: 1)
+                XCTAssertLessThanOrEqual(ideal.fittingSize.width, 420 + 0.5,
+                    "\(language.rawValue) \(size.rawValue): the buttons and their keys need more than the row has")
+                try capture(fixed, name: "\(language.rawValue)-\(size.rawValue)-answerable.png")
+            }
+        }
+    }
+
     private func entry(id: String = "synthetic-request", kind: CodexNativeApprovalKind = .command) -> CodexNativeApproval {
         .init(id: id, requestFingerprint: id, conversationID: thread, kind: kind, binding: binding, isCurrent: true)
     }

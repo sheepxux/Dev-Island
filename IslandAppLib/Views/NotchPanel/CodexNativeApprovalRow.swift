@@ -44,7 +44,8 @@ struct CodexNativeApprovalRow: View {
             }
             HStack(spacing: 8) {
                 if isKeyboardPrimary {
-                    openButton.keyboardShortcut("o", modifiers: .command)
+                    openButton.keyboardShortcut("t", modifiers: .control)
+                        .help(L10n.string("Review in Codex", language: language) + " (⌃T)")
                 } else {
                     openButton
                 }
@@ -53,8 +54,19 @@ struct CodexNativeApprovalRow: View {
                     ProgressView().controlSize(.small)
                         .accessibilityLabel(L10n.string("Sending…", language: language))
                 } else if entry.details != nil && entry.decisionState == .ready && onDecision != nil {
-                    decisionButton(.deny, title: "Deny")
-                    decisionButton(.allowOnce, title: "Allow once")
+                    HStack(spacing: 8) {
+                        decisionButton(.deny, title: "Deny")
+                        decisionButton(.allowOnce, title: "Allow once")
+                    }
+                    // As on a hook request: the two keys are Dev Island's,
+                    // from any app, while these two buttons can be pressed.
+                    .modifier(DecisionKeyClaim(
+                        id: .codexApproval(entry.id),
+                        isActive: Self.decisionKeysAreBound(
+                            isKeyboardPrimary: isKeyboardPrimary, canRespond: canRespond, entry: entry
+                        ),
+                        onPress: { onDecision?(Self.decision(for: $0)) }
+                    ))
                 }
             }
         }
@@ -110,11 +122,57 @@ struct CodexNativeApprovalRow: View {
             .background(Palette.notchBlack.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
     }
 
+    /// Whether this row's Allow and Deny answer to Control-Y and Control-N:
+    /// it owns the panel's keys and its two buttons can be pressed.
+    static func decisionKeysAreBound(
+        isKeyboardPrimary: Bool,
+        canRespond: Bool,
+        entry: CodexNativeApproval
+    ) -> Bool {
+        isKeyboardPrimary && canRespond && entry.isCurrent
+            && entry.details != nil && entry.decisionState == .ready
+    }
+
+    static func decision(for shortcut: GlobalDecisionShortcut) -> CodexNativeApprovalDecision {
+        switch shortcut {
+        case .allow: .allowOnce
+        case .deny: .deny
+        }
+    }
+
+    static func shortcut(for decision: CodexNativeApprovalDecision) -> GlobalDecisionShortcut? {
+        GlobalDecisionShortcut.allCases.first { Self.decision(for: $0) == decision }
+    }
+
+    @ViewBuilder
     private func decisionButton(_ decision: CodexNativeApprovalDecision, title: String) -> some View {
-        Button(L10n.string(title, language: language)) { onDecision?(decision) }
+        let bound = Self.decisionKeysAreBound(
+            isKeyboardPrimary: isKeyboardPrimary, canRespond: canRespond, entry: entry
+        )
+        let shortcut = bound ? Self.shortcut(for: decision) : nil
+        let button = Button { onDecision?(decision) } label: {
+            HStack(spacing: 6) {
+                Text(L10n.string(title, language: language))
+                if let shortcut {
+                    Text(verbatim: shortcut.displayString)
+                        .font(Typo.islandNumeric)
+                        .foregroundStyle(Palette.textSecondary)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
             .buttonStyle(IslandQuietActionButtonStyle())
             .disabled(!canRespond || !entry.isCurrent)
             .accessibilityIdentifier(decision == .allowOnce ? "codex-approval-once" : "codex-approval-deny")
+        // The panel's own binding, for when the system-wide keys are
+        // switched off and the panel has the keyboard.
+        if let shortcut {
+            button
+                .keyboardShortcut(shortcut == .allow ? "y" : "n", modifiers: .control)
+                .help(L10n.string(title, language: language) + " (\(shortcut.displayString))")
+        } else {
+            button
+        }
     }
 
     private var title: String {

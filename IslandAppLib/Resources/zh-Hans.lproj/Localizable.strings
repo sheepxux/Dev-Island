@@ -342,9 +342,9 @@
 "Moves to the next question" = "前往下一个问题";
 "Returns this question to Claude Code because it cannot be rendered safely here" = "此处无法安全呈现，返回 Claude Code 继续回答";
 "Use Tab to move through this request. Keyboard shortcuts are reserved for the oldest pending request." = "使用 Tab 浏览此请求。键盘快捷键仅用于最早等待处理的请求。";
-"Oldest pending request. Command Return allows once and Command D denies. Escape only closes Dev Island." = "这是最早等待处理的请求。Command-Return 仅允许一次，Command-D 拒绝；Escape 只关闭 Dev Island。";
-"Oldest pending request. Command Return approves, Command D rejects, and Command O continues in Claude Code. Escape only closes Dev Island." = "这是最早等待处理的请求。Command-Return 批准，Command-D 拒绝，Command-O 在 Claude Code 中继续；Escape 只关闭 Dev Island。";
-"Oldest pending request. Command Return advances or submits after an answer is ready, and Command O continues in Claude Code. Escape only closes Dev Island." = "这是最早等待处理的请求。准备好答案后，Command-Return 前进或提交，Command-O 在 Claude Code 中继续；Escape 只关闭 Dev Island。";
+"Oldest pending request. Control Y allows once and Control N denies. Escape only closes Dev Island." = "这是最早等待处理的请求。Control-Y 仅允许一次，Control-N 拒绝；Escape 只关闭 Dev Island。";
+"Oldest pending request. Control Y approves, Control N rejects, and Control T continues in Claude Code. Escape only closes Dev Island." = "这是最早等待处理的请求。Control-Y 批准，Control-N 拒绝，Control-T 在 Claude Code 中继续；Escape 只关闭 Dev Island。";
+"Oldest pending request. Control Return advances or submits after an answer is ready, and Control T continues in Claude Code. While you type an answer, Command Return continues instead. Escape only closes Dev Island." = "这是最早等待处理的请求。准备好答案后，Control-Return 前进或提交，Control-T 在 Claude Code 中继续；输入答案时改用 Command-Return 继续。Escape 只关闭 Dev Island。";
 
 /* 其余应用界面 */
 "Welcome to Dev Island" = "欢迎使用 Dev Island";
@@ -426,7 +426,7 @@
 
 /* Global decision shortcuts */
 "Decide from Anywhere" = "随时随地做决定";
-"Press ⌃⌥⌘Y to allow or ⌃⌥⌘N to deny the request at the front of the island while any app is active. Questions and plan reviews open the island instead." = "在任何应用中按 ⌃⌥⌘Y 允许、按 ⌃⌥⌘N 拒绝岛中排在最前的请求。问题与计划审阅会改为打开岛。";
+"While a request’s Allow and Deny buttons are showing on the island, press ⌃Y to allow or ⌃N to deny from any app. The rest of the time the two keys stay with the app you are in. Plan reviews and questions are answered on the island." = "岛上显示某个请求的“允许”和“拒绝”按钮时，在任何应用中按 ⌃Y 允许、按 ⌃N 拒绝。其余时间这两个键仍归你正在用的应用。计划审阅和提问在岛上回答。";
 "Switch Sessions from Anywhere" = "随时随地切换会话";
 "Hold ⌥ and press G to go through your sessions, then let go of ⌥ to jump to the highlighted one. ⌥⇧G goes back and ⌥Esc cancels. While this is on, ⌥G does not type ©." = "按住 ⌥ 再按 G 在会话之间移动，松开 ⌥ 就跳到高亮的会话。⌥⇧G 向回移动，⌥Esc 取消。开启时，⌥G 不再输入 ©。";
 

@@ -260,7 +260,7 @@ struct ActionRequestSurface: View {
                         .buttonStyle(IslandPillButtonStyle(role: .secondary))
                         .help(actionHelp(
                             "Continue reviewing this plan in Claude Code",
-                            shortcut: "⌘O"
+                            shortcut: "⌃T"
                         ))
                         .accessibilityLabel(
                             L10n.string("Continue plan review in Claude Code", language: language)
@@ -272,8 +272,8 @@ struct ActionRequestSurface: View {
                             )
                         )
                         .actionRequestKeyboardShortcut(
-                            "o",
-                            modifiers: [.command],
+                            "t",
+                            modifiers: [.control],
                             enabled: isKeyboardPrimary
                         )
 
@@ -282,12 +282,12 @@ struct ActionRequestSurface: View {
                     Button { onDecision(.deny) } label: {
                         ActionDecisionLabel(
                             title: L10n.string("Reject", language: language),
-                            shortcut: isKeyboardPrimary ? "⌘D" : nil
+                            shortcut: isKeyboardPrimary ? "⌃N" : nil
                         )
                     }
                         .buttonStyle(IslandPillButtonStyle(role: .secondary))
                         .disabled(!isPlanDecisionReady)
-                        .help(actionHelp("Reject this plan", shortcut: "⌘D"))
+                        .help(actionHelp("Reject this plan", shortcut: "⌃N"))
                         .accessibilityHint(
                             L10n.string(
                                 "Rejects this plan and lets Claude Code continue",
@@ -295,15 +295,15 @@ struct ActionRequestSurface: View {
                             )
                         )
                         .actionRequestKeyboardShortcut(
-                            "d",
-                            modifiers: [.command],
+                            "n",
+                            modifiers: [.control],
                             enabled: isKeyboardPrimary && isPlanDecisionReady
                         )
 
                     Button { onDecision(.allow) } label: {
                         ActionDecisionLabel(
                             title: L10n.string("Approve plan", language: language),
-                            shortcut: isKeyboardPrimary ? "⌘↩" : nil,
+                            shortcut: isKeyboardPrimary ? "⌃Y" : nil,
                             isPrimary: true
                         )
                     }
@@ -311,7 +311,7 @@ struct ActionRequestSurface: View {
                         .disabled(!isPlanDecisionReady)
                         .help(actionHelp(
                             "Approve this plan and let Claude Code continue",
-                            shortcut: "⌘↩"
+                            shortcut: "⌃Y"
                         ))
                         .accessibilityHint(
                             L10n.string(
@@ -320,8 +320,8 @@ struct ActionRequestSurface: View {
                             )
                         )
                         .actionRequestKeyboardShortcut(
-                            .return,
-                            modifiers: [.command],
+                            "y",
+                            modifiers: [.control],
                             enabled: isKeyboardPrimary && isPlanDecisionReady
                         )
                 }
@@ -338,7 +338,7 @@ struct ActionRequestSurface: View {
                 .buttonStyle(IslandPillButtonStyle(role: .secondary))
                 .help(actionHelp(
                     "Continue reviewing this plan in Claude Code",
-                    shortcut: "⌘O"
+                    shortcut: "⌃T"
                 ))
                 .accessibilityLabel(
                     L10n.string("Continue plan review in Claude Code", language: language)
@@ -350,8 +350,8 @@ struct ActionRequestSurface: View {
                     )
                 )
                 .actionRequestKeyboardShortcut(
-                    "o",
-                    modifiers: [.command],
+                    "t",
+                    modifiers: [.control],
                     enabled: isKeyboardPrimary
                 )
         }
@@ -433,29 +433,29 @@ struct ActionRequestSurface: View {
             Button { onDecision(.deny) } label: {
                 ActionDecisionLabel(
                     title: L10n.string("Deny", language: language),
-                    shortcut: isKeyboardPrimary ? "⌘D" : nil
+                    shortcut: isKeyboardPrimary ? "⌃N" : nil
                 )
             }
                 .buttonStyle(IslandPillButtonStyle(role: .secondary, fillsWidth: true))
-                .help(actionHelp("Deny this request", shortcut: "⌘D"))
+                .help(actionHelp("Deny this request", shortcut: "⌃N"))
                 .accessibilityHint(
                     L10n.string("Denies this permission request", language: language)
                 )
                 .actionRequestKeyboardShortcut(
-                    "d",
-                    modifiers: [.command],
+                    "n",
+                    modifiers: [.control],
                     enabled: isKeyboardPrimary
                 )
 
             Button { onDecision(.allow) } label: {
                 ActionDecisionLabel(
                     title: L10n.string("Allow once", language: language),
-                    shortcut: isKeyboardPrimary ? "⌘↩" : nil,
+                    shortcut: isKeyboardPrimary ? "⌃Y" : nil,
                     isPrimary: true
                 )
             }
                 .buttonStyle(IslandPillButtonStyle(role: .primary, fillsWidth: true))
-                .help(actionHelp("Allow this request once", shortcut: "⌘↩"))
+                .help(actionHelp("Allow this request once", shortcut: "⌃Y"))
                 .accessibilityHint(
                     L10n.string(
                         "Allows this permission for this request only",
@@ -463,32 +463,36 @@ struct ActionRequestSurface: View {
                     )
                 )
                 .actionRequestKeyboardShortcut(
-                    .return,
-                    modifiers: [.command],
+                    "y",
+                    modifiers: [.control],
                     enabled: isKeyboardPrimary
                 )
         }
+        // The two keys are Dev Island's, from any app, for exactly as long
+        // as these two buttons are on screen on the card that owns the
+        // panel's keys. The modifiers above cover the case where the
+        // system-wide keys are switched off and the panel has the keyboard.
+        .modifier(DecisionKeyClaim(id: .action(request.id), isActive: isKeyboardPrimary && isLive))
     }
 
     /// The aside under a decision row that opens the reason editor.
     private func denialEntry(enabled: Bool) -> some View {
         DenialReasonEntryButton(
             title: DenialReasonPresentation.entryTitle(for: request.kind, agent: agentName, language: language),
-            shortcut: isKeyboardPrimary ? "⌘R" : nil
+            shortcut: isKeyboardPrimary ? "⌃R" : nil
         ) {
             guard isLive else { return }
             denialDraft = ""
             denialFocusRequestID = UUID()
         }
             .disabled(!isLive || !enabled)
-            .help(actionHelp(DenialReasonPresentation.entryHelpKey(for: request.kind), shortcut: "⌘R"))
-            // Command-R, for "reason". A chord on D is not available:
-            // Option-Command-D belongs to macOS (it turns Dock hiding on and
-            // off), and SwiftUI does not tell Shift-Command-D from the
-            // Command-D that denies outright.
+            .help(actionHelp(DenialReasonPresentation.entryHelpKey(for: request.kind), shortcut: "⌃R"))
+            // Control-R, for "reason": the panel's keys share one modifier,
+            // as Vibe Island's do. It is bound only while the decision row
+            // is showing, so never while a reason is being typed.
             .actionRequestKeyboardShortcut(
                 "r",
-                modifiers: [.command],
+                modifiers: [.control],
                 enabled: isKeyboardPrimary && isLive && enabled
             )
     }
@@ -524,16 +528,16 @@ struct ActionRequestSurface: View {
             Button { onAcceptSuggestedRule(rule) } label: {
                 ActionDecisionLabel(
                     title: L10n.string("Always allow", language: language),
-                    shortcut: isKeyboardPrimary ? "⇧⌘↩" : nil
+                    shortcut: isKeyboardPrimary ? "⌃A" : nil
                 )
             }
                 .buttonStyle(IslandPillButtonStyle(role: .secondary, fillsWidth: true))
-                .help(actionHelp("Allow this and later matching requests", shortcut: "⇧⌘↩"))
+                .help(actionHelp("Allow this and later matching requests", shortcut: "⌃A"))
                 .accessibilityLabel(SuggestedRulePresentation.accessibilityLabel(rule, language: language))
                 .accessibilityHint(L10n.string("Allow this and later matching requests", language: language))
                 .actionRequestKeyboardShortcut(
-                    .return,
-                    modifiers: [.command, .shift],
+                    "a",
+                    modifiers: [.control],
                     enabled: isKeyboardPrimary
                 )
 
@@ -663,10 +667,11 @@ struct ActionRequestSurface: View {
                 }
                     .buttonStyle(IslandPillButtonStyle(role: .secondary))
                     .disabled(!isLive || isComposingAnswer)
-                    .help(actionHelp(
-                        "Continue answering this question in Claude Code",
-                        shortcut: "⌘O"
-                    ))
+                    .help(
+                        questionDraft.isFreeText(for: question)
+                            ? L10n.string("Continue answering this question in Claude Code", language: language)
+                            : actionHelp("Continue answering this question in Claude Code", shortcut: "⌃T")
+                    )
                     .accessibilityLabel(
                         L10n.string("Continue answering in Claude Code", language: language)
                     )
@@ -676,10 +681,13 @@ struct ActionRequestSurface: View {
                             language: language
                         )
                     )
+                    // Not while the answer is being typed: in a text editor
+                    // Control-T is an editing key (it swaps two characters),
+                    // and handing the question back would drop the draft.
                     .actionRequestKeyboardShortcut(
-                        "o",
-                        modifiers: [.command],
-                        enabled: isKeyboardPrimary
+                        "t",
+                        modifiers: [.control],
+                        enabled: isKeyboardPrimary && !questionDraft.isFreeText(for: question)
                     )
 
                 Spacer(minLength: 5)
@@ -703,7 +711,7 @@ struct ActionRequestSurface: View {
                             isLastQuestion ? "Submit" : "Next",
                             language: language
                         ),
-                        shortcut: isKeyboardPrimary ? "⌘↩" : nil,
+                        shortcut: isKeyboardPrimary ? questionSubmitKey(for: question) : nil,
                         isPrimary: true
                     )
                 }
@@ -711,7 +719,7 @@ struct ActionRequestSurface: View {
                 .disabled(!isLive || isComposingAnswer || !questionDraft.hasAnswer(for: question))
                 .help(actionHelp(
                     isLastQuestion ? "Submit answers" : "Next question",
-                    shortcut: "⌘↩"
+                    shortcut: questionSubmitKey(for: question)
                 ))
                 .accessibilityHint(
                     L10n.string(
@@ -723,7 +731,7 @@ struct ActionRequestSurface: View {
                 )
                 .actionRequestKeyboardShortcut(
                     .return,
-                    modifiers: [.command],
+                    modifiers: [.control],
                     enabled: isKeyboardPrimary && !questionDraft.isFreeText(for: question)
                 )
             }
@@ -740,7 +748,7 @@ struct ActionRequestSurface: View {
                 .buttonStyle(IslandPillButtonStyle(role: .secondary))
                 .help(actionHelp(
                     "Continue answering this question in Claude Code",
-                    shortcut: "⌘O"
+                    shortcut: "⌃T"
                 ))
                 .accessibilityLabel(
                     L10n.string("Continue answering in Claude Code", language: language)
@@ -752,8 +760,8 @@ struct ActionRequestSurface: View {
                     )
                 )
                 .actionRequestKeyboardShortcut(
-                    "o",
-                    modifiers: [.command],
+                    "t",
+                    modifiers: [.control],
                     enabled: isKeyboardPrimary
                 )
         }
@@ -853,11 +861,11 @@ struct ActionRequestSurface: View {
         let key: String
         switch request.kind {
         case .permission:
-            key = "Oldest pending request. Command Return allows once and Command D denies. Escape only closes Dev Island."
+            key = "Oldest pending request. Control Y allows once and Control N denies. Escape only closes Dev Island."
         case .planReview:
-            key = "Oldest pending request. Command Return approves, Command D rejects, and Command O continues in Claude Code. Escape only closes Dev Island."
+            key = "Oldest pending request. Control Y approves, Control N rejects, and Control T continues in Claude Code. Escape only closes Dev Island."
         case .question:
-            key = "Oldest pending request. Command Return advances or submits after an answer is ready, and Command O continues in Claude Code. Escape only closes Dev Island."
+            key = "Oldest pending request. Control Return advances or submits after an answer is ready, and Control T continues in Claude Code. While you type an answer, Command Return continues instead. Escape only closes Dev Island."
         }
         return L10n.string(key, language: language)
     }
@@ -890,6 +898,13 @@ struct ActionRequestSurface: View {
                     L10n.format("Expires in %@", language: language, expiresIn)
                 )
         }
+    }
+
+    /// The key printed on Next and Submit. While an answer is being typed
+    /// the key is the editor's own Command-Return; otherwise it is the
+    /// panel's Control-Return.
+    private func questionSubmitKey(for question: AgentQuestion) -> String {
+        questionDraft.isFreeText(for: question) ? "⌘↩" : "⌃↩"
     }
 
     private func actionHelp(_ message: String, shortcut: String) -> String {

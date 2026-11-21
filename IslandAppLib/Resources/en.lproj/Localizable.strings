@@ -342,9 +342,9 @@
 "Moves to the next question" = "Moves to the next question";
 "Returns this question to Claude Code because it cannot be rendered safely here" = "Returns this question to Claude Code because it cannot be rendered safely here";
 "Use Tab to move through this request. Keyboard shortcuts are reserved for the oldest pending request." = "Use Tab to move through this request. Keyboard shortcuts are reserved for the oldest pending request.";
-"Oldest pending request. Command Return allows once and Command D denies. Escape only closes Dev Island." = "Oldest pending request. Command Return allows once and Command D denies. Escape only closes Dev Island.";
-"Oldest pending request. Command Return approves, Command D rejects, and Command O continues in Claude Code. Escape only closes Dev Island." = "Oldest pending request. Command Return approves, Command D rejects, and Command O continues in Claude Code. Escape only closes Dev Island.";
-"Oldest pending request. Command Return advances or submits after an answer is ready, and Command O continues in Claude Code. Escape only closes Dev Island." = "Oldest pending request. Command Return advances or submits after an answer is ready, and Command O continues in Claude Code. Escape only closes Dev Island.";
+"Oldest pending request. Control Y allows once and Control N denies. Escape only closes Dev Island." = "Oldest pending request. Control Y allows once and Control N denies. Escape only closes Dev Island.";
+"Oldest pending request. Control Y approves, Control N rejects, and Control T continues in Claude Code. Escape only closes Dev Island." = "Oldest pending request. Control Y approves, Control N rejects, and Control T continues in Claude Code. Escape only closes Dev Island.";
+"Oldest pending request. Control Return advances or submits after an answer is ready, and Control T continues in Claude Code. While you type an answer, Command Return continues instead. Escape only closes Dev Island." = "Oldest pending request. Control Return advances or submits after an answer is ready, and Control T continues in Claude Code. While you type an answer, Command Return continues instead. Escape only closes Dev Island.";
 
 /* Remaining application surfaces */
 "Welcome to Dev Island" = "Welcome to Dev Island";
@@ -426,7 +426,7 @@
 
 /* Global decision shortcuts */
 "Decide from Anywhere" = "Decide from Anywhere";
-"Press ⌃⌥⌘Y to allow or ⌃⌥⌘N to deny the request at the front of the island while any app is active. Questions and plan reviews open the island instead." = "Press ⌃⌥⌘Y to allow or ⌃⌥⌘N to deny the request at the front of the island while any app is active. Questions and plan reviews open the island instead.";
+"While a request’s Allow and Deny buttons are showing on the island, press ⌃Y to allow or ⌃N to deny from any app. The rest of the time the two keys stay with the app you are in. Plan reviews and questions are answered on the island." = "While a request’s Allow and Deny buttons are showing on the island, press ⌃Y to allow or ⌃N to deny from any app. The rest of the time the two keys stay with the app you are in. Plan reviews and questions are answered on the island.";
 "Switch Sessions from Anywhere" = "Switch Sessions from Anywhere";
 "Hold ⌥ and press G to go through your sessions, then let go of ⌥ to jump to the highlighted one. ⌥⇧G goes back and ⌥Esc cancels. While this is on, ⌥G does not type ©." = "Hold ⌥ and press G to go through your sessions, then let go of ⌥ to jump to the highlighted one. ⌥⇧G goes back and ⌥Esc cancels. While this is on, ⌥G does not type ©.";
 

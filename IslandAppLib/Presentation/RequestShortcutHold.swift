@@ -3,14 +3,14 @@ import Foundation
 /// Keeps the panel's key equivalents off the request cards after a request
 /// leaves without having been answered here.
 ///
-/// The oldest request owns Command-Return, Command-D and the rest, and the
+/// The oldest request owns Control-Y, Control-N and the rest, and the
 /// next one takes them over the moment the oldest is gone. That is what makes
 /// answering several requests in a row quick, and it is safe while the user
 /// is the one removing them. It is not safe when a request removes itself (it
 /// expired, or was answered in the Agent): a key already on its way then
 /// lands on a request the user has not read. Worst is a request that was
-/// being answered in a text editor, where Command-Return meant "send what I
-/// wrote" and would now mean "allow" on whatever card came next.
+/// being answered in a text editor: the keys pressed there were meant for
+/// what was being written, not for whatever card came next.
 struct RequestShortcutHold: Equatable {
     enum Release: Equatable {
         /// Long enough for a key already in flight to arrive and be ignored.

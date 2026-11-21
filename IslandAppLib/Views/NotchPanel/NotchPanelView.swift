@@ -68,6 +68,9 @@ struct NotchPanelView: View {
     var sessionModels: [TaskIdentity: AgentModelLabel] = [:]
     /// Empty unless the user turned on Show Output Speed.
     var sessionOutputSpeeds: [TaskIdentity: AgentOutputSpeed] = [:]
+    /// Opened by itself for a request (`IslandCoordinator.focusesAttention`):
+    /// only that request shows until the user asks for every session.
+    var focusesAttention: Bool = false
     /// Deterministic final-state input for DEBUG/QA snapshot hosts, which do
     /// not advance the run loop long enough for the asynchronous renderer.
     /// Production leaves this empty and always uses the off-main path.
@@ -103,6 +106,8 @@ struct NotchPanelView: View {
     /// No click and no key on a card that has only just appeared, or just
     /// moved up because the one before it left on its own.
     @State private var arrivalHold = RequestArrivalHold()
+    /// The user asked for every session while the panel focused on a request.
+    @State private var showsAllSessions = false
     @State private var receiptContentHeight: CGFloat = 0
     @State private var currentAttentionCount = 0
     @Namespace private var receiptViewport
@@ -227,6 +232,13 @@ struct NotchPanelView: View {
         }
         .onChange(of: suppressesAutomaticCollapse, initial: true) { _, suppressed in
             onAutomaticCollapseSuppressionChanged(suppressed)
+        }
+        // A new focused open starts focused again.
+        .onChange(of: focusesAttention) { _, _ in showsAllSessions = false }
+        .onChange(of: AttentionFocusReport(shown: isFocusingAttention,
+                                           expanded: revealCoordinator.mode == .expanded),
+                  initial: true) { _, report in
+            revealCoordinator.noteAttentionFocus(shown: report.shown)
         }
         .onChange(of: attentionPresentation.currentIDs, initial: true) { _, ids in
             attentionQueue.reconcile(ids)
@@ -804,6 +816,18 @@ struct NotchPanelView: View {
         let revealTargets = IslandSessionRevealTargets(attention: attention.items,
             fallbackQuestions: fallbackQuestions, visibleTasks: waiting + grouped.flatMap(\.tasks),
             families: familyPresentation)
+        let focusing = isFocusingAttention
+        let shownAttention = focusing
+            ? AttentionFocusPolicy.shownItems(attention.items, id: \.id, chordTarget: chordTargetID,
+                                              drafted: draftedAttentionIDs(attention.items))
+            : attention.items
+        // The sessions the focus opened for stay in sight when they have no
+        // card: they wait for the user too.
+        let focusSessions = revealCoordinator.attentionFocusSessions
+        let focusedWaiting = focusing ? waiting.filter { focusSessions.contains($0.identity) } : []
+        let hiddenCount = AttentionFocusPolicy.hiddenCount(attention: attention.items.count,
+            shown: shownAttention.count, waiting: waiting.count, shownWaiting: focusedWaiting.count,
+            fallbackQuestions: fallbackQuestions.count, grouped: grouped.reduce(0) { $0 + $1.tasks.count })
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 2) {
@@ -816,7 +840,7 @@ struct NotchPanelView: View {
                             language: language
                         ))
                     }
-                    ForEach(attention.items) { item in
+                    ForEach(shownAttention) { item in
                         // A card that has just appeared, or just moved up on
                         // its own, takes no click and binds no key yet.
                         let held = arrivalHold.isHolding(item.id)
@@ -854,36 +878,50 @@ struct NotchPanelView: View {
                         }
                         .id(item.id)
                     }
-                    ForEach(waiting, id: \.identity) { task in
-                        // These rows sit under no project heading.
-                        taskRow(task, excludingChildren: separateRows, namesProject: true)
-                            .id(IslandSessionRevealTargets.TaskAnchor(task))
-                    }
-                    ForEach(fallbackQuestions) { entry in
-                        let owner = TaskIdentity(source: "codex", id: entry.group.conversationID)
-                        VStack(spacing: 0) {
-                            nativeQuestionRow(entry)
-                            if firstAttention[owner] == nil, firstFallback[owner] == entry.id {
-                                subagentActivity(for: owner, excluding: separateRows)
+                    if focusing {
+                        ForEach(focusedWaiting, id: \.identity) { task in
+                            taskRow(task, excludingChildren: separateRows, namesProject: true)
+                                .id(IslandSessionRevealTargets.TaskAnchor(task))
+                        }
+                        if hiddenCount > 0 {
+                            AttentionShowAllRow(sessionCount: familyPresentation.roots.count) {
+                                withAnimation(reduceMotion || !isLive ? nil : Motion.layout) {
+                                    showsAllSessions = true
+                                }
                             }
                         }
-                        .id(IslandAttentionItem.ID.nativeQuestion(entry.id))
-                    }
-                    ForEach(grouped) { group in
-                        let showsHeading = group.title.map { title in
-                            grouped.count > 1 || group.tasks.count > 1
-                                || group.tasks.first.map(TaskCardPresentation.liveTitle(for:)) != title
-                        } ?? (grouped.count > 1)
-                        if let title = group.title,
-                           showsHeading {
-                            projectHeading(title, path: group.path)
-                        } else if grouped.count > 1 {
-                            projectHeading(L10n.string("Other sessions", language: language), path: nil)
-                        }
-                        ForEach(group.tasks, id: \.identity) { task in
-                            taskRow(task, excludingChildren: separateRows,
-                                    projectContextTitle: showsHeading ? group.title : nil)
+                    } else {
+                        ForEach(waiting, id: \.identity) { task in
+                            // These rows sit under no project heading.
+                            taskRow(task, excludingChildren: separateRows, namesProject: true)
                                 .id(IslandSessionRevealTargets.TaskAnchor(task))
+                        }
+                        ForEach(fallbackQuestions) { entry in
+                            let owner = TaskIdentity(source: "codex", id: entry.group.conversationID)
+                            VStack(spacing: 0) {
+                                nativeQuestionRow(entry)
+                                if firstAttention[owner] == nil, firstFallback[owner] == entry.id {
+                                    subagentActivity(for: owner, excluding: separateRows)
+                                }
+                            }
+                            .id(IslandAttentionItem.ID.nativeQuestion(entry.id))
+                        }
+                        ForEach(grouped) { group in
+                            let showsHeading = group.title.map { title in
+                                grouped.count > 1 || group.tasks.count > 1
+                                    || group.tasks.first.map(TaskCardPresentation.liveTitle(for:)) != title
+                            } ?? (grouped.count > 1)
+                            if let title = group.title,
+                               showsHeading {
+                                projectHeading(title, path: group.path)
+                            } else if grouped.count > 1 {
+                                projectHeading(L10n.string("Other sessions", language: language), path: nil)
+                            }
+                            ForEach(group.tasks, id: \.identity) { task in
+                                taskRow(task, excludingChildren: separateRows,
+                                        projectContextTitle: showsHeading ? group.title : nil)
+                                    .id(IslandSessionRevealTargets.TaskAnchor(task))
+                            }
                         }
                     }
                 }
@@ -1105,7 +1143,37 @@ struct NotchPanelView: View {
             || hasActiveOpenClawReceipts || openClawApprovalEntries.contains(where: { $0.state == .sending })
             || selectedNativeQuestion?.currentState == .submitting
             || selectedNativeQuestion?.currentState == .awaitingConfirmation
-            || hasVisibleExpandedRecap)
+            || hasVisibleExpandedRecap || isFocusingAttention)
+    }
+
+    /// While the panel focuses on a request it stays open when the pointer
+    /// leaves, as Vibe Island's does; Escape and a click outside still close.
+    private var isFocusingAttention: Bool {
+        AttentionFocusPolicy.isFocusing(opensForAttention: focusesAttention, showsAll: showsAllSessions,
+                                        attentionCount: attentionPresentation.items.count)
+    }
+
+    /// Request cards holding a reply being written: a denial reason or a
+    /// free-text answer.
+    private func draftedAttentionIDs(_ items: [IslandAttentionItem]) -> Set<IslandAttentionItem.ID> {
+        Set(items.compactMap { item in
+            guard case .action(let request) = item,
+                  denialDrafts[request.id] != nil || questionDrafts[request.id]?.isWritingFreeText == true
+            else { return nil }
+            return item.id
+        })
+    }
+
+    /// The hook request the system-wide decision chord acts on.
+    private var chordTargetID: IslandAttentionItem.ID? {
+        pendingActionRequests.first.map { .action($0.id) }
+    }
+
+    /// What the coordinator hears about the focus: whether it shows, and
+    /// whether the island is open, so an open that shows nothing ends it.
+    private struct AttentionFocusReport: Equatable {
+        let shown: Bool
+        let expanded: Bool
     }
 
     private var hasVisibleExpandedRecap: Bool {

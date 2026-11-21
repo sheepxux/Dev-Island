@@ -1324,6 +1324,59 @@ final class VisualSnapshotTests: XCTestCase {
         )
     }
 
+    func testCaptureApprovalFocus() throws {
+        guard let outputDirectory = try snapshotDirectory() else { return }
+        configureApplicationIconForPackageTests()
+
+        let now = Date.now
+        func task(_ id: String, _ source: String, _ title: String, _ status: TaskStatus, _ phase: String?) -> AgentTask {
+            AgentTask(id: id, source: source, title: title, status: status, currentPhase: phase,
+                      createdAt: now.addingTimeInterval(-120), updatedAt: now, taskURL: "file:///tmp/\(id)")
+        }
+        let asking = task("asking", "codex", "Prepare signed release", .waiting, "Waiting for approval")
+        let second = task("second", "claude-code", "Rename the build flags", .waiting, "Waiting for approval")
+        let tasks = [asking, second,
+                     task("running", "gemini-cli", "Validate release assets", .running, "Running tests"),
+                     task("done", "codex", "Tidy the release notes", .completed, CodexSessionPhase.responseFinished)]
+        let requests = [
+            AgentActionRequest(source: "codex", sessionId: asking.id, kind: .permission,
+                               title: "Allow shell command?", message: "Codex wants to verify the signed app bundle.",
+                               detail: "codesign --verify --deep --strict 'Dev Island.app'",
+                               createdAt: now.addingTimeInterval(-5), timeout: 90),
+            AgentActionRequest(source: "claude-code", sessionId: second.id, kind: .permission,
+                               title: "Allow file edit?", message: "Claude Code wants to edit Package.swift.",
+                               detail: "Package.swift", createdAt: now, timeout: 90),
+        ]
+        let layout = NotchMetrics.Layout(hasNotch: false, barHeight: 28, notchHeight: 0, menuBarHeight: 28,
+                                         notchWidth: NotchMetrics.defaultNotchWidth, topMargin: 0)
+        for focused in [true, false] {
+            let view = NotchPanelView(
+                tasks: TaskPresentationPolicy.ordered(tasks, pendingActionRequests: requests, now: now),
+                manusConnectionStatus: .connected,
+                localAgentStatus: .listening,
+                apiKeyStatus: .valid,
+                layout: layout,
+                highlightedTask: asking.identity,
+                pendingActionRequests: requests,
+                onTaskTap: { _ in },
+                onSettingsTap: {},
+                onConnectTap: {},
+                focusesAttention: focused,
+                isLive: false
+            )
+            .padding(22)
+            .frame(width: 464, height: 560, alignment: .top)
+            .background(Color(white: 0.16))
+            .preferredColorScheme(.dark)
+
+            for language in [DevIslandLanguage.english, .simplifiedChinese] {
+                try render(view, language: language, size: NSSize(width: 464, height: 560),
+                    to: outputDirectory.appendingPathComponent(
+                        "67-approval-\(focused ? "focused" : "all")-\(language.rawValue).png"))
+            }
+        }
+    }
+
     func testCaptureApprovalSurface() throws {
         guard let outputDirectory = try snapshotDirectory() else { return }
         configureApplicationIconForPackageTests()

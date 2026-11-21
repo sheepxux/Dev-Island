@@ -86,6 +86,21 @@ from Dev Island or its next turn starts: a 7pt `stateCompleted` dot sits
 where the row's chevron appears on hover, and gives way to it under the
 pointer.
 
+### Approval focus
+
+When the panel opens by itself for a request (`expandForAttention`, from a
+collapsed island), it shows only the oldest request, plus the one the
+system-wide decision chord would act on when that is another, and the row
+of the session it opened for when that session has no card, then one row
+under them:
+"Show all N sessions" in `islandMeta`, `textSecondary`, brighter under the
+pointer (`AttentionShowAllRow`). Answering brings the next request into
+focus; with none left the list returns. While focused, leaving with the
+pointer does not collapse the panel; Escape and a click outside do. A panel
+the user opened shows everything, as before, and so does an open for a
+failure. The hidden panel is laid out focused a frame before it opens, so
+the silhouette morphs to the focused height in one spring.
+
 ## Request card
 
 The one thing in the panel that asks for something, raised as a card

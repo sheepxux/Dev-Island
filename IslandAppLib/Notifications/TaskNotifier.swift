@@ -165,6 +165,12 @@ enum IslandAutomaticExpansionPolicy {
         return TaskNotificationKind.decide(for: transition, attentionRequired: true, completions: false)?
             .shouldExpandIsland == true
     }
+
+    /// Only a session that now waits on the user may focus the panel on its
+    /// request; a failure opens the full list with its row highlighted.
+    static func focusesAttention(for transition: TaskTransition) -> Bool {
+        transition.newStatus == .waiting
+    }
 }
 
 /// Prevents several agents changing state together from becoming a stack of
@@ -821,7 +827,13 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
             for: transition,
             enabled: defaults.bool(forKey: TaskNotificationPreferences.autoExpandAttentionKey)
         ) {
-            IslandCoordinator.shared.expand(highlighting: transition.task.identity)
+            // A session that now waits on the user may focus the panel on
+            // its request; a failure opens the full list on its row.
+            if IslandAutomaticExpansionPolicy.focusesAttention(for: transition) {
+                IslandCoordinator.shared.expandForAttention(highlighting: transition.task.identity)
+            } else {
+                IslandCoordinator.shared.expand(highlighting: transition.task.identity)
+            }
         }
         guard let kind = TaskNotificationKind.decide(
             for: transition,

@@ -433,6 +433,7 @@ struct IslandRootView: View {
                 sessionModels: coordinator.tutorialDemo == nil ? store.codexSessionModels : [:],
                 sessionOutputSpeeds: showsOutputSpeed && coordinator.tutorialDemo == nil
                     ? store.codexSessionOutputSpeeds : [:],
+                focusesAttention: coordinator.focusesAttention && coordinator.tutorialDemo == nil,
                 // The panel stays in the tree while collapsed so it can keep
                 // reporting the height the silhouette morphs to. Continuous
                 // effects remain paused until the surface has settled.
@@ -485,30 +486,30 @@ struct IslandRootView: View {
             observedHookRequestIDs = currentIDs
             guard autoExpandAttention,
                   let request = store.pendingActionRequests.first(where: { newIDs.contains($0.id) }) else { return }
-            coordinator.expand(highlighting: request.taskIdentity)
+            coordinator.expandForAttention(highlighting: request.taskIdentity)
         }
         .onChange(of: nativeQuestionPresentation, initial: true) { _, snapshot in
             guard let conversationID = nativeQuestionAttention.consume(snapshot) else { return }
             guard autoExpandAttention else { return }
-            coordinator.expand(highlighting: TaskIdentity(source: "codex", id: conversationID))
+            coordinator.expandForAttention(highlighting: TaskIdentity(source: "codex", id: conversationID))
         }
         .onChange(of: openClawQuestionPresentation, initial: true) { _, snapshot in
             guard let session = openClawQuestionAttention.consume(snapshot), autoExpandAttention else { return }
-            coordinator.expand(highlighting: TaskIdentity(source: "openclaw", id: session))
+            coordinator.expandForAttention(highlighting: TaskIdentity(source: "openclaw", id: session))
         }
         .onChange(of: codexApprovalEntries, initial: true) { _, entries in
             guard let identity = codexApprovalAttention.consume(entries), autoExpandAttention else { return }
-            coordinator.expand(highlighting: identity)
+            coordinator.expandForAttention(highlighting: identity)
         }
         .onChange(of: HermesApprovalAttentionSnapshot(entries: hermesApprovalEntries), initial: true) { _, snapshot in
             guard let identity = hermesApprovalAttention.consume(snapshot), autoExpandAttention else { return }
-            coordinator.expand(highlighting: identity)
+            coordinator.expandForAttention(highlighting: identity)
         }
         .onChange(of: OpenClawApprovalPresentationAttentionSnapshot(entries: openClawApprovalEntries,
             isConnectionReady: store.openClawApprovals.connectionState == .ready), initial: true) { _, snapshot in
             guard let candidate = openClawApprovalAttention.consume(snapshot), autoExpandAttention else { return }
-            if let identity = candidate.taskIdentity { coordinator.expand(highlighting: identity) }
-            else { coordinator.expand() }
+            if let identity = candidate.taskIdentity { coordinator.expandForAttention(highlighting: identity) }
+            else { coordinator.expandForAttention() }
         }
     }
 

@@ -68,6 +68,38 @@ public final class IslandCoordinator {
     /// opens before they are readable.
     public private(set) var automaticCollapseArmed = false
 
+    /// The panel opened by itself for something that waits on the user (an
+    /// approval, a question): it shows only that request, with a row to see
+    /// every session, as Vibe Island's approval focus does. Any other open,
+    /// and every collapse, ends it; so does an open panel that no longer
+    /// shows a focus (`noteAttentionFocus`).
+    public private(set) var focusesAttention = false
+
+    /// Whether the panel is showing a focused request right now, as it last
+    /// reported, and whether it has shown one since this focus began.
+    @ObservationIgnored private(set) var attentionFocusShown = false
+    @ObservationIgnored private var attentionFocusHasShown = false
+
+    /// A focused open first lays the hidden panel out focused, then opens a
+    /// frame later, so the silhouette morphs to the focused height in one
+    /// spring instead of heading for the full list and shrinking. Tests set
+    /// zero to open at once.
+    @ObservationIgnored var attentionOpenDelay: TimeInterval = 1.0 / 30
+
+    /// How long an open focus waits for its first request to show. A hook's
+    /// waiting signal arrives before its request is stored, so the card can
+    /// land after the panel opens; a focus that never shows by then is over.
+    @ObservationIgnored var attentionFocusGrace: TimeInterval = 1.0
+
+    /// How long a focused open may wait, still collapsed, for its card to
+    /// arrive before it opens anyway: long enough for a hook request to be
+    /// stored, short enough that the island never feels late.
+    @ObservationIgnored var attentionCardWait: TimeInterval = 0.25
+
+    /// Every session a focus was opened for. Those that wait without a
+    /// card keep their row in the focus, wherever the highlight moves.
+    public private(set) var attentionFocusSessions: Set<TaskIdentity> = []
+
     /// Example sessions the Welcome tutorial shows on the real island instead
     /// of TaskStore content; nil outside the tour. Orthogonal to `mode`:
     /// expand()/collapse() never touch it. `IslandRootView` reads it inside
@@ -116,6 +148,16 @@ public final class IslandCoordinator {
     }
 
     @ObservationIgnored private var expandTimer: Timer?
+    @ObservationIgnored private var attentionOpenTimer: Timer?
+    @ObservationIgnored private var attentionGraceTimer: Timer?
+    /// A fired timer may already have queued its main-actor work; each
+    /// schedule gets a new generation, so stale work does nothing.
+    @ObservationIgnored private var attentionOpenGeneration = UUID()
+    /// When a pending focused open stops waiting for its card, on the
+    /// monotonic clock, so a clock change or a burst of joining triggers
+    /// cannot hold the island back.
+    @ObservationIgnored private var attentionOpenDeadline: TimeInterval = 0
+    @ObservationIgnored private var attentionGraceGeneration = UUID()
     @ObservationIgnored private var collapseTimer: Timer?
     @ObservationIgnored private var collapseGeneration = UUID()
     @ObservationIgnored private var automaticCollapseHolds: Set<UUID> = []
@@ -128,7 +170,122 @@ public final class IslandCoordinator {
     public func expand() {
         cancelAllTimers()
         automaticCollapseArmed = false
+        endAttentionFocus()
         setMode(.expanded)
+    }
+
+    /// Open by itself for a request that waits on the user. From a collapsed
+    /// island the panel focuses on the request; a panel that is showing a
+    /// focused request stays focused for the next one; a panel the user is
+    /// reading in full stays as they left it.
+    public func expandForAttention(highlighting task: TaskIdentity? = nil) {
+        guard mode == .collapsed else {
+            // The flag is only ever set while a focus shows or waits for its
+            // first request (`noteAttentionFocus` ends it otherwise), so it
+            // says whether this panel is in focus.
+            let focuses = focusesAttention
+            let sessions = attentionFocusSessions
+            let keepsGrace = attentionGraceTimer
+            let graceGeneration = attentionGraceGeneration
+            attentionGraceTimer = nil
+            if let task { expand(highlighting: task) } else { expand() }
+            focusesAttention = focuses
+            if focuses {
+                attentionGraceTimer = keepsGrace
+                attentionGraceGeneration = graceGeneration
+                attentionFocusSessions = sessions.union(task.map { [$0] } ?? [])
+            } else {
+                keepsGrace?.invalidate()
+            }
+            return
+        }
+        // A second trigger before the open joins the same focus.
+        let joins = focusesAttention && attentionOpenTimer != nil
+        cancelAllTimers()
+        automaticCollapseArmed = false
+        if let task { highlightedTask = task }
+        if !joins {
+            attentionFocusSessions = []
+            attentionFocusShown = false
+            attentionFocusHasShown = false
+        }
+        if let task { attentionFocusSessions.insert(task) }
+        focusesAttention = true
+        guard attentionOpenDelay > 0 else { return finishAttentionOpen(generation: attentionOpenGeneration) }
+        // A joining trigger keeps the first trigger's deadline.
+        if !joins { attentionOpenDeadline = ProcessInfo.processInfo.systemUptime + attentionCardWait }
+        scheduleAttentionOpen()
+    }
+
+    private func scheduleAttentionOpen() {
+        let generation = UUID()
+        attentionOpenGeneration = generation
+        attentionOpenTimer = Self.commonModesTimer(after: attentionOpenDelay) { [weak self] in
+            self?.finishAttentionOpen(generation: generation)
+        }
+    }
+
+    /// Opens once the hidden panel shows the focused card, or when the card
+    /// is late, so the silhouette morphs straight to the focused height.
+    private func finishAttentionOpen(generation: UUID) {
+        guard generation == attentionOpenGeneration else { return }
+        attentionOpenTimer = nil
+        guard mode == .collapsed, focusesAttention else { return }
+        if !attentionFocusShown, attentionOpenDelay > 0,
+           ProcessInfo.processInfo.systemUptime < attentionOpenDeadline {
+            return scheduleAttentionOpen()
+        }
+        let hasShown = attentionFocusHasShown
+        let shown = attentionFocusShown
+        let sessions = attentionFocusSessions
+        if let task = highlightedTask { expand(highlighting: task) } else { expand() }
+        focusesAttention = true
+        attentionFocusHasShown = hasShown
+        attentionFocusShown = shown
+        attentionFocusSessions = sessions
+    }
+
+    /// The panel says whether it is showing a focused request. A focus that
+    /// showed and no longer does (its requests answered, Show all) is over at
+    /// once, so a later request leaves the full list alone. An open focus
+    /// that has not shown yet waits `attentionFocusGrace` for its request,
+    /// then ends. While collapsed the report only records.
+    func noteAttentionFocus(shown: Bool) {
+        attentionFocusShown = shown
+        if shown {
+            attentionFocusHasShown = true
+            attentionGraceTimer?.invalidate(); attentionGraceTimer = nil
+            attentionGraceGeneration = UUID()
+            return
+        }
+        guard mode == .expanded, focusesAttention else { return }
+        if attentionFocusHasShown {
+            endAttentionFocus()
+        } else if attentionGraceTimer == nil {
+            let generation = UUID()
+            attentionGraceGeneration = generation
+            attentionGraceTimer = Self.commonModesTimer(after: attentionFocusGrace) { [weak self] in
+                guard let self, generation == self.attentionGraceGeneration else { return }
+                self.attentionGraceTimer = nil
+                if !self.attentionFocusShown, self.mode == .expanded { self.endAttentionFocus() }
+            }
+        }
+    }
+
+    private func endAttentionFocus() {
+        focusesAttention = false
+        attentionFocusSessions = []
+    }
+
+    /// A one-shot main-thread timer that also fires while a menu tracks the
+    /// mouse, as the island's own opens must.
+    private static func commonModesTimer(after interval: TimeInterval,
+                                         _ action: @escaping @MainActor () -> Void) -> Timer {
+        let timer = Timer(timeInterval: interval, repeats: false) { _ in
+            Task { @MainActor in action() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
     }
 
     /// Expand from a direct click on the compact island. The pointer has
@@ -136,6 +293,7 @@ public final class IslandCoordinator {
     public func expandFromPointer() {
         cancelAllTimers()
         automaticCollapseArmed = true
+        endAttentionFocus()
         setMode(.expanded)
     }
 
@@ -149,6 +307,7 @@ public final class IslandCoordinator {
             endTutorialDemo()
         }
         highlightedTask = task
+        endAttentionFocus()
         setMode(.expanded)
     }
 
@@ -170,6 +329,7 @@ public final class IslandCoordinator {
         cancelNavigationOperation()
         cancelAllTimers()
         automaticCollapseArmed = false
+        endAttentionFocus()
         highlightedTask = nil
         explicitRevealIntent = nil
         setMode(.collapsed)
@@ -331,6 +491,10 @@ public final class IslandCoordinator {
 
     private func cancelAllTimers() {
         expandTimer?.invalidate(); expandTimer = nil
+        attentionOpenTimer?.invalidate(); attentionOpenTimer = nil
+        attentionOpenGeneration = UUID()
+        attentionGraceTimer?.invalidate(); attentionGraceTimer = nil
+        attentionGraceGeneration = UUID()
         cancelCollapse()
     }
 }

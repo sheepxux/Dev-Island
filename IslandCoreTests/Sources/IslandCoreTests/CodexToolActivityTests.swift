@@ -73,11 +73,23 @@ final class CodexToolActivityTests: XCTestCase {
     func testARefusedCallIsNoLongerAStep() throws {
         let started = try XCTUnwrap(CodexToolActivity.started(functionCall: "exec_command", namespace: nil,
             arguments: arguments(["cmd": "rm -rf build"])))
+        // The wording Codex really uses for a Deny made in Dev Island: its own
+        // failure to start the call, alone or as a failed script's error.
+        let wrapped = #"exec_command failed for `/bin/zsh -lc "rm -rf build"`: CreateProcess { message: "Rejected(\"Denied in Dev Island.\")" }"#
+        let reasoned = #"exec_command failed for `/bin/zsh -lc "rm -rf build"`: CreateProcess { message: "Rejected(\"Denied in Dev Island. The user said: not on main\")" }"#
         for refusal in ["Denied in Dev Island.", "Denied in Dev Island. The user said: not on main",
-                        "exec command rejected by user", "Wall time: 0.0 seconds\nrejected by user"] {
+                        "exec command rejected by user", "Wall time: 0.0 seconds\nrejected by user",
+                        "Permission request denied by user", wrapped, reasoned,
+                        "Script failed\nWall time 0.4 seconds\nOutput:\nScript error:\n" + wrapped] {
             XCTAssertNil(CodexToolActivity.finished(started, output: refusal), refusal)
             XCTAssertEqual(CodexToolActivity.outcome(refusal), .refused, refusal)
         }
+        XCTAssertEqual(CodexToolActivity.outcome([["type": "input_text", "text": wrapped]]), .refused,
+                       "the current client writes the result as a list of text parts")
+        XCTAssertEqual(CodexToolActivity.outcome([["type": "input_text", "text": "Wall time: 1 seconds\nOutput:\nok"]]), .ran)
+        XCTAssertEqual(CodexToolActivity.outcome(
+            "Chunk ID: 1\nWall time: 0.1 seconds\nProcess exited with code 0\nOutput:\nScript error:\n" + wrapped), .ran,
+            "a command that printed the same words ran; only a failed script's error counts")
         XCTAssertEqual(CodexToolActivity.outcome(#"{"output":"aborted by user"}"#), .ran,
                        "a structured result is not read")
         XCTAssertTrue(CodexToolActivity.isRefused(item: ["type": "CommandExecution", "status": "declined"]))
@@ -200,7 +212,25 @@ final class CommandTextRedactionTests: XCTestCase {
         XCTAssertEqual(masked(#"curl -d '{"email":"a@b.co","password":"hunter2"}' https://x.io/login"#),
                        #"curl -d '{"email":"a@b.co","password":"•••"}' https://x.io/login"#)
         XCTAssertEqual(masked(#"python -c "post(u, json={'api_key': 'k-123'})""#),
-                       #"python -c "post(u, json={'api_key': "•••"})""#)
+                       #"python -c "post(u, json={'api_key': '•••'})""#, "the value's own quotes stay")
+        XCTAssertEqual(masked(#"curl -d "{\"username\":\"admin\",\"password\":\"hunter2\"}" http://localhost:8080/login"#),
+                       #"curl -d "{\"username\":\"admin\",\"password\":\"•••\"}" http://localhost:8080/login"#,
+                       "JSON inside a double-quoted argument")
+        XCTAssertEqual(masked(#"python3 -c "requests.get(u, headers={'Authorization': 'Bearer abc123'})""#),
+                       #"python3 -c "requests.get(u, headers={'Authorization': '•••'})""#)
+        XCTAssertEqual(masked(#"python3 -c "requests.get(u, headers={'X-Api-Key': 'abc123'})""#),
+                       #"python3 -c "requests.get(u, headers={'X-Api-Key': '•••'})""#)
+        XCTAssertEqual(masked("curl -d 'password=hunter2&user=me' https://x.io/login"),
+                       "curl -d 'password=•••&user=me' https://x.io/login")
+        XCTAssertEqual(masked("curl 'https://api.example.com/v1?access_token=abc123&page=2'"),
+                       "curl 'https://api.example.com/v1?access_token=•••&page=2'")
+        XCTAssertEqual(masked(#"bash -c "export API_TOKEN=abc""#), #"bash -c "export API_TOKEN=•••""#,
+                       "the quote that closes the surrounding string survives")
+        XCTAssertEqual(masked("tool --access-token=abc123 run"), "tool --access-token=••• run")
+        XCTAssertEqual(masked("PGPASSWORD=hunter2 psql -h db app"), "PGPASSWORD=••• psql -h db app")
+        XCTAssertEqual(masked("AWS_SECRET_ACCESS_KEY=abc/def aws s3 ls"), "AWS_SECRET_ACCESS_KEY=••• aws s3 ls")
+        XCTAssertEqual(masked(#"git commit -m "Add --token flag""#), #"git commit -m "Add --token •••""#,
+                       "a flag named in prose is masked too: a word too many is the safe side")
         XCTAssertEqual(masked("curl -u admin:hunter2 http://localhost:8080/api/users"),
                        "curl -u admin:••• http://localhost:8080/api/users")
         XCTAssertEqual(masked(#"curl -u "deploy:Zq8wN2pLx7" https://ci.example.com/job"#),
@@ -227,6 +257,21 @@ final class CommandTextRedactionTests: XCTestCase {
             "mysql -p appdb",
             "curl http://localhost:8080/path@x",
             "git log --author me",
+            "psql --no-password -h localhost -U app appdb",
+            "ansible-playbook site.yml --ask-become-pass -i hosts",
+            "gh auth login --with-token < token.txt",
+            #"llm --max-tokens=100 "hello""#,
+            "git log --author=alice",
+            "GIT_AUTHOR_NAME=Bot GIT_AUTHOR_EMAIL=bot@example.com git commit -m msg",
+            "curl -fsSL https://get.example.com/install.sh | sh && docker run -u 1000:1000 img",
+            "curl -s localhost:8080/health; docker exec -u 0:0 web ls",
+            "mysqldump appdb > dump.sql && ssh -p2222 me@host",
+            "mysql -e 'select 1' && cp -pr build dist",
+            "MAX_TOKENS=100 python run.py",
+            "BYPASS=1 make",
+            "cd $OLDPWD",
+            #"echo '{"max_tokens": 100}'"#,
+            "docker run -u 1000:1000 img",
         ] {
             XCTAssertEqual(masked(command), command)
         }

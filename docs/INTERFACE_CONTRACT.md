@@ -15,10 +15,18 @@
 **规则**
 
 - `CodexSessionLogParser` 在一轮运行期间保留这一轮当前的步骤（`AgentTask.currentActivity`，由 `CodexToolActivity` 从记录得出）：
-  - 命令行版发出 shell 调用时（`response_item` 的 `function_call`，名为 `exec_command`，无命名空间或为 `functions`）：`Bash` 加命令的第一行，进行中；同一 `call_id` 的结果到达后变为已完成。结果只读 Codex 写在 “Output:” 之前的简短抬头（`CodexToolActivity.outcome`，最多 16 行），命令自己打印的内容一概不读：抬头为 “aborted by user” 时显示“已中断”；为 Dev Island 的拒绝消息（“Denied in Dev Island.”）或含 “rejected by user”“denied by user”“declined by user” 时，这个调用从未运行，步骤丢弃。`apply_patch`：`Edit` 加补丁里第一个文件名，多个文件时为“N 个文件”，单个文件时为“+增 −删”行数。
+  - 命令行版发出 shell 调用时（`response_item` 的 `function_call`，名为 `exec_command`，无命名空间或为 `functions`）：`Bash` 加命令的第一行，进行中；同一 `call_id` 的结果到达后变为已完成。结果只读 Codex 写在 “Output:” 之前的简短抬头（`CodexToolActivity.outcome`，最多 16 行），命令自己打印的内容一概不读：抬头为 “aborted by user” 时显示“已中断”；抬头里出现拒绝时这个调用从未运行，步骤丢弃。拒绝的写法按 Codex 实际的记录识别：旧客户端的 “Permission request denied by user”；当前客户端把岛上的拒绝写成它自己启动调用失败的那一行（`exec_command failed for …: CreateProcess { message: "Rejected(\"Denied in Dev Island.\")" }`），单独出现，或作为失败脚本的错误（“Script failed … Output: Script error: …”，只有抬头是 “Script failed” 时才看 “Output:” 之后的前三行）；以及 “rejected by user”“declined by user”。结果可以是字符串，也可以是一组文本片段，最多看 4 KiB。`apply_patch`：`Edit` 加补丁里第一个文件名，多个文件时为“N 个文件”，单个文件时为“+增 −删”行数。
   - 桌面版在每一步完成后记录（`event_msg` 的 `item_completed`）：`CommandExecution` 按 Codex 自己的分类（`parsed_cmd`）显示 `Read` 文件名、`Search` 搜索词、`List` 文件夹名，其余或混合类型显示 `Bash` 加命令（登录 shell 的 `-lc` 脚本即命令），失败时结果为“失败”，状态为 declined、rejected 或 denied 时步骤丢弃；`McpToolCall` 显示“服务器: 工具”，不读参数和结果；`FileChange` 显示 `Edit` 加文件名与行数；`WebSearch` 显示搜索词。搜索词与命令一样先遮盖密钥。代码模式的 `exec` 单元不读取。
   - 只认当前运行中的这一轮（带 `turn_id` 的记录必须与当前轮次一致）；一轮结束、失败、被中断、换轮或跳读记录时丢弃；没有运行中的轮次时不产生步骤，单独一条调用也不会让会话变成运行中。步骤本身算作一次活动，刷新会话的更新时间。
-  - 命令的第一行在保留前由 `CommandTextRedaction` 遮盖明显的密钥：名称表明是凭据的赋值（`GITHUB_TOKEN=•••`）与参数（`--token •••`、`--password=•••`，含 `--admin-password`、`--access-token`、`--passphrase` 这类带前缀的参数）、带引号的同类键（`{"password":"•••"}`）、`Authorization` 与 API key 请求头、URL 中的密码（含没有用户名的 `redis://:•••@host`）、`curl -u 用户:•••`、`mysql -p•••`、`sshpass -p •••`、常见令牌格式（`sk-`、`ghp_`、`github_pat_`、`xoxb-`、`AKIA`、`glpat-`、`AIza`）以及 40 个字符以上的字母数字混合串；最多处理 2 KiB。Claude Code 的 `Bash` 在没有说明文字、退回显示命令时同样遮盖。
+  - 命令的第一行在保留前由 `CommandTextRedaction` 遮盖明显的密钥，最多处理 2 KiB：
+    - 环境变量式赋值，名称里有一整段是凭据词（`GITHUB_TOKEN=•••`、`PGPASSWORD=•••`；`GIT_AUTHOR_NAME=`、`MAX_TOKENS=` 不算），以及表单或查询串里的赋值（`password=•••`、`?access_token=•••`）；
+    - 名称是凭据的参数的值（`--token •••`、`--password=•••`、`--admin-password •••`、`--passphrase •••`）；`--no-password`、`--with-token` 这类开关不算，后面跟的是另一个参数或重定向时也不算；
+    - 带引号的同类键的值，引号可以是普通的或带反斜杠转义的（`{"password":"•••"}`、`{'Authorization': '•••'}`）；
+    - `Authorization` 与 API key 请求头；URL 中的密码（含没有用户名的 `redis://:•••@host`）；
+    - `curl -u 用户:•••`、`mysql -p•••`、`sshpass -p •••`，只在各自那一条命令内，不跨 `|`、`&&`、`;`；
+    - 常见令牌格式（`sk-`、`ghp_`、`github_pat_`、`xoxb-`、`AKIA`、`glpat-`、`AIza`）以及 40 个字符以上的字母数字混合串。
+    - 替换保留原来的引号，遮盖后的一行仍然读得出是命令。写在说明文字里的参数名（`-m "Add --token flag"`）后面的词也会被遮盖，宁可多遮一个词。
+    - Claude Code 的 `Bash` 在没有说明文字、退回显示命令时同样遮盖。
   - 文件与文件夹只保留路径的最后一段；命令按原样保留第一行（可能含有路径）；不保留命令输出、文件内容、diff、MCP 参数与结果、推理、会话的工作目录或读取、编辑的文件所在的文件夹。长度沿用 `AgentToolActivity` 的上限（工具 64、对象 96、结果 48 字符）。
   - 在岛上回答 Codex 的审批：允许时，这个调用（会话记录里进行中的那一步）在运行期间继续显示在决定后的会话行上（`restoreSessionAfterDecision`），否则这个比记录更新的决定会让岛在命令运行期间只显示“工作中”；拒绝时不显示。这只是记录里那一步的副本：记录不再显示这同一个进行中的调用时（它结束了、被别的步骤取代、观察被丢弃，或关闭了任务活动监测），副本随即去掉（`dropUnbackedCodexSteps`），不会比它来自的读取活得更久。
 - 显示与 Claude Code 相同：岛中间（无刘海屏，最宽 168pt）和运行中卡片的第三行。结果片段 “failed” 按界面语言显示（“失败”）。`IslandLiveTint` 把 `Search`、`List` 归为读取类波形。
@@ -28,15 +36,17 @@
 
 **测试**
 
-- `CodexToolActivityTests`：shell 调用的第一行；其他命名空间不能冒充；超长调用跳过；补丁只取文件名并计行；结果只读抬头，命令打印的内容不能让它显得被中断或被拒绝；被拒绝的调用不再是步骤；`parsed_cmd` 的读取、搜索、列目录、混合与失败；这些标签里不出现工作目录；MCP 不带参数；文件改动；其他类型不是步骤；搜索词与命令里的密钥被遮盖。
-- `CommandTextRedactionTests`：各种凭据形态被遮盖（含带前缀的参数、带引号的键、无用户名的 URL 密码、`curl -u`、`mysql -p`、`sshpass -p`）、普通命令原样保留（含 `--passWithNoTests`、`--max-tokens`、`git push -u`、`ssh -p 22`、`mkdir -p`、`mysql -p` 不带密码）、只扫描有界前缀、Claude 的命令退回同样遮盖且说明文字优先。
+- `CodexToolActivityTests`：shell 调用的第一行；其他命名空间不能冒充；超长调用跳过；补丁只取文件名并计行；结果只读抬头，命令打印的内容不能让它显得被中断或被拒绝；被拒绝的调用不再是步骤（用 Codex 实际写出的拒绝文字：单独一行、带用户理由、失败脚本的错误、文本片段列表四种形式）；`parsed_cmd` 的读取、搜索、列目录、混合与失败；这些标签里不出现工作目录；MCP 不带参数；文件改动；其他类型不是步骤；搜索词与命令里的密钥被遮盖。
+- `CommandTextRedactionTests`：各种凭据形态被遮盖（含带前缀的参数、带引号与转义引号的键、字典形式的请求头、表单与查询串赋值、无用户名的 URL 密码、`curl -u`、`mysql -p`、`sshpass -p`），替换后引号完好；普通命令原样保留（含 `--passWithNoTests`、`--max-tokens` 的两种写法、`--no-password`、`--ask-become-pass`、`--with-token <`、`--author=`、`GIT_AUTHOR_NAME=`、`MAX_TOKENS=`、`git push -u`、`ssh -p 22`、`mkdir -p`、不带密码的 `mysql -p`，以及 `curl … | sh && docker run -u 1000:1000`、`mysqldump … && ssh -p2222` 这类跨命令的情况）；只扫描有界前缀；Claude 的命令退回同样遮盖且说明文字优先。
 - `CodexSessionToolActivityParserTests`：从调用到下一步；随轮次结束、中断、失败而丢弃；没有结束记录就换轮时丢弃，旧调用的迟到结果也不算；被拒绝的调用与桌面版 declined 的步骤丢弃；其他轮次的调用不算；运行前不产生步骤；关闭时不保留、关闭立即清除、重开只显示新步骤；遮盖后的命令进入观察；步骤不会被编码进历史。
-- `CodexToolActivityStoreTests`：经真实监控与 store，步骤到达会话行；关闭立即去掉，之后的读取不再保留，重开显示新步骤；关闭前读出的一轮不能把步骤带回来；在岛上允许时调用继续显示、拒绝时不显示，关闭开关也去掉决定后保留的那一步；调用结束或关闭任务活动监测后，决定后保留的副本不再显示。
+- `CodexToolActivityStoreTests`：经真实监控与 store，步骤到达会话行；关闭立即去掉，之后的读取不再保留，重开显示新步骤；关闭前读出的一轮不能把步骤带回来；在岛上允许时调用继续显示、拒绝时不显示（先送入 Hook 自己的等待事件，使决定恢复的那一行开始时没有步骤，和实际一样；去掉这段复制逻辑测试会失败），关闭开关也去掉决定后保留的那一步；调用结束或关闭任务活动监测后，决定后保留的副本不再显示。
 - `ToolActivityPresentationTests`（“failed” 的中英文）、`IslandLiveActivityPresentationTests`（`Search`、`List` 的波形）；`VisualSnapshotTests.testCaptureCodexLiveSteps`（仅设置快照目录时运行）：Codex 各类步骤在卡片上的样子，中英文各一张。
 
 **未做的验证**
 
-- 真实屏幕：用一次真实的 Codex 会话截屏查看岛中间与卡片（结果见提交说明）。
+- 真实屏幕上没有看到 Codex 的步骤：2026-11-21 三次用 Codex 命令行（0.153.4）跑测试，模型都没有发出任何工具调用；同时一个更早失败的测试会话一直占着收起的岛（失败排在运行之前，最长保留 2 小时）。
+- 代替的验证：用最终代码把这台 Mac 上最近 40 个真实会话记录过了一遍，只统计总数、不输出任何命令或文件名：32 个会话产生 2,779 个步骤（Bash 1,729、MCP 520、Read 219、Search 144、List 112、Edit 55），其中 126 个标为失败、3 个已中断、3 个因被拒绝而丢弃、8 个被遮盖；没有超过 96 字符的对象，文件、文件夹、编辑标签里没有路径。
+- Codex 实际写出的拒绝文字取自仓库里已审阅的岛内拒绝证据（`scripts/qa/package-codex-live-decision-evidence.rb`），没有在这次改动后再做一次真实的岛内拒绝。
 
 ---
 

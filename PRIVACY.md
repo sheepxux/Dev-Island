@@ -350,10 +350,12 @@ MCP tool), and one of: a file's or folder's last path component, a search query,
 the first line of a command as written, or an MCP server and tool name, plus a
 line or file count or whether the command failed or was interrupted. A command's
 first line can contain paths and arguments; obvious secrets in it and in a search
-query (credential-named assignments, flags and quoted keys, authorization headers,
-URL passwords, `curl -u`, `mysql -p` and `sshpass -p` passwords, well-known token
-shapes and long mixed letter-and-digit runs) are masked before it is kept, which
-is best effort, not a guarantee. Of a call's result only Codex's short header is
+query (credential-named assignments in a command, a form body or a URL query,
+credential-named flags and quoted keys, authorization headers, URL passwords,
+`curl -u`, `mysql -p` and `sshpass -p` passwords, well-known token shapes and long
+mixed letter-and-digit runs) are masked before it is kept, which is best effort,
+not a guarantee; it can also hide an ordinary word that follows a credential-named
+flag. Of a call's result only Codex's short header is
 read, to tell whether it was interrupted or refused; a refused call stops being
 shown. Command output, file contents, diffs, MCP arguments and results, reasoning,
 the session's working directory and the folders of files read or edited are not
@@ -1477,8 +1479,9 @@ JSONL（当 `CODEX_HOME` 指向绝对路径时读取 `$CODEX_HOME/sessions`）�
 正在做什么：Codex 自己记录的步骤类别（读取、搜索、列目录、命令、编辑、MCP 工具），以及以下之一：
 文件或文件夹路径的最后一段、搜索词、按原样的命令第一行、MCP 服务器与工具名，外加行数或文件数，或命令
 是否失败、被中断。命令的第一行可能含有路径与参数；其中以及搜索词里明显的密钥（名称表明是凭据的赋值、
-参数与带引号的键、授权头、URL 中的密码、`curl -u`、`mysql -p` 与 `sshpass -p` 的密码、常见令牌格式
-以及较长的字母数字混合串）会在保留前遮盖，这只是尽力而为，不是保证。调用结果只读 Codex 写在前面的简短
+参数与带引号的键（命令、表单内容或 URL 查询串里的赋值都算）、授权头、URL 中的密码、`curl -u`、
+`mysql -p` 与 `sshpass -p` 的密码、常见令牌格式以及较长的字母数字混合串）会在保留前遮盖，这只是尽力
+而为，不是保证；也可能多遮住凭据参数名后面的一个普通词。调用结果只读 Codex 写在前面的简短
 抬头，用来判断是否被中断或被拒绝；被拒绝的调用不再显示。命令输出、文件内容、diff、MCP 参数与结果、
 推理、会话的工作目录以及读取或编辑的文件所在的文件夹都不保留。步骤名最多 64 字符，对象最多 96 字符。
 不进入 SQLite、任务历史、通知、日志、诊断或支持导出；所属轮次结束、失败或被中断时丢弃；关闭此开关、

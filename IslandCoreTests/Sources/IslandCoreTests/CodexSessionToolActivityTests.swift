@@ -92,7 +92,9 @@ final class CodexSessionToolActivityParserTests: XCTestCase {
         parser.consume(line: event("task_started", at: 1))
         parser.consume(line: shell("rm -rf build", call: "call-1", at: 2))
         XCTAssertEqual(parser.observation?.task.currentActivity?.subject, "rm -rf build")
-        parser.consume(line: output(call: "call-1", "Denied in Dev Island.", at: 3))
+        parser.consume(line: output(call: "call-1",
+            #"exec_command failed for `/bin/zsh -lc "rm -rf build"`: CreateProcess { message: "Rejected(\"Denied in Dev Island.\")" }"#,
+            at: 3))
         XCTAssertNil(parser.observation?.task.currentActivity, "the refused call never ran")
         XCTAssertEqual(parser.observation?.task.status, .running, "the turn goes on")
 
@@ -247,11 +249,18 @@ final class CodexToolActivityStoreTests: XCTestCase {
             defer { fixture.remove() }
             try fixture.appendStart()
             try fixture.append(shellCall(fixture, at: 2))
-            let store = TaskStore.codexSessionMonitorFixture()
+            let store = TaskStore.codexSessionMonitorFixture(localHooksEnabled: true)
             let monitor = CodexSessionLogMonitor(root: fixture.root)
             _ = await store.pollCodexSessionMonitorForTesting(monitor, now: fixture.date(3),
                 isInitialSnapshot: true, restoringBefore: fixture.date(0))
             XCTAssertEqual(store.tasks.first?.currentActivity?.stage, .started)
+            // As in production: the PermissionRequest Hook's own Waiting
+            // event lands first. It is newer than the log and names no call,
+            // so the row the decision restores starts without a step.
+            await store.ingestLocalAgentEvent(source: "codex", event: .init(sessionId: "configuration-session",
+                action: .waiting(phase: "Approval", message: nil)))
+            XCTAssertEqual(store.tasks.first?.status, .waiting)
+            XCTAssertNil(store.tasks.first?.currentActivity, "the Hook's waiting row names no call")
             let request = AgentActionRequest(source: "codex", sessionId: "configuration-session",
                                              kind: .permission, title: "Approve Bash", message: "swift test")
             let pending = Task { await store.awaitActionResponse(for: request) }
@@ -282,10 +291,13 @@ final class CodexToolActivityStoreTests: XCTestCase {
             defer { fixture.remove() }
             try fixture.appendStart()
             try fixture.append(shellCall(fixture, at: 2))
-            let store = TaskStore.codexSessionMonitorFixture()
+            let store = TaskStore.codexSessionMonitorFixture(localHooksEnabled: true)
             let monitor = CodexSessionLogMonitor(root: fixture.root)
             _ = await store.pollCodexSessionMonitorForTesting(monitor, now: fixture.date(3),
                 isInitialSnapshot: true, restoringBefore: fixture.date(0))
+            await store.ingestLocalAgentEvent(source: "codex", event: .init(sessionId: "configuration-session",
+                action: .waiting(phase: "Approval", message: nil)))
+            XCTAssertNil(store.tasks.first?.currentActivity)
             let request = AgentActionRequest(source: "codex", sessionId: "configuration-session",
                                              kind: .permission, title: "Approve Bash", message: "swift test")
             let pending = Task { await store.awaitActionResponse(for: request) }

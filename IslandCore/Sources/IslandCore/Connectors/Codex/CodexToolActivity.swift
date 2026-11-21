@@ -65,19 +65,44 @@ enum CodexToolActivity {
     /// time: …", "Process exited with code 0", "Output:" and then what the
     /// command printed). Only the header is read, so nothing a command
     /// printed can make it look interrupted or refused.
+    ///
+    /// A refusal has no output of the command's own. Codex words it as
+    /// "Permission request denied by user" (older clients), or as its own
+    /// failure to start the call, `exec_command failed for …: CreateProcess
+    /// { message: "Rejected(\"Denied in Dev Island.\")" }`, alone or as the
+    /// error of a failed script ("Script failed … Output: Script error: …").
     static func outcome(_ output: Any?) -> Outcome {
-        guard let text = output as? String, !text.hasPrefix("{") else { return .ran }
-        var lines = 0
-        for raw in text.prefix(4_096).split(separator: "\n", omittingEmptySubsequences: true) {
-            lines += 1
-            if lines > 16 { break }
-            let line = raw.trimmingCharacters(in: .whitespaces).lowercased()
-            if line == "output:" { break }
-            if line == "aborted by user" || line.hasPrefix("aborted by user") { return .interrupted }
-            if line.hasPrefix("denied in dev island") || line.contains("rejected by user")
-                || line.contains("denied by user") || line.contains("declined by user") { return .refused }
+        guard let text = resultText(output), !text.hasPrefix("{") else { return .ran }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: true).prefix(16)
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        let header = lines.prefix { $0 != "output:" }
+        for line in header {
+            if line == "aborted by user" { return .interrupted }
+            if isRefusal(line) { return .refused }
+        }
+        // A failed script's "output" is Codex's own error, not the command's.
+        if header.first == "script failed" {
+            let scriptError = lines.dropFirst(header.count + 1).prefix(3)
+            if scriptError.contains(where: { $0.contains("exec_command failed for") && isRefusal($0) }) {
+                return .refused
+            }
         }
         return .ran
+    }
+
+    private static func isRefusal(_ line: String) -> Bool {
+        line.contains("denied in dev island") || line.contains("rejected(")
+            || line.contains("denied by user") || line.contains("rejected by user")
+            || line.contains("declined by user")
+    }
+
+    /// A result is a string, or a short list of text parts; at most 4 KiB of
+    /// it is looked at.
+    private static func resultText(_ output: Any?) -> String? {
+        if let text = output as? String { return String(text.prefix(4_096)) }
+        guard let parts = output as? [[String: Any]] else { return nil }
+        let text = parts.prefix(8).compactMap { $0["text"] as? String }.joined(separator: "\n")
+        return text.isEmpty ? nil : String(text.prefix(4_096))
     }
 
     /// A step the desktop app records as declined never ran.

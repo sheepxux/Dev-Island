@@ -1,7 +1,36 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.41（审批专注模式；未读点与用户中断见 v7.2.40）
+> 最后更新: 2026-11-21 | 版本: v7.2.42（会话卡与岛中间的实时工具行；审批专注模式见 v7.2.41）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 会话卡与岛中间的实时工具行（v7.2.42）
+
+**对照**
+
+- 本机 Vibe Island 1.0.56 实测：会话卡第三行是实时工具活动，工具名蓝色等宽、参数灰色；无刘海屏上收起的岛中间显示正在调用的工具（“Bash: cd "/V…”、“mcp__compute…”），过长截断，岛的宽度不随文字变。
+
+**规则**
+
+- **会话卡第三行**：会话运行中且代理报告了正在调用的工具（`AgentTask.currentActivity`，来自本地钩子）时，标题与元信息下面多一行：工具名（`Palette.islandToolName`，系统蓝的无障碍深色变体 0x409CFF，在纯黑上约 7:1）、作用对象（灰色，过长时中间截断，路径两端都保留）都用等宽字体，结果（如“741 行”）更淡。会话不在运行时不显示。VoiceOver 的卡片摘要里加入这一行。
+- **岛中间**（只在无刘海屏）：会话运行且有工具调用时显示调用本身（`IslandLiveActivityPresentation.centerLine`，工具加对象，不带结果），否则照旧显示阶段或状态词；有请求在等时不显示工具。
+- **岛的宽度**：中间最宽 168pt（`IslandBarMetrics.maxCenterWidth`），更长的截断。显示工具调用时始终占满这 168pt，岛在会话工作期间保持一个宽度，不随每次调用变宽变窄。
+- **结果用界面语言**：Claude Code 解析器写下的固定英文结果（“741 lines”“3 matches”“2 files”“interrupted”）在卡片、VoiceOver 与岛的无障碍标签里按界面语言显示（`ToolActivityPresentation`，中文为“741 行”“3 处匹配”“2 个文件”“已中断”），其他结果（如“+3 −1”）原样显示。
+- **被拒绝的调用不再显示为进行中**（`TaskStore`，IslandCore）：用户拒绝权限请求（含附理由）或驳回计划后，会话恢复为运行时清除 `currentActivity`，因为代理不会为被拒绝的调用发事件，否则卡片和岛中间会一直显示刚被拒绝的命令；允许时保留，因为这个调用随后就会运行。
+- 只用已有的工具活动数据，不新增读取；除上面这一条外只在 App 展示层。
+
+**测试**
+
+- `DenialReasonStoreTests`：拒绝、附理由拒绝后被拒绝的调用不再是进行中的调用，允许后保留；只有拒绝与驳回计划算“拒绝”。
+- `ToolActivityPresentationTests`：固定结果按中英文显示（含单数），其他结果原样，摘要带翻译后的结果。
+- `IslandLiveActivityPresentationTests`：运行中有工具调用时中间是调用本身；没有调用时是状态；有请求在等时不是工具；完成后不再是工具。
+- `IslandLiveActivityGeometryTests`：长文字截断在最宽处；工具调用固定占满最宽处；短状态按自身宽度；岛仍小于面板。
+- `VisualSnapshotTests.testCaptureTaskCardLiveLine` 与 `testCaptureCompactIslandVibeLayout`（仅设置快照目录时运行）：带实时工具行的会话卡（中英文），收起的岛中间的工具调用。
+
+**未做的验证**
+
+- 真实屏幕上的实时工具行与岛中间文字未看到（没有 Dev Island 的屏幕控制授权）。
 
 ---
 
@@ -5542,6 +5571,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.42 | **会话卡与岛中间的实时工具行**：照本机 Vibe Island 1.0.56 实测，运行中的会话卡多一行实时工具活动（蓝色等宽工具名、灰色对象）；无刘海屏收起的岛中间显示正在调用的工具，最宽 168pt 截断，工作期间岛保持一个宽度。真实屏幕未验证。 | `[S][contract] feat: the tool call in flight, on the card and in the island` |
 | 2026-11-21 | v7.2.41 | **审批专注模式**：照本机 Vibe Island 1.0.56 实测，面板因等待用户的请求而从收起状态自己打开时，只显示最早的一个请求和一行“显示全部 N 个会话”；答完自动推进到下一个；专注期间指针离开不自动收起。用户自己打开的面板不变。真实屏幕未验证。 | `[S][contract] feat: an approval that opens the panel has it to itself` |
 | 2026-11-21 | v7.2.40 | **完成的未读点与用户中断**：照本机 Vibe Island 1.0.56 实测，实时完成的会话卡右侧显示绿色未读点，从 Dev Island 打开或下一轮开始时清除；用户自己按 Esc 中断的回合不算失败：岛上按完成显示，不出现红色感叹号或红色闪光，立即排到运行之下，卡片是中性停止徽标与橙色“已中断”。只在 App 展示层与内存。真实屏幕未验证。 | `[S][contract] feat: finished turns stay unread; the user's own stop rests` |
 | 2026-11-21 | v7.2.39 | **紧凑岛的状态字形与铃铛**：照本机 Vibe Island 1.0.56 实测，灯光旁加 3 × 5 像素状态字形（等待问号上跳、完成光标闪烁、失败感叹号明暗），等待时会话数前加橙色铃铛；合成器离散动画，跟墙上时钟同拍，布局刷新不重启，完成与失败约 30 秒后静止。真实屏幕未验证。 | `[S][contract] feat: the compact island says each state beside its light` |

@@ -75,4 +75,8 @@ enum SystemHue {
     static let greenDark: UInt32 = 0x30D158
     static let greenTextLightIncreased: UInt32 = 0x16632A
     static let greenDarkIncreased: UInt32 = 0x4CE070
+
+    /// The system blue Apple uses for text on dark surfaces when contrast
+    /// matters (about 7:1 on black).
+    static let blueDarkAccessible: UInt32 = 0x409CFF
 }

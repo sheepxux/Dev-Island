@@ -71,8 +71,14 @@ struct TaskCard: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     metadata(at: referenceDate)
+
+                    if let activity = liveActivity {
+                        activityLine(activity)
+                            .transition(.opacity)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(Motion.colorTransition, value: liveActivity == nil)
 
                 ZStack {
                     if isUnread {
@@ -199,6 +205,39 @@ struct TaskCard: View {
         }
     }
 
+    /// The tool call in flight while the session works: its third line, as
+    /// Vibe Island's cards carry one.
+    private var liveActivity: AgentToolActivity? {
+        task.status == .running ? task.currentActivity : nil
+    }
+
+    /// "Read  sidebar.tsx · 741 lines": the tool in blue, what it acts on in
+    /// grey, both monospaced; the result, once there is one, quieter still.
+    private func activityLine(_ activity: AgentToolActivity) -> some View {
+        HStack(spacing: 5) {
+            Text(verbatim: activity.tool)
+                .font(Typo.islandCode(textSize))
+                .foregroundStyle(Palette.islandToolName)
+                .lineLimit(1)
+                .layoutPriority(1)
+            if let subject = activity.subject {
+                Text(verbatim: subject)
+                    .font(Typo.islandCode(textSize))
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            if let detail = activity.detail {
+                Text(verbatim: "· \(ToolActivityPresentation.detail(detail, language: language))")
+                    .font(Typo.islandMeta(textSize))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func timing(at referenceDate: Date) -> some View {
         Text(durationString(at: referenceDate))
             .font(Typo.islandMeta)
@@ -251,6 +290,7 @@ struct TaskCard: View {
         let accessibleTitle = visibleTitle == task.title || namesProject ? visibleTitle
             : [visibleTitle, task.title].joined(separator: L10n.string(", ", language: language))
         let details = [isUnread ? L10n.string("Unread", language: language) : nil,
+                       liveActivity.map { ToolActivityPresentation.summary($0, language: language) },
                        model?.displayText,
                        outputSpeed.map { IslandOutputSpeed.spokenText($0, language: language) },
                        projectBranch, displayedPhase == statusLabel ? nil : displayedPhase]

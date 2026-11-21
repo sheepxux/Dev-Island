@@ -1090,3 +1090,9 @@
 "Unread" = "未读";
 "Show all %lld sessions" = "显示全部 %lld 个会话";
 "Show all sessions" = "显示全部会话";
+"%lld line" = "%lld 行";
+"%lld lines" = "%lld 行";
+"%lld match" = "%lld 处匹配";
+"%lld matches" = "%lld 处匹配";
+"%lld file" = "%lld 个文件";
+"%lld files" = "%lld 个文件";

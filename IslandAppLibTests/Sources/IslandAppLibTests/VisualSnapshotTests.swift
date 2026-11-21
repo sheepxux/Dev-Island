@@ -180,6 +180,44 @@ final class VisualSnapshotTests: XCTestCase {
         }
     }
 
+    func testCaptureTaskCardLiveLine() throws {
+        guard let outputDirectory = try snapshotDirectory() else { return }
+        configureApplicationIconForPackageTests()
+
+        let now = Date(timeIntervalSince1970: 1_788_060_000)
+        func task(_ id: String, _ source: String, _ title: String, _ activity: AgentToolActivity?) -> AgentTask {
+            var task = AgentTask(id: id, source: source, title: title, status: .running, currentPhase: nil,
+                                 createdAt: now.addingTimeInterval(-300), updatedAt: now, taskURL: "")
+            task.currentActivity = activity
+            return task
+        }
+        let rows = [
+            task("read", "claude-code", "Tidy the release notes",
+                 AgentToolActivity(tool: "Read", subject: "IslandAppLib/Views/NotchPanel/TaskCard.swift",
+                                   detail: "741 lines", stage: .finished)),
+            task("bash", "codex", "Rename the build flags",
+                 AgentToolActivity(tool: "Bash", subject: "swift test --filter AttentionFocusTests", stage: .started)),
+            task("mcp", "claude-code", "Check the panel on screen",
+                 AgentToolActivity(tool: "computer-use: computer_batch", subject: "screenshot", stage: .started)),
+            task("thinking", "codex", "Plan the next stage", nil),
+        ]
+        let content = VStack(spacing: 4) {
+            ForEach(rows, id: \.id) { row in
+                TaskCard(task: row, now: now, isLive: false, onTap: {})
+            }
+        }
+        .frame(width: 420)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.notchBlack)
+        .preferredColorScheme(.dark)
+
+        for language in [DevIslandLanguage.english, .simplifiedChinese] {
+            try render(content, language: language, size: NSSize(width: 444, height: 4 * (TaskCardMetrics.minHeight + 22) + 24),
+                to: outputDirectory.appendingPathComponent("68-task-card-live-line-\(language.rawValue).png"))
+        }
+    }
+
     func testCaptureCompactIslandVibeLayout() throws {
         guard let outputDirectory = try snapshotDirectory() else { return }
         configureApplicationIconForPackageTests()
@@ -188,11 +226,13 @@ final class VisualSnapshotTests: XCTestCase {
                                         notchWidth: NotchMetrics.defaultNotchWidth, topMargin: 0)
         let notched = NotchMetrics.Layout(hasNotch: true, barHeight: 32, notchHeight: 32, menuBarHeight: 32,
                                           notchWidth: NotchMetrics.defaultNotchWidth, topMargin: 0)
-        struct Case { let name: String; let state: BarState; let summary: TaskStatusSummary; let attention: Int; let glow: IslandEdgeGlow?; var status = "Compacting"; var source: String? = "codex" }
+        struct Case { let name: String; let state: BarState; let summary: TaskStatusSummary; let attention: Int; let glow: IslandEdgeGlow?; var status = "Compacting"; var source: String? = "codex"; var toolCall = false }
         let cases = [
             Case(name: "running", state: .running, summary: .init(running: 9), attention: 0, glow: nil),
             Case(name: "waiting", state: .waiting, summary: .init(running: 8, waiting: 1), attention: 1,
                  glow: .init(color: Palette.stateWaiting, strength: 1)),
+            Case(name: "tool-call", state: .running, summary: .init(running: 3), attention: 0, glow: nil,
+                 status: "Bash npm run build -- --verbose", toolCall: true),
             Case(name: "waiting-unnamed", state: .waiting, summary: .init(running: 8, waiting: 1), attention: 1,
                  glow: .init(color: Palette.stateWaiting, strength: 1), status: "Bash: echo h", source: nil),
             Case(name: "completed-flash", state: .completed, summary: .init(running: 8, completed: 1), attention: 0,
@@ -210,7 +250,7 @@ final class VisualSnapshotTests: XCTestCase {
                     let status: String? = identity || layout.hasNotch ? nil : item.status
                     let width = IslandBarMetrics.width(
                         leading: IslandBarMetrics.leadingWidth(showsIdentity: identity, source: source, state: item.state),
-                        center: IslandBarMetrics.centerWidth(status),
+                        center: IslandBarMetrics.centerWidth(status, reservesToolCallWidth: item.toolCall),
                         trailing: IslandBarMetrics.trailingWidth(total: item.summary.total,
                                                                  showsBell: NotchBarView.showsBell(state: item.state)),
                         for: layout)

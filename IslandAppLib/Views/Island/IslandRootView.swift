@@ -546,7 +546,8 @@ struct IslandRootView: View {
             source: source, state: state)
         let trailing = IslandBarMetrics.trailingWidth(total: presentation.summary.total,
                                                       showsBell: NotchBarView.showsBell(state: state))
-        let center = IslandBarMetrics.centerWidth(centerStatus(live, state: state, source: source))
+        let center = IslandBarMetrics.centerWidth(centerStatus(live, state: state, source: source),
+                                                  reservesToolCallWidth: live?.centerIsToolCall == true)
         // Nothing to show: the bar, or on a notched display the notch alone.
         guard leading > 0 || trailing > 0 else {
             return CompactGeometry(live: live,
@@ -565,7 +566,7 @@ struct IslandRootView: View {
         guard !baseLayout.hasNotch, state != .idle,
               !NotchBarView.showsAgentIdentity(state: state, attentionCount: attentionPresentation.count,
                                                source: source) else { return nil }
-        return live?.status
+        return live?.centerLine
     }
 
     /// The state the bar shows: waiting whenever anything waits on the user.

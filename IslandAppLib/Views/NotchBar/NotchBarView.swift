@@ -139,6 +139,7 @@ struct NotchBarView: View {
                             .foregroundStyle(Palette.textPrimary)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                            .frame(maxWidth: IslandBarMetrics.maxCenterWidth)
                             .contentTransition(.opacity)
                             .animation(Motion.colorTransition, value: status)
                     }
@@ -274,9 +275,18 @@ enum IslandBarMetrics {
         return ceil(bell + width(of: "\(total)", font: Typo.compactCountNSFont)) + measurementSlack
     }
 
-    static func centerWidth(_ status: String?) -> CGFloat {
+    /// The centre's widest, as Vibe Island's simple layout keeps a fixed
+    /// width: a long tool call truncates rather than stretching the island.
+    static let maxCenterWidth: CGFloat = 168
+
+    /// The centre's width: the text's own, up to `maxCenterWidth`. A tool
+    /// call changes with every call, so it takes the whole of it, and the
+    /// island keeps one width while the session works instead of breathing
+    /// with each call.
+    static func centerWidth(_ status: String?, reservesToolCallWidth: Bool = false) -> CGFloat {
         guard let status, !status.isEmpty else { return 0 }
-        return ceil(width(of: status, font: Typo.compactLabelNSFont)) + measurementSlack
+        if reservesToolCallWidth { return maxCenterWidth }
+        return min(ceil(width(of: status, font: Typo.compactLabelNSFont)) + measurementSlack, maxCenterWidth)
     }
 
     /// The compact island around its slots: never narrower than the

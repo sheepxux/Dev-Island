@@ -88,6 +88,34 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
         XCTAssertEqual(live?.status, "Working")
     }
 
+    func testTheCentreShowsTheToolCallWhileTheSessionWorks() throws {
+        var working = task("a", source: "claude-code", title: "dev-island", status: .running)
+        working.currentActivity = try XCTUnwrap(
+            AgentToolActivity(tool: "Bash", subject: "npm test", detail: "3 failed", stage: .finished)
+        )
+        let live = try XCTUnwrap(IslandLiveActivityPresentation.make(
+            task: working, state: .running, needsYou: false, branch: nil, language: .english))
+        XCTAssertEqual(live.centerLine, "Bash npm test", "the call itself, without its result, as Vibe Island shows it")
+        XCTAssertTrue(live.centerIsToolCall)
+
+        let thinking = try XCTUnwrap(IslandLiveActivityPresentation.make(
+            task: task("b", source: "claude-code", title: "dev-island", status: .running),
+            state: .running, needsYou: false, branch: nil, language: .english))
+        XCTAssertEqual(thinking.centerLine, "Working", "no call in flight: the status")
+        XCTAssertFalse(thinking.centerIsToolCall)
+
+        let asking = try XCTUnwrap(IslandLiveActivityPresentation.make(
+            task: working, state: .waiting, needsYou: true, branch: nil, language: .english))
+        XCTAssertEqual(asking.centerLine, asking.status, "a pending request outranks the last call")
+        XCTAssertFalse(asking.centerIsToolCall)
+
+        var done = working
+        done.status = .completed
+        let finished = try XCTUnwrap(IslandLiveActivityPresentation.make(
+            task: done, state: .completed, needsYou: false, branch: nil, language: .english))
+        XCTAssertFalse(finished.centerIsToolCall, "a finished session's last call is history")
+    }
+
     func testPendingRequestAndFinishedSessionsShowWhereNotTheLastTool() throws {
         let activity = try XCTUnwrap(AgentToolActivity(tool: "Bash", subject: "rm -rf build", stage: .started))
 

@@ -149,6 +149,48 @@ final class DenialReasonStoreTests: XCTestCase {
         XCTAssertEqual(response, .planRejectedWithReason(review, sent))
     }
 
+    func testARefusedCallStopsShowingAsTheCallInFlight() async throws {
+        // The Agent sends no event for a call it was refused, so the store
+        // drops it itself; an allowed call stays, because it now runs.
+        for (name, decide) in [
+            ("deny", { (store: TaskStore, id: UUID) in store.respond(to: id, decision: .deny) }),
+            ("deny with a reason", { (store: TaskStore, id: UUID) in
+                store.respond(to: id, denyingWith: AgentDenialReason("Not on main.")!) }),
+            ("allow", { (store: TaskStore, id: UUID) in store.respond(to: id, decision: .allow) }),
+        ] as [(String, (TaskStore, UUID) -> Bool)] {
+            var task = AgentTask(id: session, source: "claude-code", title: "Project", status: .running,
+                                 createdAt: Date(timeIntervalSinceNow: -60), updatedAt: Date(timeIntervalSinceNow: -1),
+                                 taskURL: "")
+            task.currentActivity = AgentToolActivity(tool: "Bash", subject: "rm -rf build", stage: .started)
+            let store = TaskStore.mock(tasks: [task])
+            let request = AgentActionRequest(source: "claude-code", sessionId: session, kind: .permission,
+                                             title: "Approve Bash", message: "rm -rf build")
+            let pending = Task { await store.awaitActionResponse(for: request) }
+            await waitUntilPending(store, request.id)
+            XCTAssertTrue(decide(store, request.id), name)
+            _ = await pending.value
+            let after = try XCTUnwrap(store.tasks.first { $0.id == session }, name)
+            XCTAssertEqual(after.status, .running, name)
+            if name == "allow" {
+                XCTAssertEqual(after.currentActivity?.tool, "Bash", "allowed: the call runs now")
+            } else {
+                XCTAssertNil(after.currentActivity, "\(name): the refused call is not in flight")
+            }
+        }
+    }
+
+    func testOnlyARefusalTurnsTheCallDown() throws {
+        let review = try XCTUnwrap(AgentPlanReview(markdown: "Plan", originalInputJSON: Data(#"{"plan":"Plan"}"#.utf8)))
+        let reason = try XCTUnwrap(AgentDenialReason("No"))
+        XCTAssertTrue(TaskStore.turnsDown(.permission(.deny)))
+        XCTAssertTrue(TaskStore.turnsDown(.permissionDeniedWithReason(reason)))
+        XCTAssertTrue(TaskStore.turnsDown(.planReview(.deny, review)))
+        XCTAssertTrue(TaskStore.turnsDown(.planRejectedWithReason(review, reason)))
+        XCTAssertFalse(TaskStore.turnsDown(.permission(.allow)))
+        XCTAssertFalse(TaskStore.turnsDown(.planReview(.allow, review)))
+        XCTAssertFalse(TaskStore.turnsDown(nil))
+    }
+
     func testTheStoreNotesWhenTheFrontRequestLeavesOnItsOwn() async throws {
         let store = TaskStore.mock(tasks: [])
         func request(_ session: String) -> AgentActionRequest {

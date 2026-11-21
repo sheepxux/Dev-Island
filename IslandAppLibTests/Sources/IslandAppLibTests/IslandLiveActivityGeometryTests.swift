@@ -105,6 +105,20 @@ final class IslandLiveActivityGeometryTests: XCTestCase {
         XCTAssertEqual(IslandBarMetrics.width(leading: 15, center: 300, trailing: 10, for: notched), notched.totalWidth)
     }
 
+    func testALongCentreTruncatesAndAToolCallHoldsOneWidth() {
+        let long = String(repeating: "mcp__computer-use__", count: 4)
+        XCTAssertEqual(IslandBarMetrics.centerWidth(long), IslandBarMetrics.maxCenterWidth,
+                       "a long status truncates instead of stretching the island")
+        XCTAssertEqual(IslandBarMetrics.centerWidth("Read a.ts", reservesToolCallWidth: true),
+                       IslandBarMetrics.maxCenterWidth)
+        XCTAssertEqual(IslandBarMetrics.centerWidth("Bash npm run build -- --verbose", reservesToolCallWidth: true),
+                       IslandBarMetrics.maxCenterWidth, "every call: the same width, so the island does not breathe")
+        XCTAssertLessThan(IslandBarMetrics.centerWidth("Done"), IslandBarMetrics.maxCenterWidth)
+        XCTAssertEqual(IslandBarMetrics.centerWidth(nil, reservesToolCallWidth: true), 0)
+        let island = IslandBarMetrics.width(leading: 15, center: IslandBarMetrics.maxCenterWidth, trailing: 10, for: plain)
+        XCTAssertLessThan(island, NotchMetrics.panelWidth(for: plain))
+    }
+
     func testHoverWidensTheCompactIsland() {
         let hovered = plain.hovered()
         XCTAssertEqual(IslandBarMetrics.width(leading: 15, trailing: 10, for: hovered),

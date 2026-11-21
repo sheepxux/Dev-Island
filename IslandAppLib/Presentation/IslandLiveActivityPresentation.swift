@@ -18,13 +18,23 @@ struct IslandLiveActivityPresentation: Equatable {
     let state: BarState
     /// The hue of the mark while the session works, by what the work is.
     let tint: IslandLiveTint
+    /// The short line centred in the compact island of a display without a
+    /// notch, as Vibe Island shows there: the tool call in flight while the
+    /// session works ("Read sidebar.tsx"), else the status.
+    let centerLine: String
+    /// Whether `centerLine` is a tool call, which changes with every call:
+    /// the island then keeps a fixed centre so it does not breathe.
+    let centerIsToolCall: Bool
 
-    init(context: String?, status: String, bandLine: String, state: BarState, tint: IslandLiveTint = .thinking) {
+    init(context: String?, status: String, bandLine: String, state: BarState, tint: IslandLiveTint = .thinking,
+         centerLine: String? = nil, centerIsToolCall: Bool = false) {
         self.context = context
         self.status = status
         self.bandLine = bandLine
         self.state = state
         self.tint = tint
+        self.centerLine = centerLine ?? status
+        self.centerIsToolCall = centerLine != nil && centerIsToolCall
     }
 
     /// - Parameters:
@@ -42,13 +52,23 @@ struct IslandLiveActivityPresentation: Equatable {
         language: DevIslandLanguage = .current
     ) -> IslandLiveActivityPresentation? {
         guard state != .idle || task != nil else { return nil }
+        let toolCall = toolCall(for: task, needsYou: needsYou)
         return IslandLiveActivityPresentation(
-            context: task.map { context(for: $0, needsYou: needsYou, branch: branch) },
+            context: task.map { context(for: $0, needsYou: needsYou, branch: branch, language: language) },
             status: status(for: task, needsYou: needsYou, language: language),
             bandLine: bandLine(for: task, needsYou: needsYou, pendingCount: pendingCount, language: language),
             state: state,
-            tint: tint(for: task, needsYou: needsYou)
+            tint: tint(for: task, needsYou: needsYou),
+            centerLine: toolCall,
+            centerIsToolCall: toolCall != nil
         )
+    }
+
+    /// The tool call in flight, as one short line ("Bash npm test"), while
+    /// the session works and nothing waits on the user.
+    static func toolCall(for task: AgentTask?, needsYou: Bool) -> String? {
+        guard let task, !needsYou, task.status == .running, let activity = task.currentActivity else { return nil }
+        return activity.headline
     }
 
     /// The reference sprite changes hue with the kind of work: reading is
@@ -75,7 +95,7 @@ struct IslandLiveActivityPresentation: Equatable {
                 : L10n.string("Needs you", language: language)
         }
         if task.status == .running, let activity = task.currentActivity {
-            return activity.summary
+            return ToolActivityPresentation.summary(activity, language: language)
         }
         if let phase = CodexSessionMonitoringPresentation.displayPhase(for: task, language: language),
            !phase.isEmpty {
@@ -92,9 +112,10 @@ struct IslandLiveActivityPresentation: Equatable {
     /// and a blank title drops out rather than leaving two separators side
     /// by side. A pending request shows where it comes from, not the last
     /// tool before it.
-    static func context(for task: AgentTask, needsYou: Bool = false, branch: String?) -> String {
+    static func context(for task: AgentTask, needsYou: Bool = false, branch: String?,
+                        language: DevIslandLanguage = .current) -> String {
         if !needsYou, task.status == .running, let activity = task.currentActivity {
-            return activity.summary
+            return ToolActivityPresentation.summary(activity, language: language)
         }
         let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
         return [agentDisplayName(for: task.source), title.isEmpty ? nil : title, branch]

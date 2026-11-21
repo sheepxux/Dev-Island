@@ -2704,7 +2704,7 @@ public final class TaskStore {
         }
 
         if restoreSession, responseIsCurrent, let request {
-            restoreSessionAfterDecision(request)
+            restoreSessionAfterDecision(request, turnedDown: Self.turnsDown(admittedResponse))
         } else if request?.source == "codex", codexSessionMonitoringEnabled, !shutdownRequested {
             // Cancellation/native fallback removes the pending-request shield.
             // Reconcile already-read terminal state now: event-driven monitoring
@@ -2773,7 +2773,18 @@ public final class TaskStore {
         return AgentQuestionSubmission(questions: request.questions, answers: canonical)
     }
 
-    private func restoreSessionAfterDecision(_ request: AgentActionRequest) {
+    /// A denial or a rejected plan: the call the request was about will not
+    /// run, so it must not go on showing as the session's call in flight.
+    static func turnsDown(_ response: AgentActionResponse?) -> Bool {
+        switch response {
+        case .permission(.deny), .permissionDeniedWithReason, .planReview(.deny, _), .planRejectedWithReason:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func restoreSessionAfterDecision(_ request: AgentActionRequest, turnedDown: Bool = false) {
         // A second queued request for the same session is still blocking it.
         guard !pendingActionRequests.contains(where: {
             $0.taskIdentity == request.taskIdentity
@@ -2787,6 +2798,9 @@ public final class TaskStore {
             updated.status = .running
             updated.currentPhase = nil
             updated.waitingMessage = nil
+            // The Agent sends no event for a call it was refused; the next
+            // one, or the end of the turn, will say what it does instead.
+            if turnedDown { updated.currentActivity = nil }
             updated.updatedAt = .now
             return updated
         })

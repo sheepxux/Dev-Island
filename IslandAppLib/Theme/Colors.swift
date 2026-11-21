@@ -125,6 +125,9 @@ enum IslandTone {
     static let waiting: UInt32 = SystemHue.orangeDark
     static let failed: UInt32 = SystemHue.redDark
     static let completed: UInt32 = SystemHue.greenDark
+    /// The tool a session is calling, on its card's live line, as Vibe
+    /// Island sets it: blue, monospaced.
+    static let toolName: UInt32 = SystemHue.blueDarkAccessible
 }
 
 /// Island color roles. The island is a Dynamic Island on the Mac: black,
@@ -162,6 +165,7 @@ enum Palette {
     static let islandActionPressed = Color(hex: IslandTone.actionPressed)
     /// A printed shortcut (⌘↩) on the light primary button: 4.7:1.
     static let islandActionShortcut = Color(hex: IslandTone.actionShortcut)
+    static let islandToolName = Color(hex: IslandTone.toolName)
 
     // Type + rules
     static let textPrimary   = Color(hex: IslandTone.textPrimary)

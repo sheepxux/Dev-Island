@@ -1090,3 +1090,9 @@
 "Unread" = "Unread";
 "Show all %lld sessions" = "Show all %lld sessions";
 "Show all sessions" = "Show all sessions";
+"%lld line" = "%lld line";
+"%lld lines" = "%lld lines";
+"%lld match" = "%lld match";
+"%lld matches" = "%lld matches";
+"%lld file" = "%lld file";
+"%lld files" = "%lld files";

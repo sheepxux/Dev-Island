@@ -7,12 +7,12 @@ import SwiftUI
 /// 30 fps: each cell brightens and darkens on a smooth plateau wave with
 /// a period just under a second, cells further along the travel direction
 /// lag by a fixed delay, the dark trough is nearly black, and the tone
-/// passes from a deep shadow through a warm middle to a near-white core.
-/// The "shapes" a viewer sees are the wave caught mid-travel. Five
-/// states have five flows: idle shows no mark, thought crosses the grid
-/// diagonally, a tool call sweeps across, waiting pulses, done and
-/// failed hold still. Within a tool call only the hue says which kind of
-/// tool, and it cross-fades when the kind changes.
+/// passes from a deep shadow through the state's hue to a light core
+/// (`BarState.spriteRamp`; running is blue). The "shapes" a viewer sees
+/// are the wave caught mid-travel. Five states have five flows: idle shows
+/// no mark, thought crosses the grid diagonally, a tool call sweeps
+/// across, waiting pulses, done and failed hold still. Every kind of tool
+/// moves and is lit alike: the hue says the state, not the tool.
 enum PixelSpriteWave {
     /// A flow: which cells take part, how long each lags the first, the
     /// period of the wave and how deep its trough goes.
@@ -35,7 +35,7 @@ enum PixelSpriteWave {
     ], period: 0.88, floor: 0.0)
 
     /// Calling a tool: the light sweeps left to right, the pace of
-    /// progress. Every tool shares this flow; the hue says which kind.
+    /// progress. Every tool shares this flow and the running blue.
     static let tool = Flow(delays: [
         0.00, 0.16, 0.32,
         0.00, 0.16, 0.32,
@@ -92,7 +92,8 @@ enum PixelSpriteWave {
 }
 
 /// The three tones the ramp passes through: the deep shadow of a dark
-/// cell, the warm middle, and the near-white core of a lit one.
+/// cell, the state's hue in the middle (`BarState.spriteRamp`; running is
+/// blue), and the light core of a lit one.
 struct PixelSpriteRamp: Equatable {
     let shadow: DotMatrixColor
     let mid: DotMatrixColor
@@ -362,7 +363,7 @@ extension DotMatrixColor {
 #Preview("Pixel sprite marks") {
     HStack(spacing: 22) {
         ForEach([IslandLiveTint.thinking, .reading, .making, .running], id: \.self) { tint in
-            PixelSpriteMark(state: .running, tint: tint, ramp: tint.ramp, size: 14)
+            PixelSpriteMark(state: .running, tint: tint, ramp: BarState.running.spriteRamp, size: 14)
         }
         ForEach([BarState.waiting, .completed, .failed], id: \.self) { state in
             PixelSpriteMark(state: state, ramp: state.spriteRamp, size: 14)

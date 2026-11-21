@@ -399,9 +399,9 @@ private struct TaskHistoryRow: View {
     }
 }
 
-/// The status column. Hue is kept for the states that ask something of the
-/// user or report an outcome; a session that is live right now carries the
-/// brand's phosphor dot.
+/// The status column, in each state's window hue: a session live right now
+/// is a dot (blue while it works, orange while it waits on the user), any
+/// other a symbol. Orange marks only a session that waits on the user.
 private struct HistoryStatusLabel: View {
     let status: TaskStatus
     let isLive: Bool
@@ -411,8 +411,7 @@ private struct HistoryStatusLabel: View {
         HStack(spacing: 5) {
             if isLive {
                 Circle()
-                    .fill(Palette.Brand.phosphor)
-                    .overlay { Circle().strokeBorder(Palette.Brand.ink.opacity(0.35), lineWidth: 0.5) }
+                    .fill(status.windowColor)
                     .frame(width: 7, height: 7)
             } else {
                 Image(systemName: TaskHistoryPresentation.statusSymbol(for: status))

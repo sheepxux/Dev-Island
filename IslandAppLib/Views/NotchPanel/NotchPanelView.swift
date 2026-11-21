@@ -501,7 +501,7 @@ struct NotchPanelView: View {
     private var headerSymbol: some View {
         Image(systemName: headerSymbolName)
             .font(.system(size: TaskCardLeadingIdentityMetrics.statusSize + 1, weight: .semibold))
-            .foregroundStyle(headerState == .running ? Palette.textPrimary : headerState.color)
+            .foregroundStyle(headerState.color)
             .contentTransition(.symbolEffect(.replace))
             .symbolEffect(
                 .variableColor.iterative.dimInactiveLayers.nonReversing,
@@ -648,7 +648,9 @@ struct NotchPanelView: View {
     ) -> Color {
         switch state {
         case .available:       return Palette.stateCompleted
-        case .transitioning:   return Palette.stateRunning
+        // A transport reconnecting is not a session at work: neutral, so
+        // the running blue keeps one meaning.
+        case .transitioning:   return Palette.textPrimary
         case .needsAttention:  return Palette.stateWaiting
         case .inactive:        return Palette.stateIdle
         }

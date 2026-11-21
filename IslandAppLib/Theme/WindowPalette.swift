@@ -93,6 +93,11 @@ extension Palette {
                 lightIncreased: .init(hex: SystemHue.greenTextLightIncreased),
                 darkIncreased: .init(hex: SystemHue.greenDarkIncreased)
             )
+            static let running = AppearanceTone(
+                light: .init(hex: SystemHue.blueTextLight), dark: .init(hex: SystemHue.blueDarkAccessible),
+                lightIncreased: .init(hex: SystemHue.blueTextLightIncreased),
+                darkIncreased: .init(hex: SystemHue.blueTextDarkIncreased)
+            )
         }
 
         // Ground
@@ -167,8 +172,11 @@ extension Palette {
         static let attentionWash = Tones.attentionWash.color
         static let attentionHair = Tones.attentionHair.color
         static let destructive = Tones.failed.color
-        /// Running work is neutral; its motion carries the meaning.
-        static let stateRunning = Tones.textSecondary.color
+        /// A session at work: blue, as on the island.
+        static let stateRunning = Tones.running.color
+        /// A check or a service that asks nothing and reports nothing wrong
+        /// (checking, a retry, listening): quiet, not a session's blue.
+        static let stateNeutral = Tones.textSecondary.color
         static let stateCompleted = Tones.completed.color
         static let stateWaiting = Tones.attentionText.color
         static let stateFailed = Tones.failed.color
@@ -267,8 +275,8 @@ enum WindowPaletteContrast {
 
 extension TaskStatus {
     /// Status marks drawn on a window ground (History). The island's own
-    /// colors are tuned for black: its neutral running white would vanish
-    /// on a light window.
+    /// colors are tuned for black; these are the same hues tuned for a
+    /// window in each appearance.
     var windowColor: Color {
         switch self {
         case .running:   return Palette.Window.stateRunning

@@ -2174,8 +2174,8 @@ private struct LocalLiveReadinessCard: View {
     private var tint: Color {
         switch content.tone {
         case .neutral:   return Palette.Window.textSecondary
-        case .checking:  return Palette.Window.stateRunning
-        case .retry:     return Palette.Window.stateRunning
+        case .checking:  return Palette.Window.stateNeutral
+        case .retry:     return Palette.Window.stateNeutral
         case .ready:     return Palette.Window.stateCompleted
         case .attention: return Palette.Window.stateWaiting
         }
@@ -2293,7 +2293,7 @@ private struct LocalHookServiceNotice: View {
         case .unavailable, .stopped:
             return Palette.Window.stateFailed
         case .starting, .listening:
-            return Palette.Window.stateRunning
+            return Palette.Window.stateNeutral
         }
     }
 }

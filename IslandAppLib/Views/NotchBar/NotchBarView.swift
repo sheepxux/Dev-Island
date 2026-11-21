@@ -4,8 +4,9 @@ import IslandCore
 
 /// Collapsed bar, laid out as Vibe Island's compact island.
 ///
-/// Leading: the light animation (the pixel sprite, hued by the work or the
-/// state) while sessions run, finish or fail, with the state's pixel glyph
+/// Leading: the light animation (the pixel sprite, in the state's hue:
+/// running blue whatever the tool) while sessions run, finish or fail, with
+/// the state's pixel glyph
 /// beside it (a blinking cursor once done, a pulsing "!" after a failure, a
 /// bobbing "?" while something waits); the Agent's icon and name in its
 /// place only while a session waits for the user. Trailing: how many
@@ -38,7 +39,8 @@ struct NotchBarView: View {
     /// Width the bar spans, when the island is wider than the layout's
     /// compact width (an Agent's name in the leading slot).
     var bandWidth: CGFloat? = nil
-    /// The sprite's hue while sessions work, by the kind of work.
+    /// The sprite's wave while sessions work: thought, or a tool call. The
+    /// hue is the state's.
     var liveTint: IslandLiveTint = .thinking
     /// Whether the sprite may loop; off while the silhouette morphs.
     var liveIsAnimated: Bool = true

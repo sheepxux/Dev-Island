@@ -171,7 +171,7 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
         working.currentActivity = try XCTUnwrap(AgentToolActivity(tool: "Edit", subject: "a.swift", stage: .started))
         XCTAssertEqual(IslandLiveActivityPresentation.tint(for: working, needsYou: false), .making)
         XCTAssertEqual(IslandLiveActivityPresentation.tint(for: working, needsYou: true), .thinking,
-                       "a pending request shows the waiting state's own color, not the tool's")
+                       "a pending request shows the waiting state's own wave, not the tool's")
         XCTAssertEqual(IslandLiveActivityPresentation.tint(for: nil, needsYou: false), .thinking)
     }
 

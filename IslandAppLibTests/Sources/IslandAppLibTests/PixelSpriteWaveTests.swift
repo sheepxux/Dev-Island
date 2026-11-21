@@ -21,7 +21,7 @@ final class PixelSpriteWaveTests: XCTestCase {
     func testEveryToolKindSharesOneFlowAndOnlyThoughtDiffers() {
         for tint in [IslandLiveTint.reading, .making, .running] {
             XCTAssertEqual(PixelSpriteWave.flow(for: .running, tint: tint), PixelSpriteWave.tool,
-                           "\(tint): the kind of tool is told by hue, not by motion")
+                           "\(tint): every tool moves alike, and the hue is the state's")
         }
         XCTAssertEqual(PixelSpriteWave.flow(for: .running, tint: .thinking), PixelSpriteWave.thinking)
         XCTAssertNotEqual(PixelSpriteWave.thinking.delays, PixelSpriteWave.tool.delays)

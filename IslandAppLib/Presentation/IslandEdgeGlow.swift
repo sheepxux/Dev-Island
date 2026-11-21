@@ -19,7 +19,7 @@ struct IslandEdgeGlow: Equatable {
     static let outerRadius: CGFloat = 10
 
     /// The hue a change in the sessions lights: a failure in red, a finish
-    /// in green, a session starting in the running white. A failure wins
+    /// in green, a session starting in the running blue. A failure wins
     /// over a finish, a finish over a start. Waiting is the steady ring,
     /// not a flash.
     static func flashColor(from old: TaskStatusSummary, to new: TaskStatusSummary) -> Color? {

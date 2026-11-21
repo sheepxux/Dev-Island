@@ -32,24 +32,40 @@ whole island black.
 
 ## State
 
-State uses Apple's system hues, and color still ranks urgency: only waiting
-is orange and earns a count; running work has no hue at all.
+State uses Apple's system hues, and color still ranks urgency. Among a
+session's states, only waiting is orange and earns a count, and orange means
+nothing else; running work is blue.
 
 | State | Island (on black) | Window text, Light | Window text, Dark |
 | --- | --- | --- | --- |
 | Waiting (needs you) | `#FF9F0A` | `#A85A00` | `#FF9F0A` |
 | Failed | `#FF6961` | `#D70015` | `#FF6961` |
 | Completed | `#30D158` | `#1E7B34` | `#30D158` |
-| Running | `#F5F5F7` (neutral) | `textSecondary` | `textSecondary` |
+| Running | `#409CFF` | `#0066CC` | `#409CFF` |
 
 The published light orange and green (`#FF9500`, `#34C759`) are under 3:1 on
 white, so window text uses the darker values above; `#FF9500` stays as the
 `attention` tile fill. Increase Contrast moves each window value one step
 away from its ground (`SystemHue`).
 
-Running has no hue on purpose: it is the most common state, and its motion
-already says "working". Giving it a color would make every busy menu bar
-compete with the orange of a waiting request.
+Running is blue (the owner's call, 2026-11-21; Vibe Island lights work in
+the Agent's blue-violet). It is Apple's accessible dark blue, about 7:1 on
+black, so the light, the card badge and the edge glow say "working" at a
+glance. It is one blue whatever tool the session calls: the hue says the
+state, and only the light's motion tells thought from a tool call. Orange is
+left to a session that waits on the user, so it never has to compete with a
+screen of busy sessions in a neighbouring hue. The user's own stop (Esc)
+asks nothing, so its card is neutral, not orange.
+
+The published light `#007AFF` is about 4:1 on white, so window text uses
+`#0066CC` in Light (`#0040DD` under Increase Contrast) and `#409CFF` in Dark
+(`#70B8FF` under Increase Contrast). History draws a session live right now
+as a dot in its window hue: blue while it works, orange while it waits.
+
+Blue means a session at work and nothing else. Settings' checks and
+services that ask nothing (checking, a retry, listening) take
+`Palette.Window.stateNeutral`, and the panel's connection mark stays white
+while a transport reconnects.
 
 ## Island roles (`Palette`)
 
@@ -107,14 +123,15 @@ Do not tint controls with `ink`: switches, pickers and the primary button
 take the user's accent color, as every Mac app does.
 
 State marks drawn on a window use `TaskStatus.windowColor` /
-`BarState.windowColor`. `.color` is tuned for black: its neutral running
-white vanishes on a light window.
+`BarState.windowColor`. `.color` is tuned for black; the window colors are
+the same hues tuned for each appearance.
 
 ```swift
 // Correct — History row status mark on a window
 DotMatrixMark(color: task.status.windowColor, size: 9, pattern: task.status.matrixPattern)
 
-// Incorrect — the island's running white is invisible on a light window
+// Incorrect — the island's hues are tuned for black: on a white window its
+// running blue is under 3:1 and its waiting orange about 2:1
 DotMatrixMark(color: task.status.color, size: 9, pattern: task.status.matrixPattern)
 ```
 

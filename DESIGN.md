@@ -5,7 +5,9 @@ Mac: black, seamless with the notch, dense, always on screen. Windows
 (Settings, History, Welcome) look like System Settings: they follow Light
 and Dark appearance and Increase Contrast, take the user's accent color,
 and use the system type styles. Both use Apple's neutral grays, so color is
-left for state alone (system orange, red, green), ranked by urgency. The
+left for state alone, ranked by urgency: a session at work is system blue,
+one that needs you is orange (and orange marks no other session state), a
+failure red, a finish green. The
 3×3 dot matrix is the signature: the collapsed bar and the app icon carry
 it; everywhere else uses SF Symbols and system labels.
 

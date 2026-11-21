@@ -1,8 +1,11 @@
+import AppKit
+import SwiftUI
 import XCTest
+import IslandCore
 @testable import IslandAppLib
 
 /// The island is black and seamless with the notch, with Apple's neutral
-/// grays for type and system hues for state. Cards are the lightest ground
+/// grays for type and system hues for state (running blue, waiting orange). Cards are the lightest ground
 /// text sits on, so quiet roles are pinned against them.
 final class IslandPaletteTests: XCTestCase {
     private typealias C = WindowPaletteContrast
@@ -49,7 +52,7 @@ final class IslandPaletteTests: XCTestCase {
             ("waiting", IslandTone.waiting),
             ("failed", IslandTone.failed),
             ("completed", IslandTone.completed),
-            ("running", IslandTone.textPrimary),
+            ("running", IslandTone.running),
         ] {
             XCTAssertGreaterThanOrEqual(C.ratio(hex, on: IslandTone.top), 7, name)
             XCTAssertGreaterThanOrEqual(C.ratio(hex, on: IslandTone.raised), 4.5, name)
@@ -57,8 +60,64 @@ final class IslandPaletteTests: XCTestCase {
     }
 
     func testStatesKeepDistinctHues() {
-        let states = [IslandTone.waiting, IslandTone.failed, IslandTone.completed, IslandTone.textPrimary]
+        let states = [IslandTone.waiting, IslandTone.failed, IslandTone.completed, IslandTone.running]
         XCTAssertEqual(Set(states).count, states.count)
+    }
+
+    /// The owner's rule: running is blue, and orange is for a session that
+    /// waits on the user alone, so no other state may come near its hue.
+    func testRunningIsBlueAndOnlyWaitingIsOrange() {
+        XCTAssertEqual(IslandTone.running, SystemHue.blueDarkAccessible)
+        XCTAssertTrue((200...230).contains(Self.hue(IslandTone.running)), "running is blue")
+        XCTAssertTrue((25...45).contains(Self.hue(IslandTone.waiting)), "waiting is orange")
+        for (name, hex) in [("running", IslandTone.running), ("failed", IslandTone.failed),
+                            ("completed", IslandTone.completed)] {
+            let distance = abs(Self.hue(hex) - Self.hue(IslandTone.waiting))
+            XCTAssertGreaterThan(min(distance, 360 - distance), 25, "\(name) stays clear of the waiting orange")
+        }
+        XCTAssertEqual(Palette.stateRunning, Color(hex: IslandTone.running))
+        XCTAssertEqual(TaskStatus.running.color, Palette.stateRunning)
+        XCTAssertEqual(BarState.running.color, Palette.stateRunning)
+    }
+
+    /// The light is lit in the state's hue whatever the work: a running
+    /// light is the one blue ramp for thought and every kind of tool (no
+    /// warm tan, amber or mint), the middle tone of each active state is
+    /// that state's color, and each state keeps a ramp of its own.
+    func testTheLiveLightTakesTheStateHue() {
+        for tint in [IslandLiveTint.thinking, .reading, .making, .running] {
+            XCTAssertEqual(IslandLiveMark(state: .running, tint: tint).ramp, BarState.running.spriteRamp,
+                           "\(tint): the running light does not change hue with the tool")
+            XCTAssertEqual(IslandLiveMark(state: .waiting, tint: tint).ramp, BarState.waiting.spriteRamp)
+        }
+        XCTAssertEqual(BarState.running.spriteRamp.mid, DotMatrixColor(Palette.stateRunning))
+        XCTAssertEqual(BarState.waiting.spriteRamp.mid, DotMatrixColor(Palette.stateWaiting))
+        XCTAssertEqual(BarState.completed.spriteRamp.mid, DotMatrixColor(Palette.stateCompleted))
+        XCTAssertEqual(BarState.failed.spriteRamp.mid, DotMatrixColor(Palette.stateFailed))
+        let ramps = [BarState.idle, .running, .waiting, .completed, .failed].map(\.spriteRamp)
+        for (index, ramp) in ramps.enumerated() {
+            for other in ramps[(index + 1)...] { XCTAssertNotEqual(ramp, other) }
+        }
+    }
+
+    /// The light is rebuilt (and cross-fades) only when its state or its
+    /// wave changes; a switch between two tools changes neither.
+    func testTheLightIsRebuiltOnlyWhenItsStateOrWaveChanges() {
+        func key(_ state: BarState, _ tint: IslandLiveTint) -> String {
+            IslandLiveMark(state: state, tint: tint).markKey
+        }
+        XCTAssertEqual(key(.running, .reading), key(.running, .making))
+        XCTAssertEqual(key(.running, .making), key(.running, .running))
+        XCTAssertNotEqual(key(.running, .thinking), key(.running, .reading), "thought and a tool call move differently")
+        XCTAssertEqual(key(.waiting, .thinking), key(.waiting, .making), "a waiting light ignores the tool")
+        XCTAssertNotEqual(key(.running, .reading), key(.waiting, .reading))
+    }
+
+    private static func hue(_ hex: UInt32) -> Double {
+        let color = NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+                            green: CGFloat((hex >> 8) & 0xFF) / 255,
+                            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        return Double(color.hueComponent) * 360
     }
 
     func testPrimaryActionShortcutReadsOnTheLightButton() {

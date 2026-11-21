@@ -16,7 +16,8 @@ struct IslandLiveActivityPresentation: Equatable {
     /// the phase, else the project, and "Needs you" over all of them.
     let bandLine: String
     let state: BarState
-    /// The hue of the mark while the session works, by what the work is.
+    /// The mark's wave while the session works, by what the work is
+    /// (thought or a tool call); its hue is the state's.
     let tint: IslandLiveTint
     /// The short line centred in the compact island of a display without a
     /// notch, as Vibe Island shows there: the tool call in flight while the
@@ -71,9 +72,10 @@ struct IslandLiveActivityPresentation: Equatable {
         return activity.headline
     }
 
-    /// The reference sprite changes hue with the kind of work: reading is
-    /// cool, thinking is warm, making is amber. A tool name is the only
-    /// signal the connectors give, so the classes are coarse on purpose.
+    /// The kind of work in flight, which picks the sprite's wave: thought
+    /// travels differently from a tool call. The hue is the state's (running
+    /// is blue whatever the tool). A tool name is the only signal the
+    /// connectors give, so the classes are coarse on purpose.
     static func tint(for task: AgentTask?, needsYou: Bool) -> IslandLiveTint {
         guard let task, !needsYou, task.status == .running, let activity = task.currentActivity else {
             return .thinking
@@ -156,8 +158,9 @@ struct IslandLiveActivityPresentation: Equatable {
     }
 }
 
-/// What kind of work the live mark is lit for. Colors live in the theme;
-/// this is the classification the presentation can test.
+/// What kind of work the live mark moves for. It sets the wave, never the
+/// hue: running is one blue (`BarState.spriteRamp`). This is the
+/// classification the presentation can test.
 enum IslandLiveTint: Hashable {
     /// No tool in flight: the model is reasoning or writing its answer.
     case thinking
@@ -169,7 +172,7 @@ enum IslandLiveTint: Hashable {
     case running
 
     /// Coarse classes by the vendor's tool name; an MCP tool ("server:
-    /// tool") and anything unknown read as thinking's warm neutral.
+    /// tool") and anything unknown move as thought does.
     init(toolName: String) {
         let name = toolName.lowercased()
         switch name {

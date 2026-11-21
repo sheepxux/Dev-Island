@@ -158,8 +158,7 @@ struct TaskCard: View {
                 .fixedSize(horizontal: true, vertical: false)
             HStack(spacing: 5) {
                 Text(displayedPhase ?? agentDisplayName)
-                    .foregroundStyle(displayedPhase != nil && task.isUserInterruption
-                                     ? Palette.stateWaiting : Palette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)
@@ -196,9 +195,10 @@ struct TaskCard: View {
                 separator
             }
             if let phase = displayedPhase {
-                // The user's own stop, in orange as Vibe Island words it.
+                // The user's own stop asks nothing of them, so it is not
+                // orange (Vibe Island's is): orange means "needs you" alone.
                 Text(phase)
-                    .foregroundStyle(task.isUserInterruption ? Palette.stateWaiting : Palette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                 separator
             }
             timing(at: referenceDate)
@@ -435,15 +435,17 @@ struct AgentStatusTile: View {
     private var badgeColor: Color {
         if isInterruption { return Palette.islandBadgeNeutral }
         switch status {
-        case .running:   return Palette.islandBadgeNeutral
+        case .running:   return Palette.stateRunning
         case .waiting:   return Palette.stateWaiting
         case .completed: return Palette.stateCompleted
         case .failed:    return Palette.stateFailed
         }
     }
 
+    /// Black on every state hue (7:1 or more on the running blue); light on
+    /// the neutral stop.
     private var glyphColor: Color {
-        status == .running || isInterruption ? Palette.textPrimary : Palette.notchBlack
+        isInterruption ? Palette.textPrimary : Palette.notchBlack
     }
 }
 
@@ -468,7 +470,7 @@ struct TaskStatusGlyph: View {
     var body: some View {
         Image(systemName: symbolName)
             .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(status == .running ? Palette.textSecondary : status.color)
+            .foregroundStyle(status.color)
             .contentTransition(.symbolEffect(.replace))
             .symbolEffect(
                 .variableColor.iterative.dimInactiveLayers.nonReversing,

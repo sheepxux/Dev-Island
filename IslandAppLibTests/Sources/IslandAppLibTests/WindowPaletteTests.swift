@@ -48,6 +48,7 @@ final class WindowPaletteTests: XCTestCase {
                 ("attentionText", T.attentionText),
                 ("failed", T.failed),
                 ("completed", T.completed),
+                ("running", T.running),
             ] {
                 XCTAssertGreaterThan(
                     C.ratio(tone, on: T.canvas, dark: dark, increased: true),
@@ -75,7 +76,7 @@ final class WindowPaletteTests: XCTestCase {
             ("attentionText", T.attentionText),
             ("failed", T.failed),
             ("completed", T.completed),
-            ("running", T.textSecondary),
+            ("running", T.running),
         ] {
             for (dark, increased) in Self.appearances {
                 for ground in [T.canvas, T.surface] {

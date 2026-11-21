@@ -11,7 +11,7 @@ and color together, so it survives color blindness and Reduce Motion:
 | State | Pattern | Motion | Color |
 | --- | --- | --- | --- |
 | Idle | `.field`, all quiet | still | `stateIdle` |
-| Running | `.orbit` | a bright point orbits (1.8s) | neutral `stateRunning` |
+| Running | `.orbit` | a bright point orbits (1.8s) | `stateRunning`, blue |
 | Waiting | `.ring`, centre-led | ripple (1.4s), trough stays lit | `stateWaiting`, most vivid |
 | Completed | `.plus` | still | `stateCompleted` |
 | Failed | `.cross` | still | `stateFailed` |
@@ -27,7 +27,8 @@ dim. Never a plain `Circle()` status dot. On a window, pass
 ## Compact island
 
 Laid out as Vibe Island's: `[light] … [n]`. The leading slot is the light
-animation (`IslandLiveMark`, hued by the work or the state); the trailing
+animation (`IslandLiveMark`, in the state's hue: running blue whatever the
+tool, waiting orange; the kind of work changes only its wave); the trailing
 slot is the number of sessions in SF Mono bold, `textPrimary`. No
 logo. On a display without a notch the capsule centres one short status
 (the session's phase, else its state word), as Vibe Island does there;
@@ -51,7 +52,7 @@ both ears alike (`IslandBarMetrics`).
 
 The edge lights by state (`IslandEdgeGlow`): a steady ring in the waiting
 hue while anything waits on the user, and one flash in a state's hue when a
-session starts (running white), finishes (green) or fails (red), held 1.2 s
+session starts (running blue), finishes (green) or fails (red), held 1.2 s
 and faded. The halo is cut away inside the outline, so the island stays
 black and only its edge lights; it fades out as the panel opens.
 
@@ -65,7 +66,9 @@ black and only its edge lights; it fades out as the panel opens.
   never truncates. VoiceOver always hears the full summary.
 - The connection mark appears only while a transport is reconnecting or
   broken. A healthy connection shows nothing.
-- Rows: status matrix 12pt, vendor mark 20pt, then title (`islandTitle`,
+- Rows: the Agent's logo on a tile with its state in a corner badge
+  (`AgentStatusTile`: running blue, waiting orange, done green, failed red,
+  each with a black glyph; a stop neutral), then title (`islandTitle`,
   `textPrimary`) over `agent · branch · phase · time` (`islandMeta`,
   `textSecondary`). State leads the row; the logo identifies. Leading
   marks, the header mark and receipts share one column
@@ -86,7 +89,8 @@ black and only its edge lights; it fades out as the panel opens.
 A turn the user stopped (Esc) is not a failure (`AgentTask.isUserInterruption`):
 the island counts it with the finished sessions and rests green with the
 cursor, it sinks below live work at once, and its card shows a neutral
-stop badge with the phase in `stateWaiting` orange. A turn that finishes
+stop badge with the phase in `textSecondary` (not orange: orange means the
+session needs the user, and a stop asks nothing). A turn that finishes
 live is unread (`CompletionReadMarks`) until the user opens that session
 from Dev Island or its next turn starts: a 7pt `stateCompleted` dot sits
 where the row's chevron appears on hover, and gives way to it under the

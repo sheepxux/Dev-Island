@@ -1,29 +1,17 @@
 import SwiftUI
 
-extension IslandLiveTint {
-    /// The tones the wave passes through while the session works, read
-    /// off the reference clip: a near-black warm shadow, a warm middle,
-    /// and a cream core. Cool for reading, amber for making, mint for a
-    /// command; none of them the orange that means waiting.
-    var ramp: PixelSpriteRamp {
-        switch self {
-        case .thinking: return PixelSpriteRamp(shadow: Color(hex: 0x2A1A16), mid: Color(hex: 0xC08F6C), high: Color(hex: 0xFFCFA6))
-        case .reading: return PixelSpriteRamp(shadow: Color(hex: 0x14223A), mid: Color(hex: 0x7398CC), high: Color(hex: 0x9CD0FF))
-        case .making: return PixelSpriteRamp(shadow: Color(hex: 0x2E1D08), mid: Color(hex: 0xC9934B), high: Color(hex: 0xFFC978))
-        case .running: return PixelSpriteRamp(shadow: Color(hex: 0x0F2A1C), mid: Color(hex: 0x5FB58A), high: Color(hex: 0xA2F0C6))
-        }
-    }
-}
-
 extension BarState {
-    /// Tones for the states that are not work: the island's urgency hues,
-    /// each from its own near-black shadow to its own light core.
+    /// The sprite's tones for each state: the island's state hue, from its
+    /// own near-black shadow to its own light core. Running is one blue
+    /// whatever the tool, so the hue says the state and only the motion
+    /// tells thought from a tool call; orange is left to waiting alone.
     var spriteRamp: PixelSpriteRamp {
         switch self {
+        case .running: return PixelSpriteRamp(shadow: Color(hex: 0x0A1A33), mid: Palette.stateRunning, high: Color(hex: 0x9ACBFF))
         case .waiting: return PixelSpriteRamp(shadow: Color(hex: 0x3A1E05), mid: Palette.stateWaiting, high: Color(hex: 0xFFD79A))
         case .completed: return PixelSpriteRamp(shadow: Color(hex: 0x0E2E18), mid: Palette.stateCompleted, high: Color(hex: 0xB9F5C9))
         case .failed: return PixelSpriteRamp(shadow: Color(hex: 0x3A1010), mid: Palette.stateFailed, high: Color(hex: 0xFFB8B2))
-        case .idle, .running: return PixelSpriteRamp(shadow: Color(hex: 0x2C2C2E), mid: Color(hex: 0x8E8E93), high: Color(hex: 0xE5E5EA))
+        case .idle: return PixelSpriteRamp(shadow: Color(hex: 0x2C2C2E), mid: Color(hex: 0x8E8E93), high: Color(hex: 0xE5E5EA))
         }
     }
 }
@@ -41,21 +29,31 @@ struct IslandLiveMark: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // A change of hue cross-fades: both marks share the wall-clock
-        // phase, so only the colour blends while the wave keeps moving.
+        // A change of state, or between thought and a tool call, cross-fades:
+        // both marks share the wall-clock phase, so the hue or the wave
+        // blends while the light keeps moving.
         ZStack {
             PixelSpriteMark(
                 state: state,
                 tint: tint,
-                ramp: state == .running ? tint.ramp : state.spriteRamp,
+                ramp: ramp,
                 size: size,
                 isAnimated: isLive && !reduceMotion
             )
-            .id(hueKey)
+            .id(markKey)
             .transition(.opacity)
         }
-        .animation(Motion.liveHueShift, value: hueKey)
+        .animation(Motion.liveHueShift, value: markKey)
     }
 
-    private var hueKey: String { state == .running ? "work-\(tint)" : "state-\(state)" }
+    /// The state's tones whatever the work: running is one blue for
+    /// thought and every tool alike.
+    var ramp: PixelSpriteRamp { state.spriteRamp }
+
+    /// Only the flow differs between kinds of work (thought, or any tool),
+    /// so a switch between two tools of the same flow keeps the same mark.
+    var markKey: String {
+        guard state == .running else { return "state-\(state)" }
+        return PixelSpriteWave.flow(for: state, tint: tint) == PixelSpriteWave.thinking ? "work-thinking" : "work-tool"
+    }
 }

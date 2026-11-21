@@ -79,4 +79,11 @@ enum SystemHue {
     /// The system blue Apple uses for text on dark surfaces when contrast
     /// matters (about 7:1 on black).
     static let blueDarkAccessible: UInt32 = 0x409CFF
+    /// Blue as text on a light window: the published `#007AFF` is about
+    /// 4:1 on white, so text takes a deeper blue, and Increase Contrast
+    /// Apple's accessible light blue. Dark windows take `blueDarkAccessible`,
+    /// one step lighter under Increase Contrast.
+    static let blueTextLight: UInt32 = 0x0066CC
+    static let blueTextLightIncreased: UInt32 = 0x0040DD
+    static let blueTextDarkIncreased: UInt32 = 0x70B8FF
 }

@@ -116,13 +116,17 @@ enum IslandTone {
     /// system gray ramp from `tile`.
     static let controlHover: UInt32 = 0x3A3A3C
     static let controlPressed: UInt32 = 0x48484A
-    /// A running session's corner badge: present, but not asking for anything.
+    /// The corner badge of a turn the user stopped: present, asking nothing.
     static let badgeNeutral: UInt32 = 0x636366
     static let textPrimary: UInt32 = 0xF5F5F7
     static let actionHover: UInt32 = 0xFFFFFF
     static let actionPressed: UInt32 = 0xD1D1D6
     static let actionShortcut: UInt32 = 0x6E6E73
     static let waiting: UInt32 = SystemHue.orangeDark
+    /// Work in progress: Apple's accessible dark blue, about 7:1 on black,
+    /// so the light, the badge and the glow read as "working" while orange
+    /// stays the one hue that means "needs you".
+    static let running: UInt32 = SystemHue.blueDarkAccessible
     static let failed: UInt32 = SystemHue.redDark
     static let completed: UInt32 = SystemHue.greenDark
     /// The tool a session is calling, on its card's live line, as Vibe
@@ -135,10 +139,10 @@ enum IslandTone {
 /// state. Windows resolve their own roles per appearance (`Palette.Window`).
 ///
 /// State colors encode urgency, not category. A session that needs you is
-/// orange and is the only state that earns a count badge; a failure is red;
-/// a finished response is green; running work carries no hue at all — its
-/// motion is the signal, so the orange of a waiting request never has to
-/// compete with a screen full of busy sessions.
+/// orange, and orange means nothing else: it is the only state that earns a
+/// count badge. Running work is blue, whatever tool it is calling; a failure
+/// is red; a finished response is green. The user's own stop asks nothing,
+/// so it is neutral, not orange.
 enum Palette {
     private static func adaptive(_ role: InterfaceContrastPolicy.Role) -> Color {
         Color(nsColor: NSColor(name: nil) { _ in
@@ -176,7 +180,7 @@ enum Palette {
 
     // States
     static let stateIdle      = adaptive(.idleState)
-    static let stateRunning   = Color(hex: IslandTone.textPrimary)
+    static let stateRunning   = Color(hex: IslandTone.running)
     static let stateWaiting   = Color(hex: IslandTone.waiting)
     static let stateCompleted = Color(hex: IslandTone.completed)
     static let stateFailed    = Color(hex: IslandTone.failed)

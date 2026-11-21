@@ -1,7 +1,46 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.43（审批按钮的快捷键提示；实时工具行见 v7.2.42）
+> 最后更新: 2026-11-21 | 版本: v7.2.44（运行是蓝色，橙色只留给需要你；快捷键提示见 v7.2.43）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 运行是蓝色，橙色只留给需要你（v7.2.44）
+
+**来由**
+
+- 所有者 2026-11-21 的要求：运行中最好是蓝色，等待或需要用户答复才是橙色。此前运行没有色相（白色灯光、灰色徽标），但灯光按工具类别换色，思考是暖棕、改文件是琥珀，看上去和等待的橙色很近。
+- 本机 Vibe Island 1.0.56 的运行灯光也是冷色（Agent 的蓝紫）。
+
+**规则**
+
+- 岛上的运行色 `IslandTone.running` = `SystemHue.blueDarkAccessible`（`#409CFF`，黑底约 7.4:1，卡片底约 6:1），`Palette.stateRunning`、`TaskStatus.running.color`、`BarState.running.color` 都是它。随之变蓝的地方：
+  - 收起的岛的灯光（`BarState.running.spriteRamp`：深蓝阴影 `#0A1A33`、中间 `#409CFF`、高光 `#9ACBFF`，高光的饱和度与等待的橙色高光相当，最亮时仍看得出是蓝色）；
+  - 会话开始时的边缘闪光（`IslandEdgeGlow`）；
+  - 会话卡角上的状态徽标（`AgentStatusTile`，蓝底黑字形，约 7.4:1），嵌套行的状态符号（`TaskStatusGlyph`）；
+  - 面板标题的状态符号和计数；
+  - Codex 清单里正在做的一步；
+  - 历史窗口里正在运行的会话：此前不论运行还是等待都是品牌的荧光绿圆点，现在圆点用状态的窗口色，运行蓝、等待橙（`HistoryStatusLabel`）。
+- 蓝色只表示会话在工作。面板标题里传输重连中的连接标记不是会话在工作，保持原来的白色（`Palette.textPrimary`，样子不变）。
+- 运行的灯光不再按工具换色：读、改、跑命令、思考都是同一种蓝。`IslandLiveTint` 只决定波形（思考与工具调用走法不同），不决定颜色；同一波形的两个工具之间切换不再重建灯光。
+- 橙色只表示“需要你”：等待、审批、提问，以及等待的铃铛和常亮橙光，都不变。用户自己按 Esc 中断的回合不需要用户做什么，会话卡上的“已中断”改为 `textSecondary` 灰色，不再是橙色（替代 v7.2.40 中“阶段文字为橙色”一条）；中性的停止徽标不变。
+- 窗口（History）里运行中的状态符号与圆点同样是蓝色：`Palette.Window.Tones.running`，浅色 `#0066CC`、浅色加强对比 `#0040DD`、深色 `#409CFF`、深色加强对比 `#70B8FF`，四种外观下在窗口底和分组底上都至少 4.5:1。
+- 设置里不是会话在工作的检查与服务（检查中、重试、正在监听）不用运行蓝，改用新的 `Palette.Window.stateNeutral`（数值仍是 `textSecondary`，样子不变）。安全门禁对“重试”色的钉改为 `Palette.Window.stateNeutral`。
+- 没有改动数据、读取或网络。
+
+**测试**
+
+- `IslandPaletteTests.testRunningIsBlueAndOnlyWaitingIsOrange`：运行是蓝色（色相 200–230°），等待是橙色（25–45°），其他状态的色相离等待的橙色至少 25°；`Palette`、`TaskStatus`、`BarState` 的运行色一致。
+- `IslandPaletteTests.testTheLiveLightTakesTheStateHue`：运行的灯光不论思考还是哪类工具都是同一条蓝色色阶，等待的灯光同样不随工具变；运行、等待、完成、失败的中间色就是各自的状态色（空闲是灰色色阶）；五个状态的色阶各不相同。
+- `IslandPaletteTests.testTheLightIsRebuiltOnlyWhenItsStateOrWaveChanges`：只有状态或波形（思考与工具调用）变化时才重建并交叉淡入，两个工具之间切换不重建。
+- `IslandPaletteTests.testStateMarksReadOnThePanelAndOnCards`：运行蓝在黑底至少 7:1、卡片底至少 4.5:1。
+- `WindowPaletteTests`：窗口运行蓝在四种外观下可读，加强对比下更强。
+- `PixelSpriteWaveTests`：各类工具走同一种波形（只检查波形）。
+
+**未做的验证**
+
+- 真实屏幕（截屏，一次真实的 Codex 会话）：会话开始时岛边闪一次蓝光，工作期间（“工作中”）灯光一直是蓝色，完成仍是绿色。
+- 会话卡的蓝色徽标、面板标题和历史窗口的蓝色圆点只在截图测试里看过，真实屏幕上未看到（没有打开面板和历史窗口的控制权限）。
 
 ---
 
@@ -103,7 +142,7 @@
 - **用户中断不是失败**（`AgentTask.isUserInterruption` / `presentedStatus`，只在 App 展示层）：Codex 记录为失败且阶段是中断（`turn_aborted`），Kimi Code 与 Hermes 记录为完成且阶段是 "Interrupted"。
   - 岛上按完成显示：计数归入完成，不计失败；岛的状态是完成（绿色灯光与光标），不出现红色感叹号或红色边缘闪光；真正的失败在旁边时仍由失败领头。
   - 排序：不当作新结果，立即排到运行中的会话下面（普通完成仍在 15 秒内领先）。
-  - 会话卡：状态徽标是中性的停止符号（`stop.fill`），不是红叉；阶段文字（"已中断"）为橙色。
+  - 会话卡：状态徽标是中性的停止符号（`stop.fill`），不是红叉；阶段文字（"已中断"）为 `textSecondary` 灰色（v7.2.44 起；最初为橙色）。
   - 菜单栏菜单的标题同样按完成计数（“1 个会话已完成”，不是“需要查看”）。
   - 通知与提示音已不把中断当失败，不变。
 - **未读点**（`CompletionReadMarks`，只在内存）：
@@ -169,12 +208,12 @@
 **规则**
 
 - **去掉 logo 与长文字**：紧凑岛不再显示 Agent logo、实时工具行或刘海屏下方的两行状态条；岛始终是一条，高度等于岛条。
-- **左侧**：会话运行、完成或失败时是灯光动画（`IslandLiveMark`，按工作类型或状态着色）；只有在有请求等待用户（等待状态或有待处理项）且知道是哪个 Agent 时，换成 Agent 图标（白色 App 图标样式）与名字（`NotchBarView.showsAgentIdentity`）。
+- **左侧**：会话运行、完成或失败时是灯光动画（`IslandLiveMark`，按状态着色，运行不论工具都是蓝色；v7.2.44 起，最初按工作类型或状态着色）；只有在有请求等待用户（等待状态或有待处理项）且知道是哪个 Agent 时，换成 Agent 图标（白色 App 图标样式）与名字（`NotchBarView.showsAgentIdentity`）。
 - **右侧**：会话总数（`TaskStatusSummary.total`），为 0 时不显示。
 - **中间（仅无刘海屏）**：照 Vibe Island 在无刘海屏上的样子，岛中间居中一行短状态（会话阶段，如“压缩中”，否则“工作中”“完成”等状态词）；显示 Agent 名字时或空闲时不显示，刘海屏中间是摄像头，从不显示。
 - **字体**：数字、名字与中间状态都用 SF Mono 13 bold（`Typo.compactCount` / `compactLabel`；v7.2.38 起，最初为 SF Pro Rounded）。
 - **宽度**：`IslandBarMetrics` 先测量两侧再定宽：不小于原来的紧凑岛条，不大于面板；刘海屏两侧耳朵等宽，名字放不下时一起加宽；悬停加宽照旧。没有东西可显示时，刘海屏只剩刘海，无刘海屏是原宽岛条。
-- **边缘光**（`IslandEdgeGlow`）：有请求等待用户时，岛边常亮一圈等待色的光；会话开始（运行白）、完成（绿）、失败（红）时闪一次，保持 1.2 秒后淡出，失败优先于完成，完成优先于开始。光晕只在岛外，岛内保持纯黑；面板展开时随之淡出。
+- **边缘光**（`IslandEdgeGlow`）：有请求等待用户时，岛边常亮一圈等待色的光；会话开始（运行蓝；v7.2.44 起，最初为运行白）、完成（绿）、失败（红）时闪一次，保持 1.2 秒后淡出，失败优先于完成，完成优先于开始。光晕只在岛外，岛内保持纯黑；面板展开时随之淡出。
 - VoiceOver 仍读出当前会话在做什么与待处理数量。
 
 **测试**
@@ -5593,6 +5632,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.44 | **运行是蓝色，橙色只留给需要你**：按所有者要求，运行中的灯光、边缘闪光、卡片徽标、面板标题和历史窗口的状态符号与圆点用系统蓝（岛上 `#409CFF`），灯光不再按工具换成暖棕或琥珀；历史窗口里等待中的会话圆点为橙色；橙色只表示等待与需要用户答复，用户自己中断的“已中断”改为灰色。设置里的检查与服务、面板里的重连标记保持中性。 | `[S][contract] feat: running is blue; orange means the user is needed` |
 | 2026-11-21 | v7.2.43 | **审批按钮的快捷键提示**：照本机 Vibe Island 1.0.56 实测，横跨整行的“拒绝 / 允许一次”标题居中、快捷键在按钮右端，平时淡显、悬停时完整。真实屏幕未验证。 | `[S][contract] feat: the decision keys sit at the buttons' far end, faint until hovered` |
 | 2026-11-21 | v7.2.42 | **会话卡与岛中间的实时工具行**：照本机 Vibe Island 1.0.56 实测，运行中的会话卡多一行实时工具活动（蓝色等宽工具名、灰色对象）；无刘海屏收起的岛中间显示正在调用的工具，最宽 168pt 截断，工作期间岛保持一个宽度。真实屏幕未验证。 | `[S][contract] feat: the tool call in flight, on the card and in the island` |
 | 2026-11-21 | v7.2.41 | **审批专注模式**：照本机 Vibe Island 1.0.56 实测，面板因等待用户的请求而从收起状态自己打开时，只显示最早的一个请求和一行“显示全部 N 个会话”；答完自动推进到下一个；专注期间指针离开不自动收起。用户自己打开的面板不变。真实屏幕未验证。 | `[S][contract] feat: an approval that opens the panel has it to itself` |

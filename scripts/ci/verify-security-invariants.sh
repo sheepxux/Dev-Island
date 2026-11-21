@@ -1350,7 +1350,7 @@ rg -Fq 'usageAlertHold.drop(provider: provider)' IslandAppLib/Notifications/Task
 rg -Fq 'UsageNotificationPresentation.isCurrent(alert, at: now) ? .ready(alert) : .waiting' IslandAppLib/Usage/UsageAlertHold.swift \
   || fail "A waiting usage alert must pass the same freshness rule when shown"
 # The session switcher sees keys only through Carbon hot keys and reads only
-# whether Option is held, only while it is open. It never watches the
+# whether Control is held, only while it is open. It never watches the
 # keyboard, which would need Accessibility or Input Monitoring.
 SWITCHER=IslandAppLib/Shortcuts/SessionSwitcher.swift
 if rg -n 'tapCreate|CGEventTap|addGlobalMonitorForEvents|addLocalMonitorForEvents|IOHIDManager' "$SWITCHER"; then
@@ -1358,7 +1358,8 @@ if rg -n 'tapCreate|CGEventTap|addGlobalMonitorForEvents|addLocalMonitorForEvent
 fi
 for invariant in \
   'RegisterEventHotKey(' \
-  'NSEvent.modifierFlags.contains(.option)' \
+  'NSEvent.modifierFlags.contains(SessionSwitcherKey.modifierFlag)' \
+  'static let modifierFlag = NSEvent.ModifierFlags.control' \
   'unregister([.previous, .cancel])' \
   'guard coordinator.tutorialDemo == nil else { return }'; do
   rg -Fq -- "$invariant" "$SWITCHER" || fail "Session switcher invariant missing: $invariant"

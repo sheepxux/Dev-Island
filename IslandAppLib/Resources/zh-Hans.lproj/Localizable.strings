@@ -428,7 +428,7 @@
 "Decide from Anywhere" = "随时随地做决定";
 "While a request’s Allow and Deny buttons are showing on the island, press ⌃Y to allow or ⌃N to deny from any app. The rest of the time the two keys stay with the app you are in. Plan reviews and questions are answered on the island." = "岛上显示某个请求的“允许”和“拒绝”按钮时，在任何应用中按 ⌃Y 允许、按 ⌃N 拒绝。其余时间这两个键仍归你正在用的应用。计划审阅和提问在岛上回答。";
 "Switch Sessions from Anywhere" = "随时随地切换会话";
-"Hold ⌥ and press G to go through your sessions, then let go of ⌥ to jump to the highlighted one. ⌥⇧G goes back and ⌥Esc cancels. While this is on, ⌥G does not type ©." = "按住 ⌥ 再按 G 在会话之间移动，松开 ⌥ 就跳到高亮的会话。⌥⇧G 向回移动，⌥Esc 取消。开启时，⌥G 不再输入 ©。";
+"Hold ⌃ and press G to go through your sessions, then let go of ⌃ to jump to the highlighted one. ⌃⇧G goes back and ⌃Esc cancels. While this is on, ⌃G does not reach the app in front." = "按住 ⌃ 再按 G 在会话之间移动，松开 ⌃ 就跳到高亮的会话。⌃⇧G 向回移动，⌃Esc 取消。开启时，⌃G 不会再传给前台应用。";
 
 "Task monitoring works independently. To handle approvals in the island, review and authorize the Dev Island hooks." = "任务监控可独立运行。要在岛内处理审批，请审阅并授权 Dev Island 的 Hook。";
 "Review and authorize hooks" = "审阅并授权 Hook";

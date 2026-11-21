@@ -3736,7 +3736,7 @@ private struct GeneralSection: View {
 
                 SettingsToggleRow(
                     title: "Switch Sessions from Anywhere",
-                    subtitle: "Hold ⌥ and press G to go through your sessions, then let go of ⌥ to jump to the highlighted one. ⌥⇧G goes back and ⌥Esc cancels. While this is on, ⌥G does not type ©.",
+                    subtitle: "Hold ⌃ and press G to go through your sessions, then let go of ⌃ to jump to the highlighted one. ⌃⇧G goes back and ⌃Esc cancels. While this is on, ⌃G does not reach the app in front.",
                     isOn: $sessionSwitcherEnabled
                 )
 

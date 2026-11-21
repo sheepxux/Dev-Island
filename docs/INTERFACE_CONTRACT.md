@@ -1,7 +1,31 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.51（审批快捷键改为 ⌃Y / ⌃N，按钮在屏幕上时才生效；桌面 App 退出后结束它的会话见 v7.2.50）
+> 最后更新: 2026-11-21 | 版本: v7.2.52（会话切换器改为 ⌃G；审批快捷键改为 ⌃Y / ⌃N 见 v7.2.51）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 会话切换器改为 ⌃G（v7.2.52）
+
+**对照**
+
+- Vibe Island 1.0.56 的设置 › 快捷键：修饰键默认 ⌃，切换器 ⌃G，反向 ⌃⇧G。Dev Island 此前是 ⌥G / ⌥⇧G / ⌥Esc（v7.2.29）。你在 2026-11-21 说继续，把切换器也改成 Vibe 的。
+
+**规则**
+
+- 按键改为 **⌃G** 前进、**⌃⇧G** 后退、**⌃Esc** 取消；松开 **⌃** 跳到高亮的会话（`SessionSwitcherKey.carbonModifier` / `modifierFlag`）。其余都不变：只有 ⌃G 常驻注册，另两个只在切换器打开时注册；快速按一下（0.15 秒内松开）直接跳到最需要你的会话；只读修饰键状态，不安装按键监听；偏好键 `island.shortcuts.sessionSwitcher` 与默认值不变。
+- 和决定快捷键共用 ⌃，但不共用任何键：⌃Y / ⌃N 仍归审批。
+- **代价**：开着“随时随地切换会话”时，⌃G 不再传给前台应用。终端、Emacs、Claude Code 和 Codex 命令行里用 ⌃G 的功能会失效；换来的是 ⌥G 重新能输入 ©。设置里的说明写明了这一点（中英文）。
+- **和 Vibe 仍不同的**：Vibe 轻按 ⌃G 是打开面板、用 ↑↓ 选、回车跳转；Dev Island 轻按是直接跳到最需要你的会话，按住才打开面板循环。这一点这次没有改。
+- 没有改动数据、读取或网络。
+
+**测试**
+
+- `SessionSwitcherTests.testTheKeysAreVibeIslandsControlGAndOnlyThoseTwoMore`：三个组合键与修饰键；松开后跳转所看的修饰键就是按键用的那个；没有一个键和决定快捷键重合。状态机的其余测试不变。
+
+**未做的验证**
+
+- 没有在运行中的 App 里按过 ⌃G（我不向你的应用发按键）。本机同时开着 Vibe Island 时，两个应用都注册 ⌃G，谁收到没有测。v7.2.29 里“后台时能否读到修饰键松开”的未验证项照旧，只是修饰键换成了 ⌃。
 
 ---
 
@@ -167,7 +191,7 @@
 
 - `TaskPresentationPolicy`：失败和完成一样只在“新鲜”时领头，失败 60 秒（`recentFailureDuration`），完成仍是 15 秒（`recentResultDuration`）。之后与更早的结果一起排在运行中的会话之下，结果之间按时间新的在前。优先级为：等待 > 新的失败 > 新的完成 > 运行 > 更早的结果（取代 v3.9.0 中 “Failed” 无期限领头的写法）。用户自己的中断照旧立即排到运行之下。
 - 没有运行或等待中的会话时，最新的结果仍然停在岛上（失败仍是红色与感叹号），和以前一样。
-- 岛、面板标题、会话列表、⌥G 切换器和菜单栏标题都用同一个顺序。结果不再领头的那一刻由 `TaskPresentationPolicy.nextLeadExpiry` 给出，岛和菜单栏在那一刻各刷新一次，不轮询。
+- 岛、面板标题、会话列表、会话切换器（v7.2.52 起为 ⌃G）和菜单栏标题都用同一个顺序。结果不再领头的那一刻由 `TaskPresentationPolicy.nextLeadExpiry` 给出，岛和菜单栏在那一刻各刷新一次，不轮询。
 - 结果让位后不丢：收起的岛在会话数前留一个 7pt 圆点（`BarResultDot`），失败是红色，否则未读的完成是绿色（红色优先）。岛本身正处在这个结果的状态时不显示（灯光已经在说），有请求在等时让给铃铛。VoiceOver 读出“有会话失败”或“未读”。圆点计入右侧宽度（`IslandBarMetrics.trailingWidth(total:showsBell:showsResultDot:)`）。
 - 圆点什么时候在（`CompletionReadMarks`，只在内存）：会话实时转为失败（不是用户中断）或完成时记下；从 Dev Island 打开这个会话（点卡片、⌥G 切换器、历史记录），或它开始下一轮时清除。Dev Island 启动时或第一次看到时已经失败、完成的会话不算。会话卡上的绿色未读点规则不变。
 - 没有改动数据、读取或网络。
@@ -724,7 +748,8 @@
 
 **规则**
 
-- **按键**（`SessionSwitcherService`，Carbon `RegisterEventHotKey`，与“随时随地做决定”同样不需要辅助功能权限）：
+- **按键**（`SessionSwitcherService`，Carbon `RegisterEventHotKey`，与“随时随地做决定”同样不需要辅助功能权限；
+  v7.2.52 起修饰键为 ⌃，下文的 ⌥ 都读作 ⌃，开启时被占用的是 ⌃G 而不是 ©）：
   - ⌥G：打开切换器并高亮第一个会话；按住 ⌥ 再按 G，移到下一个，到末尾回到开头。
   - 松开 ⌥：跳到高亮的会话（与点击该会话行相同的路径），切换器关闭。
   - ⌥⇧G 向回移动，⌥Esc 取消。这两个组合只在切换器打开时注册，关闭后立即注销。
@@ -5862,6 +5887,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.52 | **会话切换器改为 ⌃G**：照 Vibe Island 1.0.56 的按键，⌃G 前进、⌃⇧G 后退、⌃Esc 取消，松开 ⌃ 跳转（此前为 ⌥）。其余行为不变。开着时 ⌃G 不再传给前台应用，⌥G 重新能输入 ©；设置里的说明已改（中英文）。Vibe 轻按后用 ↑↓ 与回车选择的方式没有照做。真机上没有按过；本机同时开着 Vibe Island 时谁收到 ⌃G 没有测。`SessionSwitcherTests`。 |
 | 2026-11-21 | v7.2.51 | **审批快捷键改为 ⌃Y / ⌃N，按钮在屏幕上时才生效**：照 Vibe Island 的按键，允许一次与批准计划 ⌃Y、拒绝与驳回 ⌃N、始终允许 ⌃A、说明理由 ⌃R、在 Claude 中继续与在 Codex 中查看 ⌃T、问题的下一步与提交 ⌃↩；旧的 ⌘↩、⌘D、⇧⌘↩、⌘R、⌘O 与 ⌃⌥⌘Y / ⌃⌥⌘N 不再绑定。⌃Y / ⌃N 在任何 App 里都能按，但只在拥有面板快捷键的卡显示它的两个决定按钮时才注册（`DecisionKeyClaims`、`DecisionKeyClaim`、`GlobalDecisionShortcutPolicy.registersKeys` / `target`），其余时间照常落到前台 App；按下时再核对岛已展开、没有在演示、认领的卡仍是队首。Codex 桌面版的原生审批卡第一次有了这两个键。其余按键仍需面板拿到键盘；文字编辑框里仍是 ⌘↩。岛收起时不能再用快捷键盲答。真机上没有用真实审批按过，Vibe 自己的按键何时生效也没有实测。`GlobalDecisionShortcutPolicyTests`、`ActionRequestKeyboardContractTests`。 |
 | 2026-11-21 | v7.2.50 | **桌面 App 退出后结束它的会话**：住在桌面 App 里的会话没有终端可查，此前没有结束事件时卡片最长留 24 小时。现在 App 退出并保持关闭 20 秒后，Hook 报告以它为宿主且没有终端设备的会话，以及 Codex 记录写明由桌面版发起的会话，按缺失的结束事件那样结束；有请求在等的会话、终端里的会话不受影响。只读退出 App 的 bundle id。真机未验证。 | `[S][contract] feat: a desktop app's sessions end when the app quits` |
 | 2026-11-21 | v7.2.49 | **有请求在等时面板不收起、智能抑制**：照本机 Vibe Island 1.0.56 实测，只要还有待处理的请求，面板不因指针离开而收起（此前只有专注模式）；新增“智能抑制”（默认开）：会话所在的 App 已在最前面时不自动展开岛，只读前台 App 的 bundle id，请求、橙色灯光与快捷键不变。真实屏幕未验证。 | `[S][contract] feat: a waiting request holds the panel open; smart suppression` |

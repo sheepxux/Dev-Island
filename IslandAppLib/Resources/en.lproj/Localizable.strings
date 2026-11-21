@@ -428,7 +428,7 @@
 "Decide from Anywhere" = "Decide from Anywhere";
 "While a request’s Allow and Deny buttons are showing on the island, press ⌃Y to allow or ⌃N to deny from any app. The rest of the time the two keys stay with the app you are in. Plan reviews and questions are answered on the island." = "While a request’s Allow and Deny buttons are showing on the island, press ⌃Y to allow or ⌃N to deny from any app. The rest of the time the two keys stay with the app you are in. Plan reviews and questions are answered on the island.";
 "Switch Sessions from Anywhere" = "Switch Sessions from Anywhere";
-"Hold ⌥ and press G to go through your sessions, then let go of ⌥ to jump to the highlighted one. ⌥⇧G goes back and ⌥Esc cancels. While this is on, ⌥G does not type ©." = "Hold ⌥ and press G to go through your sessions, then let go of ⌥ to jump to the highlighted one. ⌥⇧G goes back and ⌥Esc cancels. While this is on, ⌥G does not type ©.";
+"Hold ⌃ and press G to go through your sessions, then let go of ⌃ to jump to the highlighted one. ⌃⇧G goes back and ⌃Esc cancels. While this is on, ⌃G does not reach the app in front." = "Hold ⌃ and press G to go through your sessions, then let go of ⌃ to jump to the highlighted one. ⌃⇧G goes back and ⌃Esc cancels. While this is on, ⌃G does not reach the app in front.";
 
 "Task monitoring works independently. To handle approvals in the island, review and authorize the Dev Island hooks." = "Task monitoring works independently. To handle approvals in the island, review and authorize the Dev Island hooks.";
 "Review and authorize hooks" = "Review and authorize hooks";

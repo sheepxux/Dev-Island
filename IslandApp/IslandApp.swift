@@ -269,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // its buttons are on screen. Carbon hot keys reach a background
             // app without Accessibility access.
             GlobalDecisionShortcutService.shared.start()
-            // Option-G goes through the sessions; letting go of Option
+            // Control-G goes through the sessions; letting go of Control
             // jumps to the highlighted one.
             SessionSwitcherService.shared.start()
         }

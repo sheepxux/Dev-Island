@@ -3,8 +3,10 @@ import Carbon.HIToolbox
 import IslandCore
 
 /// User switch for the session switcher. Defaults on, as Vibe Island's does:
-/// hold Option and press G to go through the sessions, let go of Option to
-/// jump to the highlighted one. While it is on, Option-G no longer types ©.
+/// hold Control and press G to go through the sessions, let go of Control to
+/// jump to the highlighted one. The key is Vibe Island's (Option-G until
+/// contract v7.2.52). While the switch is on, Control-G does not reach the
+/// app in front: a terminal or an editor that uses it loses it.
 public enum SessionSwitcherPreferences {
     public static let enabledKey = "island.shortcuts.sessionSwitcher"
 
@@ -18,7 +20,7 @@ public enum SessionSwitcherPreferences {
 }
 
 /// The switcher's keys. Only `next` is registered while the switcher is
-/// closed; the other two exist only while Option is held with it open.
+/// closed; the other two exist only while Control is held with it open.
 enum SessionSwitcherKey: UInt32, CaseIterable {
     case next = 1
     case previous = 2
@@ -31,10 +33,14 @@ enum SessionSwitcherKey: UInt32, CaseIterable {
         }
     }
 
+    /// The switcher's modifier, in Carbon's bits and in AppKit's.
+    static let carbonModifier = UInt32(controlKey)
+    static let modifierFlag = NSEvent.ModifierFlags.control
+
     var carbonModifiers: UInt32 {
         switch self {
-        case .next, .cancel: UInt32(optionKey)
-        case .previous: UInt32(optionKey | shiftKey)
+        case .next, .cancel: Self.carbonModifier
+        case .previous: Self.carbonModifier | UInt32(shiftKey)
         }
     }
 }
@@ -44,7 +50,7 @@ enum SessionSwitcherKey: UInt32, CaseIterable {
 ///
 /// The sessions are the island's own root sessions in the island's own
 /// order: the one that needs you first. The first press highlights that
-/// one, so a quick Option-G goes straight to it; every further press moves
+/// one, so a quick Control-G goes straight to it; every further press moves
 /// on, and wraps.
 struct SessionSwitcherState: Equatable {
     enum Effect: Equatable {
@@ -79,7 +85,7 @@ struct SessionSwitcherState: Equatable {
         return .highlight(next)
     }
 
-    /// Option was let go.
+    /// Control was let go.
     mutating func release() -> Effect {
         guard isOpen else { return .none }
         defer { isOpen = false; highlighted = nil }
@@ -103,10 +109,10 @@ enum SessionSwitcherCandidates {
     }
 }
 
-/// Registers Option-G for the lifetime of the app and drives the island.
+/// Registers Control-G for the lifetime of the app and drives the island.
 ///
 /// Carbon hot keys reach a background app without Accessibility access. The
-/// release of Option is seen by reading the modifier state the system
+/// release of Control is seen by reading the modifier state the system
 /// reports to every app (`NSEvent.modifierFlags`), sixty times a second,
 /// only while the switcher is open; it too needs no permission.
 @MainActor
@@ -249,7 +255,7 @@ public final class SessionSwitcherService {
         if state.isOpen { _ = state.cancel() }
     }
 
-    // MARK: - Release of Option
+    // MARK: - Release of Control
 
     private func beginWatchingForRelease() {
         register([.previous, .cancel])
@@ -257,7 +263,7 @@ public final class SessionSwitcherService {
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.state.isOpen else { return }
-                if !NSEvent.modifierFlags.contains(.option) {
+                if !NSEvent.modifierFlags.contains(SessionSwitcherKey.modifierFlag) {
                     self.apply(self.state.release())
                 } else if self.isRevealed, IslandCoordinator.shared.mode == .collapsed {
                     // The island was closed some other way: the switcher with it.

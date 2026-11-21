@@ -3,7 +3,7 @@ import IslandCore
 import XCTest
 @testable import IslandAppLib
 
-/// Option-G goes through the sessions, letting go of Option jumps.
+/// Control-G goes through the sessions, letting go of Control jumps.
 final class SessionSwitcherTests: XCTestCase {
     private let a = TaskIdentity(source: "claude-code", id: "a")
     private let b = TaskIdentity(source: "codex", id: "b")
@@ -78,15 +78,19 @@ final class SessionSwitcherTests: XCTestCase {
         XCTAssertEqual(Set(ordered), [running.identity, waiting.identity])
     }
 
-    func testTheKeysAreOptionGAndOnlyThoseTwoMore() {
+    func testTheKeysAreVibeIslandsControlGAndOnlyThoseTwoMore() {
         XCTAssertEqual(SessionSwitcherKey.next.carbonKeyCode, UInt32(kVK_ANSI_G))
-        XCTAssertEqual(SessionSwitcherKey.next.carbonModifiers, UInt32(optionKey))
-        XCTAssertEqual(SessionSwitcherKey.previous.carbonModifiers, UInt32(optionKey | shiftKey))
+        XCTAssertEqual(SessionSwitcherKey.next.carbonModifiers, UInt32(controlKey))
+        XCTAssertEqual(SessionSwitcherKey.previous.carbonKeyCode, UInt32(kVK_ANSI_G))
+        XCTAssertEqual(SessionSwitcherKey.previous.carbonModifiers, UInt32(controlKey | shiftKey))
         XCTAssertEqual(SessionSwitcherKey.cancel.carbonKeyCode, UInt32(kVK_Escape))
-        XCTAssertEqual(SessionSwitcherKey.cancel.carbonModifiers, UInt32(optionKey))
-        // None of them is one of the decision keys.
+        XCTAssertEqual(SessionSwitcherKey.cancel.carbonModifiers, UInt32(controlKey))
+        // The modifier whose release jumps is the one the keys are held with.
+        XCTAssertEqual(SessionSwitcherKey.modifierFlag, .control)
+        XCTAssertEqual(SessionSwitcherKey.carbonModifier, UInt32(controlKey))
+        // They share Control with the decision keys, so none may share a
+        // key with them: Control-Y and Control-N must stay theirs.
         for key in SessionSwitcherKey.allCases {
-            XCTAssertNotEqual(key.carbonModifiers, GlobalDecisionShortcut.carbonModifiers)
             XCTAssertFalse(GlobalDecisionShortcut.allCases.map(\.carbonKeyCode).contains(key.carbonKeyCode))
         }
     }

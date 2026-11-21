@@ -545,7 +545,8 @@ struct IslandRootView: View {
                 attentionCount: attentionPresentation.count, source: source),
             source: source, state: state)
         let trailing = IslandBarMetrics.trailingWidth(total: presentation.summary.total,
-                                                      showsBell: NotchBarView.showsBell(state: state))
+            showsBell: NotchBarView.showsBell(state: state),
+            showsResultDot: NotchBarView.shownResultMark(resultMark(presentation), state: state) != nil)
         let center = IslandBarMetrics.centerWidth(centerStatus(live, state: state, source: source),
                                                   reservesToolCallWidth: live?.centerIsToolCall == true)
         // Nothing to show: the bar, or on a notched display the notch alone.
@@ -670,8 +671,15 @@ struct IslandRootView: View {
             liveIsAnimated: visualPhase == .collapsed,
             liveAccessibilityLabel: compact.live?.accessibilityLabel(language: language),
             centerStatus: centerStatus(compact.live, state: barState(presentation),
-                                       source: barSource(for: presentation))
+                                       source: barSource(for: presentation)),
+            resultMark: resultMark(presentation)
         )
+    }
+
+    /// A result nobody has looked at yet, for the dot before the count.
+    private func resultMark(_ presentation: IslandPresentationSnapshot) -> ResultMark? {
+        guard coordinator.tutorialDemo == nil else { return nil }
+        return CompletionReadMarks.shared.resultMark(in: presentation.families.roots)
     }
 
     // MARK: - Edge glow
@@ -783,14 +791,7 @@ struct IslandRootView: View {
     }
 
     private var nextRecentResultExpiry: Date? {
-        let now = Date.now
-        return store.tasks.compactMap { task -> Date? in
-            guard task.parentIdentity == nil, task.status == .completed else { return nil }
-            let expiry = task.updatedAt.addingTimeInterval(
-                TaskPresentationPolicy.recentResultDuration
-            )
-            return expiry > now ? expiry : nil
-        }.min()
+        TaskPresentationPolicy.nextLeadExpiry(in: store.tasks.filter { $0.parentIdentity == nil })
     }
 
     /// Refresh the ordering exactly when a recent completion stops owning the

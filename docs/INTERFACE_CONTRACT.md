@@ -1,7 +1,39 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.45（Codex 的实时工具行；运行改蓝色见 v7.2.44）
+> 最后更新: 2026-11-21 | 版本: v7.2.46（失败只领头一分钟，之后留一个圆点；Codex 的实时工具行见 v7.2.45）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 失败只领头一分钟，之后留一个圆点（v7.2.46）
+
+**来由**
+
+- 2026-11-21 真机上看到的问题：一个失败的会话行最长保留 2 小时，这期间它一直排在运行中的会话前面，收起的岛一直是红色的“本轮回复失败”，正在工作的会话完全看不到。完成的结果只领头 15 秒，失败却没有期限。
+- 逐项对照表里的两项：完成后岛中间应回到其他运行中的会话；结果要留一个不会自己消失的标记。
+
+**规则**
+
+- `TaskPresentationPolicy`：失败和完成一样只在“新鲜”时领头，失败 60 秒（`recentFailureDuration`），完成仍是 15 秒（`recentResultDuration`）。之后与更早的结果一起排在运行中的会话之下，结果之间按时间新的在前。优先级为：等待 > 新的失败 > 新的完成 > 运行 > 更早的结果（取代 v3.9.0 中 “Failed” 无期限领头的写法）。用户自己的中断照旧立即排到运行之下。
+- 没有运行或等待中的会话时，最新的结果仍然停在岛上（失败仍是红色与感叹号），和以前一样。
+- 岛、面板标题、会话列表、⌥G 切换器和菜单栏标题都用同一个顺序。结果不再领头的那一刻由 `TaskPresentationPolicy.nextLeadExpiry` 给出，岛和菜单栏在那一刻各刷新一次，不轮询。
+- 结果让位后不丢：收起的岛在会话数前留一个 7pt 圆点（`BarResultDot`），失败是红色，否则未读的完成是绿色（红色优先）。岛本身正处在这个结果的状态时不显示（灯光已经在说），有请求在等时让给铃铛。VoiceOver 读出“有会话失败”或“未读”。圆点计入右侧宽度（`IslandBarMetrics.trailingWidth(total:showsBell:showsResultDot:)`）。
+- 圆点什么时候在（`CompletionReadMarks`，只在内存）：会话实时转为失败（不是用户中断）或完成时记下；从 Dev Island 打开这个会话（点卡片、⌥G 切换器、历史记录），或它开始下一轮时清除。Dev Island 启动时或第一次看到时已经失败、完成的会话不算。会话卡上的绿色未读点规则不变。
+- 没有改动数据、读取或网络。
+
+**测试**
+
+- `TaskRestPresentationTests.testAFailureLeadsForAMinuteThenMakesWayForLiveWork`：新的失败领头；过了一分钟运行中的会话领头，直到失败行被清理；没有运行中的会话时失败仍停在岛上；`BarState` 随之为运行。
+- `testAFailureStillOutranksAFinishWhileBothAreFresh`：都新鲜时失败在完成之前，等待仍在最前；都过期后按时间新的在前。
+- `testViewsRefreshWhenAResultStopsLeading`：刷新时刻取最近的那一个（完成 15 秒、失败 60 秒），用户中断不算，菜单栏标题用同一个时刻。
+- `testALiveFailureIsUnseenUntilItsSessionIsOpenedOrMovesOn`、`testARedDotOutranksAGreenOneAndAFinishReplacesAFailure`：圆点的记下与清除，红色优先，失败后重新完成只留绿色。
+- `testTheDotShowsOnlyForAResultThatNoLongerLeads`：岛处在同一状态或有请求在等时不显示；圆点的宽度；圆点与铃铛不同时出现。
+- `VisualSnapshotTests.testCaptureCompactIslandVibeLayout`（仅设置快照目录时运行）新增两行：失败让位后的运行中加红点，未读完成的绿点。
+
+**未做的验证**
+
+- 真实屏幕（截屏，一次真实的 Codex 会话，同一批会话此前一直显示红色的“本轮回复失败”）：重启后岛停在最新的结果上（绿色）；Codex 会话工作期间岛一直显示蓝色灯光与“工作中”，结束后回到绿色的“完成”。
+- 红色与绿色圆点只在截图测试里看过：这次真机运行里没有发生实时的失败，结束时岛本身就在完成状态，按规则不显示圆点。
 
 ---
 
@@ -2550,7 +2582,7 @@ v6.92 的只读监控以 1 秒 / 3 秒定时轮询驱动，违反“稳态不设
 
 ## 注意力队列与稳定排序（v3.9.0）
 
-- 跨状态优先级保持 `Waiting > Failed > recent Completed > Running > old Completed`。
+- 跨状态优先级保持 `Waiting > Failed > recent Completed > Running > old Completed`（v7.2.46 起失败也只在新鲜的 60 秒内领头，之后与更早的结果同列）。
 - `pendingActionRequests` 的追加顺序是需要人工介入会话的权威队列；同一会话只取
   最早请求的位置，后续排队问题不得让该会话重新跳动。
 - 有交互请求的 Waiting 会话排在没有交互请求的 Waiting 会话之前；队列内按请求
@@ -5677,6 +5709,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.46 | **失败只领头一分钟，之后留一个圆点**：失败的会话行最长保留 2 小时，此前一直排在运行中的会话前面，收起的岛看不到正在工作的会话。现在失败领头 60 秒（完成仍 15 秒），之后让位给运行中的会话；让位后会话数前留一个圆点（失败红色、未读完成绿色），打开该会话或它开始下一轮时清除。 | `[S][contract] feat: a failure leads for a minute, then leaves a dot` |
 | 2026-11-21 | v7.2.45 | **Codex 的实时工具行**：Codex 不经 Hook 报告工具调用，岛中间和卡片第三行改为显示 Codex 会话记录里当前这一步（命令第一行、读取的文件名、搜索词、文件夹、编辑的文件与行数、MCP 服务器与工具），只在内存中、随轮次结束丢弃；命令里明显的密钥先遮盖（Claude 的命令退回显示时同样遮盖）；设置 › Codex 新增“工具活动”开关，默认开。`PRIVACY.md` 同步更新。 | `[S][contract] feat: Codex's live tool line, from its own session log` |
 | 2026-11-21 | v7.2.44 | **运行是蓝色，橙色只留给需要你**：按所有者要求，运行中的灯光、边缘闪光、卡片徽标、面板标题和历史窗口的状态符号与圆点用系统蓝（岛上 `#409CFF`），灯光不再按工具换成暖棕或琥珀；历史窗口里等待中的会话圆点为橙色；橙色只表示等待与需要用户答复，用户自己中断的“已中断”改为灰色。设置里的检查与服务、面板里的重连标记保持中性。 | `[S][contract] feat: running is blue; orange means the user is needed` |
 | 2026-11-21 | v7.2.43 | **审批按钮的快捷键提示**：照本机 Vibe Island 1.0.56 实测，横跨整行的“拒绝 / 允许一次”标题居中、快捷键在按钮右端，平时淡显、悬停时完整。真实屏幕未验证。 | `[S][contract] feat: the decision keys sit at the buttons' far end, faint until hovered` |

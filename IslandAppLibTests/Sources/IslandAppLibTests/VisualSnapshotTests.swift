@@ -270,7 +270,7 @@ final class VisualSnapshotTests: XCTestCase {
                                         notchWidth: NotchMetrics.defaultNotchWidth, topMargin: 0)
         let notched = NotchMetrics.Layout(hasNotch: true, barHeight: 32, notchHeight: 32, menuBarHeight: 32,
                                           notchWidth: NotchMetrics.defaultNotchWidth, topMargin: 0)
-        struct Case { let name: String; let state: BarState; let summary: TaskStatusSummary; let attention: Int; let glow: IslandEdgeGlow?; var status = "Compacting"; var source: String? = "codex"; var toolCall = false }
+        struct Case { let name: String; let state: BarState; let summary: TaskStatusSummary; let attention: Int; let glow: IslandEdgeGlow?; var status = "Compacting"; var source: String? = "codex"; var toolCall = false; var mark: ResultMark? = nil }
         let cases = [
             Case(name: "running", state: .running, summary: .init(running: 9), attention: 0, glow: nil),
             Case(name: "waiting", state: .waiting, summary: .init(running: 8, waiting: 1), attention: 1,
@@ -285,6 +285,12 @@ final class VisualSnapshotTests: XCTestCase {
                  glow: nil, status: "Done"),
             Case(name: "failed-flash", state: .failed, summary: .init(running: 8, failed: 1), attention: 0,
                  glow: .init(color: Palette.stateFailed, strength: 1), status: "Failed"),
+            // A minute on, the failure no longer leads: live work is back,
+            // and a red dot before the count keeps the failure in sight.
+            Case(name: "failed-yielded", state: .running, summary: .init(running: 8, failed: 1), attention: 0,
+                 glow: nil, status: "Bash swift test", toolCall: true, mark: .failed),
+            Case(name: "unread-finish", state: .running, summary: .init(running: 2, completed: 1), attention: 0,
+                 glow: nil, status: "Working", mark: .completed),
         ]
         for layout in [plain, notched] {
             let rows = VStack(alignment: .center, spacing: 26) {
@@ -296,7 +302,8 @@ final class VisualSnapshotTests: XCTestCase {
                         leading: IslandBarMetrics.leadingWidth(showsIdentity: identity, source: source, state: item.state),
                         center: IslandBarMetrics.centerWidth(status, reservesToolCallWidth: item.toolCall),
                         trailing: IslandBarMetrics.trailingWidth(total: item.summary.total,
-                                                                 showsBell: NotchBarView.showsBell(state: item.state)),
+                            showsBell: NotchBarView.showsBell(state: item.state),
+                            showsResultDot: NotchBarView.shownResultMark(item.mark, state: item.state) != nil),
                         for: layout)
                     let radius = layout.hasNotch ? NotchMetrics.cornerRadius : NotchMetrics.syntheticCornerRadius
                     let outline = IslandOutline(width: width, height: layout.barHeight, cornerRadius: radius)
@@ -305,7 +312,7 @@ final class VisualSnapshotTests: XCTestCase {
                     } bar: {
                         NotchBarView(state: item.state, summary: item.summary, attentionCount: item.attention,
                                      source: source, layout: layout, drawsBackdrop: false, bandWidth: width,
-                                     liveIsAnimated: false, centerStatus: status)
+                                     liveIsAnimated: false, centerStatus: status, resultMark: item.mark)
                     }
                     .frame(width: 520, height: layout.barHeight, alignment: .top)
                 }

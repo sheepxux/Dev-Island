@@ -50,6 +50,9 @@ struct NotchBarView: View {
     /// display without a notch, as Vibe Island shows there. Beside a notch
     /// the camera takes the middle, so it is never shown.
     var centerStatus: String? = nil
+    /// A result nobody has looked at yet: a dot before the count once that
+    /// result no longer leads the island.
+    var resultMark: ResultMark? = nil
     @Environment(\.devIslandLanguage) private var language
 
     /// Gap between the Agent's icon and its name.
@@ -188,6 +191,9 @@ struct NotchBarView: View {
                 if Self.showsBell(state: state) {
                     BarAttentionBell()
                         .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                } else if let mark = Self.shownResultMark(resultMark, state: state) {
+                    BarResultDot(mark: mark)
+                        .transition(.opacity.combined(with: .scale(scale: 0.6)))
                 }
                 // `verbatim`: see the panel header's counts.
                 Text(verbatim: "\(summary.total)")
@@ -199,7 +205,16 @@ struct NotchBarView: View {
                     .fixedSize()
             }
             .animation(Motion.colorTransition, value: Self.showsBell(state: state))
+            .animation(Motion.colorTransition, value: Self.shownResultMark(resultMark, state: state))
         }
+    }
+
+    /// The dot is for a result that no longer leads: while the island
+    /// itself is in that result's state the light already says it, and
+    /// while something waits the bell has the place.
+    static func shownResultMark(_ mark: ResultMark?, state: BarState) -> ResultMark? {
+        guard let mark, state != .waiting, state != mark.state else { return nil }
+        return mark
     }
 
     /// The bell before the count says something waits on the user; the bar
@@ -213,6 +228,9 @@ struct NotchBarView: View {
             parts.append(L10n.format("%lld pending items", language: language, Int64(attentionCount)))
         } else {
             parts.append(summary.accessibilityLabel(language: language))
+        }
+        if let mark = Self.shownResultMark(resultMark, state: state) {
+            parts.append(L10n.string(mark == .failed ? "A session failed" : "Unread", language: language))
         }
         return parts.joined(separator: L10n.string(", ", language: language))
     }
@@ -271,10 +289,11 @@ enum IslandBarMetrics {
         return markSize + glyphSpacing + IslandStateGlyph.width(forHeight: markSize)
     }
 
-    static func trailingWidth(total: Int, showsBell: Bool = false) -> CGFloat {
+    static func trailingWidth(total: Int, showsBell: Bool = false, showsResultDot: Bool = false) -> CGFloat {
         guard total > 0 else { return 0 }
         let bell = showsBell ? BarAttentionBell.diameter + BarAttentionBell.spacing : 0
-        return ceil(bell + width(of: "\(total)", font: Typo.compactCountNSFont)) + measurementSlack
+        let dot = !showsBell && showsResultDot ? BarResultDot.diameter + BarAttentionBell.spacing : 0
+        return ceil(bell + dot + width(of: "\(total)", font: Typo.compactCountNSFont)) + measurementSlack
     }
 
     /// The centre's widest, as Vibe Island's simple layout keeps a fixed

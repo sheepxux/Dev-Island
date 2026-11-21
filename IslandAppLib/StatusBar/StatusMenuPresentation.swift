@@ -70,13 +70,7 @@ enum StatusMenuPresentation {
         tasks: [AgentTask],
         now: Date = .now
     ) -> Date? {
-        tasks.compactMap { task -> Date? in
-            guard task.status == .completed else { return nil }
-            let expiry = task.updatedAt.addingTimeInterval(
-                TaskPresentationPolicy.recentResultDuration
-            )
-            return expiry > now ? expiry : nil
-        }.min()
+        TaskPresentationPolicy.nextLeadExpiry(in: tasks, now: now)
     }
 
     static func headline(

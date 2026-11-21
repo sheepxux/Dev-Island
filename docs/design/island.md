@@ -41,7 +41,12 @@ state asks (`IslandStateGlyph`): a "?" that rises one pixel and settles
 while something waits (1.2 s), a cursor bar that blinks once the session is
 done (1.06 s), a "!" that dims and returns after a failure (1.6 s). Running
 has none; the light says it. While anything waits, an orange bell in a dark
-16pt disc stands before the count (`BarAttentionBell`). The glyph loops on
+16pt disc stands before the count (`BarAttentionBell`). A result leads the
+island only while it is fresh (a failure for a minute, a finish for 15 s,
+`TaskPresentationPolicy`) and then makes way for live work; until its
+session is opened or moves on, a 7pt dot in its hue stays before the count
+(`BarResultDot`: red for a failure, else green for an unread finish; none
+while the island itself is in that state, or beside the bell). The glyph loops on
 the compositor in discrete steps, keeps the wall-clock beat, and is not
 restarted by layout; the cursor and the "!" loop for about 30 s and then
 rest lit, like the sprite, so a quiet island costs nothing. Still under

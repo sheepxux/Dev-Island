@@ -201,8 +201,9 @@ extension TaskStatus {
 /// Bar/dot state — derived from `TaskStore.tasks` highest priority, plus an
 /// `idle` value used when no tasks exist.
 ///
-/// Attention-first presentation priority:
-/// `Waiting > Failed > Completed > Running > Idle`
+/// Attention-first presentation priority (`TaskPresentationPolicy`):
+/// `Waiting > a fresh Failed > a fresh Completed > Running > older results >
+/// Idle`. A failure leads for a minute, a finish for 15 seconds.
 enum BarState: Equatable {
     case idle
     case running

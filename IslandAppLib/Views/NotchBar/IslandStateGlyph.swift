@@ -214,6 +214,21 @@ final class IslandStateGlyphLayerView: NSView {
     }
 }
 
+/// A result the user has not looked at, once it no longer leads the
+/// island: a dot in the result's hue before the number of sessions, the
+/// size of the card's unread dot.
+struct BarResultDot: View {
+    static let diameter: CGFloat = 7
+    let mark: ResultMark
+
+    var body: some View {
+        Circle()
+            .fill(mark.state.color)
+            .frame(width: Self.diameter, height: Self.diameter)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The waiting count's companion: an orange bell in a dark disc before the
 /// number of sessions, as Vibe Island marks that something waits on you.
 struct BarAttentionBell: View {

@@ -1,7 +1,40 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.52（会话切换器改为 ⌃G；审批快捷键改为 ⌃Y / ⌃N 见 v7.2.51）
+> 最后更新: 2026-11-21 | 版本: v7.2.53（提示音由 Dev Island 自己播放，完成时默认会响；会话切换器改为 ⌃G 见 v7.2.52）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 提示音由 Dev Island 自己播放；每个事件的开关、音量、一键静音、锁屏时安静（v7.2.53）
+
+**对照**
+
+- Vibe Island 1.0.56：声音不依赖系统通知横幅；会话开始、任务完成、任务错误、需要审批各有自己的音效开关和试听，默认开；总音量默认 30%；面板上能一键静音；“场景自动静默”里有锁屏或屏幕睡眠一项（默认关），生效时不自动展开、不出声（含审批）。
+- Dev Island 此前：三种提示音只作为通知横幅的声音播放。完成横幅默认关，所以任务完成默认没有声音；没有横幅就没有声音。
+
+**规则**
+
+- **提示音是事件自己的，不是横幅的**（`TaskCuePolicy`、`TaskCuePlayer`）：会话实时转为需要你处理、失败（不含你自己中断的回合）、完成时，`TaskNotifier` 自己用 `NSSound` 播放 App 内置的对应音效，不论这个事件有没有横幅。第一次看到的会话不出声（那是列表在加载）。这三类事件的横幅不再带声音，避免响两次。原有的 1.2 秒合并规则不变（`TaskSignalSoundGate`：同时变化的多个会话只响一次，更紧急的可以插进来）。
+- **任务完成现在默认会响**（完成横幅仍默认关）。这是这次最明显的变化。
+- **每个事件一个开关**（`TaskCuePreferences`，都默认开）：需要你处理 `island.sounds.waiting`、失败 `island.sounds.failed`、完成 `island.sounds.completed`；每行有“试听”，播放这个事件自己的音效。原有的“提示音”总开关（`island.notifications.signalSounds`）在它们之上，关掉就全部静音。
+- **音量**（`island.sounds.volume`，默认 0.3）：相对系统输出音量；范围 0 到 1，存了别的值按默认算。松开滑块时试听一次。
+- **面板上一键静音**：面板标题栏多一个喇叭按钮（`PanelCueMutePresentation`），就是“提示音”总开关；有刘海时标题栏右侧四个控件共 110 pt，放得下（可用 112 pt）。
+- **锁屏时保持安静**（`QuietScenes`，`island.quiet.whenLocked`，默认关，照 Vibe）：打开后，事件发生的那一刻如果屏幕锁定或显示器睡眠，不出声，岛也不自动展开（Hook 请求、Codex / Hermes / OpenClaw 的审批与提问都一样，审批也不例外）。发生的事照常显示在岛上（等待的灯和数字、未读结果的圆点），横幅仍交给 macOS。开关关着时不读任何状态；打开后只读“屏幕是否锁定”“显示器是否睡眠”两个标志，用完即弃。久坐不动不算安静场景。
+- 设置里“智能抑制”的说明不再写“快捷键照常可用”（v7.2.51 起决定快捷键只在按钮在屏幕上时生效），改为“打开面板就能在岛上回答”。
+- **没变的**：跟进提醒、Codex 未读回复提醒、用量提醒的声音仍随它们的通知横幅播放，遵循 macOS 的专注模式；它们也受“提示音”总开关管。
+- **要知道的代价**：自己播放的提示音不遵循 macOS 的专注模式，开着勿扰时也会响（Vibe 也是这样，它的“专注模式时安静”默认关）。按专注模式安静需要系统的“专注状态”授权，这次没有做。
+- `PRIVACY.md`（中英文）、`docs/DATA_FLOW_INVENTORY.md`、`README.md` 已按此改写；法律与数据流门禁钉住新的披露。
+
+**测试**
+
+- `TaskCueTests`：三类实时事件各有提示音，和横幅开关无关；第一次看到的会话、状态没变、你自己中断的回合不出声；每个事件有自己的开关，总开关关掉全部静音；音量默认 0.3，越界和坏值都收回范围或默认；安静场景里三类都不出声；只有开关打开时，锁屏或显示器睡眠才算安静，久坐不算；开关关着时不构成安静场景；标题栏按钮的图标、动作和状态文案（中英文）；试听播放的是这个事件自己的音效、用的是设置的音量。
+- `TaskNotificationPolicyTests` 的合并规则测试不变。
+
+**未做的验证**
+
+- 没有在真机上听过：我没有触发真实的完成或审批来听提示音，也没有去点设置里的“试听”（没有 Dev Island 的屏幕控制授权）。音效文件和播放方式沿用此前设置里“试听”用的那一套。
+- 面板标题栏的喇叭按钮和设置里的新行只在离屏渲染里看过（位置和文字正常），没有在真机上点过。
+- Vibe 的“会话开始”音效没有做（Dev Island 没有这个音效文件）；每个事件换音效、系统音效、导入音效、静音时段、按专注模式或录屏时安静也都还没有。Codex 桌面版的原生审批到来时是否出声取决于它的会话是否转为“等待”，没有单独处理。
 
 ---
 
@@ -5887,6 +5920,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-21 | v7.2.53 | **提示音由 Dev Island 自己播放**：需要你处理、失败、完成三类实时事件的提示音改由 `TaskNotifier` 用 `NSSound` 播放内置音效，不再随通知横幅，所以任务完成默认会响（完成横幅仍默认关）；这三类横幅不再带声音。每个事件一个开关和试听（`TaskCuePreferences`，默认开），总开关在其上；音量默认 0.3；面板标题栏加一键静音；“锁屏时保持安静”（`QuietScenes`，默认关）打开后，锁屏或显示器睡眠时不出声、岛不自动展开。代价：这些提示音不遵循 macOS 专注模式。隐私政策、数据流清单、README 已改。真机上没有听过。`TaskCueTests`。 |
 | 2026-11-21 | v7.2.52 | **会话切换器改为 ⌃G**：照 Vibe Island 1.0.56 的按键，⌃G 前进、⌃⇧G 后退、⌃Esc 取消，松开 ⌃ 跳转（此前为 ⌥）。其余行为不变。开着时 ⌃G 不再传给前台应用，⌥G 重新能输入 ©；设置里的说明已改（中英文）。Vibe 轻按后用 ↑↓ 与回车选择的方式没有照做。真机上没有按过；本机同时开着 Vibe Island 时谁收到 ⌃G 没有测。`SessionSwitcherTests`。 |
 | 2026-11-21 | v7.2.51 | **审批快捷键改为 ⌃Y / ⌃N，按钮在屏幕上时才生效**：照 Vibe Island 的按键，允许一次与批准计划 ⌃Y、拒绝与驳回 ⌃N、始终允许 ⌃A、说明理由 ⌃R、在 Claude 中继续与在 Codex 中查看 ⌃T、问题的下一步与提交 ⌃↩；旧的 ⌘↩、⌘D、⇧⌘↩、⌘R、⌘O 与 ⌃⌥⌘Y / ⌃⌥⌘N 不再绑定。⌃Y / ⌃N 在任何 App 里都能按，但只在拥有面板快捷键的卡显示它的两个决定按钮时才注册（`DecisionKeyClaims`、`DecisionKeyClaim`、`GlobalDecisionShortcutPolicy.registersKeys` / `target`），其余时间照常落到前台 App；按下时再核对岛已展开、没有在演示、认领的卡仍是队首。Codex 桌面版的原生审批卡第一次有了这两个键。其余按键仍需面板拿到键盘；文字编辑框里仍是 ⌘↩。岛收起时不能再用快捷键盲答。真机上没有用真实审批按过，Vibe 自己的按键何时生效也没有实测。`GlobalDecisionShortcutPolicyTests`、`ActionRequestKeyboardContractTests`。 |
 | 2026-11-21 | v7.2.50 | **桌面 App 退出后结束它的会话**：住在桌面 App 里的会话没有终端可查，此前没有结束事件时卡片最长留 24 小时。现在 App 退出并保持关闭 20 秒后，Hook 报告以它为宿主且没有终端设备的会话，以及 Codex 记录写明由桌面版发起的会话，按缺失的结束事件那样结束；有请求在等的会话、终端里的会话不受影响。只读退出 App 的 bundle id。真机未验证。 | `[S][contract] feat: a desktop app's sessions end when the app quits` |

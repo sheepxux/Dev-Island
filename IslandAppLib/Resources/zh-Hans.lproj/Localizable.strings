@@ -122,7 +122,17 @@
 "Dev Island ended before its brief startup health check completed. This can follow a quick Force Quit, restart, power loss, or a crash. No crash report was read or sent." = "Dev Island 在短暂的启动健康检查完成前便已结束。这可能由快速强制退出、系统重启、断电或崩溃引起；Dev Island 未读取或发送任何崩溃报告。";
 "This happened repeatedly. Keep this launch open briefly, then relaunch. If it repeats, copy the private diagnostic summary below." = "这种情况已连续发生。请让本次运行保持片刻后再重新启动；如果仍然出现，请复制下方的隐私诊断摘要。";
 "Signal Sounds" = "提示音";
-"Brief, distinct cues for input, failure, and completion." = "用简短、清晰的声音区分输入、失败与完成。";
+"When Input Is Needed" = "需要你处理时";
+"When a Task Fails" = "任务失败时";
+"When a Task Finishes" = "任务完成时";
+"Cue Volume" = "提示音音量";
+"Quiet While Locked" = "锁屏时保持安静";
+"No cue and no automatic opening while the screen is locked or the display is asleep. What happened still shows on the island." = "屏幕锁定或显示器睡眠时不出声，岛也不自动展开。发生的事仍会显示在岛上。";
+"Mute Cues" = "关闭提示音";
+"Turn Cues On" = "打开提示音";
+"Cues are on" = "提示音已打开";
+"Cues are muted" = "提示音已关闭";
+"Short cues that Dev Island plays itself, with or without a banner. They also play while a Focus is on." = "Dev Island 自己播放的简短提示音，不依赖通知横幅。专注模式开启时也会响。";
 "Preview" = "试听";
 "Preview release" = "预览版";
 "Open System Settings" = "打开系统设置";
@@ -360,7 +370,7 @@
 "The selected folder is unavailable." = "所选文件夹不可用。";
 "Choose a regular file instead of a link or folder." = "请选择普通文件，而不是链接或文件夹。";
 "The diagnostic file couldn’t be written safely." = "无法安全写入诊断文件。";
-"Plays short cues through macOS notifications." = "通过 macOS 通知播放简短提示音。";
+"Turns every cue on or off." = "打开或关闭全部提示音。";
 "Disconnect all local agents?" = "断开所有本地 Agent？";
 "This removes only Dev Island's managed Hook commands from every local Agent configuration. Your other settings and Hooks stay in place. Manus is not affected." = "这只会从所有本地 Agent 配置中移除 Dev Island 管理的 Hook 命令。你的其他设置与 Hook 会保留，Manus 不受影响。";
 "Disconnecting all local agents" = "正在断开所有本地 Agent";
@@ -678,7 +688,7 @@
 "Show a system notification when a task needs input or fails." = "任务需要输入或失败时显示系统通知。";
 "Expand when input is needed" = "需要输入时展开";
 "Smart suppression" = "智能抑制";
-"Don't open the island while the session's own app is in front. The request still shows on the island and the shortcuts still answer." = "会话所在的 App 已在最前面时，不自动展开岛。请求仍会显示在岛上，快捷键照常可用。";
+"Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there." = "会话所在的 App 已在最前面时，不自动展开岛。请求仍会显示在岛上，打开面板就能在岛上回答。";
 "Keep questions and approvals visible without switching apps." = "自动展开问题和审批，无需切换应用。";
 "Safely restart and connect" = "安全重启并连接";
 "Check Gateway authentication in OpenClaw before requesting a safe restart." = "请先在 OpenClaw 中检查 Gateway 认证设置，再安全重启。";

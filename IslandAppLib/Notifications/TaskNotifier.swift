@@ -240,7 +240,8 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
     ))
     private var started = false
     private var signalSoundGate = TaskSignalSoundGate()
-    private var activePreviewSound: NSSound?
+    /// Plays a live cue. Replaced in tests, which have no bundled sounds.
+    var playCue: (TaskNotificationKind, Float) -> Bool = { TaskCuePlayer.shared.play($0, volume: $1) }
     private var reminderPolicy = PendingRequestReminderPolicy()
     private var reminderTimerID = UUID()
     private var reminderDeadline: Date?
@@ -298,6 +299,7 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         started = true
 
         TaskNotificationPreferences.registerDefaults()
+        TaskCuePreferences.registerDefaults()
         TaskStore.shared.onTaskTransition = { [weak self] transition in
             self?.handle(transition)
         }
@@ -392,23 +394,18 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Settings owns this explicit audition, so it may play immediately. Live
-    /// task cues remain attached to macOS notifications and therefore inherit
-    /// the user's Focus, lock-screen and notification-sound policy.
+    /// Settings owns this explicit audition, so it plays at once, whatever
+    /// the gate or a quiet scene would say, at the volume a live cue has.
     @discardableResult
     public func previewSignalSound() -> Bool {
-        guard let url = Bundle.main.url(
-            forResource: "DevIsland-Attention",
-            withExtension: "wav"
-        ), let sound = NSSound(contentsOf: url, byReference: false) else {
-            AppLogger.notifier.error("Bundled signal-sound preview is unavailable")
-            return false
-        }
+        previewSignalSound(.waiting)
+    }
 
-        activePreviewSound?.stop()
-        activePreviewSound = sound
-        sound.volume = 0.72
-        return sound.play()
+    @discardableResult
+    func previewSignalSound(_ kind: TaskNotificationKind) -> Bool {
+        let played = playCue(kind, TaskCuePreferences.volume())
+        if !played { AppLogger.notifier.error("Bundled signal-sound preview is unavailable") }
+        return played
     }
 
     private func publishAuthorizationIssue(_ issue: String?) {
@@ -827,7 +824,11 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
     private func handle(_ transition: TaskTransition) {
         CompletionReadMarks.shared.note(transition)
         let defaults = UserDefaults.standard
-        if IslandAutomaticExpansionPolicy.shouldExpand(
+        // Locked or asleep with the quiet switch on: no cue, and the island
+        // does not open by itself. The banner below is macOS's to show or
+        // hold back.
+        let quiet = QuietScenes.isActive(defaults: defaults)
+        if !quiet, IslandAutomaticExpansionPolicy.shouldExpand(
             for: transition,
             enabled: defaults.bool(forKey: TaskNotificationPreferences.autoExpandAttentionKey)
         ), !SmartSuppression.suppressesAutomaticOpen(for: transition.task.identity, in: [transition.task],
@@ -839,6 +840,12 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
             } else {
                 IslandCoordinator.shared.expand(highlighting: transition.task.identity)
             }
+        }
+        // The cue is the event's own, not the banner's: a task that
+        // finishes is heard although its banner is off by default.
+        if let cue = TaskCuePolicy.cue(for: transition, quiet: quiet, defaults: defaults),
+           signalSoundGate.shouldEmit(cue, at: .now, enabled: true) {
+            _ = playCue(cue, TaskCuePreferences.volume(in: defaults))
         }
         guard let kind = TaskNotificationKind.decide(
             for: transition,
@@ -861,14 +868,8 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         content.title = kind.title(source: task.source)
         content.subtitle = sourceDisplayName(task.source)
         content.body = body(for: kind, task: task)
-        let soundsEnabled = UserDefaults.standard.bool(
-            forKey: TaskNotificationPreferences.signalSoundsKey
-        )
-        if signalSoundGate.shouldEmit(kind, at: .now, enabled: soundsEnabled) {
-            content.sound = UNNotificationSound(
-                named: UNNotificationSoundName(rawValue: kind.signalSoundFileName)
-            )
-        }
+        // No sound on the banner: `handle` has already played this
+        // event's cue, and a banner that chimed too would play it twice.
         content.userInfo = [
             taskNotificationSourceKey: task.source,
             taskNotificationIDKey: task.id,

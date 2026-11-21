@@ -5,8 +5,9 @@ import IslandCore
 /// for a session whose own app is already in front, because the user is
 /// looking at it. Only the automatic opening is skipped. The request stays
 /// in the list, the island still turns orange with its bell and shows what
-/// waits, sounds and notifications are unchanged, and the keyboard
-/// shortcuts still answer.
+/// waits, and sounds and notifications are unchanged. The decision keys
+/// answer once the panel is open: they are live only while a request's
+/// buttons are on screen.
 ///
 /// "In front" is the app, read from `NSWorkspace.frontmostApplication` (no
 /// permission, and nothing of the app's windows or tabs is read): the

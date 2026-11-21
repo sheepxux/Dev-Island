@@ -55,7 +55,7 @@ click.
 | | Experience |
 | --- | --- |
 | **Glance** | See running, waiting, failed and completed work without opening another dashboard. |
-| **Notice** | Receive a native notification with a short semantic signal when a session needs input or fails. Completion alerts and all signal sounds are optional. |
+| **Notice** | Receive a native notification when a session needs input or fails, and hear a short cue for input, failure and completion. Completion banners and every cue are optional. |
 | **Return** | Open the island on the exact task, then jump back to its source app, captured terminal, tmux pane or browser. |
 | **Understand** | Optionally view provider-authored rate-limit windows and reset times: Codex's from local activity, Claude Code's from its status line—never an estimated quota. |
 | **Focus** | Collapse to a quiet status surface. Reduced Motion is respected throughout the interface. |
@@ -254,9 +254,11 @@ start immediately and add them later in Settings. Activity is checked
 automatically; notification and launch-at-login choices are optional. **Explore
 the island** opens the optional interaction demo, which does not count as a live
 agent connection. Waiting, failure and
-completion use distinct, restrained signal sounds delivered through macOS
-Notification Center, so system Focus rules still apply. Sounds can be previewed
-or muted in Settings.
+completion have distinct, restrained cues that Dev Island plays itself, with or
+without a notification banner, so they are also heard while a Focus is on. Each
+cue can be previewed and switched off in Settings, all of them muted with one
+click in the island's panel, and **Quiet While Locked** keeps them silent while
+the screen is locked.
 
 The interface follows the Mac language by default. Choose **Settings → General
 → Language** to switch Dev Island itself between English and Simplified Chinese

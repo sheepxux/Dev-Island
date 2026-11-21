@@ -1320,6 +1320,32 @@ private struct NotificationsSection: View {
 
     @AppStorage(TaskNotificationPreferences.signalSoundsKey)
     private var signalSounds = true
+    @AppStorage(TaskCuePreferences.waitingKey)
+    private var cueWaiting = true
+    @AppStorage(TaskCuePreferences.failedKey)
+    private var cueFailed = true
+    @AppStorage(TaskCuePreferences.completedKey)
+    private var cueCompleted = true
+    @AppStorage(TaskCuePreferences.volumeKey)
+    private var cueVolume = TaskCuePreferences.defaultVolume
+    @AppStorage(TaskCuePreferences.quietWhenLockedKey)
+    private var quietWhenLocked = false
+
+    /// One event's cue: hear it, and switch it on or off.
+    private func cueRow(_ kind: TaskNotificationKind, title: String, isOn: Binding<Bool>) -> some View {
+        LabeledContent {
+            HStack(spacing: 10) {
+                Button(L10n.string("Preview", language: language)) {
+                    TaskNotifier.shared.previewSignalSound(kind)
+                }
+                Toggle(L10n.string(title, language: language), isOn: isOn)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+        } label: {
+            Text(L10n.string(title, language: language))
+        }
+    }
 
     @AppStorage(TaskNotificationPreferences.followUpRemindersKey)
     private var followUpReminders = false
@@ -1370,7 +1396,7 @@ private struct NotificationsSection: View {
                 if autoExpandAttention {
                     SettingsToggleRow(
                         title: "Smart suppression",
-                        subtitle: "Don't open the island while the session's own app is in front. The request still shows on the island and the shortcuts still answer.",
+                        subtitle: "Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there.",
                         isOn: $smartSuppression
                     )
                 }
@@ -1429,32 +1455,37 @@ private struct NotificationsSection: View {
             }
 
             Section {
-                LabeledContent {
-                    HStack(spacing: 10) {
-                        Button(L10n.string("Preview", language: language)) {
-                            TaskNotifier.shared.previewSignalSound()
-                        }
-                        .disabled(!signalSounds)
-
-                        Toggle(
-                            L10n.string("Signal Sounds", language: language),
-                            isOn: $signalSounds
-                        )
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .accessibilityHint(
-                                L10n.string(
-                                    "Plays short cues through macOS notifications.",
-                                    language: language
-                                )
-                            )
-                    }
-                } label: {
+                Toggle(isOn: $signalSounds) {
                     SettingsRowLabel(
                         title: "Signal Sounds",
-                        subtitle: "Brief, distinct cues for input, failure, and completion."
+                        subtitle: "Short cues that Dev Island plays itself, with or without a banner. They also play while a Focus is on."
                     )
                 }
+                .toggleStyle(.switch)
+                .accessibilityHint(L10n.string("Turns every cue on or off.", language: language))
+
+                if signalSounds {
+                    cueRow(.waiting, title: "When Input Is Needed", isOn: $cueWaiting)
+                    cueRow(.failed, title: "When a Task Fails", isOn: $cueFailed)
+                    cueRow(.completed, title: "When a Task Finishes", isOn: $cueCompleted)
+
+                    LabeledContent {
+                        Slider(value: $cueVolume, in: 0...1) { editing in
+                            // Hear the level that was just chosen.
+                            if !editing { TaskNotifier.shared.previewSignalSound(.completed) }
+                        }
+                        .frame(width: 180)
+                        .accessibilityLabel(L10n.string("Cue Volume", language: language))
+                    } label: {
+                        Text(L10n.string("Cue Volume", language: language))
+                    }
+                }
+
+                SettingsToggleRow(
+                    title: "Quiet While Locked",
+                    subtitle: "No cue and no automatic opening while the screen is locked or the display is asleep. What happened still shows on the island.",
+                    isOn: $quietWhenLocked
+                )
             }
         }
         .onChange(of: attentionRequired) { _, enabled in

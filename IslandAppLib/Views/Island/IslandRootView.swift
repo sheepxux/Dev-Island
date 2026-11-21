@@ -534,10 +534,12 @@ struct IslandRootView: View {
     }
 
     /// Whether a new request may open the panel: the user wants requests to
-    /// open it, and the session's own app is not already in front
-    /// (`SmartSuppression`). The request itself is shown either way.
+    /// open it, the session's own app is not already in front
+    /// (`SmartSuppression`), and this is not a quiet scene (`QuietScenes`).
+    /// The request itself is shown either way.
     private func opensByItself(for identity: TaskIdentity?) -> Bool {
-        autoExpandAttention && !SmartSuppression.suppressesAutomaticOpen(for: identity, in: store.tasks)
+        autoExpandAttention && !QuietScenes.isActive()
+            && !SmartSuppression.suppressesAutomaticOpen(for: identity, in: store.tasks)
     }
 
     // MARK: - Silhouette

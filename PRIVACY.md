@@ -919,10 +919,22 @@ that exact random root.
 
 If you grant notification permission, macOS Notification Center receives the
 agent name and a task title, phase, or waiting message needed to show the
-notification, plus the filename of a bundled short signal sound when sounds are
-enabled. This is local operating-system processing; notification content may
-appear on the lock screen according to your macOS settings. Signal sounds can
-be muted in Settings and inherit macOS Focus and notification-sound policy.
+notification. Reminder and usage notifications also carry the filename of a
+bundled short signal sound when sounds are enabled; those sounds follow macOS
+Focus and notification-sound policy. This is local operating-system processing;
+notification content may appear on the lock screen according to your macOS
+settings.
+
+**Dev Island plays the cues of live task events itself.** When a session needs
+input, fails or finishes, the cue comes from a sound bundled with the App and is
+played on this Mac by Dev Island, not handed to Notification Center, so it is
+heard whether or not a notification is shown. These cues do not follow macOS
+Focus. Each can be switched off on its own, all of them with one switch (in
+Settings or in the island's panel), and their volume is set in Settings. With
+**Quiet While Locked** on (off by default), Dev Island checks, at the moment of
+such an event and on this Mac only, whether the screen is locked or the display
+is asleep; if so it plays no cue and does not open the island by itself. It
+reads only those two flags, stores nothing, and needs no extra permission.
 
 The optional **Remind once if still waiting** preference is off by default.
 When enabled, it waits 1, 2, 3, or 5 minutes (initially 1 minute) and checks that
@@ -1787,8 +1799,15 @@ revision，以及构建前后的 Swift/Xcode/SDK 指纹；只记录哈希与 rev
 ## 4. 通知、日志与诊断
 
 获得通知权限后，macOS 通知中心会接收显示通知所需的 Agent 名称、任务标题、阶段或
-等待消息；开启状态音时还会收到一段 App 内置短音效的文件名。是否在锁屏显示由系统
-设置决定。状态音可以在设置中关闭，并遵循 macOS 的专注模式与通知声音策略。
+等待消息。开启状态音时，跟进提醒和用量提醒的通知还会带上一段 App 内置短音效的文件名，
+这些声音遵循 macOS 的专注模式与通知声音策略。是否在锁屏显示由系统设置决定。
+
+**实时任务事件的提示音由 Dev Island 自己播放。** 会话需要你处理、失败或完成时，提示音来自
+App 内置的音效，由 Dev Island 在本机播放，不交给通知中心，所以不论是否显示通知都会响。这些
+提示音不遵循 macOS 的专注模式。每一种都可以单独关闭，也可以用一个开关全部关闭（在设置里，
+或在岛的面板上），音量在设置里调。打开“锁屏时保持安静”（默认关闭）后，Dev Island 只在这类
+事件发生的那一刻、只在本机检查屏幕是否锁定、显示器是否睡眠；是的话不出声，岛也不自动展开。
+它只读这两个标志，不保存任何内容，也不需要额外权限。
 
 可选的「仍待处理时提醒一次」默认关闭。开启后，可选择等待 1、2、3 或 5 分钟（初始为
 1 分钟），到点重新确认现有请求仍待处理，才发送一条通用本地提醒。提醒不包含 Agent

@@ -122,7 +122,17 @@
 "Dev Island ended before its brief startup health check completed. This can follow a quick Force Quit, restart, power loss, or a crash. No crash report was read or sent." = "Dev Island ended before its brief startup health check completed. This can follow a quick Force Quit, restart, power loss, or a crash. No crash report was read or sent.";
 "This happened repeatedly. Keep this launch open briefly, then relaunch. If it repeats, copy the private diagnostic summary below." = "This happened repeatedly. Keep this launch open briefly, then relaunch. If it repeats, copy the private diagnostic summary below.";
 "Signal Sounds" = "Signal Sounds";
-"Brief, distinct cues for input, failure, and completion." = "Brief, distinct cues for input, failure, and completion.";
+"When Input Is Needed" = "When Input Is Needed";
+"When a Task Fails" = "When a Task Fails";
+"When a Task Finishes" = "When a Task Finishes";
+"Cue Volume" = "Cue Volume";
+"Quiet While Locked" = "Quiet While Locked";
+"No cue and no automatic opening while the screen is locked or the display is asleep. What happened still shows on the island." = "No cue and no automatic opening while the screen is locked or the display is asleep. What happened still shows on the island.";
+"Mute Cues" = "Mute Cues";
+"Turn Cues On" = "Turn Cues On";
+"Cues are on" = "Cues are on";
+"Cues are muted" = "Cues are muted";
+"Short cues that Dev Island plays itself, with or without a banner. They also play while a Focus is on." = "Short cues that Dev Island plays itself, with or without a banner. They also play while a Focus is on.";
 "Preview" = "Preview";
 "Preview release" = "Preview";
 "Open System Settings" = "Open System Settings";
@@ -360,7 +370,7 @@
 "The selected folder is unavailable." = "The selected folder is unavailable.";
 "Choose a regular file instead of a link or folder." = "Choose a regular file instead of a link or folder.";
 "The diagnostic file couldn’t be written safely." = "The diagnostic file couldn’t be written safely.";
-"Plays short cues through macOS notifications." = "Plays short cues through macOS notifications.";
+"Turns every cue on or off." = "Turns every cue on or off.";
 "Disconnect all local agents?" = "Disconnect all local agents?";
 "This removes only Dev Island's managed Hook commands from every local Agent configuration. Your other settings and Hooks stay in place. Manus is not affected." = "This removes only Dev Island's managed Hook commands from every local Agent configuration. Your other settings and Hooks stay in place. Manus is not affected.";
 "Disconnecting all local agents" = "Disconnecting all local agents";
@@ -678,7 +688,7 @@
 "Show a system notification when a task needs input or fails." = "Show a system notification when a task needs input or fails.";
 "Expand when input is needed" = "Expand when input is needed";
 "Smart suppression" = "Smart suppression";
-"Don't open the island while the session's own app is in front. The request still shows on the island and the shortcuts still answer." = "Don't open the island while the session's own app is in front. The request still shows on the island and the shortcuts still answer.";
+"Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there." = "Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there.";
 "Keep questions and approvals visible without switching apps." = "Keep questions and approvals visible without switching apps.";
 "Safely restart and connect" = "Safely restart and connect";
 "Check Gateway authentication in OpenClaw before requesting a safe restart." = "Check Gateway authentication in OpenClaw before requesting a safe restart.";

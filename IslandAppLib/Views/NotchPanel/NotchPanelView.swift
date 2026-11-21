@@ -118,6 +118,8 @@ struct NotchPanelView: View {
     @Namespace private var sessionViewport
     @State private var sessionViewportSize: CGSize = .zero
     @State private var expandedRecapFrames: [CodexCompletionRecapIdentity: CGRect] = [:]
+    @AppStorage(TaskNotificationPreferences.signalSoundsKey)
+    private var signalSounds = true
     @AppStorage(IslandExpandedTextSize.preferenceKey)
     private var storedTextSize = IslandExpandedTextSize.standard.rawValue
 
@@ -587,6 +589,19 @@ struct NotchPanelView: View {
     private var trailingCluster: some View {
         HStack(spacing: 2) {
             connectionDot
+            // One click mutes every cue, as in Vibe Island's panel. It is
+            // the same switch as Settings > Notifications > Signal Sounds.
+            Button(action: { signalSounds.toggle() }) {
+                Image(systemName: PanelCueMutePresentation.symbol(soundsOn: signalSounds))
+            }
+            .buttonStyle(IslandIconButtonStyle())
+            .help(L10n.string(PanelCueMutePresentation.actionKey(soundsOn: signalSounds), language: language))
+            .accessibilityLabel(
+                L10n.string(PanelCueMutePresentation.actionKey(soundsOn: signalSounds), language: language)
+            )
+            .accessibilityValue(
+                L10n.string(PanelCueMutePresentation.stateKey(soundsOn: signalSounds), language: language)
+            )
             Button(action: { cancelPendingNavigation(); onHistoryTap() }) {
                 Image(systemName: "clock.arrow.circlepath")
             }

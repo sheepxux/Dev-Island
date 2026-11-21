@@ -108,6 +108,9 @@ require_documented 'output speed computed from each reply.s output-token count' 
 require_documented 'output-token count Codex records for each' PRIVACY.md "Codex output speed disclosed in the privacy notice"
 require_documented '每次回复的输出 token 数与其记录时间（不读内容）' PRIVACY.md "Codex output speed disclosed in the privacy notice (zh-Hans)"
 require_documented 'Presence check for waiting usage alerts' docs/DATA_FLOW_INVENTORY.md "Presence check behind waiting usage alerts"
+require_documented 'Live task cues and Quiet While Locked' docs/DATA_FLOW_INVENTORY.md "Locally played cues and the quiet-while-locked check"
+require_documented 'These cues do not follow macOS' PRIVACY.md "Locally played cues are not bound by Focus"
+require_documented '提示音不遵循 macOS 的专注模式' PRIVACY.md "Chinese disclosure that locally played cues are not bound by Focus"
 require_documented 'Usage alerts wait while you are away' PRIVACY.md "Waiting usage alerts disclosed in the privacy notice"
 require_documented '你离开时，用量提醒会等你回来' PRIVACY.md "Waiting usage alerts disclosed in the Chinese privacy notice"
 require_documented 'X-Dev-Island-Hook: v1' docs/DATA_FLOW_INVENTORY.md "Local Hook non-simple request marker"
@@ -205,7 +208,7 @@ require_documented '仅在 macOS 报告该目录发生变化' PRIVACY.md "Chines
 require_documented 'one FSEvents subscription' docs/DATA_FLOW_INVENTORY.md "Event-driven Codex monitoring data flow"
 require_documented 'expectedVersion' docs/codex-integration-field-notes.md "Codex trust concurrent-edit boundary"
 
-require_documented '版本: v7\.2\.52' docs/INTERFACE_CONTRACT.md "Current interface-contract version"
+require_documented '版本: v7\.2\.53' docs/INTERFACE_CONTRACT.md "Current interface-contract version"
 require_documented 'only when you press Install for that editor' PRIVACY.md "Editor extension is installed only on request"
 require_documented 'asks macOS, not the editor' PRIVACY.md "Editor terminal match is decided by the kernel"
 require_documented '只有当你在设置里为某个编辑器点.安装.时' PRIVACY.md "Editor extension is installed only on request (zh-Hans)"

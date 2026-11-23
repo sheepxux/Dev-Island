@@ -9,8 +9,53 @@ final class SessionSwitcherTests: XCTestCase {
     private let b = TaskIdentity(source: "codex", id: "b")
     private let c = TaskIdentity(source: "claude-code", id: "c")
 
-    func testAQuickTapGoesToTheSessionThatNeedsYouFirst() {
+    func testATapOpensTheListOnTheSessionThatNeedsYouFirstAndReturnGoesThere() {
+        // As in Vibe Island: one press and a release leaves the list open.
         var state = SessionSwitcherState()
+        XCTAssertEqual(state.press(candidates: [a, b, c]), .highlight(a))
+        XCTAssertEqual(state.release(), .list(a))
+        XCTAssertTrue(state.isOpen)
+        XCTAssertTrue(state.isListing)
+        XCTAssertEqual(state.release(), .none, "Control is already up")
+        XCTAssertEqual(state.confirm(), .jump(a))
+        XCTAssertFalse(state.isOpen)
+    }
+
+    func testInTheOpenListTheArrowsMoveAndWrapAndEscCloses() {
+        var state = SessionSwitcherState()
+        _ = state.press(candidates: [a, b, c])
+        _ = state.release()
+        XCTAssertEqual(state.move(candidates: [a, b, c], backwards: false), .highlight(b))
+        XCTAssertEqual(state.move(candidates: [a, b, c], backwards: false), .highlight(c))
+        XCTAssertEqual(state.move(candidates: [a, b, c], backwards: false), .highlight(a))
+        XCTAssertEqual(state.move(candidates: [a, b, c], backwards: true), .highlight(c))
+        XCTAssertEqual(state.confirm(), .jump(c))
+
+        _ = state.press(candidates: [a, b, c])
+        _ = state.release()
+        XCTAssertEqual(state.cancel(), .close)
+        XCTAssertEqual(state.confirm(), .none)
+        XCTAssertEqual(state.move(candidates: [a, b, c], backwards: false), .none, "a closed switcher ignores the arrows")
+    }
+
+    func testThePlainKeysDoNothingWhileControlIsHeld() {
+        var state = SessionSwitcherState()
+        _ = state.press(candidates: [a, b, c])
+        XCTAssertFalse(state.isListing)
+        XCTAssertEqual(state.move(candidates: [a, b, c], backwards: false), .none)
+        XCTAssertEqual(state.confirm(), .none)
+        XCTAssertEqual(state.highlighted, a)
+    }
+
+    func testPressingAgainFromTheOpenListMovesOnAndASecondPressInOneHoldJumps() {
+        var state = SessionSwitcherState()
+        _ = state.press(candidates: [a, b, c])
+        XCTAssertEqual(state.release(), .list(a))
+        // A new hold from the list: one press moves on and stays.
+        XCTAssertEqual(state.press(candidates: [a, b, c]), .highlight(b))
+        XCTAssertEqual(state.release(), .list(b))
+        // Two presses in one hold cycle and jump on release.
+        XCTAssertEqual(state.press(candidates: [a, b, c]), .highlight(c))
         XCTAssertEqual(state.press(candidates: [a, b, c]), .highlight(a))
         XCTAssertEqual(state.release(), .jump(a))
         XCTAssertFalse(state.isOpen)
@@ -47,6 +92,13 @@ final class SessionSwitcherTests: XCTestCase {
         XCTAssertEqual(state.release(), .close)
     }
 
+    func testASessionThatEndsWhileTheListIsOpenStartsTheRoundOver() {
+        var state = SessionSwitcherState()
+        _ = state.press(candidates: [a, b, c])
+        _ = state.release()
+        XCTAssertEqual(state.move(candidates: [b, c], backwards: false), .highlight(b), "`a` ended: start over")
+    }
+
     func testASessionThatEndsWhileHighlightedStartsTheRoundOver() {
         var state = SessionSwitcherState()
         _ = state.press(candidates: [a, b, c])
@@ -78,6 +130,17 @@ final class SessionSwitcherTests: XCTestCase {
         XCTAssertEqual(Set(ordered), [running.identity, waiting.identity])
     }
 
+    func testTheListsKeysArePlainArrowsReturnAndEsc() {
+        XCTAssertEqual(SessionSwitcherKey.listKeys, [.up, .down, .confirm, .dismiss])
+        XCTAssertEqual(SessionSwitcherKey.up.carbonKeyCode, UInt32(kVK_UpArrow))
+        XCTAssertEqual(SessionSwitcherKey.down.carbonKeyCode, UInt32(kVK_DownArrow))
+        XCTAssertEqual(SessionSwitcherKey.confirm.carbonKeyCode, UInt32(kVK_Return))
+        XCTAssertEqual(SessionSwitcherKey.dismiss.carbonKeyCode, UInt32(kVK_Escape))
+        for key in SessionSwitcherKey.listKeys {
+            XCTAssertEqual(key.carbonModifiers, 0, "the list is used with Control let go")
+        }
+    }
+
     func testTheKeysAreVibeIslandsControlGAndOnlyThoseTwoMore() {
         XCTAssertEqual(SessionSwitcherKey.next.carbonKeyCode, UInt32(kVK_ANSI_G))
         XCTAssertEqual(SessionSwitcherKey.next.carbonModifiers, UInt32(controlKey))
@@ -96,10 +159,12 @@ final class SessionSwitcherTests: XCTestCase {
     }
 
     @MainActor
-    func testAQuickTapDoesNotOpenTheIslandAndAnIdleSwitcherCloses() {
+    func testAQuickFlickDoesNotOpenTheIslandAndAnIdleSwitcherCloses() {
         XCTAssertLessThanOrEqual(SessionSwitcherService.revealDelay, 0.2, "short enough to feel immediate when held")
-        XCTAssertGreaterThanOrEqual(SessionSwitcherService.revealDelay, 0.1, "long enough for a tap")
+        XCTAssertGreaterThanOrEqual(SessionSwitcherService.revealDelay, 0.1, "long enough for two quick presses")
         XCTAssertGreaterThan(SessionSwitcherService.idleLimit, 3)
+        XCTAssertLessThanOrEqual(SessionSwitcherService.idleLimit, 15,
+                                 "the arrows and Return are held for the list no longer than this without a key")
     }
 
     func testOnByDefaultAndFollowsTheUser() {

@@ -3767,7 +3767,7 @@ private struct GeneralSection: View {
 
                 SettingsToggleRow(
                     title: "Switch Sessions from Anywhere",
-                    subtitle: "Hold ⌃ and press G to go through your sessions, then let go of ⌃ to jump to the highlighted one. ⌃⇧G goes back and ⌃Esc cancels. While this is on, ⌃G does not reach the app in front.",
+                    subtitle: "Tap ⌃G to open the list of sessions: ↑ and ↓ choose, Return goes there, Esc closes. Or hold ⌃ and press G again to go through them, then let go of ⌃ to jump. ⌃⇧G goes back. While this is on, ⌃G does not reach the app in front.",
                     isOn: $sessionSwitcherEnabled
                 )
 

@@ -1,7 +1,40 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-21 | 版本: v7.2.53（提示音由 Dev Island 自己播放，完成时默认会响；会话切换器改为 ⌃G 见 v7.2.52）
+> 最后更新: 2026-11-23 | 版本: v7.2.54（会话切换器轻按打开列表，用 ↑↓ 和回车选；提示音由 Dev Island 自己播放见 v7.2.53）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 会话切换器：轻按打开列表，用 ↑↓ 和回车选（v7.2.54）
+
+**对照**
+
+- Vibe Island 1.0.56 实测：轻按 ⌃G，面板打开，当前选中的卡片套描边；↑↓ 移动，回车跳转，Esc 取消并收起面板。按住修饰键再按，则在会话间循环，松开就跳（像 ⌘Tab）。
+- Dev Island 此前（v7.2.29、v7.2.52）：轻按直接跳到最需要你的会话，不打开面板；没有 ↑↓ 和回车。
+
+**规则**（`SessionSwitcherState`）
+
+- **轻按 ⌃G**（按一下就松开 ⌃）：面板打开并停住，最需要你的会话带描边（`.list`）。这时：
+  - **↓ / ↑** 移到下一个、上一个，到头回绕；
+  - **回车** 跳到带描边的会话，切换器关闭；
+  - **Esc** 关闭并收起面板；
+  - 再按 ⌃G / ⌃⇧G 也是移到下一个、上一个，松开后列表仍停住。
+- **按住 ⌃ 连按 G**（一次按住里按了两下或更多）：每按一下前进一个，松开 ⌃ 就跳到带描边的会话。两下很快按完（0.15 秒内）时面板不打开，直接跳转。⌃⇧G 后退、⌃Esc 取消照旧。
+- 区分的依据只有一条：这次按住 ⌃ 期间按了几下 G。一下是“打开列表”，两下及以上是“循环后跳转”。
+- **↑ ↓ 回车 Esc 只在列表停住时归 Dev Island**（`SessionSwitcherKey.listKeys`，不带修饰键的 Carbon 热键）：进入列表时注册，切换器关闭时立即注销。其余时间这四个键照常落到前台应用。
+- 列表打开后 10 秒没有按键（`idleLimit`）、或面板被别的方式收起，切换器随之关闭，四个键交还。没有会话时，松开 ⌃ 后空的面板照旧关闭。
+- **少了的**：轻按 ⌃G 不再直接跳转，要再按一下回车（或者连按两下 ⌃G）。
+- **要知道的代价**：列表停住的那几秒里，你在别的应用里按 ↑ ↓ 回车 Esc 会被 Dev Island 收走。
+- 仍然只读修饰键状态，不安装按键监听；没有改动数据、读取或网络。设置里的说明已改（中英文）。
+
+**测试**
+
+- `SessionSwitcherTests`（16 项）：轻按后列表停在最需要你的会话上，回车跳转；列表里 ↑↓ 移动并回绕，Esc 关闭，关闭后方向键和回车无效；按住 ⌃ 时方向键和回车无效；从停住的列表再按一下只前进一个并仍停住，一次按住里按两下则松开后跳转；会话在列表打开期间结束时从头开始；四个列表键是不带修饰键的 ↑ ↓ 回车 Esc；原有的连按循环、后退、取消、没有会话时的测试不变。
+
+**未做的验证**
+
+- 没有在运行中的 App 里按过这些键（我不向你的应用发按键）。面板停住时描边的样子、↑↓ 时是否滚动到可见处，沿用按住循环时已有的路径，没有在真机上看。
+- Vibe 在“只按一下但按住很久再松开”时是停住还是跳转，没有实测；Dev Island 按“只按了一下”处理，停住。
 
 ---
 
@@ -49,7 +82,7 @@
 - 按键改为 **⌃G** 前进、**⌃⇧G** 后退、**⌃Esc** 取消；松开 **⌃** 跳到高亮的会话（`SessionSwitcherKey.carbonModifier` / `modifierFlag`）。其余都不变：只有 ⌃G 常驻注册，另两个只在切换器打开时注册；快速按一下（0.15 秒内松开）直接跳到最需要你的会话；只读修饰键状态，不安装按键监听；偏好键 `island.shortcuts.sessionSwitcher` 与默认值不变。
 - 和决定快捷键共用 ⌃，但不共用任何键：⌃Y / ⌃N 仍归审批。
 - **代价**：开着“随时随地切换会话”时，⌃G 不再传给前台应用。终端、Emacs、Claude Code 和 Codex 命令行里用 ⌃G 的功能会失效；换来的是 ⌥G 重新能输入 ©。设置里的说明写明了这一点（中英文）。
-- **和 Vibe 仍不同的**：Vibe 轻按 ⌃G 是打开面板、用 ↑↓ 选、回车跳转；Dev Island 轻按是直接跳到最需要你的会话，按住才打开面板循环。这一点这次没有改。
+- **和 Vibe 仍不同的**：Vibe 轻按 ⌃G 是打开面板、用 ↑↓ 选、回车跳转；Dev Island 轻按是直接跳到最需要你的会话，按住才打开面板循环。这一点这次没有改（v7.2.54 已照 Vibe 改好）。
 - 没有改动数据、读取或网络。
 
 **测试**
@@ -5920,6 +5953,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-23 | v7.2.54 | **会话切换器轻按打开列表**：照 Vibe Island 实测，轻按 ⌃G 打开面板并停住，↑↓ 移动、回车跳转、Esc 关闭；一次按住里按两下及以上才是循环，松开后跳转。↑ ↓ 回车 Esc 是不带修饰键的 Carbon 热键，只在列表停住时注册，关闭即注销（`SessionSwitcherKey.listKeys`）；10 秒没有按键自动关闭。轻按不再直接跳转。真机上没有按过。`SessionSwitcherTests`。 |
 | 2026-11-21 | v7.2.53 | **提示音由 Dev Island 自己播放**：需要你处理、失败、完成三类实时事件的提示音改由 `TaskNotifier` 用 `NSSound` 播放内置音效，不再随通知横幅，所以任务完成默认会响（完成横幅仍默认关）；这三类横幅不再带声音。每个事件一个开关和试听（`TaskCuePreferences`，默认开），总开关在其上；音量默认 0.3；面板标题栏加一键静音；“锁屏时保持安静”（`QuietScenes`，默认关）打开后，锁屏或显示器睡眠时不出声、岛不自动展开。代价：这些提示音不遵循 macOS 专注模式。隐私政策、数据流清单、README 已改。真机上没有听过。`TaskCueTests`。 |
 | 2026-11-21 | v7.2.52 | **会话切换器改为 ⌃G**：照 Vibe Island 1.0.56 的按键，⌃G 前进、⌃⇧G 后退、⌃Esc 取消，松开 ⌃ 跳转（此前为 ⌥）。其余行为不变。开着时 ⌃G 不再传给前台应用，⌥G 重新能输入 ©；设置里的说明已改（中英文）。Vibe 轻按后用 ↑↓ 与回车选择的方式没有照做。真机上没有按过；本机同时开着 Vibe Island 时谁收到 ⌃G 没有测。`SessionSwitcherTests`。 |
 | 2026-11-21 | v7.2.51 | **审批快捷键改为 ⌃Y / ⌃N，按钮在屏幕上时才生效**：照 Vibe Island 的按键，允许一次与批准计划 ⌃Y、拒绝与驳回 ⌃N、始终允许 ⌃A、说明理由 ⌃R、在 Claude 中继续与在 Codex 中查看 ⌃T、问题的下一步与提交 ⌃↩；旧的 ⌘↩、⌘D、⇧⌘↩、⌘R、⌘O 与 ⌃⌥⌘Y / ⌃⌥⌘N 不再绑定。⌃Y / ⌃N 在任何 App 里都能按，但只在拥有面板快捷键的卡显示它的两个决定按钮时才注册（`DecisionKeyClaims`、`DecisionKeyClaim`、`GlobalDecisionShortcutPolicy.registersKeys` / `target`），其余时间照常落到前台 App；按下时再核对岛已展开、没有在演示、认领的卡仍是队首。Codex 桌面版的原生审批卡第一次有了这两个键。其余按键仍需面板拿到键盘；文字编辑框里仍是 ⌘↩。岛收起时不能再用快捷键盲答。真机上没有用真实审批按过，Vibe 自己的按键何时生效也没有实测。`GlobalDecisionShortcutPolicyTests`、`ActionRequestKeyboardContractTests`。 |

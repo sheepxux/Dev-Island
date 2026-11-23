@@ -92,17 +92,6 @@ public enum NotchMetrics {
     public static let fallbackWidth: CGFloat = 194
     public static let fallbackBarHeight: CGFloat = 28
 
-    /// Space between the compact bar and the circle a second live session
-    /// splits off into. Close enough to read as one island, far enough to
-    /// read as two sessions.
-    public static let companionGap: CGFloat = 6
-
-    /// The second session's circle: as tall as the bar where the menu bar
-    /// is short, capped so it stays a mark on tall notched menu bars.
-    public static func companionDiameter(for layout: Layout) -> CGFloat {
-        min(layout.barHeight, 30)
-    }
-
     // MARK: - Compact island
 
     /// The light animation's default edge (`IslandLiveMark`).

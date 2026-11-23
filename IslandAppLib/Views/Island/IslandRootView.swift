@@ -144,7 +144,7 @@ struct IslandRootView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: reportedSilhouetteRect(presentation, compact), initial: true) { _, new in
+        .onChange(of: reportedSilhouetteRect(compact), initial: true) { _, new in
             onSilhouetteRectChanged?(new)
         }
         .onChange(of: presentation.summary) { old, new in
@@ -295,32 +295,18 @@ struct IslandRootView: View {
     /// `.expanded`, so an early click is swallowed rather than misdelivered,
     /// and the Welcome tour's plate can ride the same morph), on collapse it
     /// is the compact bar at once so the disappearing body is click-through.
-    private func reportedSilhouetteRect(_ presentation: IslandPresentationSnapshot,
-                                        _ compact: CompactGeometry) -> CGRect {
+    private func reportedSilhouetteRect(_ compact: CompactGeometry) -> CGRect {
         switch visualPhase {
         case .collapsed:
-            return withCompanion(silhouetteRect(compact), presentation)
+            return silhouetteRect(compact)
         case .expanding, .expanded:
             return rect(width: panelWidth, height: reportedPanelHeight)
         case .collapsing:
             // The click that initiated collapse already reached its target.
             // Let subsequent clicks pass through the disappearing panel
             // instead of swallowing them in a now non-interactive region.
-            return withCompanion(rect(width: compact.width, height: compact.height), presentation)
+            return rect(width: compact.width, height: compact.height)
         }
-    }
-
-    /// The compact region grows to the companion circle so it takes clicks
-    /// and the hand cursor; the gap between them is too small to aim at.
-    private func withCompanion(_ bar: CGRect, _ presentation: IslandPresentationSnapshot) -> CGRect {
-        guard companion(for: presentation) != nil else { return bar }
-        let diameter = NotchMetrics.companionDiameter(for: baseLayout)
-        return bar.union(CGRect(
-            x: bar.maxX + NotchMetrics.companionGap,
-            y: 0,
-            width: diameter,
-            height: baseLayout.barHeight
-        ))
     }
 
     private func rect(width: CGFloat, height: CGFloat) -> CGRect {
@@ -470,9 +456,6 @@ struct IslandRootView: View {
         .contentShape(silhouette(compact))
         .onHover(perform: handleHover)
         .onTapGesture(perform: handleTap)
-        .background(alignment: .topTrailing) {
-            companionSlot(presentation)
-        }
         .onPreferenceChange(PanelContentHeightKey.self) { height in
             // Sub-point deltas are layout noise; reacting to them would
             // feed the measurement back into the frame it measures.
@@ -752,40 +735,6 @@ struct IslandRootView: View {
         !visibleTasks.isEmpty || attentionPresentation.count > 0
     }
 
-    /// The second live session, while the island is compact. The bar keeps
-    /// reporting on the request or session it already names.
-    private func companion(for presentation: IslandPresentationSnapshot) -> AgentTask? {
-        guard mode == .collapsed else { return nil }
-        return IslandCompanionPresentation.companion(
-            roots: presentation.families.roots,
-            reporting: attentionPresentation.items.first?.taskIdentity ?? presentation.primaryTask?.identity
-        )
-    }
-
-    /// Sits behind the silhouette, flush with its trailing edge, so the
-    /// circle can leave from under the bar and merge back into the panel as
-    /// the island expands.
-    private func companionSlot(_ presentation: IslandPresentationSnapshot) -> some View {
-        let diameter = NotchMetrics.companionDiameter(for: baseLayout)
-        let travel = NotchMetrics.companionGap + diameter
-        let task = companion(for: presentation)
-        return ZStack {
-            if let task {
-                IslandCompanionCircle(task: task, diameter: diameter)
-                    .transition(Motion.allowsSpatialFeedback(reduceMotion)
-                        ? .islandCompanionSplit(travel: travel)
-                        : .opacity)
-                    .onTapGesture { handleCompanionTap(task) }
-            }
-        }
-        .frame(width: diameter, height: baseLayout.barHeight)
-        .offset(x: travel)
-        .animation(
-            Motion.allowsSpatialFeedback(reduceMotion) ? Motion.compactResize : Motion.colorTransition,
-            value: task?.identity
-        )
-    }
-
     private func barTitle(
         for presentation: IslandPresentationSnapshot
     ) -> String {
@@ -1049,18 +998,6 @@ struct IslandRootView: View {
                   coordinator.tutorialDemo == nil else { return }
             openFromPointer()
         }
-    }
-
-    /// The circle opens the island at its own session, through the same
-    /// highlight a notification click uses. A pointer opened it, so leaving
-    /// may fold it again.
-    private func handleCompanionTap(_ task: AgentTask) {
-        guard mode == .collapsed else { return }
-        withAnimation(IslandCoordinator.modeAnimation) {
-            isHovering = false
-        }
-        coordinator.expand(highlighting: task.identity)
-        coordinator.armAutomaticCollapse()
     }
 
     // MARK: - Visible content

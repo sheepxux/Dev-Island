@@ -31,7 +31,9 @@ edge, measured against it on the same display (contract v7.2.55): 194 × 30
 pt, bottom corners a continuous 12.5 pt, top corners flaring out into the
 screen's edge on a concave 5 pt quarter circle (`NotchShoulders`), type at
 11 pt SF Mono bold, the light 10 pt tall. A long status truncates at 86 pt;
-the island does not widen for it.
+the island does not widen for it. Nothing sits beside it: a second live
+session shows in the count and in the panel, never as a mark of its own
+outside the island (contract v7.2.56).
 
 Laid out as Vibe Island's: `[light] … [n]`. The leading slot is the light
 animation (`IslandLiveMark`, in the state's hue: running blue whatever the

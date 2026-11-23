@@ -1,7 +1,35 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-23 | 版本: v7.2.55（收起的岛的大小、边缘、文字与灯光和 Vibe Island 重合；会话切换器轻按打开列表见 v7.2.54）
+> 最后更新: 2026-11-23 | 版本: v7.2.56（收起的岛旁边不再有第二个会话的圆点；大小、边缘、文字与灯光和 Vibe Island 重合见 v7.2.55）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 收起的岛旁边不再有“第二个会话”的圆点（v7.2.56）
+
+**来由**
+
+- v7.2.55 之后，收起的岛和 Vibe Island 只剩一处轮廓上的不同：有第二个实时会话时，Dev Island 在岛右侧 6pt 外多画一个 30pt 的黑色圆点（那个会话的 Agent 图标，等待时带橙色小点）。Vibe Island 没有。
+- 你在 2026-11-23 说：去掉圆点。
+
+**规则**
+
+- 收起的岛只有岛本身：一个 194 × 30pt 的形状，两侧没有别的东西。有几个实时会话都一样。
+- 第二个会话仍然看得到、到得了，只是不在岛外面：
+  - 岛右侧的会话数照旧（`2`、`3`…）；
+  - 它在等你时，岛照旧换成等待状态（橙色、铃铛、请求的那一行），因为等待的请求本来就排在岛的最前面；
+  - 展开面板，或按 ⌃G，它在列表里。
+- 岛的点击和悬停区域随之缩回岛的矩形，不再向右多出圆点那一块。
+- 删掉的：`IslandCompanionCircle`、`IslandCompanionSplit`、`IslandCompanionPresentation`、`NotchMetrics.companionGap` / `companionDiameter(for:)`、文案 “Second session: %@”，以及 `IslandCompanionPresentationTests`（3 个测试）。没有新增设置项：不留开关。
+
+**验证**
+
+- 真机上单独截 Dev Island（Vibe Island 暂时退出，截完重新打开），和 Vibe 的轮廓逐行比，这次左右两条边都量到了：59 行里 55 行两边都完全相同；3 行各差 1 个像素（0.5pt）；最底下那一行（底角抗锯齿的半点）左边差 4 个像素、右边差 5 个像素，两张截图里岛下面的背景也不一样。岛边 20pt 之外的右侧没有任何黑色像素。
+- 截图那一刻只有一个实时会话（岛上的数字是 1），所以“有两个会话时右侧也没有圆点”是由代码已删除保证的，没有在屏幕上看到两个会话的画面。
+
+**没有做的**
+
+- 展开后的面板还没有和 Vibe 逐项比对（需要屏幕控制权）；有刘海的 Mac 上没有量过。
 
 ---
 
@@ -37,7 +65,7 @@
 
 **还不一样的**
 
-- Dev Island 在岛右边有“第二个实时会话”的黑色圆点，Vibe 没有。
+- Dev Island 在岛右边有“第二个实时会话”的黑色圆点，Vibe 没有。（v7.2.56 已去掉。）
 - Vibe 左侧是两个像素精灵（14.5pt 与 9.5pt 宽），Dev Island 是自己的一块灯光加一个字形：外观按口径保持自己的。
 - 展开后的面板还没有做同样的逐项比对（要把鼠标移上去展开两个面板，需要你给屏幕控制权）。Vibe 的“详细”布局也没有做。
 
@@ -5991,6 +6019,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-23 | v7.2.56 | **去掉第二个会话的圆点**：按所有者要求，收起的岛右侧不再为第二个实时会话画黑色圆点（Vibe Island 没有），点击与悬停区域缩回岛的矩形；会话数、等待状态、面板和 ⌃G 照旧。删除 `IslandCompanionCircle`、`IslandCompanionPresentation`、`NotchMetrics.companionGap` / `companionDiameter(for:)` 和文案 “Second session: %@”。真机上两条边都量到：59 行里 55 行与 Vibe 相同，3 行差半个点，最底一行差 2 到 2.5 个点。 |
 | 2026-11-23 | v7.2.55 | **收起的岛和 Vibe Island 重合**：照同一块屏幕上的实测（没有反编译），无刘海屏上岛宽 260 → 194pt 并固定，底角 12 → 12.5，顶角加 5pt 的外翻肩膀（`NotchShoulders`），文字 13 → 11pt，像素灯光 15 → 10pt，铃铛、圆点、图标按比例缩小，中间文字最宽 86pt。改后左边缘和 Vibe 逐行比，57 行里 53 行相同、4 行差半个点。展开的面板还没有比。`CompactIslandVibeGeometryTests`。 |
 | 2026-11-23 | v7.2.54 | **会话切换器轻按打开列表**：照 Vibe Island 实测，轻按 ⌃G 打开面板并停住，↑↓ 移动、回车跳转、Esc 关闭；一次按住里按两下及以上才是循环，松开后跳转。↑ ↓ 回车 Esc 是不带修饰键的 Carbon 热键，只在列表停住时注册，关闭即注销（`SessionSwitcherKey.listKeys`）；10 秒没有按键自动关闭。轻按不再直接跳转。真机上没有按过。`SessionSwitcherTests`。 |
 | 2026-11-21 | v7.2.53 | **提示音由 Dev Island 自己播放**：需要你处理、失败、完成三类实时事件的提示音改由 `TaskNotifier` 用 `NSSound` 播放内置音效，不再随通知横幅，所以任务完成默认会响（完成横幅仍默认关）；这三类横幅不再带声音。每个事件一个开关和试听（`TaskCuePreferences`，默认开），总开关在其上；音量默认 0.3；面板标题栏加一键静音；“锁屏时保持安静”（`QuietScenes`，默认关）打开后，锁屏或显示器睡眠时不出声、岛不自动展开。代价：这些提示音不遵循 macOS 专注模式。隐私政策、数据流清单、README 已改。真机上没有听过。`TaskCueTests`。 |

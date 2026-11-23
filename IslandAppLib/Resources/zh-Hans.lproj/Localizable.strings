@@ -1036,7 +1036,6 @@
 "Use it as usual" = "照常使用";
 "Your first activity confirms the connection." = "首次活动会自动确认连接。";
 "Answer on the island" = "在灵动岛上回应";
-"Second session: %@" = "第二个会话：%@";
 "Approvals and questions appear at the top of your screen when an Agent needs you." = "Agent 需要你时，审批和提问会出现在屏幕顶部。";
 "Working" = "工作中";
 "%lld more changed lines not shown" = "还有 %lld 行改动未显示";

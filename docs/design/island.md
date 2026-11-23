@@ -126,6 +126,18 @@ from Dev Island or its next turn starts: a 7pt `stateCompleted` dot sits
 where the row's chevron appears on hover, and gives way to it under the
 pointer.
 
+### Brief reveal
+
+When a task finishes, the island opens by itself on that session's row,
+stays for its dwell (5 s by default) and folds again
+(`IslandCoordinator.expandBriefly`, contract v7.2.59). A failure does the
+same from a collapsed island. Pointing at the panel takes it over: it then
+folds when the pointer leaves, like a panel the user opened. Esc ends it
+early; a click in another app leaves it alone unless the owner chose
+otherwise. A finished task never opens over a request, a panel that is
+already open, or the Welcome tour. A request that waits on the user is
+never a brief reveal.
+
 ### Approval focus
 
 When the panel opens by itself for a request (`expandForAttention`, from a

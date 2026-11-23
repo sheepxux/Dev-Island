@@ -687,6 +687,8 @@
 "More tools and connection help" = "More tools and connection help";
 "Show a system notification when a task needs input or fails." = "Show a system notification when a task needs input or fails.";
 "Expand when input is needed" = "Expand when input is needed";
+"Expand when a task finishes" = "Expand when a task finishes";
+"Open the island on the finished session for a few seconds, then fold it again. When this is off, a finished task leaves its green dot and the island stays shut." = "Open the island on the finished session for a few seconds, then fold it again. When this is off, a finished task leaves its green dot and the island stays shut.";
 "Smart suppression" = "Smart suppression";
 "Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there." = "Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there.";
 "Keep questions and approvals visible without switching apps." = "Keep questions and approvals visible without switching apps.";
@@ -826,6 +828,11 @@
 "After 0.8 s" = "After 0.8 s";
 "Close When the Pointer Leaves" = "Close When the Pointer Leaves";
 "Fold the open island a moment after the pointer leaves it. When this is off, it stays open until you press Esc or click outside it. A request that waits for you keeps it open either way." = "Fold the open island a moment after the pointer leaves it. When this is off, it stays open until you press Esc or click outside it. A request that waits for you keeps it open either way.";
+"Brief Reveals Stay For" = "Brief Reveals Stay For";
+"How long the island stays open when it opens by itself for a finished or failed task. Esc closes it sooner, and pointing at it keeps it. A request that waits for you never closes by itself." = "How long the island stays open when it opens by itself for a finished or failed task. Esc closes it sooner, and pointing at it keeps it. A request that waits for you never closes by itself.";
+"%lld s" = "%lld s";
+"A Click Elsewhere Closes a Brief Reveal" = "A Click Elsewhere Closes a Brief Reveal";
+"When this is off, clicking in another app leaves a brief reveal until its time is up. Any other open panel still closes on a click outside." = "When this is off, clicking in another app leaves a brief reveal until its time is up. Any other open panel still closes on a click outside.";
 "Expanded text size" = "Expanded text size";
 "Make questions and commands easier to read on the island." = "Make questions and commands easier to read on the island.";
 "Standard" = "Standard";

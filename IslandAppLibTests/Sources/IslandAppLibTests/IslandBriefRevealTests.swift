@@ -1,0 +1,237 @@
+import XCTest
+import IslandCore
+@testable import IslandAppLib
+
+/// The island opens by itself for a finished or failed task, stays for its
+/// dwell and folds again, as Vibe Island's does. A request that waits on
+/// the user never goes by itself.
+@MainActor
+final class IslandBriefRevealTests: XCTestCase {
+    private let finished = TaskIdentity(source: "codex", id: "finished")
+    private let other = TaskIdentity(source: "claude-code", id: "other")
+
+    private func coordinator(pointerOnIsland: Bool = false) -> IslandCoordinator {
+        let coordinator = IslandCoordinator()
+        coordinator.pointerIsOnIsland = { pointerOnIsland }
+        coordinator.outsideClickEndsBriefReveal = { false }
+        coordinator.collapsesOnLeave = { true }
+        coordinator.attentionOpenDelay = 0
+        return coordinator
+    }
+
+    private func wait(_ seconds: TimeInterval) async throws {
+        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    func testItOpensOnTheSessionAndFoldsWhenItsTimeIsUp() async throws {
+        let coordinator = coordinator()
+        XCTAssertTrue(coordinator.expandBriefly(highlighting: finished, dwell: 0.1))
+        XCTAssertEqual(coordinator.mode, .expanded)
+        XCTAssertEqual(coordinator.highlightedTask, finished)
+        XCTAssertTrue(coordinator.isBriefReveal)
+        XCTAssertFalse(coordinator.automaticCollapseArmed, "a hover-out that was never a visit cannot fold it early")
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .collapsed)
+        XCTAssertFalse(coordinator.isBriefReveal)
+    }
+
+    func testAPointerRestingOnItWhenTheTimeIsUpKeepsItUntilItLeaves() async throws {
+        let coordinator = coordinator(pointerOnIsland: true)
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.1)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .expanded)
+        XCTAssertFalse(coordinator.isBriefReveal)
+        XCTAssertTrue(coordinator.automaticCollapseArmed)
+        coordinator.scheduleCollapse()
+        try await wait(IslandCoordinator.collapseDelay + 0.15)
+        XCTAssertEqual(coordinator.mode, .collapsed)
+    }
+
+    func testPointingAtItDuringItsDwellTakesItOver() async throws {
+        let coordinator = coordinator()
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.1)
+        coordinator.armAutomaticCollapse()
+        XCTAssertFalse(coordinator.isBriefReveal)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .expanded, "it no longer goes by itself")
+    }
+
+    func testEscEndsItEarly() async throws {
+        let coordinator = coordinator()
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.2)
+        coordinator.collapse()
+        XCTAssertEqual(coordinator.mode, .collapsed)
+        XCTAssertFalse(coordinator.isBriefReveal)
+        // The old dwell does not close a panel opened since.
+        coordinator.expandFromPointer()
+        try await wait(0.4)
+        XCTAssertEqual(coordinator.mode, .expanded)
+    }
+
+    func testAClickElsewhereLeavesItUnlessTheOwnerChoseOtherwise() {
+        let coordinator = coordinator()
+        coordinator.expandBriefly(highlighting: finished, dwell: 5)
+        coordinator.collapseForOutsideClick()
+        XCTAssertEqual(coordinator.mode, .expanded)
+        coordinator.outsideClickEndsBriefReveal = { true }
+        coordinator.collapseForOutsideClick()
+        XCTAssertEqual(coordinator.mode, .collapsed)
+    }
+
+    func testAClickElsewhereStillClosesEveryOtherPanel() {
+        let coordinator = coordinator()
+        coordinator.expandFromPointer()
+        coordinator.collapseForOutsideClick()
+        XCTAssertEqual(coordinator.mode, .collapsed)
+        coordinator.expandForAttention(highlighting: other)
+        XCTAssertEqual(coordinator.mode, .expanded)
+        coordinator.collapseForOutsideClick()
+        XCTAssertEqual(coordinator.mode, .collapsed, "a request's panel closes on a click outside, as before")
+        // One the user took over is theirs: a click outside closes it.
+        coordinator.expandBriefly(highlighting: finished, dwell: 5)
+        coordinator.armAutomaticCollapse()
+        coordinator.collapseForOutsideClick()
+        XCTAssertEqual(coordinator.mode, .collapsed)
+    }
+
+    func testAResultLeavesAPanelTheUserOpenedAlone() async throws {
+        let coordinator = coordinator()
+        coordinator.expandFromPointer()
+        XCTAssertFalse(coordinator.expandBriefly(highlighting: finished, dwell: 0.1))
+        XCTAssertNil(coordinator.highlightedTask)
+        XCTAssertTrue(coordinator.automaticCollapseArmed)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .expanded)
+    }
+
+    func testAResultDoesNotOpenTheIslandWhileARequestWaits() {
+        let coordinator = coordinator()
+        let request = UUID()
+        coordinator.setAutomaticCollapseSuppressed(true, owner: request)
+        XCTAssertFalse(coordinator.expandBriefly(highlighting: finished, dwell: 0.1))
+        XCTAssertEqual(coordinator.mode, .collapsed)
+        coordinator.setAutomaticCollapseSuppressed(false, owner: request)
+        XCTAssertTrue(coordinator.expandBriefly(highlighting: finished, dwell: 0.1))
+    }
+
+    func testAResultDoesNotTakeAFocusedOpenThatIsOnItsWay() async throws {
+        let coordinator = coordinator()
+        coordinator.attentionOpenDelay = 0.05
+        coordinator.attentionCardWait = 0
+        coordinator.expandForAttention(highlighting: other)
+        XCTAssertEqual(coordinator.mode, .collapsed, "the focused open is a frame away")
+        XCTAssertFalse(coordinator.expandBriefly(highlighting: finished, dwell: 0.1))
+        try await wait(0.4)
+        XCTAssertEqual(coordinator.mode, .expanded, "the request opened the island, and it stays")
+        XCTAssertEqual(coordinator.highlightedTask, other)
+    }
+
+    func testARequestArrivingDuringTheDwellKeepsThePanel() async throws {
+        let coordinator = coordinator()
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.1)
+        coordinator.expandForAttention(highlighting: other)
+        XCTAssertFalse(coordinator.isBriefReveal)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .expanded)
+        XCTAssertEqual(coordinator.highlightedTask, other)
+    }
+
+    func testARequestShowingWhenTheTimeIsUpKeepsThePanel() async throws {
+        let coordinator = coordinator()
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.1)
+        coordinator.setAutomaticCollapseSuppressed(true, owner: UUID())
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .expanded)
+        XCTAssertFalse(coordinator.isBriefReveal)
+    }
+
+    func testASecondResultMovesTheRevealAndStartsItsTimeAgain() async throws {
+        let coordinator = coordinator()
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.3)
+        try await wait(0.2)
+        XCTAssertTrue(coordinator.expandBriefly(highlighting: other, dwell: 0.3))
+        XCTAssertEqual(coordinator.highlightedTask, other)
+        try await wait(0.2)
+        XCTAssertEqual(coordinator.mode, .expanded, "the first reveal's time no longer counts")
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .collapsed)
+    }
+
+    func testAFailureOpensOverAnOpenPanelAsBeforeAndThatPanelStays() async throws {
+        let coordinator = coordinator()
+        coordinator.expandFromPointer()
+        XCTAssertTrue(coordinator.expandBriefly(highlighting: finished, dwell: 0.1, yields: false))
+        XCTAssertEqual(coordinator.highlightedTask, finished)
+        XCTAssertFalse(coordinator.isBriefReveal, "the panel was already open: it does not start going by itself")
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .expanded)
+    }
+
+    func testAFailureOnAShutIslandIsABriefReveal() async throws {
+        let coordinator = coordinator()
+        XCTAssertTrue(coordinator.expandBriefly(highlighting: finished, dwell: 0.1, yields: false))
+        XCTAssertTrue(coordinator.isBriefReveal)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .collapsed)
+    }
+
+    // MARK: - Preferences
+
+    func testTheDefaultsAreVibeIslands() throws {
+        let suite = "IslandBriefRevealTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(IslandBriefReveal.opensOnCompletion(in: defaults), "a finished task opens the island")
+        XCTAssertEqual(IslandBriefReveal.dwell(in: defaults), 5)
+        XCTAssertFalse(IslandBriefReveal.closesOnOutsideClick(in: defaults))
+    }
+
+    func testTheDwellIsOneOfItsChoices() throws {
+        let suite = "IslandBriefRevealTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(IslandBriefReveal.dwellChoices, [3, 5, 10, 15, 30])
+        XCTAssertTrue(IslandBriefReveal.dwellChoices.contains(IslandBriefReveal.dwellDefault))
+        for seconds in IslandBriefReveal.dwellChoices {
+            defaults.set(seconds, forKey: IslandBriefReveal.dwellKey)
+            XCTAssertEqual(IslandBriefReveal.dwell(in: defaults), TimeInterval(seconds))
+        }
+        for stored in [0, -4, 7, 600] {
+            defaults.set(stored, forKey: IslandBriefReveal.dwellKey)
+            XCTAssertEqual(IslandBriefReveal.dwell(in: defaults), 5, "\(stored) is not a choice")
+        }
+        defaults.set("soon", forKey: IslandBriefReveal.dwellKey)
+        XCTAssertEqual(IslandBriefReveal.dwell(in: defaults), 5)
+    }
+
+    // MARK: - What opens the island
+
+    func testAFinishedTaskOpensTheIslandUnderItsOwnSwitch() {
+        let done = TaskTransition(task: task(.completed), oldStatus: .running)
+        XCTAssertEqual(IslandAutomaticExpansionPolicy.reveal(for: done, attention: true, completion: true), .result)
+        XCTAssertEqual(IslandAutomaticExpansionPolicy.reveal(for: done, attention: false, completion: true), .result)
+        XCTAssertNil(IslandAutomaticExpansionPolicy.reveal(for: done, attention: true, completion: false))
+        // The list loading is not a task finishing, and neither is a task
+        // that was already finished.
+        XCTAssertNil(IslandAutomaticExpansionPolicy.reveal(
+            for: TaskTransition(task: task(.completed), oldStatus: nil), attention: true, completion: true))
+        XCTAssertNil(IslandAutomaticExpansionPolicy.reveal(
+            for: TaskTransition(task: task(.completed), oldStatus: .completed), attention: true, completion: true))
+    }
+
+    func testRequestsAndFailuresKeepTheirOwnSwitch() {
+        let waiting = TaskTransition(task: task(.waiting), oldStatus: .running)
+        let failed = TaskTransition(task: task(.failed), oldStatus: .running)
+        XCTAssertEqual(IslandAutomaticExpansionPolicy.reveal(for: waiting, attention: true, completion: false),
+                       .attention)
+        XCTAssertEqual(IslandAutomaticExpansionPolicy.reveal(for: failed, attention: true, completion: false),
+                       .failure)
+        XCTAssertNil(IslandAutomaticExpansionPolicy.reveal(for: waiting, attention: false, completion: true))
+        XCTAssertNil(IslandAutomaticExpansionPolicy.reveal(for: failed, attention: false, completion: true))
+    }
+
+    private func task(_ status: TaskStatus) -> AgentTask {
+        AgentTask(id: "session-1", source: "codex", title: "DevLand", status: status,
+                  createdAt: .now, updatedAt: .now, taskURL: "file:///tmp/DevLand")
+    }
+}

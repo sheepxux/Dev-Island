@@ -1,7 +1,58 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-23 | 版本: v7.2.58（“指针离开时收起”开关和 0 秒的悬停打开；鼠标离开后 0.15 秒收起见 v7.2.57）
+> 最后更新: 2026-11-23 | 版本: v7.2.59（任务完成时岛自己展开，停留 5 秒后收起；“指针离开时收起”开关和 0 秒的悬停打开见 v7.2.58）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 任务完成时岛自己展开，停留后收起（v7.2.59）
+
+**对照**
+
+- Vibe Island（公开更新日志和动手记录 A7）：
+  - 任务完成时面板自己展开；可以改成只留一个绿点、不展开（它叫 Glance 模式）。完成时展开是默认行为。
+  - 自己展开的提醒有停留时长，默认 5 秒，设置里是一个下拉选单；Esc 可以提前关。
+  - “点面板外立即收起自动提醒”，默认关。
+  - 审批不会自己超时关掉。
+- Dev Island 此前：
+  - 完成时岛不展开，只闪一下绿色边缘光、留下绿点。
+  - 失败时岛自己展开，然后一直开着，直到你去碰它。
+  - 点岛外会收起任何打开的面板。
+
+**规则**
+
+- **短暂展开**（`IslandCoordinator.expandBriefly`，`IslandBriefReveal`）：岛为一件不需要你回答的事自己打开，停在那个会话的那一行上，过了停留时长自己收起。
+  - **任务完成**：默认打开（设置 › 通知 › “任务完成时展开”，`island.notifications.autoExpandCompletion`，默认开）。这是本版最明显的行为变化：以前完成时岛不动。关掉后和以前一样，只留绿点。
+  - **任务失败**：照旧归“需要输入时展开”管；从收起状态打开时，现在也在停留后自己收起（以前一直开着）。
+  - **停留时长**：3、5（默认）、10、15、30 秒（设置 › 通用 › 岛 › “自动展开停留”，`island.reveal.dwellSeconds`）。存的不是这几档之一时按 5 秒。
+  - **提前结束**：Esc。
+  - **留住它**：
+    - 停留期间把指针移到岛上，它就归你了：不再自己收起，指针离开后照常收起（受“指针离开时收起”开关管）。
+    - 时间到的那一刻指针正在岛上，也一样留着。
+    - 停留期间来了一个等你回答的请求，或时间到时面板上有请求、回执在显示：面板留下，不收起。
+  - **又一个任务完成**：短暂展开还没结束时，移到新完成的那一行，停留时间重新算。
+- **完成让路**（`yields`）：下面这些时候，完成不打开也不改动岛，只留绿点。
+  - 面板已经因为别的原因开着（你打开的、请求打开的）。
+  - 有请求在等你回答，或者请求正要把岛打开。
+  - Welcome 引导进行中。
+  - 智能抑制（那个会话所在的 App 在最前面）和锁屏安静，和请求一样适用。设置里“智能抑制”一行现在在两个展开开关任意一个开着时显示。
+- **失败不让路**：面板已经开着时，失败照旧把高亮移到它那一行，面板照旧留着，不加停留。
+- **点别处**（`collapseForOutsideClick`，设置 › 通用 › 岛 › “点别处时收起自动展开”，`island.reveal.closeOnOutsideClick`，默认关）：
+  - 关（默认）：在别的 App 里点击，不收起还没被你碰过的短暂展开；它到时间自己收起。
+  - 开：点别处立即收起它。
+  - 其他面板不变：你打开的、请求打开的，点岛外照旧收起。
+
+**和 Vibe 还不一样的、不确定的**
+
+- 停留时长的几档是我定的；Vibe 的选单里有哪些档我没有记录。
+- Vibe 完成时展开的是一张“完成卡”（设置里有“完成卡片高度 90pt”）；Dev Island 打开的是完整的会话列表，高亮完成的那一行。
+- Vibe 的“点面板外立即收起”是否也管审批面板，我不知道；这里只管短暂展开，审批面板点岛外照旧收起。
+- Vibe 的失败是否也按停留时长收起，我没有见过（实测时没有出现过失败的会话）。
+
+**验证**
+
+- `IslandBriefRevealTests`（18 项）：打开并按时收起；时间到时指针在岛上则留下、离开后收起；停留期间指向它就接管；Esc 提前结束且旧计时不影响之后的面板；点别处默认不收起、选了才收起；其他面板点别处照旧收起；完成不动已打开的面板、有请求在等时不打开、不抢正要打开的请求；停留期间来请求则留下；第二个完成重新计时；失败在已开的面板上不加停留、在收起的岛上按停留收起；默认值；停留时长只取那几档；两个展开开关互不相干。
+- 真机上没有试过：没有等一个真实的任务完成来看岛展开和收起，也没有打开设置看新的三行。
 
 ---
 
@@ -20,7 +71,7 @@
   - 开：和 v7.2.57 一样，指针离开面板 0.15 秒后收起。
   - 关：指针离开不收起。面板一直开着，直到按 Esc 或点岛外。
   - 开关只会少收起，不会多收起：本来就不因指针离开而收起的情形（有请求在等、专注模式、回执停留、Welcome 引导、不是由指针打开的面板）不受影响。
-  - 岛自己弹开的提醒按它自己的停留时间收起，不归这个开关管。
+  - 岛自己弹开的面板不归这个开关管（v7.2.59 起，完成和失败的短暂展开按停留时长收起）。
   - 实现：`IslandCoordinator.canAutomaticallyCollapse` 多一个条件 `collapsesOnLeave()`。安排收起时读一次，计时到点时再读一次，所以在设置里关掉后立即生效，已经在路上的收起也不会发生。
 - **悬停打开多一个“立即”**（`IslandHoverOpen.immediate`，等待 0 秒）
   - 选项现在是：仅点击、立即、0.2 秒、0.4 秒（默认）、0.6 秒、0.8 秒。
@@ -6083,6 +6134,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-23 | v7.2.59 | **任务完成时短暂展开**：照 Vibe Island，任务完成时岛自己展开到那一行（`island.notifications.autoExpandCompletion`，默认开），停留 `island.reveal.dwellSeconds`（3/5/10/15/30 秒，默认 5）后自己收起；失败从收起状态展开时也按停留收起。指向它就接管；有请求、已打开的面板、引导、智能抑制和锁屏安静时完成让路。点别处默认不收起短暂展开（`island.reveal.closeOnOutsideClick`，默认关）。`IslandCoordinator.expandBriefly` / `collapseForOutsideClick`、`IslandBriefReveal`、`IslandAutomaticExpansionPolicy.reveal`。真机上没有试过。`IslandBriefRevealTests`。 |
 | 2026-11-23 | v7.2.58 | **“指针离开时收起”开关与 0 秒悬停**：照 Vibe Island 的设置，新增 `island.interaction.collapseOnLeave`（默认开，`IslandCollapseOnLeave`）；关掉后指针离开不收起，Esc 和点岛外照旧。`IslandHoverOpen` 多一个 `immediate`（0 秒，设置里叫“立即”），默认仍是 0.4 秒。仍是选单，不是 Vibe 的开关加滑块。真机上没有试过。`IslandCoordinatorTests`、`IslandHoverOpenTests`。 |
 | 2026-11-23 | v7.2.57 | **鼠标离开后 0.15 秒收起**：照 Vibe Island 实测的 0.1–0.2 秒停顿，`IslandCoordinator.collapseDelay` 0.60 → 0.15 秒；等待内回到面板仍取消收起。收起与展开的动画、不收起的各种情形、Esc 与点外面都不变。真机上没有试过。`IslandCoordinatorTests`。 |
 | 2026-11-23 | v7.2.56 | **去掉第二个会话的圆点**：按所有者要求，收起的岛右侧不再为第二个实时会话画黑色圆点（Vibe Island 没有），点击与悬停区域缩回岛的矩形；会话数、等待状态、面板和 ⌃G 照旧。删除 `IslandCompanionCircle`、`IslandCompanionPresentation`、`NotchMetrics.companionGap` / `companionDiameter(for:)` 和文案 “Second session: %@”。真机上两条边都量到：59 行里 55 行与 Vibe 相同，3 行差半个点，最底一行差 2 到 2.5 个点。 |

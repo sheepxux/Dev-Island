@@ -687,6 +687,8 @@
 "More tools and connection help" = "更多工具与连接帮助";
 "Show a system notification when a task needs input or fails." = "任务需要输入或失败时显示系统通知。";
 "Expand when input is needed" = "需要输入时展开";
+"Expand when a task finishes" = "任务完成时展开";
+"Open the island on the finished session for a few seconds, then fold it again. When this is off, a finished task leaves its green dot and the island stays shut." = "任务完成时，岛自己打开并停在这个会话上几秒，然后收起。关闭后，完成的任务只留下绿点，岛不打开。";
 "Smart suppression" = "智能抑制";
 "Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there." = "会话所在的 App 已在最前面时，不自动展开岛。请求仍会显示在岛上，打开面板就能在岛上回答。";
 "Keep questions and approvals visible without switching apps." = "自动展开问题和审批，无需切换应用。";
@@ -826,6 +828,11 @@
 "After 0.8 s" = "0.8 秒后";
 "Close When the Pointer Leaves" = "指针离开时收起";
 "Fold the open island a moment after the pointer leaves it. When this is off, it stays open until you press Esc or click outside it. A request that waits for you keeps it open either way." = "指针离开展开的岛后，稍等片刻就收起。关闭后，岛会一直开着，直到你按 Esc 或点岛外。有请求在等你时，无论开关都不收起。";
+"Brief Reveals Stay For" = "自动展开停留";
+"How long the island stays open when it opens by itself for a finished or failed task. Esc closes it sooner, and pointing at it keeps it. A request that waits for you never closes by itself." = "任务完成或失败时岛自己打开后停留多久。按 Esc 可以提前收起；指针放在岛上，它就留着。等你回答的请求不会自己收起。";
+"%lld s" = "%lld 秒";
+"A Click Elsewhere Closes a Brief Reveal" = "点别处时收起自动展开";
+"When this is off, clicking in another app leaves a brief reveal until its time is up. Any other open panel still closes on a click outside." = "关闭时，在别的 App 里点击不会收起自动展开的岛，它到时间自己收起。其他情况下打开的面板，点岛外照旧收起。";
 "Expanded text size" = "展开文字大小";
 "Make questions and commands easier to read on the island." = "放大岛内的问题和命令，方便阅读。";
 "Standard" = "标准";

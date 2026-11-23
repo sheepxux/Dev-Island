@@ -858,7 +858,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let clickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown],
             handler: { _ in
-                Task { @MainActor in IslandCoordinator.shared.collapse() }
+                Task { @MainActor in IslandCoordinator.shared.collapseForOutsideClick() }
             }
         ) {
             panelEventMonitors.append(clickMonitor)

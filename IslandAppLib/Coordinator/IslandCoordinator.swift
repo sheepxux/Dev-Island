@@ -17,7 +17,11 @@ import SwiftUI
 /// - Panel hover OUT     → `scheduleCollapse()` (fires after `collapseDelay`;
 ///                         never while `IslandCollapseOnLeave` is off)
 /// - Panel hover IN      → `cancelCollapse()`
-/// - Esc / click outside → `collapse()` (installed by AppDelegate)
+/// - Esc / click outside → `collapse()` (installed by AppDelegate); a click
+///                         outside leaves a brief reveal alone unless the
+///                         owner chose otherwise (`collapseForOutsideClick`)
+/// - A result, a failure → `expandBriefly`: opens, stays for its dwell,
+///                         folds again (`IslandBriefReveal`)
 /// - Welcome demo active → hover OUT never collapses (`tutorialDemo`)
 ///
 /// `scheduleExpand` / `cancelExpand` are retained for symmetry but are not
@@ -73,6 +77,23 @@ public final class IslandCoordinator {
     /// on by default). Read when a fold is scheduled and again when it
     /// fires, so the switch takes effect at once. Tests set their own.
     @ObservationIgnored var collapsesOnLeave: () -> Bool = { IslandCollapseOnLeave.isOn() }
+
+    /// The panel opened by itself to show a result or a failure and folds
+    /// again when its dwell is over (`IslandBriefReveal`). Over as soon as
+    /// the user points at the panel, or anything else opens or closes it.
+    @ObservationIgnored public private(set) var isBriefReveal = false
+    @ObservationIgnored private var briefRevealTimer: Timer?
+    @ObservationIgnored private var briefRevealGeneration = UUID()
+
+    /// Whether the pointer is on the island right now. A reveal the user is
+    /// pointing at when its time is up stays, and folds when they leave.
+    /// Tests set their own.
+    @ObservationIgnored var pointerIsOnIsland: () -> Bool = { IslandWindow.pointerIsOnAnIsland() }
+
+    /// Whether a click outside ends a brief reveal. Tests set their own.
+    @ObservationIgnored var outsideClickEndsBriefReveal: () -> Bool = {
+        IslandBriefReveal.closesOnOutsideClick()
+    }
 
     /// The panel opened by itself for something that waits on the user (an
     /// approval, a question): it shows only that request, with a row to see
@@ -319,6 +340,63 @@ public final class IslandCoordinator {
         setMode(.expanded)
     }
 
+    /// Open by itself for something that does not wait on the user, and
+    /// fold again after `dwell` unless the user has taken the panel over by
+    /// then. Returns false when the island was left as it was.
+    ///
+    /// A result yields: it does not interrupt the Welcome tour, a request
+    /// that waits (or is about to open the island), or a panel that is
+    /// open for any other reason. A failure does not yield: it opens or
+    /// retargets the panel as it always did, and only gets a dwell when the
+    /// island was shut or already showing a brief reveal.
+    @discardableResult
+    public func expandBriefly(highlighting task: TaskIdentity, dwell: TimeInterval,
+                              yields: Bool = true) -> Bool {
+        let wasShutOrBrief = mode == .collapsed || isBriefReveal
+        if yields {
+            guard wasShutOrBrief, tutorialDemo == nil, attentionOpenTimer == nil,
+                  automaticCollapseHolds.isEmpty else { return false }
+        }
+        expand(highlighting: task)
+        guard wasShutOrBrief else { return true }
+        isBriefReveal = true
+        let generation = UUID()
+        briefRevealGeneration = generation
+        briefRevealTimer = Self.commonModesTimer(after: dwell) { [weak self] in
+            self?.finishBriefReveal(generation: generation)
+        }
+        return true
+    }
+
+    private func finishBriefReveal(generation: UUID) {
+        guard generation == briefRevealGeneration, isBriefReveal else { return }
+        endBriefReveal()
+        // A request arrived meanwhile, or a receipt is showing: the panel
+        // is about that now and stays.
+        guard mode == .expanded, automaticCollapseHolds.isEmpty else { return }
+        if pointerIsOnIsland() {
+            // The user is pointing at it: it is theirs, and folds when the
+            // pointer leaves.
+            automaticCollapseArmed = true
+        } else {
+            collapse()
+        }
+    }
+
+    private func endBriefReveal() {
+        briefRevealTimer?.invalidate(); briefRevealTimer = nil
+        briefRevealGeneration = UUID()
+        isBriefReveal = false
+    }
+
+    /// A click somewhere else on the screen. It closes the panel, except a
+    /// brief reveal the user has not touched: that arrived while they were
+    /// working elsewhere, and goes by itself.
+    public func collapseForOutsideClick() {
+        if isBriefReveal, !outsideClickEndsBriefReveal() { return }
+        collapse()
+    }
+
     /// Notification clicks and reveal shortcuts deliberately return to the
     /// sessions list. Editors keep their drafts in their own coordinators.
     public func revealExplicitly(_ task: TaskIdentity? = nil) {
@@ -471,6 +549,8 @@ public final class IslandCoordinator {
     public func armAutomaticCollapse() {
         guard mode == .expanded else { return }
         automaticCollapseArmed = true
+        // The user took the panel over: it no longer goes by itself.
+        endBriefReveal()
     }
 
     // MARK: - Private
@@ -504,6 +584,7 @@ public final class IslandCoordinator {
         attentionOpenGeneration = UUID()
         attentionGraceTimer?.invalidate(); attentionGraceTimer = nil
         attentionGraceGeneration = UUID()
+        endBriefReveal()
         cancelCollapse()
     }
 }

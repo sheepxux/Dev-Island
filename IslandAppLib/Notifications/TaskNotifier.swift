@@ -151,8 +151,9 @@ enum TaskNotificationKind: Equatable {
         }
     }
 
-    /// Waiting and failure block progress and should come to the foreground.
-    /// Completion remains a quiet, opt-in notification.
+    /// Waiting and failure block progress and come to the foreground under
+    /// "Expand when input is needed". A finished task opens the island
+    /// under its own switch (`IslandAutomaticExpansionPolicy.reveal`).
     var shouldExpandIsland: Bool {
         switch self {
         case .waiting, .failed: return true
@@ -168,6 +169,29 @@ enum IslandAutomaticExpansionPolicy {
         guard enabled else { return false }
         return TaskNotificationKind.decide(for: transition, attentionRequired: true, completions: false)?
             .shouldExpandIsland == true
+    }
+
+    /// What the island opens for, and how.
+    enum Reveal: Equatable {
+        /// A request waits on the user: the panel opens and stays.
+        case attention
+        /// A failure: the full list on its row, for the reveal's dwell.
+        case failure
+        /// A finished task: the same, and it yields to anything else the
+        /// panel is doing (`IslandCoordinator.expandBriefly`).
+        case result
+    }
+
+    /// The two switches are independent: "Expand when input is needed"
+    /// covers requests and failures, "Expand when a task finishes" results.
+    static func reveal(for transition: TaskTransition, attention: Bool, completion: Bool) -> Reveal? {
+        switch TaskNotificationKind.decide(for: transition, attentionRequired: attention,
+                                           completions: completion) {
+        case .waiting: .attention
+        case .failed: .failure
+        case .completed: .result
+        case nil: nil
+        }
     }
 
     /// Only a session that now waits on the user may focus the panel on its
@@ -828,17 +852,25 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         // does not open by itself. The banner below is macOS's to show or
         // hold back.
         let quiet = QuietScenes.isActive(defaults: defaults)
-        if !quiet, IslandAutomaticExpansionPolicy.shouldExpand(
+        if !quiet, let reveal = IslandAutomaticExpansionPolicy.reveal(
             for: transition,
-            enabled: defaults.bool(forKey: TaskNotificationPreferences.autoExpandAttentionKey)
+            attention: defaults.bool(forKey: TaskNotificationPreferences.autoExpandAttentionKey),
+            completion: IslandBriefReveal.opensOnCompletion(in: defaults)
         ), !SmartSuppression.suppressesAutomaticOpen(for: transition.task.identity, in: [transition.task],
                                                      defaults: defaults) {
-            // A session that now waits on the user may focus the panel on
-            // its request; a failure opens the full list on its row.
-            if IslandAutomaticExpansionPolicy.focusesAttention(for: transition) {
-                IslandCoordinator.shared.expandForAttention(highlighting: transition.task.identity)
-            } else {
-                IslandCoordinator.shared.expand(highlighting: transition.task.identity)
+            let coordinator = IslandCoordinator.shared
+            let identity = transition.task.identity
+            switch reveal {
+            case .attention:
+                // A session that now waits on the user may focus the panel
+                // on its request, and the panel stays.
+                coordinator.expandForAttention(highlighting: identity)
+            case .failure:
+                // The full list on its row, for the reveal's dwell.
+                coordinator.expandBriefly(highlighting: identity, dwell: IslandBriefReveal.dwell(in: defaults),
+                                          yields: false)
+            case .result:
+                coordinator.expandBriefly(highlighting: identity, dwell: IslandBriefReveal.dwell(in: defaults))
             }
         }
         // The cue is the event's own, not the banner's: a task that

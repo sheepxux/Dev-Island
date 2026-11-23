@@ -1317,6 +1317,8 @@ private struct NotificationsSection: View {
     private var autoExpandAttention = true
     @AppStorage(TaskNotificationPreferences.smartSuppressionKey)
     private var smartSuppression = true
+    @AppStorage(IslandBriefReveal.completionKey)
+    private var autoExpandCompletion = IslandBriefReveal.completionDefault
 
     @AppStorage(TaskNotificationPreferences.signalSoundsKey)
     private var signalSounds = true
@@ -1393,7 +1395,12 @@ private struct NotificationsSection: View {
                     subtitle: "Keep questions and approvals visible without switching apps.",
                     isOn: $autoExpandAttention
                 )
-                if autoExpandAttention {
+                SettingsToggleRow(
+                    title: "Expand when a task finishes",
+                    subtitle: "Open the island on the finished session for a few seconds, then fold it again. When this is off, a finished task leaves its green dot and the island stays shut.",
+                    isOn: $autoExpandCompletion
+                )
+                if autoExpandAttention || autoExpandCompletion {
                     SettingsToggleRow(
                         title: "Smart suppression",
                         subtitle: "Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there.",
@@ -3702,6 +3709,10 @@ private struct GeneralSection: View {
     private var hoverOpen = IslandHoverOpen.defaultValue.rawValue
     @AppStorage(IslandCollapseOnLeave.preferenceKey)
     private var collapseOnLeave = IslandCollapseOnLeave.defaultValue
+    @AppStorage(IslandBriefReveal.dwellKey)
+    private var revealDwell = IslandBriefReveal.dwellDefault
+    @AppStorage(IslandBriefReveal.closeOnOutsideClickKey)
+    private var revealClosesOnOutsideClick = IslandBriefReveal.closeOnOutsideClickDefault
     @AppStorage(IslandPanelLook.preferenceKey)
     private var panelLook = IslandPanelLook.defaultValue.rawValue
     @AppStorage(IslandGlassLevel.preferenceKey)
@@ -3788,6 +3799,27 @@ private struct GeneralSection: View {
                     title: "Close When the Pointer Leaves",
                     subtitle: "Fold the open island a moment after the pointer leaves it. When this is off, it stays open until you press Esc or click outside it. A request that waits for you keeps it open either way.",
                     isOn: $collapseOnLeave
+                )
+
+                Picker(selection: Binding(
+                    get: { Int(IslandBriefReveal.dwellChoices.contains(revealDwell)
+                        ? revealDwell : IslandBriefReveal.dwellDefault) },
+                    set: { revealDwell = $0 }
+                )) {
+                    ForEach(IslandBriefReveal.dwellChoices, id: \.self) { seconds in
+                        Text(L10n.format("%lld s", language: language, Int64(seconds))).tag(seconds)
+                    }
+                } label: {
+                    SettingsRowLabel(
+                        title: "Brief Reveals Stay For",
+                        subtitle: "How long the island stays open when it opens by itself for a finished or failed task. Esc closes it sooner, and pointing at it keeps it. A request that waits for you never closes by itself."
+                    )
+                }
+
+                SettingsToggleRow(
+                    title: "A Click Elsewhere Closes a Brief Reveal",
+                    subtitle: "When this is off, clicking in another app leaves a brief reveal until its time is up. Any other open panel still closes on a click outside.",
+                    isOn: $revealClosesOnOutsideClick
                 )
 
                 Picker(selection: $expandedTextSize) {

@@ -458,6 +458,16 @@ public final class IslandWindow: NSWindow {
         }
     }
 
+    /// Whether the pointer is on any display's island right now, read
+    /// fresh rather than from the last poll.
+    static func pointerIsOnAnIsland() -> Bool {
+        let cursor = NSEvent.mouseLocation
+        return (NSApp?.windows ?? []).contains { window in
+            guard let island = window as? IslandWindow, island.isVisible else { return false }
+            return island.silhouetteScreenRect.contains(cursor)
+        }
+    }
+
     private func reconcileAutomaticCollapse(pointerInside: Bool) {
         let coordinator = IslandCoordinator.shared
         guard coordinator.mode == .expanded,

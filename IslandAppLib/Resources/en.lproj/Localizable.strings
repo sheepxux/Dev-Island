@@ -817,12 +817,15 @@
 "Open the island to review your pending requests." = "Open the island to review your pending requests.";
 
 "Open on Hover" = "Open on Hover";
-"Open the island when the pointer rests on it. A pointer passing over does not open it, and a click always does." = "Open the island when the pointer rests on it. A pointer passing over does not open it, and a click always does.";
+"Open the island when the pointer has rested on it for this long. With At once, a pointer passing over opens it too. A click always opens it." = "Open the island when the pointer has rested on it for this long. With At once, a pointer passing over opens it too. A click always opens it.";
 "Click only" = "Click only";
+"At once" = "At once";
 "After 0.2 s" = "After 0.2 s";
 "After 0.4 s" = "After 0.4 s";
 "After 0.6 s" = "After 0.6 s";
 "After 0.8 s" = "After 0.8 s";
+"Close When the Pointer Leaves" = "Close When the Pointer Leaves";
+"Fold the open island a moment after the pointer leaves it. When this is off, it stays open until you press Esc or click outside it. A request that waits for you keeps it open either way." = "Fold the open island a moment after the pointer leaves it. When this is off, it stays open until you press Esc or click outside it. A request that waits for you keeps it open either way.";
 "Expanded text size" = "Expanded text size";
 "Make questions and commands easier to read on the island." = "Make questions and commands easier to read on the island.";
 "Standard" = "Standard";

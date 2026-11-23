@@ -3,11 +3,13 @@ import Foundation
 /// How long the pointer has to rest on the compact island before it opens,
 /// or never: then only a click opens it.
 ///
-/// Vibe Island opens on hover, with the wait adjustable up to 0.8 s, and so
-/// do the other notch apps people use. The pointer only passing over the
-/// island on its way to the menu bar does not open it: it has to stop.
+/// Vibe Island opens on hover, with the wait adjustable from 0 to 0.8 s,
+/// and so do the other notch apps people use. With a wait, the pointer only
+/// passing over the island on its way to the menu bar does not open it: it
+/// has to stop. With none (`immediate`), touching the island opens it.
 enum IslandHoverOpen: String, CaseIterable, Identifiable {
     case clickOnly
+    case immediate
     case quick
     case standard
     case relaxed
@@ -24,6 +26,7 @@ enum IslandHoverOpen: String, CaseIterable, Identifiable {
     var delay: TimeInterval? {
         switch self {
         case .clickOnly: nil
+        case .immediate: 0
         case .quick: 0.2
         case .standard: 0.4
         case .relaxed: 0.6
@@ -35,6 +38,7 @@ enum IslandHoverOpen: String, CaseIterable, Identifiable {
     var labelKey: String {
         switch self {
         case .clickOnly: "Click only"
+        case .immediate: "At once"
         case .quick: "After 0.2 s"
         case .standard: "After 0.4 s"
         case .relaxed: "After 0.6 s"

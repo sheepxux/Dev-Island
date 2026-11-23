@@ -58,7 +58,12 @@ withAnimation(.easeInOut(duration: 0.4)) { liveSignal = latched }
 - Nothing animates on a keyboard shortcut result or on arrow-key navigation.
 - The panel folds 0.15 s after the pointer leaves it
   (`IslandCoordinator.collapseDelay`, Vibe Island's measured pause); coming
-  back within that time keeps it. The fold itself is `islandCollapse`.
+  back within that time keeps it. The fold itself is `islandCollapse`. With
+  "Close When the Pointer Leaves" off (`IslandCollapseOnLeave`), leaving
+  never folds it; Esc and a click outside still do.
+- The collapsed island opens after the pointer has rested on it for the
+  chosen time (`IslandHoverOpen`: 0.4 s by default, 0 s with "At once",
+  never with "Click only").
 - Hover never animates geometry, with one exception: the collapsed island
   widens slightly under the pointer (`Motion.hover`) to show it is clickable.
   Buttons, rows and cards never grow on hover.

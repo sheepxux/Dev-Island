@@ -95,6 +95,45 @@ final class IslandCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.mode, .expanded)
     }
 
+    func testWithFoldingOnLeaveOffThePanelStaysWhenThePointerLeaves() async throws {
+        let coordinator = IslandCoordinator()
+        coordinator.collapsesOnLeave = { false }
+        coordinator.expandFromPointer()
+        coordinator.scheduleCollapse()
+        try await waitPastHoverDelay()
+        XCTAssertEqual(coordinator.mode, .expanded, "leaving does not fold it")
+        // Esc and a click outside still close it.
+        coordinator.collapse()
+        XCTAssertEqual(coordinator.mode, .collapsed)
+    }
+
+    func testTurningFoldingOnLeaveOffStopsAFoldAlreadyOnItsWay() async throws {
+        let coordinator = IslandCoordinator()
+        var folds = true
+        coordinator.collapsesOnLeave = { folds }
+        coordinator.expandFromPointer()
+        coordinator.scheduleCollapse()
+        folds = false
+        try await waitPastHoverDelay()
+        XCTAssertEqual(coordinator.mode, .expanded)
+        // On again, the next time the pointer leaves it folds as before.
+        folds = true
+        coordinator.scheduleCollapse()
+        try await waitPastHoverDelay()
+        XCTAssertEqual(coordinator.mode, .collapsed)
+    }
+
+    func testFoldingOnLeaveIsOnUntilTheOwnerTurnsItOff() throws {
+        let suite = "IslandCoordinatorTests.collapseOnLeave.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(IslandCollapseOnLeave.isOn(in: defaults), "as in Vibe Island")
+        defaults.set(false, forKey: IslandCollapseOnLeave.preferenceKey)
+        XCTAssertFalse(IslandCollapseOnLeave.isOn(in: defaults))
+        defaults.set(true, forKey: IslandCollapseOnLeave.preferenceKey)
+        XCTAssertTrue(IslandCollapseOnLeave.isOn(in: defaults))
+    }
+
     func testReceiptCancelsAlreadyScheduledHoverCollapse() async throws {
         let coordinator = IslandCoordinator()
         coordinator.expandFromPointer()

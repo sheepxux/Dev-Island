@@ -14,7 +14,8 @@ import SwiftUI
 /// - Bar hover           → widens the bar at once; resting on it for the
 ///                         chosen time (`IslandHoverOpen`, 0.4 s by
 ///                         default) opens it as a click does
-/// - Panel hover OUT     → `scheduleCollapse()` (fires after `collapseDelay`)
+/// - Panel hover OUT     → `scheduleCollapse()` (fires after `collapseDelay`;
+///                         never while `IslandCollapseOnLeave` is off)
 /// - Panel hover IN      → `cancelCollapse()`
 /// - Esc / click outside → `collapse()` (installed by AppDelegate)
 /// - Welcome demo active → hover OUT never collapses (`tutorialDemo`)
@@ -67,6 +68,11 @@ public final class IslandCoordinator {
     /// state) makes that event unable to dismiss notification/onboarding
     /// opens before they are readable.
     public private(set) var automaticCollapseArmed = false
+
+    /// Whether leaving the panel folds it at all (`IslandCollapseOnLeave`,
+    /// on by default). Read when a fold is scheduled and again when it
+    /// fires, so the switch takes effect at once. Tests set their own.
+    @ObservationIgnored var collapsesOnLeave: () -> Bool = { IslandCollapseOnLeave.isOn() }
 
     /// The panel opened by itself for something that waits on the user (an
     /// approval, a question): it shows only that request, with a row to see
@@ -421,7 +427,8 @@ public final class IslandCoordinator {
 
     public func scheduleCollapse() {
         // While the Welcome demo owns the panel, a hover-out must not fold the
-        // island between its beats; the tour decides when it closes.
+        // island between its beats; the tour decides when it closes. Nor
+        // does it fold while the owner has turned folding on leave off.
         guard canAutomaticallyCollapse else { return }
         expandTimer?.invalidate(); expandTimer = nil
         cancelCollapse()
@@ -458,7 +465,7 @@ public final class IslandCoordinator {
 
     private var canAutomaticallyCollapse: Bool {
         mode == .expanded && automaticCollapseArmed && tutorialDemo == nil
-            && automaticCollapseHolds.isEmpty
+            && automaticCollapseHolds.isEmpty && collapsesOnLeave()
     }
 
     public func armAutomaticCollapse() {

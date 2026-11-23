@@ -3700,6 +3700,8 @@ private struct GeneralSection: View {
     private var expandedTextSize = IslandExpandedTextSize.standard.rawValue
     @AppStorage(IslandHoverOpen.preferenceKey)
     private var hoverOpen = IslandHoverOpen.defaultValue.rawValue
+    @AppStorage(IslandCollapseOnLeave.preferenceKey)
+    private var collapseOnLeave = IslandCollapseOnLeave.defaultValue
     @AppStorage(IslandPanelLook.preferenceKey)
     private var panelLook = IslandPanelLook.defaultValue.rawValue
     @AppStorage(IslandGlassLevel.preferenceKey)
@@ -3778,9 +3780,15 @@ private struct GeneralSection: View {
                 } label: {
                     SettingsRowLabel(
                         title: "Open on Hover",
-                        subtitle: "Open the island when the pointer rests on it. A pointer passing over does not open it, and a click always does."
+                        subtitle: "Open the island when the pointer has rested on it for this long. With At once, a pointer passing over opens it too. A click always opens it."
                     )
                 }
+
+                SettingsToggleRow(
+                    title: "Close When the Pointer Leaves",
+                    subtitle: "Fold the open island a moment after the pointer leaves it. When this is off, it stays open until you press Esc or click outside it. A request that waits for you keeps it open either way.",
+                    isOn: $collapseOnLeave
+                )
 
                 Picker(selection: $expandedTextSize) {
                     Text(L10n.string("Standard", language: language)).tag("standard")

@@ -817,12 +817,15 @@
 "Open the island to review your pending requests." = "打开岛，查看仍待处理的请求。";
 
 "Open on Hover" = "悬停打开";
-"Open the island when the pointer rests on it. A pointer passing over does not open it, and a click always does." = "指针停在岛上时打开。指针只是经过不会打开，点击总能打开。";
+"Open the island when the pointer has rested on it for this long. With At once, a pointer passing over opens it too. A click always opens it." = "指针在岛上停够这段时间就打开。选“立即”时，指针只是经过也会打开。点击总能打开。";
 "Click only" = "仅点击";
+"At once" = "立即";
 "After 0.2 s" = "0.2 秒后";
 "After 0.4 s" = "0.4 秒后";
 "After 0.6 s" = "0.6 秒后";
 "After 0.8 s" = "0.8 秒后";
+"Close When the Pointer Leaves" = "指针离开时收起";
+"Fold the open island a moment after the pointer leaves it. When this is off, it stays open until you press Esc or click outside it. A request that waits for you keeps it open either way." = "指针离开展开的岛后，稍等片刻就收起。关闭后，岛会一直开着，直到你按 Esc 或点岛外。有请求在等你时，无论开关都不收起。";
 "Expanded text size" = "展开文字大小";
 "Make questions and commands easier to read on the island." = "放大岛内的问题和命令，方便阅读。";
 "Standard" = "标准";

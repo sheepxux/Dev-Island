@@ -1,7 +1,43 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-23 | 版本: v7.2.57（鼠标离开面板后 0.15 秒收起；收起的岛旁边不再有第二个会话的圆点见 v7.2.56）
+> 最后更新: 2026-11-23 | 版本: v7.2.58（“指针离开时收起”开关和 0 秒的悬停打开；鼠标离开后 0.15 秒收起见 v7.2.57）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## “指针离开时收起”开关，悬停打开可以不等（v7.2.58）
+
+**对照**
+
+- Vibe Island 1.0.56 的设置 › 通用（动手记录 A7）：
+  - “鼠标离开时自动收起”，默认开；
+  - “悬停时展开”，默认开，悬停延迟的滑块从 0 秒起。
+- Dev Island 此前：指针打开的面板在指针离开后总会收起，没有开关；悬停打开最短要停 0.2 秒。
+
+**规则**
+
+- **指针离开时收起**（设置 › 通用 › 岛，`island.interaction.collapseOnLeave`，默认开，`IslandCollapseOnLeave`）
+  - 开：和 v7.2.57 一样，指针离开面板 0.15 秒后收起。
+  - 关：指针离开不收起。面板一直开着，直到按 Esc 或点岛外。
+  - 开关只会少收起，不会多收起：本来就不因指针离开而收起的情形（有请求在等、专注模式、回执停留、Welcome 引导、不是由指针打开的面板）不受影响。
+  - 岛自己弹开的提醒按它自己的停留时间收起，不归这个开关管。
+  - 实现：`IslandCoordinator.canAutomaticallyCollapse` 多一个条件 `collapsesOnLeave()`。安排收起时读一次，计时到点时再读一次，所以在设置里关掉后立即生效，已经在路上的收起也不会发生。
+- **悬停打开多一个“立即”**（`IslandHoverOpen.immediate`，等待 0 秒）
+  - 选项现在是：仅点击、立即、0.2 秒、0.4 秒（默认）、0.6 秒、0.8 秒。
+  - 选“立即”时，指针一碰到收起的岛就打开，只是经过也会打开。这是 Vibe 的 0 秒；默认仍是 0.4 秒，不选就不会遇到。
+  - 其余不变：只有新的一次进入才会打开；岛正在变形或 Welcome 演示进行中不打开；打开走的还是点击那一条路（`expandFromPointer`）。
+  - 设置里这一行的说明随之改写：不再说“指针只是经过不会打开”。
+
+**和 Vibe 还不一样的**
+
+- Vibe 的悬停设置是一个开关加一个滑块；Dev Island 是一个选单（“仅点击”相当于关掉开关，其余是几档固定的等待）。0 到 0.8 秒之间只有这几档。Vibe 滑块的默认值和步长我没有记录。
+- Vibe 关掉“自动收起”后面板具体怎么关，我没有在 Vibe 上试过；这里按 Esc 和点岛外仍然有效来做。
+
+**验证**
+
+- `IslandCoordinatorTests`：开关关掉时离开不收起、`collapse()` 仍然收起；收起已经在路上时关掉开关，不收起，重新打开后下一次离开照常收起；没有存过值时开关是开。
+- `IslandHoverOpenTests`：等待依次是 0、0.2、0.4、0.6、0.8；“立即”存为 `immediate`；默认不是“立即”。
+- 真机上没有试过：没有把指针移进移出面板，也没有打开设置看新的一行。
 
 ---
 
@@ -29,7 +65,7 @@
 **没有做的**
 
 - Vibe 展开时“内容从稍小放大并淡入”没有做：此前按你对顺滑的要求，面板内容不做缩放（每帧成本）。
-- Vibe 的“鼠标离开时自动收起”开关（默认开）和 0 秒起的悬停延迟滑块没有做。
+- Vibe 的“鼠标离开时自动收起”开关（默认开）和 0 秒起的悬停延迟滑块没有做。（v7.2.58 已做开关和 0 秒一档；仍是选单，不是滑块。）
 
 ---
 
@@ -882,7 +918,7 @@
 
 - 指针进入收起的岛时，bar 立即变宽（不变）；指针在岛上停够所选时间，岛以与点击相同的方式打开
   （`expandFromPointer`：指针离开面板后照常收起）。
-- 选项：仅点击、0.2 秒、0.4 秒（默认）、0.6 秒、0.8 秒（设置 › 通用 › 岛 › “悬停打开”，
+- 选项：仅点击、0.2 秒、0.4 秒（默认）、0.6 秒、0.8 秒（v7.2.58 起多一个“立即”，0 秒；设置 › 通用 › 岛 › “悬停打开”，
   `island.interaction.hoverOpen`）。
 - 只是经过（在所选时间内离开）不会打开。点击总能立即打开。
 - 只有**新的一次进入**才会计时：面板在指针下面收起时，要等指针离开再回来，bar 才会再次因悬停打开。
@@ -6047,6 +6083,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-23 | v7.2.58 | **“指针离开时收起”开关与 0 秒悬停**：照 Vibe Island 的设置，新增 `island.interaction.collapseOnLeave`（默认开，`IslandCollapseOnLeave`）；关掉后指针离开不收起，Esc 和点岛外照旧。`IslandHoverOpen` 多一个 `immediate`（0 秒，设置里叫“立即”），默认仍是 0.4 秒。仍是选单，不是 Vibe 的开关加滑块。真机上没有试过。`IslandCoordinatorTests`、`IslandHoverOpenTests`。 |
 | 2026-11-23 | v7.2.57 | **鼠标离开后 0.15 秒收起**：照 Vibe Island 实测的 0.1–0.2 秒停顿，`IslandCoordinator.collapseDelay` 0.60 → 0.15 秒；等待内回到面板仍取消收起。收起与展开的动画、不收起的各种情形、Esc 与点外面都不变。真机上没有试过。`IslandCoordinatorTests`。 |
 | 2026-11-23 | v7.2.56 | **去掉第二个会话的圆点**：按所有者要求，收起的岛右侧不再为第二个实时会话画黑色圆点（Vibe Island 没有），点击与悬停区域缩回岛的矩形；会话数、等待状态、面板和 ⌃G 照旧。删除 `IslandCompanionCircle`、`IslandCompanionPresentation`、`NotchMetrics.companionGap` / `companionDiameter(for:)` 和文案 “Second session: %@”。真机上两条边都量到：59 行里 55 行与 Vibe 相同，3 行差半个点，最底一行差 2 到 2.5 个点。 |
 | 2026-11-23 | v7.2.55 | **收起的岛和 Vibe Island 重合**：照同一块屏幕上的实测（没有反编译），无刘海屏上岛宽 260 → 194pt 并固定，底角 12 → 12.5，顶角加 5pt 的外翻肩膀（`NotchShoulders`），文字 13 → 11pt，像素灯光 15 → 10pt，铃铛、圆点、图标按比例缩小，中间文字最宽 86pt。改后左边缘和 Vibe 逐行比，57 行里 53 行相同、4 行差半个点。展开的面板还没有比。`CompactIslandVibeGeometryTests`。 |

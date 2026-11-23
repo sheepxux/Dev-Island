@@ -218,7 +218,7 @@ final class IslandStateGlyphLayerView: NSView {
 /// island: a dot in the result's hue before the number of sessions, the
 /// size of the card's unread dot.
 struct BarResultDot: View {
-    static let diameter: CGFloat = 7
+    static let diameter: CGFloat = 6
     let mark: ResultMark
 
     var body: some View {
@@ -232,12 +232,13 @@ struct BarResultDot: View {
 /// The waiting count's companion: an orange bell in a dark disc before the
 /// number of sessions, as Vibe Island marks that something waits on you.
 struct BarAttentionBell: View {
-    static let diameter: CGFloat = 16
+    /// In step with the 11 pt count beside it.
+    static let diameter: CGFloat = 14
     static let spacing: CGFloat = 4
 
     var body: some View {
         Image(systemName: "bell.fill")
-            .font(.system(size: 9, weight: .bold))
+            .font(.system(size: 8, weight: .bold))
             .foregroundStyle(Palette.stateWaiting)
             .frame(width: Self.diameter, height: Self.diameter)
             .background(Circle().fill(Palette.textPrimary.opacity(0.12)))

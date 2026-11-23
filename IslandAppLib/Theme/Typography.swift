@@ -81,13 +81,21 @@ enum Typo {
     // 1.0.56 here: the count's 1 has SF Mono's foot): a terminal's voice,
     // heavy enough to read at a glance against black. Han text falls back
     // to the system's CJK face.
+    //
+    // 11 pt, measured against Vibe Island on the same display on
+    // 2026-11-23: its digits stand 8 pt tall, which is SF Mono at 11. At 13
+    // Dev Island's stood 9.5 pt and the owner found the island's text and
+    // light too big.
+
+    /// The compact island's type size.
+    static let compactSize: CGFloat = 11
 
     /// The number of sessions at the compact island's trailing end.
-    static let compactCount = Font.system(size: 13, weight: .bold, design: .monospaced)
+    static let compactCount = Font.system(size: compactSize, weight: .bold, design: .monospaced)
     /// The waiting Agent's name beside its icon, and the short status
     /// centred in the capsule of a display without a notch.
-    static let compactLabel = Font.system(size: 13, weight: .bold, design: .monospaced)
+    static let compactLabel = Font.system(size: compactSize, weight: .bold, design: .monospaced)
     /// AppKit twins, for measuring the compact island before layout.
-    static let compactCountNSFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .bold)
-    static let compactLabelNSFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .bold)
+    static let compactCountNSFont = NSFont.monospacedSystemFont(ofSize: compactSize, weight: .bold)
+    static let compactLabelNSFont = NSFont.monospacedSystemFont(ofSize: compactSize, weight: .bold)
 }

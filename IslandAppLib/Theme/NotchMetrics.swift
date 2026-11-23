@@ -18,7 +18,14 @@ public enum NotchMetrics {
     /// Outer-bottom corner radius for the hardware-notch bar extensions.
     public static let cornerRadius: CGFloat = 11
     /// Outer-bottom corner radius for the synthetic notch on non-notched Macs.
-    public static let syntheticCornerRadius: CGFloat = 12
+    /// 12.5, fitted against Vibe Island 1.0.56 on the same display on
+    /// 2026-11-23, edge row by edge row.
+    public static let syntheticCornerRadius: CGFloat = 12.5
+    /// The shoulders of the synthetic island: its top corners flare out
+    /// into the screen's top edge, as a notch's do into the menu bar.
+    /// Fitted to Vibe Island's the same day: a concave quarter circle of
+    /// 5 pt.
+    public static let syntheticShoulderRadius: CGFloat = 5
     /// Outer-bottom corner radius for the expanded panel (Task 2).
     public static let panelCornerRadius: CGFloat = 22
     /// Horizontal inset of the panel's rows and request cards.
@@ -78,10 +85,11 @@ public enum NotchMetrics {
     public static let defaultNotchWidth: CGFloat = 200
 
     // No-notch fallback (per CLAUDE_CLIENT.md §6 task 7)
-    /// Synthetic island width on displays without a hardware notch. Keep
-    /// enough room for the current task and the all-session count to coexist
-    /// without turning ordinary status copy into ellipses.
-    public static let fallbackWidth: CGFloat = 260
+    /// Synthetic island width on displays without a hardware notch: 194,
+    /// the width Vibe Island's simple layout keeps (measured 2026-11-23, at
+    /// the owner's request that the two islands coincide). It was 260. A
+    /// long status truncates rather than widening the island.
+    public static let fallbackWidth: CGFloat = 194
     public static let fallbackBarHeight: CGFloat = 28
 
     /// Space between the compact bar and the circle a second live session
@@ -102,7 +110,7 @@ public enum NotchMetrics {
 
     /// Horizontal padding inside the synthetic capsule, shared by the bar's
     /// layout and its width measurement (`IslandBarMetrics`).
-    public static let capsuleInset: CGFloat = 12
+    public static let capsuleInset: CGFloat = 13
 
 
     // MARK: - Layout descriptor

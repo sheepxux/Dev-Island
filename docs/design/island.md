@@ -26,6 +26,13 @@ dim. Never a plain `Circle()` status dot. On a window, pass
 
 ## Compact island
 
+On a display without a notch the compact island has Vibe Island's size and
+edge, measured against it on the same display (contract v7.2.55): 194 × 30
+pt, bottom corners a continuous 12.5 pt, top corners flaring out into the
+screen's edge on a concave 5 pt quarter circle (`NotchShoulders`), type at
+11 pt SF Mono bold, the light 10 pt tall. A long status truncates at 86 pt;
+the island does not widen for it.
+
 Laid out as Vibe Island's: `[light] … [n]`. The leading slot is the light
 animation (`IslandLiveMark`, in the state's hue: running blue whatever the
 tool, waiting orange; the kind of work changes only its wave); the trailing

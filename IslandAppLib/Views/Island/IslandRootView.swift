@@ -357,6 +357,7 @@ struct IslandRootView: View {
                 increased: InterfaceContrastPolicy.usesIncreasedContrast(accessibilityContrast),
                 standard: 0.5
             ),
+            shoulderRadius: baseLayout.hasNotch ? 0 : NotchMetrics.syntheticShoulderRadius,
             glass: IslandPanelLook.glass(storedLook: panelLook, storedLevel: glassLevel,
                                          storedReadability: glassReadability,
                                          reduceTransparency: reduceTransparency),

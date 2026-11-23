@@ -149,7 +149,10 @@ final class IslandMorphFilmstripTests: XCTestCase {
         let stage = try makeStage()
         func barInk(_ progress: CGFloat) throws -> Int {
             let bitmap = try render(stage, progress: progress, showsPanel: false)
-            return try lightPixels(bitmap, belowPoint: 0)
+            // The bar is 194 pt wide since contract v7.2.55 and its light
+            // and count sit 13 pt from its ends: the margin that keeps
+            // clear of the panel's corners would skip both.
+            return try lightPixels(bitmap, belowPoint: 0, cornerMargin: NotchMetrics.syntheticCornerRadius)
         }
         XCTAssertGreaterThan(try barInk(0), 0, "the bar says something at rest")
         XCTAssertEqual(try barInk(IslandBloom.barGoneAt + 0.02), 0)
@@ -418,12 +421,13 @@ final class IslandMorphFilmstripTests: XCTestCase {
 
     /// How much of the frame is lighter than any surface the island has:
     /// its words and marks.
-    private func lightPixels(_ bitmap: NSBitmapImageRep, belowPoint top: CGFloat) throws -> Int {
+    private func lightPixels(_ bitmap: NSBitmapImageRep, belowPoint top: CGFloat,
+                             cornerMargin: CGFloat = NotchMetrics.panelCornerRadius + 4) throws -> Int {
         let scale = CGFloat(bitmap.pixelsWide) / canvas.width
         let bounds = try surfaceBounds(bitmap)
         // Clear of the round bottom corners, where the desktop shows and
         // the edge is anti-aliased into every grey between.
-        let corner = NotchMetrics.panelCornerRadius + 4
+        let corner = cornerMargin
         let left = Int(((canvas.width - bounds.width) / 2 + corner) * scale)
         let right = Int(((canvas.width + bounds.width) / 2 - corner) * scale)
         let bottom = Int((bounds.height - 3) * scale)

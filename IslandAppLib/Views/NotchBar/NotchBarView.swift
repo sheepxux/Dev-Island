@@ -95,6 +95,9 @@ struct NotchBarView: View {
                 style: .continuous
             )
             .fill(Palette.notchBlack)
+            .overlay {
+                NotchShoulders(radius: NotchMetrics.syntheticShoulderRadius).fill(Palette.notchBlack)
+            }
         }
     }
 
@@ -264,10 +267,11 @@ struct BarAgentIdentity: View {
 /// of their fonts: the island's width must be known to the silhouette and
 /// the click-through region before SwiftUI lays the slots out.
 enum IslandBarMetrics {
-    /// The light animation in the leading slot.
-    static let markSize: CGFloat = 15
-    /// The waiting Agent's icon.
-    static let iconSize: CGFloat = 18
+    /// The light animation in the leading slot: 10 pt, the height of Vibe
+    /// Island's sprites on the same display (2026-11-23). It was 15.
+    static let markSize: CGFloat = 10
+    /// The waiting Agent's icon, in step with the 11 pt name beside it.
+    static let iconSize: CGFloat = 14
     /// Least room between the two slots in the capsule.
     static let slotGap: CGFloat = 12
     /// Room between a slot and the notch or the ear's outer edge.
@@ -303,7 +307,11 @@ enum IslandBarMetrics {
 
     /// The centre's widest, as Vibe Island's simple layout keeps a fixed
     /// width: a long tool call truncates rather than stretching the island.
-    static let maxCenterWidth: CGFloat = 168
+    ///
+    /// 86 pt is what a 194 pt island has left for the centre when the
+    /// bell and a one-digit count sit at its trailing end: about twelve
+    /// characters and an ellipsis at 11 pt, as Vibe Island shows.
+    static let maxCenterWidth: CGFloat = 86
 
     /// The centre's width: the text's own, up to `maxCenterWidth`. A tool
     /// call changes with every call, so it takes the whole of it, and the

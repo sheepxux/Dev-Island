@@ -31,6 +31,8 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
     /// A hidden panel keeps its layout but should not keep a blur filter.
     var panelBlurs = true
     var borderWidth: CGFloat = 0.5
+    /// The flare of the top corners on a display without a notch.
+    var shoulderRadius: CGFloat = 0
     /// Liquid Glass under the open panel, or nil for the black island. The
     /// bar is black either way; the glass shows as the black thins out.
     var glass: IslandGlassStyle? = nil
@@ -45,7 +47,7 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
     @ViewBuilder var bar: Bar
 
     var body: some View {
-        let outline = Self.silhouette(cornerRadius: surface.cornerRadius)
+        let outline = Self.silhouette(cornerRadius: surface.cornerRadius, shoulderRadius: shoulderRadius)
         // The graphite of the panel arrives with it; the bar stays the
         // absolute black that blends into a physical notch.
         let tone = Double(IslandBloom.ramp(progress, from: 0, to: 1))
@@ -112,7 +114,7 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
             if showsBar {
                 bar
                     .frame(width: compact.width, height: compact.height, alignment: .top)
-                    .clipShape(Self.silhouette(cornerRadius: compact.cornerRadius))
+                    .clipShape(Self.silhouette(cornerRadius: compact.cornerRadius, shoulderRadius: shoulderRadius))
                     .modifier(IslandBarBloom(progress: barProgress))
                     // Under Reduce Motion the mode changes without an
                     // animation, and so does this.
@@ -130,8 +132,8 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
     static var shadowOffset: CGFloat { 5 }
 
     /// The shape used for the backdrop, the clip and hit-testing.
-    static func silhouette(cornerRadius: CGFloat) -> NotchPanelShape {
-        NotchPanelShape(cornerRadius: cornerRadius)
+    static func silhouette(cornerRadius: CGFloat, shoulderRadius: CGFloat = 0) -> NotchPanelShape {
+        NotchPanelShape(cornerRadius: cornerRadius, shoulderRadius: shoulderRadius)
     }
 }
 

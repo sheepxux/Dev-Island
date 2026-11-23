@@ -1,7 +1,45 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-23 | 版本: v7.2.54（会话切换器轻按打开列表，用 ↑↓ 和回车选；提示音由 Dev Island 自己播放见 v7.2.53）
+> 最后更新: 2026-11-23 | 版本: v7.2.55（收起的岛的大小、边缘、文字与灯光和 Vibe Island 重合；会话切换器轻按打开列表见 v7.2.54）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 收起的岛：大小、边缘、文字与灯光都和 Vibe Island 重合（v7.2.55）
+
+**来由**
+
+- 你在 2026-11-23 说：字体和图标动画有点太大；并且希望岛的大小、尺寸、边缘都和 Vibe Island 重叠，一模一样。
+- 在这台 Mac 的同一块屏幕上（1920×1080pt，无刘海）分别单独截了两个岛，逐行比轮廓、量文字和灯光。没有反编译或拆包 Vibe Island，只量了屏幕上看得见的。
+
+**量到的**
+
+| 项 | Vibe Island 1.0.56 | Dev Island 此前 |
+| --- | --- | --- |
+| 宽度 | 194pt（“简洁”布局，固定） | 260pt 起，随内容变宽 |
+| 高度 | 30pt | 30pt |
+| 顶部两角 | 向外翻出的“肩膀”，约 5pt 的内凹四分之一圆 | 直角 |
+| 底部圆角 | 连续圆角，约 12.5pt | 连续圆角 12pt |
+| 文字、数字 | 数字高 8pt，即 SF Mono 粗体 11pt | SF Mono 粗体 13pt（数字高 9.5pt） |
+| 左侧像素动画 | 高 10pt | 15pt |
+
+**规则**（只对没有刘海的屏幕；有刘海的 Mac 没法在这里量，不变）
+
+- 宽度 `NotchMetrics.fallbackWidth` = 194。中间文字最宽 86pt（`IslandBarMetrics.maxCenterWidth`，约 12 个字符加省略号）：这是 194pt 的岛在右侧有铃铛和一位数字时留给中间的宽度，所以等待时岛仍是 194pt。更长的状态截断，岛不变宽；只有两侧内容本身放不下时才会变宽（例如带铃铛的两位数会话数）。
+- 底部圆角 `syntheticCornerRadius` = 12.5；顶部肩膀 `syntheticShoulderRadius` = 5（`NotchShoulders`：在每个顶角外侧、顶边与内凹圆弧之间填黑）。肩膀画在岛的矩形之外，左右各一个半径；点击区域仍是矩形加底角，不含肩膀。展开的面板保留同样的肩膀。
+- 文字 `Typo.compactSize` = 11（会话数、中间状态、等待的 Agent 名）；像素灯光 `IslandBarMetrics.markSize` = 10，旁边的像素字形随它缩小；铃铛圆盘 16 → 14，未读圆点 7 → 6，等待的 Agent 图标 18 → 14；两端内边距 12 → 13。
+- 颜色、状态、动效、内容都不变。
+
+**验证**
+
+- 改后在真机上单独截 Dev Island，和 Vibe 的轮廓逐行比：左边缘 57 行里 53 行完全相同，另外 4 行差 1 个像素（0.5pt）。右边缘因为旁边有 Dev Island 的第二会话圆点挡着没法逐行量，它和左边是同一段镜像代码。
+- `CompactIslandVibeGeometryTests`：文字 11pt、灯光 10pt；宽 194、底角 12.5、肩膀 5；等待时带铃铛和长命令的岛仍是 194pt；肩膀只在每个顶角外侧一个半径内，紧贴顶边处是黑的、圆弧下方不是；不要求肩膀时轮廓不出矩形。`IslandMorphFilmstripTests` 取样边距随岛变窄而改。
+
+**还不一样的**
+
+- Dev Island 在岛右边有“第二个实时会话”的黑色圆点，Vibe 没有。
+- Vibe 左侧是两个像素精灵（14.5pt 与 9.5pt 宽），Dev Island 是自己的一块灯光加一个字形：外观按口径保持自己的。
+- 展开后的面板还没有做同样的逐项比对（要把鼠标移上去展开两个面板，需要你给屏幕控制权）。Vibe 的“详细”布局也没有做。
 
 ---
 
@@ -5953,6 +5991,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-23 | v7.2.55 | **收起的岛和 Vibe Island 重合**：照同一块屏幕上的实测（没有反编译），无刘海屏上岛宽 260 → 194pt 并固定，底角 12 → 12.5，顶角加 5pt 的外翻肩膀（`NotchShoulders`），文字 13 → 11pt，像素灯光 15 → 10pt，铃铛、圆点、图标按比例缩小，中间文字最宽 86pt。改后左边缘和 Vibe 逐行比，57 行里 53 行相同、4 行差半个点。展开的面板还没有比。`CompactIslandVibeGeometryTests`。 |
 | 2026-11-23 | v7.2.54 | **会话切换器轻按打开列表**：照 Vibe Island 实测，轻按 ⌃G 打开面板并停住，↑↓ 移动、回车跳转、Esc 关闭；一次按住里按两下及以上才是循环，松开后跳转。↑ ↓ 回车 Esc 是不带修饰键的 Carbon 热键，只在列表停住时注册，关闭即注销（`SessionSwitcherKey.listKeys`）；10 秒没有按键自动关闭。轻按不再直接跳转。真机上没有按过。`SessionSwitcherTests`。 |
 | 2026-11-21 | v7.2.53 | **提示音由 Dev Island 自己播放**：需要你处理、失败、完成三类实时事件的提示音改由 `TaskNotifier` 用 `NSSound` 播放内置音效，不再随通知横幅，所以任务完成默认会响（完成横幅仍默认关）；这三类横幅不再带声音。每个事件一个开关和试听（`TaskCuePreferences`，默认开），总开关在其上；音量默认 0.3；面板标题栏加一键静音；“锁屏时保持安静”（`QuietScenes`，默认关）打开后，锁屏或显示器睡眠时不出声、岛不自动展开。代价：这些提示音不遵循 macOS 专注模式。隐私政策、数据流清单、README 已改。真机上没有听过。`TaskCueTests`。 |
 | 2026-11-21 | v7.2.52 | **会话切换器改为 ⌃G**：照 Vibe Island 1.0.56 的按键，⌃G 前进、⌃⇧G 后退、⌃Esc 取消，松开 ⌃ 跳转（此前为 ⌥）。其余行为不变。开着时 ⌃G 不再传给前台应用，⌥G 重新能输入 ©；设置里的说明已改（中英文）。Vibe 轻按后用 ↑↓ 与回车选择的方式没有照做。真机上没有按过；本机同时开着 Vibe Island 时谁收到 ⌃G 没有测。`SessionSwitcherTests`。 |

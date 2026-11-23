@@ -30,7 +30,7 @@ size comes from a role; `.font(.system(size:))` is for SF Symbol glyphs only.
 | `islandNumeric` | 11 medium mono | Counts and countdowns |
 | `islandCode` | 11.5 mono | Commands and plan code |
 | `islandControl` | 12 semibold | Island buttons |
-| `compactCount` / `compactLabel` | 13 bold SF Mono | Compact island: session count; waiting Agent's name and the centred status (as Vibe Island sets it) |
+| `compactCount` / `compactLabel` | 11 bold SF Mono (`Typo.compactSize`; 13 until contract v7.2.55, measured against Vibe Island) | Compact island: session count; waiting Agent's name and the centred status (as Vibe Island sets it) |
 | `barCount` | 11 medium mono | Notch wing counts |
 
 ```swift

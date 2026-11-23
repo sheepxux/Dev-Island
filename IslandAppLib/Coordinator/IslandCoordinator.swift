@@ -119,12 +119,14 @@ public final class IslandCoordinator {
     public var onModeChange: ((Mode) -> Void)?
 
     public static let expandDelay: TimeInterval = 0.12
-    /// A forgiving exit grace period. 300ms was short enough that moving
-    /// diagonally from a card toward the panel edge could collapse the
-    /// island before the user corrected their pointer. 450ms still feels
-    /// immediate, while making the surface much harder to dismiss by
-    /// accident.
-    public static let collapseDelay: TimeInterval = 0.60
+    /// How long the panel stays after the pointer leaves it: 0.15 s, the
+    /// pause measured on Vibe Island (0.1 to 0.2 s, hands-on notes A5).
+    /// Long enough that a pointer cutting a corner of the panel on its way
+    /// back in cancels it, short enough that the panel is gone when the
+    /// pointer arrives where it was going. It was 0.6 s, chosen to forgive
+    /// a diagonal exit; that kept the panel over the work for most of a
+    /// second after the user had left it.
+    public static let collapseDelay: TimeInterval = 0.15
 
     /// Animation applied to every mode flip. Used by SwiftUI views
     /// observing `mode` so the bar↔panel morph feels like a single shape

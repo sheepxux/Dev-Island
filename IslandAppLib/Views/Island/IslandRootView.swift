@@ -946,7 +946,7 @@ struct IslandRootView: View {
         case .expanded:
             guard visualPhase == .expanded else { return }
             // Mouse re-entered → cancel pending collapse; mouse left →
-            // schedule the forgiving grace-period collapse.
+            // fold after the short pause (`collapseDelay`).
             if hovering {
                 coordinator.armAutomaticCollapse()
                 coordinator.cancelCollapse()

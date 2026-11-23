@@ -75,6 +75,26 @@ final class IslandCoordinatorTests: XCTestCase {
         XCTAssertEqual(cancellations, 1)
     }
 
+    func testThePanelFoldsAfterVibeIslandsPauseOnceThePointerLeaves() async throws {
+        XCTAssertEqual(IslandCoordinator.collapseDelay, 0.15, "the pause measured on Vibe Island")
+        let coordinator = IslandCoordinator()
+        coordinator.expandFromPointer()
+        coordinator.scheduleCollapse()
+        XCTAssertEqual(coordinator.mode, .expanded, "the panel waits out the pause")
+        try await waitPastHoverDelay()
+        XCTAssertEqual(coordinator.mode, .collapsed)
+    }
+
+    func testAPointerThatComesBackWithinThePauseKeepsThePanel() async throws {
+        let coordinator = IslandCoordinator()
+        coordinator.expandFromPointer()
+        coordinator.scheduleCollapse()
+        try await Task.sleep(nanoseconds: UInt64(IslandCoordinator.collapseDelay / 3 * 1_000_000_000))
+        coordinator.cancelCollapse()
+        try await waitPastHoverDelay()
+        XCTAssertEqual(coordinator.mode, .expanded)
+    }
+
     func testReceiptCancelsAlreadyScheduledHoverCollapse() async throws {
         let coordinator = IslandCoordinator()
         coordinator.expandFromPointer()

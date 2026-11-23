@@ -1,7 +1,35 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-23 | 版本: v7.2.56（收起的岛旁边不再有第二个会话的圆点；大小、边缘、文字与灯光和 Vibe Island 重合见 v7.2.55）
+> 最后更新: 2026-11-23 | 版本: v7.2.57（鼠标离开面板后 0.15 秒收起；收起的岛旁边不再有第二个会话的圆点见 v7.2.56）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 鼠标离开面板后 0.15 秒收起（v7.2.57）
+
+**对照**
+
+- Vibe Island 1.0.56 实测（动手记录 A5）：鼠标离开展开的面板后，先停约 0.1–0.2 秒，再收起。
+- Dev Island 此前：停 0.6 秒（`IslandCoordinator.collapseDelay`）。当初选这么长，是为了原谅斜着移出面板又想回来的指针；代价是你已经离开后，面板还盖在下面的内容上大半秒。
+
+**规则**
+
+- `IslandCoordinator.collapseDelay` = 0.15 秒。指针离开面板 0.15 秒后开始收起；这 0.15 秒内回到面板，收起取消。
+- 只改这一个等待。不变的：
+  - 收起本身的动画（0.4 秒、无回弹的弹簧）和展开的弹簧；
+  - 什么时候不因鼠标离开而收起：有请求在等（v7.2.49）、专注模式、回执停留、Welcome 引导，以及不是由指针打开的面板；
+  - Esc 和点面板外立即收起；
+  - 悬停打开的等待（设置里的 0.2–0.8 秒）。
+
+**验证**
+
+- `testThePanelFoldsAfterVibeIslandsPauseOnceThePointerLeaves`：数值是 0.15；离开后先不收，过了等待才收。`testAPointerThatComesBackWithinThePauseKeepsThePanel`：等待内回来就不收。
+- 真机上没有试过：把鼠标移进移出面板需要屏幕控制权。0.15 秒够不够从容，要你自己用过才知道；如果觉得斜着移出时太容易收起，说一声可以调回去一些。
+
+**没有做的**
+
+- Vibe 展开时“内容从稍小放大并淡入”没有做：此前按你对顺滑的要求，面板内容不做缩放（每帧成本）。
+- Vibe 的“鼠标离开时自动收起”开关（默认开）和 0 秒起的悬停延迟滑块没有做。
 
 ---
 
@@ -6019,6 +6047,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-23 | v7.2.57 | **鼠标离开后 0.15 秒收起**：照 Vibe Island 实测的 0.1–0.2 秒停顿，`IslandCoordinator.collapseDelay` 0.60 → 0.15 秒；等待内回到面板仍取消收起。收起与展开的动画、不收起的各种情形、Esc 与点外面都不变。真机上没有试过。`IslandCoordinatorTests`。 |
 | 2026-11-23 | v7.2.56 | **去掉第二个会话的圆点**：按所有者要求，收起的岛右侧不再为第二个实时会话画黑色圆点（Vibe Island 没有），点击与悬停区域缩回岛的矩形；会话数、等待状态、面板和 ⌃G 照旧。删除 `IslandCompanionCircle`、`IslandCompanionPresentation`、`NotchMetrics.companionGap` / `companionDiameter(for:)` 和文案 “Second session: %@”。真机上两条边都量到：59 行里 55 行与 Vibe 相同，3 行差半个点，最底一行差 2 到 2.5 个点。 |
 | 2026-11-23 | v7.2.55 | **收起的岛和 Vibe Island 重合**：照同一块屏幕上的实测（没有反编译），无刘海屏上岛宽 260 → 194pt 并固定，底角 12 → 12.5，顶角加 5pt 的外翻肩膀（`NotchShoulders`），文字 13 → 11pt，像素灯光 15 → 10pt，铃铛、圆点、图标按比例缩小，中间文字最宽 86pt。改后左边缘和 Vibe 逐行比，57 行里 53 行相同、4 行差半个点。展开的面板还没有比。`CompactIslandVibeGeometryTests`。 |
 | 2026-11-23 | v7.2.54 | **会话切换器轻按打开列表**：照 Vibe Island 实测，轻按 ⌃G 打开面板并停住，↑↓ 移动、回车跳转、Esc 关闭；一次按住里按两下及以上才是循环，松开后跳转。↑ ↓ 回车 Esc 是不带修饰键的 Carbon 热键，只在列表停住时注册，关闭即注销（`SessionSwitcherKey.listKeys`）；10 秒没有按键自动关闭。轻按不再直接跳转。真机上没有按过。`SessionSwitcherTests`。 |

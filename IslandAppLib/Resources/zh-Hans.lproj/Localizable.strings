@@ -833,6 +833,10 @@
 "%lld s" = "%lld 秒";
 "A Click Elsewhere Closes a Brief Reveal" = "点别处时收起自动展开";
 "When this is off, clicking in another app leaves a brief reveal until its time is up. Any other open panel still closes on a click outside." = "关闭时，在别的 App 里点击不会收起自动展开的岛，它到时间自己收起。其他情况下打开的面板，点岛外照旧收起。";
+"Hide in Full Screen" = "全屏时隐藏";
+"Keep the island out of other apps' full-screen spaces. A request that waits for you still shows there, and so does the panel when you open it with a shortcut or from the menu bar." = "别的 App 全屏时，岛不出现在它的全屏空间里。有请求在等你回答时仍会出现；你用快捷键或菜单栏打开面板时也会出现。";
+"Hide When Idle" = "空闲时隐藏";
+"Fade the island out after 30 seconds with no session working or waiting. It comes back when a session works or needs you, and when the pointer reaches its place." = "30 秒内没有会话在工作或等待时，岛淡出。有会话开始工作或需要你时回来；指针移到岛的位置时也会回来。";
 "Expanded text size" = "展开文字大小";
 "Make questions and commands easier to read on the island." = "放大岛内的问题和命令，方便阅读。";
 "Standard" = "标准";

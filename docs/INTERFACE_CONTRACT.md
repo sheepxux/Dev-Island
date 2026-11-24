@@ -1,7 +1,52 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-24 | 版本: v7.2.61（短暂展开的面板高度：真机上发现并修正；只显示那一个会话见 v7.2.60）
+> 最后更新: 2026-11-24 | 版本: v7.2.62（全屏时隐藏、空闲时隐藏；短暂展开的面板高度见 v7.2.61）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 全屏时隐藏、空闲时隐藏（v7.2.62）
+
+**对照**
+
+- Vibe Island 设置 › 通用 › 显隐（动手记录 A7）：
+  - “全屏时隐藏”，默认开；
+  - “空闲自动隐藏”，默认关：30 秒无工作后隐藏，有新活动时重新显示。
+- Dev Island 此前：岛永远在，别的 App 全屏时也盖在它上面；没有任何会话时也占着菜单栏正中。
+
+**规则**（`IslandVisibility`，`FullscreenCover`，`IslandWindow.applyVisibility`）
+
+- **全屏时隐藏**（设置 › 通用 › 岛，`island.visibility.hideInFullscreen`，默认开）
+  - 别的 App 的普通层窗口铺满岛所在的整块屏幕（连菜单栏那一条也盖住）时，岛淡出（0.25 秒），并且不再接收指针：屏幕顶端归那个 App。窗口不再铺满后淡入。
+  - 两种情况都算：App 进入自己的全屏空间；一个窗口直接铺满屏幕（比如浏览器里的全屏视频）。最大化的窗口停在菜单栏下面，不算。
+  - **仍然出现**的情况：
+    - 有请求、提问或等你输入的会话：岛照常出现并弹开，请求不会被藏起来。
+    - 你自己打开面板（⌃G、菜单栏图标）：面板出现。
+  - **不出现**的情况：任务完成或失败的短暂展开，不会盖到全屏 App 上（声音、通知、绿点照旧）。
+  - 怎么知道被铺满：读系统公开的在屏窗口列表（`CGWindowListCopyWindowInfo`），每个窗口只看层级、所属进程和位置大小；不要窗口标题和内容（那需要“屏幕录制”权限），不截屏，不保存。开关关着时不读。
+  - 什么时候读：当前空间变了、最前面的 App 变了（各再补读一次，0.8 秒后）、以及每 4 秒一次（窗口直接铺满屏幕时前两种信号都不会有）。
+- **空闲时隐藏**（设置 › 通用 › 岛，`island.visibility.hideWhenIdle`，默认关）
+  - 连续 30 秒没有会话在工作或等待、面板也没开着，岛淡出。
+  - 回来：有会话开始工作、需要你，或者岛自己为一个结果打开；指针移到岛的位置时也会回来（算一次活动，再过 30 秒才会再淡出），所以它始终点得到。
+- 两个开关在设置里一改就生效。减弱动态效果开着时不做淡入淡出，直接切换。
+
+**和 Vibe 还不一样的、不确定的**
+
+- Vibe 全屏隐藏时审批是否仍然出现、隐藏时热区是否保留，我没有在 Vibe 上试过；这里按“请求永远不藏”来做。
+- Vibe 空闲隐藏的淡出淡入时长和隐藏时的热区，我没有记录；0.25 秒和“指针到了就回来”是我定的。
+
+**验证**
+
+- `IslandVisibilityTests`（5 项）：默认值；全屏时只有请求和你打开的面板出现，短暂展开不出现，关掉开关则都出现；铺满整块屏幕的普通层窗口才算全屏（最大化、叠加层、桌面、自己的窗口、另一块屏幕都不算）；空闲的定义；30 秒且指针不在才淡出。
+- 真机（2026-11-24 夜里，屏幕已锁定，不能截屏，改为从系统窗口列表读岛窗口的透明度）：
+  - 开关开：一个铺满屏幕的测试窗口出现后 3 秒内，岛窗口透明度从 1 变 0；测试窗口消失后 6 秒内回到 1。
+  - 开关关：全程是 1。
+  - 第一种实现（让岛的窗口不加入全屏空间，去掉 `.fullScreenAuxiliary`）在屏幕没锁时试过：不起作用，岛照样盖在全屏窗口上，所以换成了现在的做法。
+- 没有验证的：
+  - 真正的全屏空间（锁屏时测试窗口进不了全屏）；
+  - 全屏时请求把岛叫回来；
+  - 空闲隐藏（整晚都有会话在工作）；
+  - 淡入淡出看起来的样子。
 
 ---
 
@@ -6202,6 +6247,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-24 | v7.2.62 | **全屏时隐藏、空闲时隐藏**：照 Vibe Island，`island.visibility.hideInFullscreen`（默认开）在别的 App 的窗口铺满岛所在屏幕时让岛淡出并不接收指针，请求和用户自己打开的面板仍出现，短暂展开不出现；`island.visibility.hideWhenIdle`（默认关）在 30 秒没有会话工作或等待后淡出，指针到位或有活动时回来。新增数据读取：在屏窗口的层级、所属进程和位置大小（`CGWindowListCopyWindowInfo`，不读标题和内容，开关关着时不读），已记入数据流清单。`IslandVisibility`、`FullscreenCover`、`IslandPresence`、`IslandWindow.applyVisibility`。真正的全屏空间和空闲隐藏没有在真机上看到。`IslandVisibilityTests`。 |
 | 2026-11-24 | v7.2.61 | **短暂展开的面板高度**：真机上看到面板只有一个会话却是完整列表的高度（336pt，下面一块空黑）。改为等面板报出一行布局排好再展开（`noteBriefFocus`，上限 0.25 秒）、展开时焦点不离开（`openBriefReveal`）、收起时那一行多留 0.5 秒（`briefFocusLinger`）。那一次不缩回的原因没有证实。`IslandBriefRevealTests`、`IslandBriefRevealLayoutTests`。 |
 | 2026-11-24 | v7.2.60 | **短暂展开只显示那一个会话**：岛为完成或失败的任务自己打开时，面板只显示那一行和“显示全部 N 个会话”（`IslandCoordinator.briefRevealFocus`、`AttentionFocusPolicy.resultFocus`、`NotchPanelView.resultFocus`）；有请求在等、点了“显示全部”、别的方式打开时显示完整列表。从收起状态先让隐藏的面板排好，一帧后再展开。真机上没有看到。`IslandBriefRevealTests`。 |
 | 2026-11-23 | v7.2.59 | **任务完成时短暂展开**：照 Vibe Island，任务完成时岛自己展开到那一行（`island.notifications.autoExpandCompletion`，默认开），停留 `island.reveal.dwellSeconds`（3/5/10/15/30 秒，默认 5）后自己收起；失败从收起状态展开时也按停留收起。指向它就接管；有请求、已打开的面板、引导、智能抑制和锁屏安静时完成让路。点别处默认不收起短暂展开（`island.reveal.closeOnOutsideClick`，默认关）。`IslandCoordinator.expandBriefly` / `collapseForOutsideClick`、`IslandBriefReveal`、`IslandAutomaticExpansionPolicy.reveal`。真机上看到失败的短暂展开（约 5 秒后收起）和智能抑制；完成的展开没有看到。`IslandBriefRevealTests`。 |

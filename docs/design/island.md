@@ -126,6 +126,15 @@ from Dev Island or its next turn starts: a 7pt `stateCompleted` dot sits
 where the row's chevron appears on hover, and gives way to it under the
 pointer.
 
+### Out of sight
+
+The island fades out (0.25 s) while another app's window fills its whole
+display, unless something waits on the user or the user opened the panel
+("Hide in Full Screen", on by default); out of sight it takes no pointer
+either. With "Hide When Idle" on (off by default) it also fades out after
+30 s with no session working or waiting, and returns with activity or when
+the pointer reaches its place. `IslandVisibility`, contract v7.2.62.
+
 ### Brief reveal
 
 When a task finishes, the island opens by itself showing only that

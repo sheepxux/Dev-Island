@@ -88,6 +88,116 @@ public final class IslandWindow: NSWindow {
     private var mouseTrackingInterval: TimeInterval =
         IslandWindowMouseTrackingPolicy.idleWatchdogInterval
 
+    // MARK: Keeping out of sight (`IslandVisibility`)
+
+    private var presence = IslandPresence()
+    /// When the island last had nothing to show; nil while it has.
+    private var idleSince: Date?
+    private var idleHideTimer: Timer?
+    private var visibilityDefaultsObserver: NSObjectProtocol?
+    /// Faded out because nothing is going on.
+    public private(set) var isHiddenForIdle = false
+    /// Faded out because another app's window fills this display.
+    public private(set) var isHiddenForFullscreen = false
+    private var isOutOfSight = false
+    private var fullscreenWatchTimer: Timer?
+    private var fullscreenObservers: [NSObjectProtocol] = []
+
+    /// Whether the pointer is over the island's place right now.
+    private var pointerIsOnSilhouette: Bool {
+        silhouetteScreenRect.width > 0 && silhouetteScreenRect.contains(NSEvent.mouseLocation)
+    }
+
+    func updatePresence(_ new: IslandPresence) {
+        guard new != presence else { return }
+        presence = new
+        applyVisibility()
+    }
+
+    /// Bring both switches' effect in line with what is going on now.
+    private func applyVisibility(now: Date = .now) {
+        // Full screen: another app's window covers this whole display.
+        let hidesInFullscreen = IslandVisibility.hidesInFullscreen()
+        scheduleFullscreenWatch(hidesInFullscreen)
+        let covered = hidesInFullscreen && FullscreenCover.coversDisplay(of: screen ?? NSScreen.main)
+        let hiddenForFullscreen = covered
+            && !IslandVisibility.showsOverFullscreen(hideInFullscreen: true, presence: presence)
+
+        // Idle: the clock runs while nothing is going on.
+        let enabled = IslandVisibility.hidesWhenIdle()
+        idleHideTimer?.invalidate(); idleHideTimer = nil
+        if enabled, IslandVisibility.isIdle(presence) {
+            if idleSince == nil { idleSince = now }
+        } else {
+            idleSince = nil
+        }
+        let idleFor = idleSince.map { now.timeIntervalSince($0) }
+        let hiddenForIdle = IslandVisibility.hidesForIdle(enabled: enabled, idleFor: idleFor,
+                                                          pointerOnIsland: pointerIsOnSilhouette)
+        if let idleFor, !hiddenForIdle {
+            // Look again when the rest is over (or a second later, when
+            // only the pointer kept it).
+            let wait = max(1, IslandVisibility.idleDelay - idleFor)
+            let timer = Timer(timeInterval: wait, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.applyVisibility() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            idleHideTimer = timer
+        }
+        isHiddenForIdle = hiddenForIdle
+        isHiddenForFullscreen = hiddenForFullscreen
+        setOutOfSight(hiddenForIdle || hiddenForFullscreen)
+    }
+
+    /// While "Hide in Full Screen" is on, look again whenever the space or
+    /// the front app changes (and a moment later, once the transition has
+    /// settled), and every few seconds for a window that fills the display
+    /// without a space of its own (a browser's video).
+    private func scheduleFullscreenWatch(_ enabled: Bool) {
+        guard enabled != (fullscreenWatchTimer != nil) else { return }
+        fullscreenWatchTimer?.invalidate(); fullscreenWatchTimer = nil
+        for observer in fullscreenObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        fullscreenObservers = []
+        guard enabled else { return }
+        let recheck: (Notification) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyVisibility()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self?.applyVisibility() }
+            }
+        }
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            fullscreenObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
+                forName: name, object: nil, queue: .main, using: recheck))
+        }
+        let timer = Timer(timeInterval: FullscreenCover.watchInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyVisibility() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        fullscreenWatchTimer = timer
+    }
+
+    private func setOutOfSight(_ hidden: Bool) {
+        guard hidden != isOutOfSight else { return }
+        isOutOfSight = hidden
+        let target: CGFloat = hidden ? 0 : 1
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            alphaValue = target
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = IslandVisibility.fadeDuration
+                animator().alphaValue = target
+            }
+        }
+    }
+
+    /// The pointer reached the island's place while it rested: it is there
+    /// to be opened, and its rest starts over.
+    private func wakeFromIdleForPointer() {
+        guard isHiddenForIdle else { return }
+        idleSince = .now
+        applyVisibility()
+    }
+
     /// Whether the poll below last set the pointing-hand cursor. Cursor
     /// writes happen only on transitions, so panel sub-elements (task
     /// cards, buttons) remain free to set their own cursor while expanded.
@@ -138,6 +248,9 @@ public final class IslandWindow: NSWindow {
                     containerWidth: Self.containerWidth,
                     onSilhouetteRectChanged: { [weak self] rect in
                         self?.cacheSilhouetteScreenRect(localRect: rect)
+                    },
+                    onPresenceChanged: { [weak self] presence in
+                        self?.updatePresence(presence)
                     }
                 )
             }
@@ -153,9 +266,21 @@ public final class IslandWindow: NSWindow {
         // (the hand only flashed during clicks, never on hover).
         BackgroundCursor.enable()
         startMouseTracking()
+
+        // The two visibility switches take effect as soon as they change.
+        visibilityDefaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyVisibility() }
+        }
+        applyVisibility()
     }
 
     deinit {
+        idleHideTimer?.invalidate()
+        fullscreenWatchTimer?.invalidate()
+        for observer in fullscreenObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        if let visibilityDefaultsObserver { NotificationCenter.default.removeObserver(visibilityDefaultsObserver) }
         mouseTrackingTimer?.invalidate()
         for monitor in mouseMoveMonitors {
             NSEvent.removeMonitor(monitor)
@@ -407,7 +532,10 @@ public final class IslandWindow: NSWindow {
         let inside = silhouetteScreenRect.contains(cursor)
         let crossedBoundary = pointerWasInsideSilhouette != inside
         pointerWasInsideSilhouette = inside
-        let shouldIgnore = !inside
+        if inside { wakeFromIdleForPointer() }
+        // Out of sight over a full-screen app, the island is not there to
+        // be hovered or clicked either: the top of the screen is the app's.
+        let shouldIgnore = !inside || isHiddenForFullscreen
         if ignoresMouseEvents != shouldIgnore {
             ignoresMouseEvents = shouldIgnore
         }
@@ -435,7 +563,8 @@ public final class IslandWindow: NSWindow {
         // cursorUpdate kept resetting to arrow, and the pop leg never ran
         // after click-to-expand), and a one-shot set() from a row's onHover
         // was clobbered by the active app within a second.
-        let wantsHand = inside && (coordinatorMode == .collapsed || hoveringControl)
+        let wantsHand = inside && !isHiddenForFullscreen
+            && (coordinatorMode == .collapsed || hoveringControl)
         if wantsHand {
             // Re-assert EVERY tick, not just on the transition: as a
             // non-active app our set() can be clobbered whenever the

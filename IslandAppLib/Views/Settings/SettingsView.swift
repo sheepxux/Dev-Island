@@ -3713,6 +3713,10 @@ private struct GeneralSection: View {
     private var revealDwell = IslandBriefReveal.dwellDefault
     @AppStorage(IslandBriefReveal.closeOnOutsideClickKey)
     private var revealClosesOnOutsideClick = IslandBriefReveal.closeOnOutsideClickDefault
+    @AppStorage(IslandVisibility.hideInFullscreenKey)
+    private var hideInFullscreen = IslandVisibility.hideInFullscreenDefault
+    @AppStorage(IslandVisibility.hideWhenIdleKey)
+    private var hideWhenIdle = IslandVisibility.hideWhenIdleDefault
     @AppStorage(IslandPanelLook.preferenceKey)
     private var panelLook = IslandPanelLook.defaultValue.rawValue
     @AppStorage(IslandGlassLevel.preferenceKey)
@@ -3820,6 +3824,18 @@ private struct GeneralSection: View {
                     title: "A Click Elsewhere Closes a Brief Reveal",
                     subtitle: "When this is off, clicking in another app leaves a brief reveal until its time is up. Any other open panel still closes on a click outside.",
                     isOn: $revealClosesOnOutsideClick
+                )
+
+                SettingsToggleRow(
+                    title: "Hide in Full Screen",
+                    subtitle: "Keep the island out of other apps' full-screen spaces. A request that waits for you still shows there, and so does the panel when you open it with a shortcut or from the menu bar.",
+                    isOn: $hideInFullscreen
+                )
+
+                SettingsToggleRow(
+                    title: "Hide When Idle",
+                    subtitle: "Fade the island out after 30 seconds with no session working or waiting. It comes back when a session works or needs you, and when the pointer reaches its place.",
+                    isOn: $hideWhenIdle
                 )
 
                 Picker(selection: $expandedTextSize) {

@@ -36,6 +36,9 @@ struct IslandRootView: View {
     /// 408pt-tall window swallows clicks across the upper-middle of
     /// the screen.
     var onSilhouetteRectChanged: ((CGRect) -> Void)? = nil
+    /// Tells the host window what is going on, so it can keep the island
+    /// out of sight while nothing is (`IslandVisibility`).
+    var onPresenceChanged: ((IslandPresence) -> Void)? = nil
 
     private let coordinator = IslandCoordinator.shared
     @State private var isHovering = false
@@ -146,6 +149,9 @@ struct IslandRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: reportedSilhouetteRect(compact), initial: true) { _, new in
             onSilhouetteRectChanged?(new)
+        }
+        .onChange(of: presence(presentation), initial: true) { _, new in
+            onPresenceChanged?(new)
         }
         .onChange(of: presentation.summary) { old, new in
             flashEdge(after: old, new)
@@ -918,6 +924,22 @@ struct IslandRootView: View {
             guard panelHitRegionID == regionID else { return }
             reportedPanelHeight = target
         }
+    }
+
+    /// What the window needs to know to keep the island out of sight.
+    private func presence(_ presentation: IslandPresentationSnapshot) -> IslandPresence {
+        let open = mode == .expanded || visualPhase != .collapsed
+        return IslandPresence(
+            needsUser: presentation.summary.waiting > 0 || !visibleRequests.isEmpty
+                || nativeQuestionPresentation.pendingCount > 0
+                || openClawQuestionPresentation.pendingCount > 0
+                || !codexApprovalEntries.isEmpty
+                || hermesApprovalEntries.contains(where: { !HermesApprovalPresentation.isReceipt($0) })
+                || openClawApprovalEntries.contains(where: { !OpenClawApprovalPresentation.isReceipt($0) }),
+            working: presentation.summary.running > 0,
+            panelOpen: open,
+            briefReveal: open && coordinator.isBriefReveal
+        )
     }
 
     // MARK: - Event handlers

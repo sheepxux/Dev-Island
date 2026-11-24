@@ -167,6 +167,14 @@
 "Reset time not provided" = "Reset time not provided";
 "Awaiting a fresh provider snapshot" = "Awaiting a fresh provider snapshot";
 "Resets %@" = "Resets %@";
+"%@ · %@ · %@" = "%@ · %@ · %@";
+"resets in %@" = "resets in %@";
+"%lldd" = "%lldd";
+"%lldd %lldh" = "%lldd %lldh";
+"%lldh" = "%lldh";
+"%lldh %lldm" = "%lldh %lldm";
+"%lldm" = "%lldm";
+"under a minute" = "under a minute";
 "Provider snapshot from %@. Values may be stale; prompts, responses and credentials are never retained." = "Provider snapshot from %@. Values may be stale; prompts, responses and credentials are never retained.";
 "Provider snapshot from %@. Numeric limits stay on this Mac; prompts, responses and credentials are never retained." = "Provider snapshot from %@. Numeric limits stay on this Mac; prompts, responses and credentials are never retained.";
 "No recent Codex limit snapshot" = "No recent Codex limit snapshot";

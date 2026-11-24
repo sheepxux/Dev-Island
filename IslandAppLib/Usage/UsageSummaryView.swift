@@ -47,8 +47,37 @@ enum UsageSnapshotPresentation {
         if let reset = window.resetsAt, reset <= now {
             return L10n.format("%@ · Awaiting fresh data", language: language, label)
         }
-        return L10n.format("%@ · %@", language: language, label,
-                           usedLabel(window.usedPercent, language: language))
+        let used = usedLabel(window.usedPercent, language: language)
+        // When the window resets, as Vibe Island's panel says it: the reset
+        // time is the provider's own, never inferred.
+        if let reset = window.resetsAt {
+            return L10n.format("%@ · %@ · %@", language: language, label, used,
+                               resetsInLabel(until: reset, at: now, language: language))
+        }
+        return L10n.format("%@ · %@", language: language, label, used)
+    }
+
+    /// "resets in 3d 4h", "resets in 2h 10m", "resets in 12m": coarse
+    /// enough to take in at a glance, and never rounded up past the reset.
+    static func resetsInLabel(until reset: Date, at now: Date, language: DevIslandLanguage) -> String {
+        let minutes = max(0, Int((reset.timeIntervalSince(now) / 60).rounded(.down)))
+        let span: String
+        if minutes >= 1_440 {
+            let days = minutes / 1_440, hours = (minutes % 1_440) / 60
+            span = hours == 0
+                ? L10n.format("%lldd", language: language, Int64(days))
+                : L10n.format("%lldd %lldh", language: language, Int64(days), Int64(hours))
+        } else if minutes >= 60 {
+            let hours = minutes / 60, rest = minutes % 60
+            span = rest == 0
+                ? L10n.format("%lldh", language: language, Int64(hours))
+                : L10n.format("%lldh %lldm", language: language, Int64(hours), Int64(rest))
+        } else if minutes >= 1 {
+            span = L10n.format("%lldm", language: language, Int64(minutes))
+        } else {
+            span = L10n.string("under a minute", language: language)
+        }
+        return L10n.format("resets in %@", language: language, span)
     }
 }
 

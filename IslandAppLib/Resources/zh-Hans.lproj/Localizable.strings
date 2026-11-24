@@ -167,6 +167,14 @@
 "Reset time not provided" = "未提供重置时间";
 "Awaiting a fresh provider snapshot" = "正在等待新的服务商快照";
 "Resets %@" = "%@重置";
+"%@ · %@ · %@" = "%@ · %@ · %@";
+"resets in %@" = "%@后重置";
+"%lldd" = "%lld 天";
+"%lldd %lldh" = "%lld 天 %lld 小时";
+"%lldh" = "%lld 小时";
+"%lldh %lldm" = "%lld 小时 %lld 分钟";
+"%lldm" = "%lld 分钟";
+"under a minute" = "不到 1 分钟";
 "Provider snapshot from %@. Values may be stale; prompts, responses and credentials are never retained." = "服务商快照更新于%@。数值可能已过期；提示词、回复和凭据永不保留。";
 "Provider snapshot from %@. Numeric limits stay on this Mac; prompts, responses and credentials are never retained." = "服务商快照更新于%@。限额数据仅保留在这台 Mac；提示词、回复和凭据永不保留。";
 "No recent Codex limit snapshot" = "暂无近期 Codex 限额快照";

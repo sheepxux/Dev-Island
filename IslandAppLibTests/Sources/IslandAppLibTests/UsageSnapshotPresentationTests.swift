@@ -63,6 +63,34 @@ final class UsageSnapshotPresentationTests: XCTestCase {
         )
     }
 
+    func testAWindowSaysWhenItResets() {
+        let weekly = window(used: 12, reset: now.addingTimeInterval(3 * 86_400 + 4 * 3_600 + 59))
+        let current = snapshot(observedAt: now, window: weekly)
+        XCTAssertEqual(
+            UsageSnapshotPresentation.windowSummary(weekly, snapshot: current, at: now, language: .english),
+            "5-hour window · 12% used · resets in 3d 4h"
+        )
+        XCTAssertEqual(
+            UsageSnapshotPresentation.windowSummary(weekly, snapshot: current, at: now, language: .simplifiedChinese),
+            "5 小时窗口 · 已使用 12% · 3 天 4 小时后重置"
+        )
+    }
+
+    func testTheTimeToAResetIsCoarseAndNeverRoundedUp() {
+        func label(_ seconds: TimeInterval) -> String {
+            UsageSnapshotPresentation.resetsInLabel(until: now.addingTimeInterval(seconds), at: now, language: .english)
+        }
+        XCTAssertEqual(label(3 * 86_400), "resets in 3d")
+        XCTAssertEqual(label(86_400 + 3_599), "resets in 1d")
+        XCTAssertEqual(label(86_400 + 3_600), "resets in 1d 1h")
+        XCTAssertEqual(label(2 * 3_600 + 10 * 60 + 59), "resets in 2h 10m")
+        XCTAssertEqual(label(3_600), "resets in 1h")
+        XCTAssertEqual(label(59 * 60 + 59), "resets in 59m")
+        XCTAssertEqual(label(60), "resets in 1m")
+        XCTAssertEqual(label(59), "resets in under a minute")
+        XCTAssertEqual(label(-5), "resets in under a minute")
+    }
+
     func testWindowNamesFollowActualDurationRatherThanPrimaryOrSecondaryKind() {
         let cases: [(Int, String)] = [
             (300, "5-hour window"),

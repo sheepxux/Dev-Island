@@ -56,10 +56,20 @@ enum AttentionFocusPolicy {
     }
 }
 
+enum HiddenSessionsPresentation {
+    static func showTitle(count: Int, language: DevIslandLanguage) -> String {
+        count > 1
+            ? L10n.format("Show %lld hidden sessions", language: language, Int64(count))
+            : L10n.string("Show 1 hidden session", language: language)
+    }
+}
+
 /// The row under a focused request: "Show all N sessions", brighter under
-/// the pointer.
+/// the pointer. The list's last row uses it too, to bring hidden sessions
+/// back.
 struct AttentionShowAllRow: View {
-    let sessionCount: Int
+    let title: String
+    var symbol = "chevron.down"
     let action: () -> Void
 
     @State private var isHovering = false
@@ -69,8 +79,8 @@ struct AttentionShowAllRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Text(AttentionFocusPolicy.showAllTitle(sessionCount: sessionCount, language: language))
-                Image(systemName: "chevron.down")
+                Text(verbatim: title)
+                Image(systemName: symbol)
                     .font(.system(size: 9, weight: .semibold))
                     .accessibilityHidden(true)
             }

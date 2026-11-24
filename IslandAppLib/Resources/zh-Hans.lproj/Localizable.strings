@@ -1119,6 +1119,10 @@
 "A session failed" = "有会话失败";
 "Show all %lld sessions" = "显示全部 %lld 个会话";
 "Show all sessions" = "显示全部会话";
+"Hide this session from the island until it works again or needs you." = "把这个会话从岛上隐藏，直到它再次开始工作或需要你。";
+"Hide from the Island" = "从岛上隐藏";
+"Show %lld hidden sessions" = "显示 %lld 个已隐藏的会话";
+"Show 1 hidden session" = "显示 1 个已隐藏的会话";
 "%lld line" = "%lld 行";
 "%lld lines" = "%lld 行";
 "%lld match" = "%lld 处匹配";

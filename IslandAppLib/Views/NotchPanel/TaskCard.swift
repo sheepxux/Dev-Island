@@ -8,7 +8,9 @@ import IslandCore
 /// step in flight or the turn's phase. At the right, level with the first
 /// line: the Agent's name as a label and a short time capsule ("<1m"),
 /// which gives way to a green dot on a finished turn the user has not
-/// opened, and to a chevron under the pointer.
+/// opened and, under the pointer, to a button that puts the session away
+/// (`HiddenSessions`), as Vibe Island's cards have one; a row that cannot
+/// be put away shows a chevron there.
 /// Rows stay transparent until hovered so the panel reads as one calm
 /// surface instead of a stack of animated cards.
 struct TaskCard: View {
@@ -33,9 +35,16 @@ struct TaskCard: View {
     /// a green dot where the chevron appears on hover, as Vibe Island marks
     /// it.
     var isUnread: Bool = false
+    /// Puts the session away from the island; nil for a row that cannot be
+    /// (it waits on the user, or it is example content).
+    var onHide: (() -> Void)? = nil
+    /// Deterministic override for previews/tests: draw the row as it is
+    /// under the pointer.
+    var showsHoverState = false
     let onTap: () -> Void
 
-    @State private var isHovering = false
+    @State private var pointerIsOver = false
+    private var isHovering: Bool { pointerIsOver || showsHoverState }
     @State private var branchCache = ProjectBranchCache.shared
     @Environment(\.devIslandLanguage) private var language
     @Environment(\.islandExpandedTextSize) private var textSize
@@ -105,7 +114,29 @@ struct TaskCard: View {
             }
         }
         .buttonStyle(PressableButtonStyle())
-        .onHover { isHovering = $0 }
+        // Outside the row's own button, so it takes its own click.
+        .overlay(alignment: .topTrailing) {
+            if let onHide, isHovering {
+                Button(action: onHide) {
+                    Image(systemName: "eye.slash")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Palette.textSecondary)
+                        .frame(width: 28, height: 17)
+                        .background(Capsule().fill(Palette.islandTile))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .pointingHandCursor()
+                .help(L10n.string("Hide this session from the island until it works again or needs you.",
+                                  language: language))
+                // Where the time capsule sits, level with the first line.
+                .padding(.trailing, TaskCardMetrics.horizontalPadding)
+                .padding(.top, 11)
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.hoverHighlight, value: isHovering)
+        .onHover { pointerIsOver = $0 }
         .pointingHandCursor()
         // The first line is cut when it is long; the tooltip keeps it whole.
         .help([titleParts.session == task.title ? nil : titleParts.session, task.title, projectBranch,
@@ -114,6 +145,11 @@ struct TaskCard: View {
         .animation(Motion.colorTransition, value: isHighlighted)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary(at: referenceDate))
+        .accessibilityActions {
+            if let onHide {
+                Button(L10n.string("Hide from the Island", language: language), action: onHide)
+            }
+        }
         .accessibilityHint(
             L10n.format(
                 "Open %@",
@@ -241,10 +277,12 @@ struct TaskCard: View {
                         .opacity(isHovering ? 0 : 1)
                         .transition(.opacity.combined(with: .scale(scale: 0.4)))
                 }
+                // The hide button takes this place under the pointer
+                // (drawn over the row, where it can take its own click).
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Palette.textTertiary)
-                    .opacity(isHovering ? 1 : 0)
+                    .opacity(isHovering && onHide == nil ? 1 : 0)
             }
             .animation(Motion.hoverHighlight, value: isHovering)
             .animation(Motion.colorTransition, value: isUnread)

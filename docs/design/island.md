@@ -126,6 +126,15 @@ from Dev Island or its next turn starts: a 7pt `stateCompleted` dot sits
 where the row's chevron appears on hover, and gives way to it under the
 pointer.
 
+### Putting a session away
+
+Under the pointer a session's time capsule gives way to a hide button (a
+struck-out eye in the capsule's place). A hidden session leaves the count,
+the compact line and the list until it needs the user or starts a new
+turn; the list's last row, "Show N hidden sessions", brings them all back.
+A session that waits on the user cannot be hidden. `HiddenSessions`,
+contract v7.2.63.
+
 ### Out of sight
 
 The island fades out (0.25 s) while another app's window fills its whole

@@ -1,7 +1,42 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-24 | 版本: v7.2.62（全屏时隐藏、空闲时隐藏；短暂展开的面板高度见 v7.2.61）
+> 最后更新: 2026-11-24 | 版本: v7.2.63（会话卡悬停时可以把会话从岛上隐藏；全屏时隐藏、空闲时隐藏见 v7.2.62）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 把会话从岛上隐藏（v7.2.63）
+
+**对照**
+
+- Vibe Island（动手记录 A5）：悬停时卡片套圆角描边、底色提亮，右侧的时间胶囊换成“归档/隐藏”图标。
+- Dev Island 此前：悬停的描边和提亮已有；时间胶囊在悬停时换成一个箭头，没有办法把一个不想看的会话收起来。
+
+**规则**（`HiddenSessions`，`HiddenSessionPolicy`）
+
+- 指针放到会话卡上，时间胶囊的位置出现一个“隐藏”按钮（划掉的眼睛）。点它，这个会话从岛上消失：
+  - 不计入岛上的会话数，不出现在收起的岛的文字里，也不出现在面板列表里；它的子 Agent 行一起消失。
+  - 只是不显示：会话本身、它的 Agent 和它的记录都不受影响。菜单栏的计数和 ⌃G 切换器里仍然有它。
+- **什么时候回来**：
+  - 它需要你（有请求、提问，或等你输入）：立即回来。
+  - 它已经停下之后又开始新的一轮：回来。
+  - 隐藏的时候它正在工作：这一轮做完也不回来，下一轮开始才回来。
+  - 面板列表最下面有一行“显示 N 个已隐藏的会话”，点一下全部回来；所有会话都被隐藏时，这一行出现在空状态下面。
+  - 退出 Dev Island：隐藏只存在内存里，重开后全部回来。
+- **不能隐藏的**：正在等你的会话（按钮不出现，位置上还是箭头）；Welcome 引导里的示例会话。
+- 被隐藏的会话完成或失败时，岛不为它自己弹开（v7.2.59 的短暂展开）；提示音和通知不变。
+- 读屏：会话卡多一个“从岛上隐藏”的操作。
+
+**和 Vibe 还不一样的、不确定的**
+
+- Vibe 的图标是归档还是隐藏、隐藏后什么时候回来、有没有地方把它们找回来，我没有记录；上面的规则是我定的，原则是“不想看的可以收起来，需要你的永远收不掉”。
+- Vibe 右键会话卡可以加过滤规则（按目录、按提示词前缀），这里没有。
+
+**验证**
+
+- `HiddenSessionsTests`（6 项）：停下的会话隐藏到下一轮开始；工作中隐藏的保持到下一轮；等你的不能隐藏、隐藏后一有请求就回来；列表和计数；会话消失后忘掉；“显示 N 个已隐藏的会话”的文字。
+- 离屏渲染看过会话卡的悬停状态：隐藏按钮在时间胶囊的位置，和 Agent 标签同一行；等待中的会话在那里显示箭头；底部一行“Show 2 hidden sessions”。
+- 真机上没有试过：屏幕锁着，没有用指针点过这个按钮。
 
 ---
 
@@ -6247,6 +6282,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-24 | v7.2.63 | **把会话从岛上隐藏**：会话卡悬停时，时间胶囊的位置出现“隐藏”按钮（`TaskCard.onHide`）；被隐藏的会话不计数、不显示，需要你或开始新一轮时回来，面板底部“显示 N 个已隐藏的会话”一行全部恢复；只存内存（`HiddenSessions`、`HiddenSessionPolicy`）。等你的会话不能隐藏。被隐藏的会话结束时岛不为它弹开。真机上没有点过。`HiddenSessionsTests`。 |
 | 2026-11-24 | v7.2.62 | **全屏时隐藏、空闲时隐藏**：照 Vibe Island，`island.visibility.hideInFullscreen`（默认开）在别的 App 的窗口铺满岛所在屏幕时让岛淡出并不接收指针，请求和用户自己打开的面板仍出现，短暂展开不出现；`island.visibility.hideWhenIdle`（默认关）在 30 秒没有会话工作或等待后淡出，指针到位或有活动时回来。新增数据读取：在屏窗口的层级、所属进程和位置大小（`CGWindowListCopyWindowInfo`，不读标题和内容，开关关着时不读），已记入数据流清单。`IslandVisibility`、`FullscreenCover`、`IslandPresence`、`IslandWindow.applyVisibility`。真正的全屏空间和空闲隐藏没有在真机上看到。`IslandVisibilityTests`。 |
 | 2026-11-24 | v7.2.61 | **短暂展开的面板高度**：真机上看到面板只有一个会话却是完整列表的高度（336pt，下面一块空黑）。改为等面板报出一行布局排好再展开（`noteBriefFocus`，上限 0.25 秒）、展开时焦点不离开（`openBriefReveal`）、收起时那一行多留 0.5 秒（`briefFocusLinger`）。那一次不缩回的原因没有证实。`IslandBriefRevealTests`、`IslandBriefRevealLayoutTests`。 |
 | 2026-11-24 | v7.2.60 | **短暂展开只显示那一个会话**：岛为完成或失败的任务自己打开时，面板只显示那一行和“显示全部 N 个会话”（`IslandCoordinator.briefRevealFocus`、`AttentionFocusPolicy.resultFocus`、`NotchPanelView.resultFocus`）；有请求在等、点了“显示全部”、别的方式打开时显示完整列表。从收起状态先让隐藏的面板排好，一帧后再展开。真机上没有看到。`IslandBriefRevealTests`。 |

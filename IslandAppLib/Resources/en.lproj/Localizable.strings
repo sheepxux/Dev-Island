@@ -1119,6 +1119,10 @@
 "A session failed" = "A session failed";
 "Show all %lld sessions" = "Show all %lld sessions";
 "Show all sessions" = "Show all sessions";
+"Hide this session from the island until it works again or needs you." = "Hide this session from the island until it works again or needs you.";
+"Hide from the Island" = "Hide from the Island";
+"Show %lld hidden sessions" = "Show %lld hidden sessions";
+"Show 1 hidden session" = "Show 1 hidden session";
 "%lld line" = "%lld line";
 "%lld lines" = "%lld lines";
 "%lld match" = "%lld match";

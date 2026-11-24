@@ -41,6 +41,8 @@ struct IslandRootView: View {
     var onPresenceChanged: ((IslandPresence) -> Void)? = nil
 
     private let coordinator = IslandCoordinator.shared
+    /// Sessions the user put away from under the pointer.
+    private let hiddenSessions = HiddenSessions.shared
     @State private var isHovering = false
     /// Whether the pointer is over the island, in either mode: when a hold
     /// on the open panel ends while the pointer is elsewhere, the collapse
@@ -152,6 +154,9 @@ struct IslandRootView: View {
         }
         .onChange(of: presence(presentation), initial: true) { _, new in
             onPresenceChanged?(new)
+        }
+        .onChange(of: hiddenSessions.signature(store.tasks)) { _, _ in
+            hiddenSessions.reconcile(store.tasks)
         }
         .onChange(of: presentation.summary) { old, new in
             flashEdge(after: old, new)
@@ -419,6 +424,9 @@ struct IslandRootView: View {
                     // island opened by itself was never armed to.
                     if !holds, !pointerIsOverIsland { coordinator.scheduleCollapse() }
                 },
+                hiddenSessionCount: coordinator.tutorialDemo == nil ? hiddenSessions.hiddenCount(in: store.tasks) : 0,
+                onHideSession: coordinator.tutorialDemo == nil ? { hiddenSessions.hide($0) } : nil,
+                onShowHiddenSessions: { hiddenSessions.showAll() },
                 onTaskTap: handleTaskTap,
                 onActionDecision: decide,
                 onActionAcceptRule: acceptSuggestedRule,
@@ -1029,7 +1037,7 @@ struct IslandRootView: View {
     /// one seam; answers to it are routed back to the tour, never to the
     /// store or an Agent.
     private var visibleTasks: [AgentTask] {
-        coordinator.tutorialDemo?.tasks ?? store.tasks
+        coordinator.tutorialDemo?.tasks ?? hiddenSessions.visible(store.tasks)
     }
 
     private var visibleRequests: [AgentActionRequest] {

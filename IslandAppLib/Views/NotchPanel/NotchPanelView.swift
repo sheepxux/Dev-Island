@@ -44,6 +44,11 @@ struct NotchPanelView: View {
     /// open against the pointer leaving while one does. Separate from the
     /// hold above, which is for answers on their way and their receipts.
     var onPendingRequestHoldChanged: (Bool) -> Void = { _ in }
+    /// Sessions the user hid from the island (`HiddenSessions`), a way to
+    /// hide one more, and the way to bring them all back.
+    var hiddenSessionCount = 0
+    var onHideSession: ((AgentTask) -> Void)? = nil
+    var onShowHiddenSessions: () -> Void = {}
     let onTaskTap: (AgentTask) -> Void
     var onActionDecision: (UUID, AgentActionDecision) -> Bool = { _, _ in false }
     var onActionAcceptRule: (UUID, AgentPermissionRule) -> Bool = { _, _ in false }
@@ -748,7 +753,13 @@ struct NotchPanelView: View {
                     && (nativeQuestions?.nativeApprovals.isEmpty ?? true)
                     && hermesApprovalEntries.isEmpty && openClawApprovalEntries.isEmpty
                     && nativeReceiptTracker.listReceipts.isEmpty && responseReceipts.isEmpty {
-            emptyState.task(id: revealTrigger) {
+            VStack(spacing: 0) {
+                emptyState
+                hiddenSessionsRow
+                    .padding(.horizontal, NotchMetrics.panelInset)
+                    .padding(.bottom, hiddenSessionCount > 0 ? NotchMetrics.panelInset : 0)
+            }
+            .task(id: revealTrigger) {
                 await finishExplicitReveal(using: nil)
             }
         } else {
@@ -922,7 +933,8 @@ struct NotchPanelView: View {
                                 .id(IslandSessionRevealTargets.TaskAnchor(task))
                         }
                         if hiddenCount > 0 {
-                            AttentionShowAllRow(sessionCount: familyPresentation.roots.count) {
+                            AttentionShowAllRow(title: AttentionFocusPolicy.showAllTitle(
+                                sessionCount: familyPresentation.roots.count, language: language)) {
                                 withAnimation(reduceMotion || !isLive ? nil : Motion.layout) {
                                     showsAllSessions = true
                                 }
@@ -932,7 +944,8 @@ struct NotchPanelView: View {
                         taskRow(resultTask, excludingChildren: separateRows, namesProject: true)
                             .id(IslandSessionRevealTargets.TaskAnchor(resultTask))
                         if familyPresentation.roots.count > 1 {
-                            AttentionShowAllRow(sessionCount: familyPresentation.roots.count) {
+                            AttentionShowAllRow(title: AttentionFocusPolicy.showAllTitle(
+                                sessionCount: familyPresentation.roots.count, language: language)) {
                                 withAnimation(reduceMotion || !isLive ? nil : Motion.layout) {
                                     showsAllSessions = true
                                 }
@@ -971,6 +984,7 @@ struct NotchPanelView: View {
                                     .id(IslandSessionRevealTargets.TaskAnchor(task))
                             }
                         }
+                        hiddenSessionsRow
                     }
                 }
                 .padding(.horizontal, NotchMetrics.panelInset)
@@ -1129,6 +1143,10 @@ struct NotchPanelView: View {
                      model: sessionModels[task.identity],
                      outputSpeed: sessionOutputSpeeds[task.identity],
                      isUnread: CompletionReadMarks.shared.isUnread(task),
+                     onHide: onHideSession.flatMap { hide in
+                         HiddenSessionPolicy.canHide(task.status) && task.parentIdentity == nil
+                             ? { cancelPendingNavigation(); hide(task) } : nil
+                     },
                      onTap: { cancelPendingNavigation(); onTaskTap(task) })
             if let checklist = codexTaskChecklists[task.identity] {
                 TaskChecklistView(task: task, checklist: checklist, isLive: isLive)
@@ -1148,6 +1166,20 @@ struct NotchPanelView: View {
         let children = familyPresentation.children(of: identity, excluding: excluding)
         if !children.isEmpty {
             SubagentActivityView(children: children, isLive: isLive)
+        }
+    }
+
+    /// "Show 2 hidden sessions": brings back every session put away from
+    /// under the pointer.
+    @ViewBuilder
+    private var hiddenSessionsRow: some View {
+        if hiddenSessionCount > 0 {
+            AttentionShowAllRow(title: HiddenSessionsPresentation.showTitle(
+                count: hiddenSessionCount, language: language), symbol: "eye") {
+                withAnimation(reduceMotion || !isLive ? nil : Motion.layout) {
+                    onShowHiddenSessions()
+                }
+            }
         }
     }
 

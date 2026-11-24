@@ -865,12 +865,16 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
                 // A session that now waits on the user may focus the panel
                 // on its request, and the panel stays.
                 coordinator.expandForAttention(highlighting: identity)
-            case .failure:
+            // A session the user put away does not open the island for
+            // how its turn ended; a request (above) brings it back.
+            case .failure where !HiddenSessions.shared.isHidden(transition.task):
                 // The full list on its row, for the reveal's dwell.
                 coordinator.expandBriefly(highlighting: identity, dwell: IslandBriefReveal.dwell(in: defaults),
                                           yields: false)
-            case .result:
+            case .result where !HiddenSessions.shared.isHidden(transition.task):
                 coordinator.expandBriefly(highlighting: identity, dwell: IslandBriefReveal.dwell(in: defaults))
+            case .failure, .result:
+                break
             }
         }
         // The cue is the event's own, not the banner's: a task that

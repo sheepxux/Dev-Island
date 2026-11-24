@@ -950,7 +950,12 @@ struct IslandRootView: View {
     private func presence(_ presentation: IslandPresentationSnapshot) -> IslandPresence {
         let open = mode == .expanded || visualPhase != .collapsed
         return IslandPresence(
-            needsUser: presentation.summary.waiting > 0 || !visibleRequests.isEmpty
+            // A session resting at its prompt ("Needs input" with no card)
+            // is not a reason to cover a full-screen app or to keep an
+            // idle island in sight; a request, an approval or a question is.
+            needsUser: presentation.tasks.contains(where: {
+                    $0.status == .waiting && $0.currentPhase != IslandAutomaticExpansionPolicy.inputPhase
+                }) || !visibleRequests.isEmpty
                 || nativeQuestionPresentation.pendingCount > 0
                 || openClawQuestionPresentation.pendingCount > 0
                 || !codexApprovalEntries.isEmpty
@@ -958,7 +963,7 @@ struct IslandRootView: View {
                 || openClawApprovalEntries.contains(where: { !OpenClawApprovalPresentation.isReceipt($0) }),
             working: presentation.summary.running > 0,
             panelOpen: open,
-            briefReveal: open && coordinator.isBriefReveal
+            briefReveal: open && coordinator.openedAsBriefReveal
         )
     }
 
@@ -1055,7 +1060,7 @@ struct IslandRootView: View {
         // The clock on the wall: `presentationNow` only moves when a recent
         // result stops leading, which can be hours apart.
         return hiddenSessions.visible(IdleSessionCleanup.visible(
-            store.tasks, now: .now, limit: TimeInterval(idleCleanupMinutes * 60)))
+            store.tasks, now: .now, limit: IdleSessionCleanup.limit(minutes: idleCleanupMinutes)))
     }
 
     private var visibleRequests: [AgentActionRequest] {

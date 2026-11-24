@@ -37,9 +37,30 @@ final class IdleSessionCleanupTests: XCTestCase {
     func testAParentIsNotSilentWhileItsSubagentsStillReport() {
         let busy = [task("lead", .running, silentFor: 9_000), task("worker", .running, silentFor: 30, parent: "lead")]
         XCTAssertEqual(shown(busy), ["lead", "worker"])
-        let dead = [task("lead", .running, silentFor: 9_000), task("worker", .running, silentFor: 8_000, parent: "lead"),
+        let dead = [task("lead", .running, silentFor: 9_000), task("worker", .completed, silentFor: 8_000, parent: "lead"),
                     task("other", .running, silentFor: 5)]
         XCTAssertEqual(shown(dead), ["other"], "its subagents go with it")
+    }
+
+    func testASessionInsideOneLongStepIsNotSilent() {
+        // A subagent reports when it starts and when it stops, and nothing
+        // in between; a long command reports nothing until it is done.
+        let delegating = [task("lead", .running, silentFor: 9_000),
+                          task("worker", .running, silentFor: 9_000, parent: "lead")]
+        XCTAssertEqual(shown(delegating), ["lead", "worker"], "its subagent is still at work")
+
+        var building = task("build", .running, silentFor: 9_000)
+        building.currentActivity = AgentToolActivity(tool: "Bash", subject: "make release", stage: .started)
+        XCTAssertEqual(shown([building]), ["build"], "a command that started has not finished")
+
+        building.currentActivity = AgentToolActivity(tool: "Bash", subject: "make release", stage: .finished)
+        XCTAssertEqual(shown([building]), [], "between steps and silent for two hours: it has ended without saying so")
+    }
+
+    func testAStoredTimeThatIsNotAChoiceReadsAsTwoHoursEverywhere() {
+        XCTAssertEqual(IdleSessionCleanup.limit(minutes: 0), 7_200, "not 'drop everything at once'")
+        XCTAssertEqual(IdleSessionCleanup.limit(minutes: -30), 7_200)
+        XCTAssertEqual(IdleSessionCleanup.limit(minutes: 30), 1_800)
     }
 
     func testItComesBackWhenItReportsAgain() {

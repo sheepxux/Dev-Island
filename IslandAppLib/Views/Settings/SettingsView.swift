@@ -3896,9 +3896,13 @@ private struct GeneralSection: View {
                     isOn: Binding(
                         get: { IslandHoverOpen(storedValue: hoverOpen).opensOnHover },
                         set: { on in
-                            hoverOpen = on
-                                ? IslandHoverOpen(delay: lastHoverDelay).rawValue
-                                : IslandHoverOpen.clickOnly.rawValue
+                            if on {
+                                hoverOpen = IslandHoverOpen(delay: lastHoverDelay).rawValue
+                            } else {
+                                // Also a delay chosen before the slider existed.
+                                if let delay = IslandHoverOpen(storedValue: hoverOpen).delay { lastHoverDelay = delay }
+                                hoverOpen = IslandHoverOpen.clickOnly.rawValue
+                            }
                         }
                     )
                 )

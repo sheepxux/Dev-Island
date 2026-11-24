@@ -83,6 +83,13 @@ public final class IslandCoordinator {
     /// the user points at the panel, or anything else opens or closes it.
     public private(set) var isBriefReveal = false
 
+    /// The panel now open, or the one that has just folded, was opened as a
+    /// brief reveal. Unlike `isBriefReveal` it outlasts the dwell and the
+    /// fold, and ends only when the panel is opened some other way: the
+    /// window uses it to keep a reveal out of a full-screen app for the
+    /// whole of its closing, not just until the flag above drops.
+    public private(set) var openedAsBriefReveal = false
+
     /// The one session a brief reveal opened for. While it is set the panel
     /// shows only that session's row, with a row to see every session, as
     /// Vibe Island shows one card for a finished task. It outlives the
@@ -99,6 +106,12 @@ public final class IslandCoordinator {
     /// The session the panel's one-row layout shows, as it last reported.
     @ObservationIgnored private var briefFocusShown: TaskIdentity?
     @ObservationIgnored private var briefRevealTimer: Timer?
+    /// A brief reveal's time ran out while a request held the panel: it
+    /// folds as soon as nothing holds it and the pointer is away, whatever
+    /// "Close When the Pointer Leaves" says (the reveal was never the
+    /// pointer's). Any other open, a close, or the user taking the panel
+    /// over cancels the debt.
+    @ObservationIgnored private var briefFoldOwed = false
     @ObservationIgnored private var briefRevealGeneration = UUID()
 
     /// Whether the pointer is on the island right now. A reveal the user is
@@ -216,6 +229,7 @@ public final class IslandCoordinator {
         cancelAllTimers()
         automaticCollapseArmed = false
         endAttentionFocus()
+        openedAsBriefReveal = false
         setMode(.expanded)
     }
 
@@ -344,6 +358,7 @@ public final class IslandCoordinator {
         cancelAllTimers()
         automaticCollapseArmed = true
         endAttentionFocus()
+        openedAsBriefReveal = false
         setMode(.expanded)
     }
 
@@ -358,6 +373,7 @@ public final class IslandCoordinator {
         }
         highlightedTask = task
         endAttentionFocus()
+        openedAsBriefReveal = false
         setMode(.expanded)
     }
 
@@ -434,6 +450,7 @@ public final class IslandCoordinator {
         attentionFocusSessions = []
         briefFocusLingerGeneration = UUID()
         briefRevealFocus = task
+        openedAsBriefReveal = true
         setMode(.expanded)
         isBriefReveal = true
         let generation = UUID()
@@ -452,6 +469,7 @@ public final class IslandCoordinator {
         // folds once the request is answered and the pointer is away.
         guard automaticCollapseHolds.isEmpty else {
             automaticCollapseArmed = true
+            briefFoldOwed = true
             return
         }
         if pointerIsOnIsland() {
@@ -467,6 +485,7 @@ public final class IslandCoordinator {
         briefRevealTimer?.invalidate(); briefRevealTimer = nil
         briefRevealGeneration = UUID()
         isBriefReveal = false
+        briefFoldOwed = false
     }
 
     /// A click somewhere else on the screen. It closes the panel, except a
@@ -630,6 +649,9 @@ public final class IslandCoordinator {
             cancelCollapse()
         } else {
             automaticCollapseHolds.remove(owner)
+            if briefFoldOwed, automaticCollapseHolds.isEmpty, mode == .expanded, !pointerIsOnIsland() {
+                collapse()
+            }
         }
     }
 

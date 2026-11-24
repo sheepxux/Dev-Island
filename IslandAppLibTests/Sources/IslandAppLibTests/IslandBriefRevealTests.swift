@@ -116,6 +116,63 @@ final class IslandBriefRevealTests: XCTestCase {
                        "a session waits: the shut island is not opened for a result (the panel's holds only exist while it is open)")
         XCTAssertFalse(Policy.resultMayOpen(tasks: [task("a", .completed)], pendingRequests: 1))
         XCTAssertTrue(Policy.resultMayOpen(tasks: [], pendingRequests: 0))
+        // A session resting at its prompt reads as waiting too (Claude Code
+        // says so a minute after every turn). It must not keep every other
+        // result from opening the island.
+        var resting = task("b", .waiting)
+        resting.currentPhase = Policy.inputPhase
+        XCTAssertTrue(Policy.resultMayOpen(tasks: [task("a", .completed), resting], pendingRequests: 0))
+        var asking = task("c", .waiting)
+        asking.currentPhase = "Needs approval"
+        XCTAssertFalse(Policy.resultMayOpen(tasks: [resting, asking], pendingRequests: 0))
+    }
+
+    func testAPanelThatOpenedAsABriefRevealIsOneUntilItIsOpenedSomeOtherWay() async throws {
+        // The window keeps a reveal out of a full-screen app by this flag.
+        // `isBriefReveal` drops before the fold begins, so the island would
+        // show for the length of its own closing.
+        let coordinator = coordinator()
+        XCTAssertFalse(coordinator.openedAsBriefReveal)
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.1)
+        XCTAssertTrue(coordinator.openedAsBriefReveal)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .collapsed)
+        XCTAssertFalse(coordinator.isBriefReveal)
+        XCTAssertTrue(coordinator.openedAsBriefReveal, "still true while it folds")
+        coordinator.expandFromPointer()
+        XCTAssertFalse(coordinator.openedAsBriefReveal)
+        coordinator.collapse()
+        coordinator.expandBriefly(highlighting: finished, dwell: 5)
+        coordinator.expandForAttention(highlighting: other)
+        XCTAssertFalse(coordinator.openedAsBriefReveal, "a request's panel shows over a full-screen app")
+    }
+
+    func testAnOwedFoldDoesNotDependOnThePointerLeaveSwitch() async throws {
+        let coordinator = coordinator()
+        coordinator.collapsesOnLeave = { false }
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.1)
+        let request = UUID()
+        coordinator.setAutomaticCollapseSuppressed(true, owner: request)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .expanded)
+        coordinator.setAutomaticCollapseSuppressed(false, owner: request)
+        XCTAssertEqual(coordinator.mode, .collapsed, "the reveal was never the pointer's to close")
+    }
+
+    func testAnOwedFoldWaitsWhileThePointerIsOnThePanelAndIsForgottenOnceTheUserTakesOver() async throws {
+        let coordinator = coordinator(pointerOnIsland: true)
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.1)
+        let request = UUID()
+        coordinator.setAutomaticCollapseSuppressed(true, owner: request)
+        try await wait(0.3)
+        coordinator.setAutomaticCollapseSuppressed(false, owner: request)
+        XCTAssertEqual(coordinator.mode, .expanded, "the user is pointing at it")
+        // They take it over; a later hold coming and going does not fold it.
+        coordinator.armAutomaticCollapse()
+        coordinator.pointerIsOnIsland = { false }
+        coordinator.setAutomaticCollapseSuppressed(true, owner: request)
+        coordinator.setAutomaticCollapseSuppressed(false, owner: request)
+        XCTAssertEqual(coordinator.mode, .expanded)
     }
 
     func testARevealThatARequestTookOverFoldsOnceTheRequestIsAnswered() async throws {

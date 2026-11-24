@@ -18,21 +18,33 @@ enum IdleSessionCleanup {
 
     /// One of the choices; anything else stored there reads as the default.
     static func limit(in defaults: UserDefaults = .standard) -> TimeInterval {
-        let stored = defaults.object(forKey: preferenceKey) as? Int ?? defaultMinutes
-        return TimeInterval((choices.contains(stored) ? stored : defaultMinutes) * 60)
+        limit(minutes: defaults.object(forKey: preferenceKey) as? Int ?? defaultMinutes)
+    }
+
+    static func limit(minutes stored: Int) -> TimeInterval {
+        TimeInterval((choices.contains(stored) ? stored : defaultMinutes) * 60)
     }
 
     /// The sessions still worth showing. A working session is dropped once
     /// neither it nor any of its subagents has reported for `limit`; its
     /// subagents go with it.
+    ///
+    /// A session inside one long step is not silent: a tool call that has
+    /// started and not finished, or a subagent still at work, reports
+    /// nothing until it is done, and that can take longer than the limit.
+    /// Such a session stays (the session table's own day-long rule is the
+    /// backstop for one that died mid-step).
     static func visible(_ tasks: [AgentTask], now: Date, limit: TimeInterval) -> [AgentTask] {
         var latest: [TaskIdentity: Date] = [:]
+        var midStep: Set<TaskIdentity> = []
         for task in tasks {
             let owner = task.parentIdentity ?? task.identity
             latest[owner] = max(latest[owner] ?? .distantPast, task.updatedAt)
+            let subagentAtWork = task.parentIdentity != nil && task.status == .running
+            if subagentAtWork || task.currentActivity?.stage == .started { midStep.insert(owner) }
         }
         let silent = Set(tasks.filter { task in
-            task.parentIdentity == nil && task.status == .running
+            task.parentIdentity == nil && task.status == .running && !midStep.contains(task.identity)
                 && now.timeIntervalSince(latest[task.identity] ?? task.updatedAt) > limit
         }.map(\.identity))
         guard !silent.isEmpty else { return tasks }

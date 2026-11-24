@@ -190,8 +190,13 @@ enum IslandAutomaticExpansionPolicy {
     /// Whether a finished task may open the island: not while anything
     /// waits on the user. Read from the sessions and requests themselves;
     /// the panel's own holds exist only while it is open.
+    ///
+    /// A session resting at its prompt also reads as waiting ("Needs input"
+    /// with no request): Claude Code says so a minute after every turn.
+    /// That is not something a result has to yield to, or one open Claude
+    /// session would keep every result from opening the island.
     static func resultMayOpen(tasks: [AgentTask], pendingRequests: Int) -> Bool {
-        pendingRequests == 0 && !tasks.contains { $0.status == .waiting }
+        pendingRequests == 0 && !tasks.contains { $0.status == .waiting && $0.currentPhase != inputPhase }
     }
 
     /// What the island opens for, and how.

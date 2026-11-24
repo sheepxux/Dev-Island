@@ -60,7 +60,9 @@ enum UsageSnapshotPresentation {
     /// "resets in 3d 4h", "resets in 2h 10m", "resets in 12m": coarse
     /// enough to take in at a glance, and never rounded up past the reset.
     static func resetsInLabel(until reset: Date, at now: Date, language: DevIslandLanguage) -> String {
-        let minutes = max(0, Int((reset.timeIntervalSince(now) / 60).rounded(.down)))
+        // Bounded before the conversion: a corrupt reset time must not trap.
+        let seconds = min(max(reset.timeIntervalSince(now), 0), 999 * 86_400)
+        let minutes = Int((seconds / 60).rounded(.down))
         let span: String
         if minutes >= 1_440 {
             let days = minutes / 1_440, hours = (minutes % 1_440) / 60

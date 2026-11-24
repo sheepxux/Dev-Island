@@ -1,7 +1,35 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-24 | 版本: v7.2.69（通用设置按 Vibe 分组、悬停改为开关加滑块、静默会话两小时后移除；审查修正见 v7.2.68）
+> 最后更新: 2026-11-24 | 版本: v7.2.70（第二轮独立审查的修正；通用设置分组、悬停开关与滑块、静默会话移除见 v7.2.69）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 第二轮独立审查（v7.2.70）
+
+第一轮的 8 个修复本身没有被审过，所以又请了一轮独立审查，范围是 v7.2.67 到 v7.2.69 的三个提交（只读）。它确认那 8 个修复在真实路径上都堵住了原来的问题，同时报了 8 条新的；逐条对着代码核实后处理如下。
+
+| # | 问题 | 后果 | 处理 |
+| --- | --- | --- | --- |
+| 1 | 短暂展开收起时，“这是短暂展开”的标记先于收起动画清掉（v7.2.68 修好窗口收状态之后才暴露） | 全屏看视频时每次任务完成，收起中的岛会淡入又淡出，闪大约 0.65 秒 | 新增 `IslandCoordinator.openedAsBriefReveal`：一直保持到面板被别的方式打开；窗口按它判断 |
+| 2 | v7.2.68 的“完成让路”把所有“等待中”的会话都算上，而 Claude Code 每一轮结束一分钟后就会报“等你输入” | 只要开着两个以上 Claude Code 会话，“任务完成时展开”几乎永远不触发 | `resultMayOpen` 只看请求和阶段不是“Needs input”的等待 |
+| 3 | “移除静默会话”按最后一次报告的时间算，而一个长时间的子 Agent 或一条长命令在做完之前什么都不报告 | 选 30 分钟时，Claude 把活交给子 Agent 干 40 分钟，这个会话会从岛上消失，直到子 Agent 结束 | 有工具调用已开始未结束、或有子 Agent 还在工作的会话不算静默；设置里存了不在选项内的值时也按 2 小时（此前岛上会按原值算） |
+| 4 | “需要你”把停在提示符的 Claude Code 会话也算上 | 只要有一个 Claude 会话空着，“全屏时隐藏”就不隐藏，“空闲时隐藏”也永远不触发 | 窗口的“需要你”只算请求、审批和提问；停在提示符（阶段“Needs input”、没有卡片）不算 |
+| 5 | 悬停开关关掉时没有记下当前延迟 | 以前用选单选了 0.8 秒的人，关掉再打开会变成 0.4 秒 | 关的时候先记下 |
+| 6 | Codex 的 `SessionStart` 不看来源 | `codex resume` 恢复一个旧会话也会响“会话开始” | `CodexEvent` 解码 `source`，和 Claude Code 一样只认开始、清空、分叉和没写来源 |
+| 7 | 被请求接手的短暂展开，“该收起”这件事走的是“指针离开时收起”的路 | 那个开关关着时，请求在终端里答完后面板一直开着 | 单独记一笔欠着的收起（`briefFoldOwed`），请求一走、指针不在就直接收起；你把面板接管之后这笔账作废 |
+| 8 | 用量行的倒计时换算没有上限 | 提供方给出一个坏到离谱的重置时间时会崩溃 | 换算前先限制在 999 天以内 |
+
+没有改的：
+
+- 用量行的倒计时在面板一直开着时不走（参考时间只在打开面板、来了新读数和到期时更新）。
+- ⌃G 仍会经过已被“移除静默会话”拿掉的会话。
+- 只靠日志跟的 Codex 会话，要在创建后 30 秒内发出第一句才会响“会话开始”；Kimi、Cursor、Copilot、Gemini、Qwen 没有这个提示音。
+
+**验证**
+
+- 回归测试：`IslandBriefRevealTests`（新增 3 项并扩充 1 项：停在提示符的会话不挡完成；`openedAsBriefReveal` 在收起期间仍为真、别的方式打开才清掉；欠着的收起不看指针开关；指针在面板上时先不收、接管后作废）、`IdleSessionCleanupTests`（新增 2 项：长步骤中的会话不算静默；不在选项内的存值按 2 小时）、`CodexConnectorTests`（1 项：恢复不算开始）、`UsageSnapshotPresentationTests`（坏的重置时间不崩溃）。
+- 第 1 条和第 4 条都关系到全屏时的行为，真机上仍然没有看到（屏幕锁着，进不了全屏）。
 
 ---
 
@@ -6486,6 +6514,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-24 | v7.2.70 | **第二轮审查修正**：`openedAsBriefReveal`（短暂展开收起时不再在全屏 App 上闪现）；`resultMayOpen` 与窗口的“需要你”不再把停在提示符的会话算作等待；`IdleSessionCleanup` 不移除长步骤中的会话并校验存值；悬停开关记住延迟；`CodexEvent.source`（恢复不算会话开始）；`briefFoldOwed`（欠着的收起不看指针开关）；用量倒计时换算设上限。全屏相关的两条真机上没有看到。 |
 | 2026-11-24 | v7.2.69 | **通用设置分组、悬停开关与滑块、移除静默会话**：设置 › 通用的“岛”一组拆成快捷键 / 展开 / 收起 / 显示与隐藏 / 点击会话 / 外观六组（键不变）；悬停打开改为开关加五档延迟滑块（仍存 `island.interaction.hoverOpen`）；`IdleSessionCleanup`（`island.sessions.idleCleanupMinutes`，默认 120）把仍显示“工作中”却已静默的会话从岛上移除，等你的会话不移除。设置窗口没有在真机上看过。`IdleSessionCleanupTests`、`IslandHoverOpenTests`。 |
 | 2026-11-24 | v7.2.68 | **审查修正**：独立审查在 v7.2.58–v7.2.66 里找到 8 个问题，全部核实并修正：窗口收不到 `IslandPresence`（全屏隐藏会藏掉请求）、压缩标记被快照合并丢弃（`reconcileKeepingAnnotations`）、完成不让路于收起状态下的请求（`resultMayOpen`）并留下收不起的面板、点击跳转开关误伤切换器和回复按钮（`rowTapJumps`）、切换器跳不到被隐藏的会话、会话开始提示音在重启后误响（改用 `AgentTask.sessionStartedAt` / `LocalAgentEvent.startsSession`）、等你输入的会话被短暂展开折起、失败抢走请求的弹开。真机上验证了空闲隐藏随会话工作而恢复。 |
 | 2026-11-24 | v7.2.67 | **用量行的重置时间**：面板的用量行在已用百分比后写出该窗口多久后重置（`UsageSnapshotPresentation.resetsInLabel`，只舍不入；重置时间来自提供方，不推算）。`UsageSnapshotPresentationTests`。 |

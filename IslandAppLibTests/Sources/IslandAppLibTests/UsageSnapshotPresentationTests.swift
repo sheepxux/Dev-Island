@@ -89,6 +89,9 @@ final class UsageSnapshotPresentationTests: XCTestCase {
         XCTAssertEqual(label(60), "resets in 1m")
         XCTAssertEqual(label(59), "resets in under a minute")
         XCTAssertEqual(label(-5), "resets in under a minute")
+        // A corrupt reset time is bounded, not converted into a trap.
+        XCTAssertEqual(label(1e300), "resets in 999d")
+        XCTAssertEqual(label(.infinity), "resets in 999d")
     }
 
     func testWindowNamesFollowActualDurationRatherThanPrimaryOrSecondaryKind() {

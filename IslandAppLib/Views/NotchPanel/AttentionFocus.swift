@@ -39,6 +39,16 @@ enum AttentionFocusPolicy {
         max(0, attention - shown) + max(0, waiting - shownWaiting) + fallbackQuestions + grouped
     }
 
+    /// The session a brief reveal shows alone: the one the island opened
+    /// for, while nothing waits on the user (a request is always shown),
+    /// the user has not asked for everything, and the session is still in
+    /// the list. Nil shows the full list.
+    static func resultFocus<Row>(_ focus: TaskIdentity?, rows: [Row], identity: (Row) -> TaskIdentity,
+                                 focusesAttention: Bool, showsAll: Bool, pendingCount: Int) -> Row? {
+        guard let focus, !focusesAttention, !showsAll, pendingCount == 0 else { return nil }
+        return rows.first { identity($0) == focus }
+    }
+
     static func showAllTitle(sessionCount: Int, language: DevIslandLanguage) -> String {
         sessionCount > 1
             ? L10n.format("Show all %lld sessions", language: language, Int64(sessionCount))

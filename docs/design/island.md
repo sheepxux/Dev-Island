@@ -128,9 +128,12 @@ pointer.
 
 ### Brief reveal
 
-When a task finishes, the island opens by itself on that session's row,
-stays for its dwell (5 s by default) and folds again
-(`IslandCoordinator.expandBriefly`, contract v7.2.59). A failure does the
+When a task finishes, the island opens by itself showing only that
+session's row, with "Show all N sessions" under it when there are others
+(the same row as the approval focus), stays for its dwell (5 s by default)
+and folds again (`IslandCoordinator.expandBriefly`, contracts v7.2.59 and
+v7.2.60). The hidden panel is laid out on that one row a frame before the
+island opens, so the silhouette goes straight to its height. A failure does the
 same from a collapsed island. Pointing at the panel takes it over: it then
 folds when the pointer leaves, like a panel the user opened. Esc ends it
 early; a click in another app leaves it alone unless the owner chose

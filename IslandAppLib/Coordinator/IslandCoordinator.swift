@@ -82,6 +82,13 @@ public final class IslandCoordinator {
     /// again when its dwell is over (`IslandBriefReveal`). Over as soon as
     /// the user points at the panel, or anything else opens or closes it.
     @ObservationIgnored public private(set) var isBriefReveal = false
+
+    /// The one session a brief reveal opened for. While it is set the panel
+    /// shows only that session's row, with a row to see every session, as
+    /// Vibe Island shows one card for a finished task. It outlives the
+    /// dwell (a panel the user took over keeps its layout) and ends with
+    /// the next open or close.
+    public private(set) var briefRevealFocus: TaskIdentity?
     @ObservationIgnored private var briefRevealTimer: Timer?
     @ObservationIgnored private var briefRevealGeneration = UUID()
 
@@ -232,6 +239,8 @@ public final class IslandCoordinator {
         let joins = focusesAttention && attentionOpenTimer != nil
         cancelAllTimers()
         automaticCollapseArmed = false
+        // A request outranks a result that was about to open the island.
+        if briefRevealFocus != nil { briefRevealFocus = nil }
         if let task { highlightedTask = task }
         if !joins {
             attentionFocusSessions = []
@@ -304,6 +313,9 @@ public final class IslandCoordinator {
     private func endAttentionFocus() {
         focusesAttention = false
         attentionFocusSessions = []
+        // Every open and every close starts from the full list; a brief
+        // reveal sets its own focus again after it.
+        if briefRevealFocus != nil { briefRevealFocus = nil }
     }
 
     /// A one-shot main-thread timer that also fires while a menu tracks the
@@ -352,20 +364,45 @@ public final class IslandCoordinator {
     @discardableResult
     public func expandBriefly(highlighting task: TaskIdentity, dwell: TimeInterval,
                               yields: Bool = true) -> Bool {
-        let wasShutOrBrief = mode == .collapsed || isBriefReveal
+        let wasShut = mode == .collapsed
+        let wasShutOrBrief = wasShut || isBriefReveal
         if yields {
             guard wasShutOrBrief, tutorialDemo == nil, attentionOpenTimer == nil,
                   automaticCollapseHolds.isEmpty else { return false }
         }
+        guard wasShutOrBrief else {
+            expand(highlighting: task)
+            return true
+        }
+        guard wasShut, attentionOpenDelay > 0 else {
+            openBriefReveal(for: task, dwell: dwell)
+            return true
+        }
+        // Lay the hidden panel out on this one session first and open a
+        // frame later, so the silhouette morphs straight to that height
+        // instead of heading for the full list and shrinking.
+        cancelAllTimers()
+        endAttentionFocus()
+        highlightedTask = task
+        briefRevealFocus = task
+        let generation = UUID()
+        briefRevealGeneration = generation
+        briefRevealTimer = Self.commonModesTimer(after: attentionOpenDelay) { [weak self] in
+            guard let self, generation == self.briefRevealGeneration, self.mode == .collapsed else { return }
+            self.openBriefReveal(for: task, dwell: dwell)
+        }
+        return true
+    }
+
+    private func openBriefReveal(for task: TaskIdentity, dwell: TimeInterval) {
         expand(highlighting: task)
-        guard wasShutOrBrief else { return true }
+        briefRevealFocus = task
         isBriefReveal = true
         let generation = UUID()
         briefRevealGeneration = generation
         briefRevealTimer = Self.commonModesTimer(after: dwell) { [weak self] in
             self?.finishBriefReveal(generation: generation)
         }
-        return true
     }
 
     private func finishBriefReveal(generation: UUID) {

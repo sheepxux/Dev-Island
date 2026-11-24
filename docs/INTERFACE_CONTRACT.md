@@ -1,7 +1,41 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-23 | 版本: v7.2.59（任务完成时岛自己展开，停留 5 秒后收起；“指针离开时收起”开关和 0 秒的悬停打开见 v7.2.58）
+> 最后更新: 2026-11-24 | 版本: v7.2.60（完成时的短暂展开只显示那一个会话；任务完成时岛自己展开、停留 5 秒后收起见 v7.2.59）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 短暂展开只显示那一个会话（v7.2.60）
+
+**对照**
+
+- Vibe Island：任务完成时展开的是那一个任务的完成卡（设置里有“完成卡片高度”），不是整个会话列表。
+- Dev Island v7.2.59：短暂展开时打开完整的会话列表，只是高亮那一行。会话多的时候，面板很高，要找的那一行不显眼。
+
+**规则**
+
+- 岛为一个完成或失败的任务自己打开时（`IslandCoordinator.briefRevealFocus`），面板只显示那一个会话的那一行；还有别的会话时，下面跟一行“显示全部 N 个会话”，和审批专注用的是同一行。
+- 那一行就是会话列表里原来的那一行，内容不变：有 Codex 回复摘要的照旧显示摘要，点它照旧跳到会话。
+- 什么时候显示完整列表（`AttentionFocusPolicy.resultFocus` 返回 nil）：
+  - 你点了“显示全部”；
+  - 有请求或提问在等你（请求不会被一条结果挡住）；
+  - 面板处于审批专注；
+  - 那个会话已经不在列表里；
+  - 任何别的方式打开的面板（点击、悬停、⌃G、通知、请求）。
+- 指向面板把它接管之后，布局不变，仍是那一个会话；收起后再打开，回到完整列表。
+- 第二个任务在短暂展开期间完成：换成新完成的那一个会话。
+- 失败发生时面板已经开着：照旧只移动高亮，显示完整列表。
+- **先排版再展开**：从收起状态打开时，先让隐藏的面板按这一个会话排好，约一帧（1/30 秒）之后再展开，所以岛直接长到这一行的高度，不会先奔着完整列表的高度去再缩回来。停留时间从展开那一刻算起。这一帧之内来了请求，请求优先；这一帧之内按了 Esc，就不展开。
+
+**和 Vibe 还不一样的**
+
+- Vibe 的完成卡有自己的高度设置（它的默认是 90pt），并且把回复渲染成 Markdown；这里用的是会话列表里原来的那一行，高度由这一行自己的内容决定，没有单独的设置。
+- 我没有把两边的完成展开并排量过。
+
+**验证**
+
+- `IslandBriefRevealTests`（新增 8 项，共 26 项）：只显示打开它的那个会话，收起后清掉；先排版、一帧后展开，停留从展开算起；这一帧内来请求则请求接手；这一帧内收起则不展开；接管后布局不变，别的方式打开回到完整列表；第二个完成换焦点；失败落在已开的面板上显示完整列表；有请求、点了“显示全部”、审批专注、那一行不在时显示完整列表。
+- 真机上没有看到：面板里的这个布局需要一次真实的完成或失败，并且截到面板本身；这一版没有再跑真机。
 
 ---
 
@@ -45,7 +79,7 @@
 **和 Vibe 还不一样的、不确定的**
 
 - 停留时长的几档是我定的；Vibe 的选单里有哪些档我没有记录。
-- Vibe 完成时展开的是一张“完成卡”（设置里有“完成卡片高度 90pt”）；Dev Island 打开的是完整的会话列表，高亮完成的那一行。
+- Vibe 完成时展开的是一张“完成卡”（设置里有“完成卡片高度 90pt”）；Dev Island 打开的是完整的会话列表，高亮完成的那一行。（v7.2.60 起只显示那一个会话。）
 - Vibe 的“点面板外立即收起”是否也管审批面板，我不知道；这里只管短暂展开，审批面板点岛外照旧收起。
 - Vibe 的失败是否也按停留时长收起，我没有见过（实测时没有出现过失败的会话）。
 
@@ -6139,6 +6173,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-24 | v7.2.60 | **短暂展开只显示那一个会话**：岛为完成或失败的任务自己打开时，面板只显示那一行和“显示全部 N 个会话”（`IslandCoordinator.briefRevealFocus`、`AttentionFocusPolicy.resultFocus`、`NotchPanelView.resultFocus`）；有请求在等、点了“显示全部”、别的方式打开时显示完整列表。从收起状态先让隐藏的面板排好，一帧后再展开。真机上没有看到。`IslandBriefRevealTests`。 |
 | 2026-11-23 | v7.2.59 | **任务完成时短暂展开**：照 Vibe Island，任务完成时岛自己展开到那一行（`island.notifications.autoExpandCompletion`，默认开），停留 `island.reveal.dwellSeconds`（3/5/10/15/30 秒，默认 5）后自己收起；失败从收起状态展开时也按停留收起。指向它就接管；有请求、已打开的面板、引导、智能抑制和锁屏安静时完成让路。点别处默认不收起短暂展开（`island.reveal.closeOnOutsideClick`，默认关）。`IslandCoordinator.expandBriefly` / `collapseForOutsideClick`、`IslandBriefReveal`、`IslandAutomaticExpansionPolicy.reveal`。真机上看到失败的短暂展开（约 5 秒后收起）和智能抑制；完成的展开没有看到。`IslandBriefRevealTests`。 |
 | 2026-11-23 | v7.2.58 | **“指针离开时收起”开关与 0 秒悬停**：照 Vibe Island 的设置，新增 `island.interaction.collapseOnLeave`（默认开，`IslandCollapseOnLeave`）；关掉后指针离开不收起，Esc 和点岛外照旧。`IslandHoverOpen` 多一个 `immediate`（0 秒，设置里叫“立即”），默认仍是 0.4 秒。仍是选单，不是 Vibe 的开关加滑块。真机上没有试过。`IslandCoordinatorTests`、`IslandHoverOpenTests`。 |
 | 2026-11-23 | v7.2.57 | **鼠标离开后 0.15 秒收起**：照 Vibe Island 实测的 0.1–0.2 秒停顿，`IslandCoordinator.collapseDelay` 0.60 → 0.15 秒；等待内回到面板仍取消收起。收起与展开的动画、不收起的各种情形、Esc 与点外面都不变。真机上没有试过。`IslandCoordinatorTests`。 |

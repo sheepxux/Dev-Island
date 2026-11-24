@@ -175,6 +175,95 @@ final class IslandBriefRevealTests: XCTestCase {
         XCTAssertEqual(coordinator.mode, .collapsed)
     }
 
+    // MARK: - The one session it shows
+
+    func testItShowsOnlyTheSessionItOpenedFor() async throws {
+        let coordinator = coordinator()
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.1)
+        XCTAssertEqual(coordinator.briefRevealFocus, finished)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .collapsed)
+        XCTAssertNil(coordinator.briefRevealFocus, "the next open starts from the full list")
+    }
+
+    func testTheHiddenPanelIsLaidOutOnThatSessionBeforeTheIslandOpens() async throws {
+        let coordinator = coordinator()
+        coordinator.attentionOpenDelay = 0.05
+        XCTAssertTrue(coordinator.expandBriefly(highlighting: finished, dwell: 0.2))
+        XCTAssertEqual(coordinator.mode, .collapsed, "the open is a frame away")
+        XCTAssertEqual(coordinator.briefRevealFocus, finished)
+        XCTAssertEqual(coordinator.highlightedTask, finished)
+        try await wait(0.15)
+        XCTAssertEqual(coordinator.mode, .expanded)
+        XCTAssertTrue(coordinator.isBriefReveal)
+        XCTAssertEqual(coordinator.briefRevealFocus, finished)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .collapsed, "the dwell starts when the island opens")
+    }
+
+    func testARequestTakesAnOpenThatIsAFrameAway() async throws {
+        let coordinator = coordinator()
+        coordinator.attentionOpenDelay = 0.05
+        coordinator.attentionCardWait = 0
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.1)
+        coordinator.expandForAttention(highlighting: other)
+        XCTAssertNil(coordinator.briefRevealFocus)
+        try await wait(0.5)
+        XCTAssertEqual(coordinator.mode, .expanded, "the request's panel stays")
+        XCTAssertEqual(coordinator.highlightedTask, other)
+        XCTAssertFalse(coordinator.isBriefReveal)
+    }
+
+    func testClosingBeforeTheOpenThatIsAFrameAwayCancelsIt() async throws {
+        let coordinator = coordinator()
+        coordinator.attentionOpenDelay = 0.05
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.1)
+        coordinator.collapse()
+        XCTAssertNil(coordinator.briefRevealFocus)
+        try await wait(0.2)
+        XCTAssertEqual(coordinator.mode, .collapsed)
+    }
+
+    func testAPanelTheUserTookOverKeepsItsLayout() {
+        let coordinator = coordinator()
+        coordinator.expandBriefly(highlighting: finished, dwell: 5)
+        coordinator.armAutomaticCollapse()
+        XCTAssertEqual(coordinator.briefRevealFocus, finished, "pointing at it does not reflow the panel")
+        // Any other open shows everything again.
+        coordinator.collapse()
+        coordinator.expandFromPointer()
+        XCTAssertNil(coordinator.briefRevealFocus)
+    }
+
+    func testASecondResultMovesTheFocus() {
+        let coordinator = coordinator()
+        coordinator.expandBriefly(highlighting: finished, dwell: 5)
+        coordinator.expandBriefly(highlighting: other, dwell: 5)
+        XCTAssertEqual(coordinator.briefRevealFocus, other)
+    }
+
+    func testAFailureOverAnOpenPanelShowsTheFullListAsBefore() {
+        let coordinator = coordinator()
+        coordinator.expandFromPointer()
+        coordinator.expandBriefly(highlighting: finished, dwell: 5, yields: false)
+        XCTAssertNil(coordinator.briefRevealFocus)
+    }
+
+    func testThePanelShowsTheOneSessionOnlyWhileNothingElseClaimsIt() {
+        let rows = [other, finished]
+        func shown(_ focus: TaskIdentity?, attention: Bool = false, showsAll: Bool = false,
+                   pending: Int = 0) -> TaskIdentity? {
+            AttentionFocusPolicy.resultFocus(focus, rows: rows, identity: { $0 },
+                                             focusesAttention: attention, showsAll: showsAll, pendingCount: pending)
+        }
+        XCTAssertEqual(shown(finished), finished)
+        XCTAssertNil(shown(nil), "any other open shows the full list")
+        XCTAssertNil(shown(finished, showsAll: true), "the user asked for every session")
+        XCTAssertNil(shown(finished, pending: 1), "a request is never hidden behind a result")
+        XCTAssertNil(shown(finished, attention: true))
+        XCTAssertNil(shown(TaskIdentity(source: "codex", id: "gone")), "its row left the list")
+    }
+
     // MARK: - Preferences
 
     func testTheDefaultsAreVibeIslands() throws {

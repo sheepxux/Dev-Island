@@ -75,6 +75,10 @@ struct NotchPanelView: View {
     /// Opened by itself for a request (`IslandCoordinator.focusesAttention`):
     /// only that request shows until the user asks for every session.
     var focusesAttention: Bool = false
+    /// Opened by itself for a finished or failed task
+    /// (`IslandCoordinator.briefRevealFocus`): only that session's row
+    /// shows until the user asks for every session.
+    var resultFocus: TaskIdentity?
     /// Deterministic final-state input for DEBUG/QA snapshot hosts, which do
     /// not advance the run loop long enough for the asynchronous renderer.
     /// Production leaves this empty and always uses the off-main path.
@@ -244,6 +248,7 @@ struct NotchPanelView: View {
         }
         // A new focused open starts focused again.
         .onChange(of: focusesAttention) { _, _ in showsAllSessions = false }
+        .onChange(of: resultFocus) { _, _ in showsAllSessions = false }
         .onChange(of: AttentionFocusReport(shown: isFocusingAttention,
                                            expanded: revealCoordinator.mode == .expanded),
                   initial: true) { _, report in
@@ -853,6 +858,11 @@ struct NotchPanelView: View {
         let hiddenCount = AttentionFocusPolicy.hiddenCount(attention: attention.items.count,
             shown: shownAttention.count, waiting: waiting.count, shownWaiting: focusedWaiting.count,
             fallbackQuestions: fallbackQuestions.count, grouped: grouped.reduce(0) { $0 + $1.tasks.count })
+        // A brief reveal shows the one session it opened for.
+        let resultTask = AttentionFocusPolicy.resultFocus(resultFocus,
+            rows: waiting + grouped.flatMap(\.tasks), identity: \.identity,
+            focusesAttention: focusesAttention, showsAll: showsAllSessions,
+            pendingCount: attention.items.count + fallbackQuestions.count)
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 2) {
@@ -909,6 +919,16 @@ struct NotchPanelView: View {
                                 .id(IslandSessionRevealTargets.TaskAnchor(task))
                         }
                         if hiddenCount > 0 {
+                            AttentionShowAllRow(sessionCount: familyPresentation.roots.count) {
+                                withAnimation(reduceMotion || !isLive ? nil : Motion.layout) {
+                                    showsAllSessions = true
+                                }
+                            }
+                        }
+                    } else if let resultTask {
+                        taskRow(resultTask, excludingChildren: separateRows, namesProject: true)
+                            .id(IslandSessionRevealTargets.TaskAnchor(resultTask))
+                        if familyPresentation.roots.count > 1 {
                             AttentionShowAllRow(sessionCount: familyPresentation.roots.count) {
                                 withAnimation(reduceMotion || !isLive ? nil : Motion.layout) {
                                     showsAllSessions = true

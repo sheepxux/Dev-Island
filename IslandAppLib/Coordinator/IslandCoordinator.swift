@@ -89,6 +89,15 @@ public final class IslandCoordinator {
     /// dwell (a panel the user took over keeps its layout) and ends with
     /// the next open or close.
     public private(set) var briefRevealFocus: TaskIdentity?
+
+    /// How long a folding brief reveal keeps its one row: until the panel
+    /// is out of sight, so the full list does not flash back in while the
+    /// island closes. The hidden panel then returns to the full list, ready
+    /// for the next open. Tests set zero to clear at once.
+    @ObservationIgnored var briefFocusLinger: TimeInterval = 0.5
+    @ObservationIgnored private var briefFocusLingerGeneration = UUID()
+    /// The session the panel's one-row layout shows, as it last reported.
+    @ObservationIgnored private var briefFocusShown: TaskIdentity?
     @ObservationIgnored private var briefRevealTimer: Timer?
     @ObservationIgnored private var briefRevealGeneration = UUID()
 
@@ -378,25 +387,52 @@ public final class IslandCoordinator {
             openBriefReveal(for: task, dwell: dwell)
             return true
         }
-        // Lay the hidden panel out on this one session first and open a
-        // frame later, so the silhouette morphs straight to that height
-        // instead of heading for the full list and shrinking.
+        // Lay the hidden panel out on this one session first and open
+        // once it shows it, so the silhouette morphs straight to that
+        // height instead of heading for the full list and shrinking.
         cancelAllTimers()
         endAttentionFocus()
         highlightedTask = task
+        briefFocusLingerGeneration = UUID()
         briefRevealFocus = task
+        let deadline = ProcessInfo.processInfo.systemUptime + attentionCardWait
+        scheduleBriefOpen(for: task, dwell: dwell, deadline: deadline)
+        return true
+    }
+
+    /// Opens once the hidden panel reports the one session laid out, or
+    /// when that is late (`attentionCardWait`, as a focused request waits
+    /// for its card).
+    private func scheduleBriefOpen(for task: TaskIdentity, dwell: TimeInterval, deadline: TimeInterval) {
         let generation = UUID()
         briefRevealGeneration = generation
         briefRevealTimer = Self.commonModesTimer(after: attentionOpenDelay) { [weak self] in
             guard let self, generation == self.briefRevealGeneration, self.mode == .collapsed else { return }
+            if self.briefFocusShown != task, ProcessInfo.processInfo.systemUptime < deadline {
+                return self.scheduleBriefOpen(for: task, dwell: dwell, deadline: deadline)
+            }
             self.openBriefReveal(for: task, dwell: dwell)
         }
-        return true
+    }
+
+    /// The panel says which session its one-row layout shows, or none.
+    func noteBriefFocus(shown: TaskIdentity?) {
+        briefFocusShown = shown
     }
 
     private func openBriefReveal(for task: TaskIdentity, dwell: TimeInterval) {
-        expand(highlighting: task)
+        // As `expand(highlighting:)`, but the focus is in place before the
+        // mode changes: the window lays the panel out as it opens, and a
+        // moment without the focus would measure the full list.
+        cancelAllTimers()
+        automaticCollapseArmed = false
+        if let tutorialDemo, !tutorialDemo.owns(task) { endTutorialDemo() }
+        highlightedTask = task
+        focusesAttention = false
+        attentionFocusSessions = []
+        briefFocusLingerGeneration = UUID()
         briefRevealFocus = task
+        setMode(.expanded)
         isBriefReveal = true
         let generation = UUID()
         briefRevealGeneration = generation
@@ -452,9 +488,21 @@ public final class IslandCoordinator {
         cancelNavigationOperation()
         cancelAllTimers()
         automaticCollapseArmed = false
+        // A brief reveal folds with its one row still in place.
+        let folding = mode == .expanded && briefFocusLinger > 0 ? briefRevealFocus : nil
         endAttentionFocus()
         highlightedTask = nil
         explicitRevealIntent = nil
+        if let folding {
+            briefRevealFocus = folding
+            let generation = UUID()
+            briefFocusLingerGeneration = generation
+            _ = Self.commonModesTimer(after: briefFocusLinger) { [weak self] in
+                guard let self, generation == self.briefFocusLingerGeneration,
+                      self.mode == .collapsed, self.briefRevealFocus == folding else { return }
+                self.briefRevealFocus = nil
+            }
+        }
         setMode(.collapsed)
     }
 

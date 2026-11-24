@@ -249,6 +249,9 @@ struct NotchPanelView: View {
         // A new focused open starts focused again.
         .onChange(of: focusesAttention) { _, _ in showsAllSessions = false }
         .onChange(of: resultFocus) { _, _ in showsAllSessions = false }
+        .onChange(of: shownResultFocus, initial: true) { _, shown in
+            revealCoordinator.noteBriefFocus(shown: shown)
+        }
         .onChange(of: AttentionFocusReport(shown: isFocusingAttention,
                                            expanded: revealCoordinator.mode == .expanded),
                   initial: true) { _, report in
@@ -1196,6 +1199,16 @@ struct NotchPanelView: View {
     /// and a click outside still close it.
     private var holdsOpenForPendingRequests: Bool {
         isLive && AttentionFocusPolicy.holdsPanelOpen(pendingCount: attentionPresentation.items.count)
+    }
+
+    /// The session the one-row layout of a brief reveal is showing, for
+    /// the coordinator to open the island once it is laid out.
+    private var shownResultFocus: TaskIdentity? {
+        guard let resultFocus else { return nil }
+        return AttentionFocusPolicy.resultFocus(resultFocus,
+            rows: tasks.filter { $0.parentIdentity == nil }, identity: \.identity,
+            focusesAttention: focusesAttention, showsAll: showsAllSessions,
+            pendingCount: attentionPresentation.items.count + nativeQuestionList.fallbackEntries.count)?.identity
     }
 
     /// While the panel focuses on a request it stays open when the pointer

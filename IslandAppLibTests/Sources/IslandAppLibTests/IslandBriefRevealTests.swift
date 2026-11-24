@@ -16,6 +16,7 @@ final class IslandBriefRevealTests: XCTestCase {
         coordinator.outsideClickEndsBriefReveal = { false }
         coordinator.collapsesOnLeave = { true }
         coordinator.attentionOpenDelay = 0
+        coordinator.briefFocusLinger = 0
         return coordinator
     }
 
@@ -186,19 +187,37 @@ final class IslandBriefRevealTests: XCTestCase {
         XCTAssertNil(coordinator.briefRevealFocus, "the next open starts from the full list")
     }
 
-    func testTheHiddenPanelIsLaidOutOnThatSessionBeforeTheIslandOpens() async throws {
+    func testTheIslandOpensOnceTheHiddenPanelShowsTheOneSession() async throws {
         let coordinator = coordinator()
-        coordinator.attentionOpenDelay = 0.05
+        coordinator.attentionOpenDelay = 0.03
+        coordinator.attentionCardWait = 5
         XCTAssertTrue(coordinator.expandBriefly(highlighting: finished, dwell: 0.2))
-        XCTAssertEqual(coordinator.mode, .collapsed, "the open is a frame away")
+        XCTAssertEqual(coordinator.mode, .collapsed, "the panel is laid out first")
         XCTAssertEqual(coordinator.briefRevealFocus, finished)
         XCTAssertEqual(coordinator.highlightedTask, finished)
         try await wait(0.15)
+        XCTAssertEqual(coordinator.mode, .collapsed, "it waits for the panel, not for a fixed time")
+        // Another session's layout is not this one's.
+        coordinator.noteBriefFocus(shown: other)
+        try await wait(0.1)
+        XCTAssertEqual(coordinator.mode, .collapsed)
+        coordinator.noteBriefFocus(shown: finished)
+        try await wait(0.12)
         XCTAssertEqual(coordinator.mode, .expanded)
         XCTAssertTrue(coordinator.isBriefReveal)
         XCTAssertEqual(coordinator.briefRevealFocus, finished)
-        try await wait(0.3)
+        try await wait(0.35)
         XCTAssertEqual(coordinator.mode, .collapsed, "the dwell starts when the island opens")
+    }
+
+    func testAPanelThatIsLateDoesNotHoldTheIslandBack() async throws {
+        let coordinator = coordinator()
+        coordinator.attentionOpenDelay = 0.03
+        coordinator.attentionCardWait = 0.1
+        coordinator.expandBriefly(highlighting: finished, dwell: 5)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .expanded, "it opens anyway, and the panel settles after")
+        XCTAssertEqual(coordinator.briefRevealFocus, finished)
     }
 
     func testARequestTakesAnOpenThatIsAFrameAway() async throws {
@@ -233,6 +252,33 @@ final class IslandBriefRevealTests: XCTestCase {
         coordinator.collapse()
         coordinator.expandFromPointer()
         XCTAssertNil(coordinator.briefRevealFocus)
+    }
+
+    func testItFoldsWithItsOneRowAndTheFullListReturnsOutOfSight() async throws {
+        let coordinator = coordinator()
+        coordinator.briefFocusLinger = 0.15
+        coordinator.expandBriefly(highlighting: finished, dwell: 5)
+        coordinator.collapse()
+        XCTAssertEqual(coordinator.briefRevealFocus, finished, "the full list does not flash back while it folds")
+        try await wait(0.3)
+        XCTAssertNil(coordinator.briefRevealFocus, "the hidden panel is ready for the next open")
+    }
+
+    func testAnOpenWhileItFoldsShowsTheFullListAtOnce() async throws {
+        let coordinator = coordinator()
+        coordinator.briefFocusLinger = 0.15
+        coordinator.expandBriefly(highlighting: finished, dwell: 5)
+        coordinator.collapse()
+        coordinator.expandFromPointer()
+        XCTAssertNil(coordinator.briefRevealFocus)
+        coordinator.collapse()
+        // A new reveal for the same session during the old one's fold keeps its focus.
+        coordinator.expandBriefly(highlighting: finished, dwell: 5)
+        coordinator.collapse()
+        coordinator.expandBriefly(highlighting: finished, dwell: 5)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.briefRevealFocus, finished)
+        XCTAssertEqual(coordinator.mode, .expanded)
     }
 
     func testASecondResultMovesTheFocus() {

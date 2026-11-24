@@ -1,7 +1,36 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-24 | 版本: v7.2.60（完成时的短暂展开只显示那一个会话；任务完成时岛自己展开、停留 5 秒后收起见 v7.2.59）
+> 最后更新: 2026-11-24 | 版本: v7.2.61（短暂展开的面板高度：真机上发现并修正；只显示那一个会话见 v7.2.60）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 短暂展开的面板高度（v7.2.61）
+
+**真机上看到的问题**（2026-11-24，v7.2.60 的构建）
+
+- 一次真实的失败触发短暂展开时，面板里确实只有那一个会话和“显示全部 3 个会话”，但面板高 336pt，是完整列表的高度，下面留着一大块空的黑色，整个 5 秒都没有缩回去。
+- 用带临时日志的构建又抓了两次：
+  - 隐藏的面板按一个会话排好、报出新高度，要 130 到 160 毫秒，不是一帧。v7.2.60 只等一帧（1/30 秒）就展开，高度对不对取决于主线程当时忙不忙。
+  - 展开的那一刻，`expand(highlighting:)` 先把焦点清掉、展开、再把焦点放回去；窗口在展开时同步排了一次版，量到的是完整列表的高度（日志里是 419），随后才改回 197。
+  - 收起的那一刻焦点被清掉，面板在收起动画里又按完整列表排了一次（日志里又是 419）。
+- 336pt 一直不缩回去的那一次没有再出现，原因没有证实；上面两点是它最可能的来路，都已去掉。
+
+**规则**
+
+- **等面板排好再展开**：面板把“一行布局现在显示的是哪个会话”报给协调器（`NotchPanelView.shownResultFocus` → `IslandCoordinator.noteBriefFocus`）。从收起状态短暂展开时，等到面板报的正是这个会话再展开；最多等 `attentionCardWait`（0.25 秒，和审批专注等卡片是同一个上限），到时还没报就照样展开，面板随后再调整。
+- **展开时焦点不离开**：`openBriefReveal` 在改变模式之前就把焦点放好，不再经过“清掉再放回”。
+- **收起时保留那一行**：短暂展开收起时，焦点多留 0.5 秒（`briefFocusLinger`），等面板看不见了再恢复完整列表，这样收起的过程中不会闪回完整列表，下一次打开时隐藏的面板也已经排回完整列表。这 0.5 秒内用别的方式打开，立即显示完整列表；这 0.5 秒内同一个会话又触发一次短暂展开，焦点保留。
+
+**验证**
+
+- `IslandBriefRevealTests`（共 29 项，本版新增 4 项）：面板报出这个会话后才展开，报的是别的会话不算；面板迟到则到上限照样展开；收起时保留那一行，过后清掉；收起过程中别的方式打开立即显示完整列表，同一会话再次短暂展开保留焦点。
+- `IslandBriefRevealLayoutTests`（新增）：把真实的面板渲染出来量高度。四个会话的列表切到一个会话时，面板至少矮 80pt；切回去恢复原高度。
+- 真机实测（临时日志构建，含“展开时焦点不离开”和“收起时保留那一行”，不含“等面板排好再展开”）：
+  - 失败后 160 毫秒隐藏的面板报出 197 的高度，随后展开；展开时没有再量到完整列表的高度。
+  - 截到的面板高 177 → 195 → 193pt（展开的弹簧），5.2 秒后收起。面板里是那一个会话和“显示全部”一行。
+- **补记：最终构建的真机结果**（2026-11-24 20:03，不带任何临时日志）：一次真实的 Codex 失败触发短暂展开，截到面板高 198 → 193pt，里面是那一个会话和“显示全部 9 个会话”一行，约 5 秒后收起。只跑了这一次。
+- 这几轮真机测试在会话列表里留下了几个失败的 Codex 测试会话（标题是 “Reply with the single word done…”），它们会按失败会话的规则自己过期。
 
 ---
 
@@ -25,7 +54,7 @@
 - 指向面板把它接管之后，布局不变，仍是那一个会话；收起后再打开，回到完整列表。
 - 第二个任务在短暂展开期间完成：换成新完成的那一个会话。
 - 失败发生时面板已经开着：照旧只移动高亮，显示完整列表。
-- **先排版再展开**：从收起状态打开时，先让隐藏的面板按这一个会话排好，约一帧（1/30 秒）之后再展开，所以岛直接长到这一行的高度，不会先奔着完整列表的高度去再缩回来。停留时间从展开那一刻算起。这一帧之内来了请求，请求优先；这一帧之内按了 Esc，就不展开。
+- **先排版再展开**（v7.2.61 改为等面板报出排好，见上一节）：从收起状态打开时，先让隐藏的面板按这一个会话排好，约一帧（1/30 秒）之后再展开，所以岛直接长到这一行的高度，不会先奔着完整列表的高度去再缩回来。停留时间从展开那一刻算起。这一帧之内来了请求，请求优先；这一帧之内按了 Esc，就不展开。
 
 **和 Vibe 还不一样的**
 
@@ -6173,6 +6202,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-24 | v7.2.61 | **短暂展开的面板高度**：真机上看到面板只有一个会话却是完整列表的高度（336pt，下面一块空黑）。改为等面板报出一行布局排好再展开（`noteBriefFocus`，上限 0.25 秒）、展开时焦点不离开（`openBriefReveal`）、收起时那一行多留 0.5 秒（`briefFocusLinger`）。那一次不缩回的原因没有证实。`IslandBriefRevealTests`、`IslandBriefRevealLayoutTests`。 |
 | 2026-11-24 | v7.2.60 | **短暂展开只显示那一个会话**：岛为完成或失败的任务自己打开时，面板只显示那一行和“显示全部 N 个会话”（`IslandCoordinator.briefRevealFocus`、`AttentionFocusPolicy.resultFocus`、`NotchPanelView.resultFocus`）；有请求在等、点了“显示全部”、别的方式打开时显示完整列表。从收起状态先让隐藏的面板排好，一帧后再展开。真机上没有看到。`IslandBriefRevealTests`。 |
 | 2026-11-23 | v7.2.59 | **任务完成时短暂展开**：照 Vibe Island，任务完成时岛自己展开到那一行（`island.notifications.autoExpandCompletion`，默认开），停留 `island.reveal.dwellSeconds`（3/5/10/15/30 秒，默认 5）后自己收起；失败从收起状态展开时也按停留收起。指向它就接管；有请求、已打开的面板、引导、智能抑制和锁屏安静时完成让路。点别处默认不收起短暂展开（`island.reveal.closeOnOutsideClick`，默认关）。`IslandCoordinator.expandBriefly` / `collapseForOutsideClick`、`IslandBriefReveal`、`IslandAutomaticExpansionPolicy.reveal`。真机上看到失败的短暂展开（约 5 秒后收起）和智能抑制；完成的展开没有看到。`IslandBriefRevealTests`。 |
 | 2026-11-23 | v7.2.58 | **“指针离开时收起”开关与 0 秒悬停**：照 Vibe Island 的设置，新增 `island.interaction.collapseOnLeave`（默认开，`IslandCollapseOnLeave`）；关掉后指针离开不收起，Esc 和点岛外照旧。`IslandHoverOpen` 多一个 `immediate`（0 秒，设置里叫“立即”），默认仍是 0.4 秒。仍是选单，不是 Vibe 的开关加滑块。真机上没有试过。`IslandCoordinatorTests`、`IslandHoverOpenTests`。 |

@@ -838,7 +838,9 @@
 "Open the island to review your pending requests." = "Open the island to review your pending requests.";
 
 "Open on Hover" = "Open on Hover";
-"Open the island when the pointer has rested on it for this long. With At once, a pointer passing over opens it too. A click always opens it." = "Open the island when the pointer has rested on it for this long. With At once, a pointer passing over opens it too. A click always opens it.";
+"Open the island when the pointer rests on it. When this is off, only a click opens it." = "Open the island when the pointer rests on it. When this is off, only a click opens it.";
+"Hover Delay" = "Hover Delay";
+"How long the pointer has to rest there. With no delay, a pointer passing over the island opens it too." = "How long the pointer has to rest there. With no delay, a pointer passing over the island opens it too.";
 "Click only" = "Click only";
 "At once" = "At once";
 "After 0.2 s" = "After 0.2 s";
@@ -854,6 +856,13 @@
 "When this is off, clicking in another app leaves a brief reveal until its time is up. Any other open panel still closes on a click outside." = "When this is off, clicking in another app leaves a brief reveal until its time is up. Any other open panel still closes on a click outside.";
 "Hide in Full Screen" = "Hide in Full Screen";
 "Keep the island out of other apps' full-screen spaces. A request that waits for you still shows there, and so does the panel when you open it with a shortcut or from the menu bar." = "Keep the island out of other apps' full-screen spaces. A request that waits for you still shows there, and so does the panel when you open it with a shortcut or from the menu bar.";
+"Drop Silent Sessions After" = "Drop Silent Sessions After";
+"A session that still says it is working but has reported nothing for this long is taken off the island: its terminal was closed or its Agent stopped without saying so. It comes back if it reports again, and a session that waits for you is never dropped." = "A session that still says it is working but has reported nothing for this long is taken off the island: its terminal was closed or its Agent stopped without saying so. It comes back if it reports again, and a session that waits for you is never dropped.";
+"1 day" = "1 day";
+"%lld days" = "%lld days";
+"1 hour" = "1 hour";
+"%lld hours" = "%lld hours";
+"%lld minutes" = "%lld minutes";
 "Hide When Idle" = "Hide When Idle";
 "Fade the island out after 30 seconds with no session working or waiting. It comes back when a session works or needs you, and when the pointer reaches its place." = "Fade the island out after 30 seconds with no session working or waiting. It comes back when a session works or needs you, and when the pointer reaches its place.";
 "Expanded text size" = "Expanded text size";
@@ -1060,6 +1069,12 @@
 "Notification testing is unavailable. Check that local usage is enabled, then try again." = "Notification testing is unavailable. Check that local usage is enabled, then try again.";
 "Follow-up reminders" = "Follow-up reminders";
 "Island" = "Island";
+"Shortcuts" = "Shortcuts";
+"Opening" = "Opening";
+"Closing" = "Closing";
+"Showing and Hiding" = "Showing and Hiding";
+"Clicking a Session" = "Clicking a Session";
+"Appearance" = "Appearance";
 "Your agents." = "Your agents.";
 "On one island." = "On one island.";
 "Today" = "Today";

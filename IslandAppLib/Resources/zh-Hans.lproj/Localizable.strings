@@ -838,7 +838,9 @@
 "Open the island to review your pending requests." = "打开岛，查看仍待处理的请求。";
 
 "Open on Hover" = "悬停打开";
-"Open the island when the pointer has rested on it for this long. With At once, a pointer passing over opens it too. A click always opens it." = "指针在岛上停够这段时间就打开。选“立即”时，指针只是经过也会打开。点击总能打开。";
+"Open the island when the pointer rests on it. When this is off, only a click opens it." = "指针停在岛上时打开。关闭后，只有点击才会打开。";
+"Hover Delay" = "悬停延迟";
+"How long the pointer has to rest there. With no delay, a pointer passing over the island opens it too." = "指针要在岛上停多久。没有延迟时，指针只是经过也会打开。";
 "Click only" = "仅点击";
 "At once" = "立即";
 "After 0.2 s" = "0.2 秒后";
@@ -854,6 +856,13 @@
 "When this is off, clicking in another app leaves a brief reveal until its time is up. Any other open panel still closes on a click outside." = "关闭时，在别的 App 里点击不会收起自动展开的岛，它到时间自己收起。其他情况下打开的面板，点岛外照旧收起。";
 "Hide in Full Screen" = "全屏时隐藏";
 "Keep the island out of other apps' full-screen spaces. A request that waits for you still shows there, and so does the panel when you open it with a shortcut or from the menu bar." = "别的 App 全屏时，岛不出现在它的全屏空间里。有请求在等你回答时仍会出现；你用快捷键或菜单栏打开面板时也会出现。";
+"Drop Silent Sessions After" = "静默会话多久后移除";
+"A session that still says it is working but has reported nothing for this long is taken off the island: its terminal was closed or its Agent stopped without saying so. It comes back if it reports again, and a session that waits for you is never dropped." = "一个会话还显示“工作中”，但这么久没有任何动静，就把它从岛上移除：它的终端被关掉了，或者 Agent 没打招呼就停了。它再有动静时会回来；在等你的会话永远不会被移除。";
+"1 day" = "1 天";
+"%lld days" = "%lld 天";
+"1 hour" = "1 小时";
+"%lld hours" = "%lld 小时";
+"%lld minutes" = "%lld 分钟";
 "Hide When Idle" = "空闲时隐藏";
 "Fade the island out after 30 seconds with no session working or waiting. It comes back when a session works or needs you, and when the pointer reaches its place." = "30 秒内没有会话在工作或等待时，岛淡出。有会话开始工作或需要你时回来；指针移到岛的位置时也会回来。";
 "Expanded text size" = "展开文字大小";
@@ -1060,6 +1069,12 @@
 "Notification testing is unavailable. Check that local usage is enabled, then try again." = "当前无法测试通知。请确认本地用量已开启，然后重试。";
 "Follow-up reminders" = "后续提醒";
 "Island" = "灵动岛";
+"Shortcuts" = "快捷键";
+"Opening" = "展开";
+"Closing" = "收起";
+"Showing and Hiding" = "显示与隐藏";
+"Clicking a Session" = "点击会话";
+"Appearance" = "外观";
 "Your agents." = "你的 Agent，";
 "On one island." = "汇聚一岛。";
 "Today" = "今天";

@@ -3797,6 +3797,8 @@ private struct GeneralSection: View {
     private var expandedTextSize = IslandExpandedTextSize.standard.rawValue
     @AppStorage(IslandHoverOpen.preferenceKey)
     private var hoverOpen = IslandHoverOpen.defaultValue.rawValue
+    @AppStorage(IslandHoverOpen.lastDelayKey)
+    private var lastHoverDelay = IslandHoverOpen.defaultValue.delay ?? 0.4
     @AppStorage(IslandCollapseOnLeave.preferenceKey)
     private var collapseOnLeave = IslandCollapseOnLeave.defaultValue
     @AppStorage(IslandBriefReveal.dwellKey)
@@ -3807,6 +3809,8 @@ private struct GeneralSection: View {
     private var hideInFullscreen = IslandVisibility.hideInFullscreenDefault
     @AppStorage(IslandClickJump.preferenceKey)
     private var clickJumps = IslandClickJump.defaultValue
+    @AppStorage(IdleSessionCleanup.preferenceKey)
+    private var idleCleanupMinutes = IdleSessionCleanup.defaultMinutes
     @AppStorage(IslandVisibility.hideWhenIdleKey)
     private var hideWhenIdle = IslandVisibility.hideWhenIdleDefault
     @AppStorage(IslandPanelLook.preferenceKey)
@@ -3867,7 +3871,7 @@ private struct GeneralSection: View {
                 SettingsPaneIntro(pane: .general)
             }
 
-            Section(L10n.string("Island", language: language)) {
+            Section(L10n.string("Shortcuts", language: language)) {
                 SettingsToggleRow(
                     title: "Decide from Anywhere",
                     subtitle: "While a request’s Allow and Deny buttons are showing on the island, press ⌃Y to allow or ⌃N to deny from any app. The rest of the time the two keys stay with the app you are in. Plan reviews and questions are answered on the island.",
@@ -3880,17 +3884,57 @@ private struct GeneralSection: View {
                     isOn: $sessionSwitcherEnabled
                 )
 
-                Picker(selection: $hoverOpen) {
-                    ForEach(IslandHoverOpen.allCases) { option in
-                        Text(L10n.string(option.labelKey, language: language)).tag(option.rawValue)
-                    }
-                } label: {
-                    SettingsRowLabel(
-                        title: "Open on Hover",
-                        subtitle: "Open the island when the pointer has rested on it for this long. With At once, a pointer passing over opens it too. A click always opens it."
-                    )
+                if !canObserveGlobalKeys {
+                    escShortcutRow
                 }
+            }
 
+            Section(L10n.string("Opening", language: language)) {
+                SettingsToggleRow(
+                    title: "Open on Hover",
+                    subtitle: "Open the island when the pointer rests on it. When this is off, only a click opens it.",
+                    isOn: Binding(
+                        get: { IslandHoverOpen(storedValue: hoverOpen).opensOnHover },
+                        set: { on in
+                            hoverOpen = on
+                                ? IslandHoverOpen(delay: lastHoverDelay).rawValue
+                                : IslandHoverOpen.clickOnly.rawValue
+                        }
+                    )
+                )
+
+                if IslandHoverOpen(storedValue: hoverOpen).opensOnHover {
+                    LabeledContent {
+                        HStack(spacing: 10) {
+                            Slider(
+                                value: Binding(
+                                    get: { IslandHoverOpen(storedValue: hoverOpen).delay ?? 0 },
+                                    set: { seconds in
+                                        let stop = IslandHoverOpen(delay: seconds)
+                                        hoverOpen = stop.rawValue
+                                        lastHoverDelay = stop.delay ?? 0
+                                    }
+                                ),
+                                in: 0...(IslandHoverOpen.delayStops.last?.delay ?? 0.8),
+                                step: 0.2
+                            )
+                            .frame(width: 160)
+                            .accessibilityLabel(L10n.string("Hover Delay", language: language))
+                            Text(L10n.string(IslandHoverOpen(storedValue: hoverOpen).labelKey, language: language))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 84, alignment: .leading)
+                        }
+                    } label: {
+                        SettingsRowLabel(
+                            title: "Hover Delay",
+                            subtitle: "How long the pointer has to rest there. With no delay, a pointer passing over the island opens it too."
+                        )
+                    }
+                }
+            }
+
+            Section(L10n.string("Closing", language: language)) {
                 SettingsToggleRow(
                     title: "Close When the Pointer Leaves",
                     subtitle: "Fold the open island a moment after the pointer leaves it. When this is off, it stays open until you press Esc or click outside it. A request that waits for you keeps it open either way.",
@@ -3917,7 +3961,38 @@ private struct GeneralSection: View {
                     subtitle: "When this is off, clicking in another app leaves a brief reveal until its time is up. Any other open panel still closes on a click outside.",
                     isOn: $revealClosesOnOutsideClick
                 )
+            }
 
+            Section(L10n.string("Showing and Hiding", language: language)) {
+                SettingsToggleRow(
+                    title: "Hide in Full Screen",
+                    subtitle: "Keep the island out of other apps' full-screen spaces. A request that waits for you still shows there, and so does the panel when you open it with a shortcut or from the menu bar.",
+                    isOn: $hideInFullscreen
+                )
+
+                Picker(selection: Binding(
+                    get: { IdleSessionCleanup.choices.contains(idleCleanupMinutes)
+                        ? idleCleanupMinutes : IdleSessionCleanup.defaultMinutes },
+                    set: { idleCleanupMinutes = $0 }
+                )) {
+                    ForEach(IdleSessionCleanup.choices, id: \.self) { minutes in
+                        Text(IdleSessionCleanup.label(minutes: minutes, language: language)).tag(minutes)
+                    }
+                } label: {
+                    SettingsRowLabel(
+                        title: "Drop Silent Sessions After",
+                        subtitle: "A session that still says it is working but has reported nothing for this long is taken off the island: its terminal was closed or its Agent stopped without saying so. It comes back if it reports again, and a session that waits for you is never dropped."
+                    )
+                }
+
+                SettingsToggleRow(
+                    title: "Hide When Idle",
+                    subtitle: "Fade the island out after 30 seconds with no session working or waiting. It comes back when a session works or needs you, and when the pointer reaches its place.",
+                    isOn: $hideWhenIdle
+                )
+            }
+
+            Section(L10n.string("Clicking a Session", language: language)) {
                 SettingsToggleRow(
                     title: "Click a Session to Go There",
                     subtitle: "Clicking a session's row brings its terminal or app to the front. When this is off, a click on a row does nothing; ⌃G still goes to a session.",
@@ -3925,17 +4000,22 @@ private struct GeneralSection: View {
                 )
 
                 SettingsToggleRow(
-                    title: "Hide in Full Screen",
-                    subtitle: "Keep the island out of other apps' full-screen spaces. A request that waits for you still shows there, and so does the panel when you open it with a shortcut or from the menu bar.",
-                    isOn: $hideInFullscreen
+                    title: "Jump to the Exact Terminal Tab",
+                    subtitle: "In Terminal and Ghostty, select the tab a session runs in when you click it. macOS asks once for each terminal whether Dev Island may control it. Dev Island only reads each tab's device and folder to find the session's tab, then selects it.",
+                    isOn: $terminalTabAutomationEnabled
                 )
+                .onChange(of: terminalTabAutomationEnabled) { _, enabled in
+                    // Turning it on is the moment to let macOS ask, while
+                    // the user knows why it is asking.
+                    refreshTerminalAutomation(lettingMacOSAsk: enabled)
+                }
 
-                SettingsToggleRow(
-                    title: "Hide When Idle",
-                    subtitle: "Fade the island out after 30 seconds with no session working or waiting. It comes back when a session works or needs you, and when the pointer reaches its place.",
-                    isOn: $hideWhenIdle
-                )
+                if terminalTabAutomationEnabled {
+                    terminalAutomationRow
+                }
+            }
 
+            Section(L10n.string("Appearance", language: language)) {
                 Picker(selection: $expandedTextSize) {
                     Text(L10n.string("Standard", language: language)).tag("standard")
                     Text(L10n.string("Larger", language: language)).tag("larger")
@@ -3997,25 +4077,6 @@ private struct GeneralSection: View {
                     subtitle: "After the model name on a Codex session, show how fast this turn's replies were written, in tokens per second, waiting for the first token included.",
                     isOn: $showsOutputSpeed
                 )
-
-                SettingsToggleRow(
-                    title: "Jump to the Exact Terminal Tab",
-                    subtitle: "In Terminal and Ghostty, select the tab a session runs in when you click it. macOS asks once for each terminal whether Dev Island may control it. Dev Island only reads each tab's device and folder to find the session's tab, then selects it.",
-                    isOn: $terminalTabAutomationEnabled
-                )
-                .onChange(of: terminalTabAutomationEnabled) { _, enabled in
-                    // Turning it on is the moment to let macOS ask, while
-                    // the user knows why it is asking.
-                    refreshTerminalAutomation(lettingMacOSAsk: enabled)
-                }
-
-                if terminalTabAutomationEnabled {
-                    terminalAutomationRow
-                }
-
-                if !canObserveGlobalKeys {
-                    escShortcutRow
-                }
             }
 
             editorTerminalsSection

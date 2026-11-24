@@ -34,6 +34,22 @@ enum IslandHoverOpen: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Vibe Island's two controls for this: a switch, and under it a delay
+    /// that starts at nothing. The stored choice stays one value.
+    var opensOnHover: Bool { self != .clickOnly }
+
+    /// The delays the slider stops at, shortest first.
+    static let delayStops: [IslandHoverOpen] = allCases.filter(\.opensOnHover)
+
+    /// The stop nearest to a delay in seconds.
+    init(delay seconds: TimeInterval) {
+        self = Self.delayStops.min { abs(($0.delay ?? 0) - seconds) < abs(($1.delay ?? 0) - seconds) } ?? Self.defaultValue
+    }
+
+    /// Where the slider last stood, so switching hover off and on again
+    /// brings the same delay back.
+    static let lastDelayKey = "island.interaction.hoverOpen.lastDelay"
+
     /// The Settings label, a localization key.
     var labelKey: String {
         switch self {

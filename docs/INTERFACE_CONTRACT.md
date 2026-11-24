@@ -1,7 +1,50 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-24 | 版本: v7.2.68（独立审查找出的 8 个问题已修正；用量行的重置时间见 v7.2.67）
+> 最后更新: 2026-11-24 | 版本: v7.2.69（通用设置按 Vibe 分组、悬停改为开关加滑块、静默会话两小时后移除；审查修正见 v7.2.68）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 通用设置分组、悬停的开关与滑块、移除静默会话（v7.2.69）
+
+**对照**
+
+- Vibe Island 设置 › 通用（动手记录 A7）分成几组：展开、显隐、收起、交互。
+  - 展开：悬停时展开（开关，默认开）+ 悬停延迟滑块（从 0 秒起）。
+  - 收起：其中有“空闲会话自动清理”，默认 2 小时，针对没有结束信号的会话。
+- Dev Island 此前：这几轮加的开关全堆在“岛”一组里，十七行不分组；悬停是一个六项的选单；还显示“工作中”但早已没有动静的会话要等一天才消失。
+
+**规则**
+
+- **分组**：设置 › 通用里原来的“岛”一组拆成六组，行本身和它们的键都没变：
+  - 快捷键：随处决定、随处切换会话、（没有辅助功能权限时）Esc 的说明；
+  - 展开：悬停打开、悬停延迟；
+  - 收起：指针离开时收起、自动展开停留、点别处时收起自动展开；
+  - 显示与隐藏：全屏时隐藏、静默会话多久后移除、空闲时隐藏；
+  - 点击会话：点击会话跳转过去、跳到确切的终端标签页；
+  - 外观：展开文字大小、面板外观（及玻璃的两项）、显示输出速度。
+- **悬停打开**改成 Vibe 的两个控件，存的还是原来那一个值（`island.interaction.hoverOpen`）：
+  - 开关“悬停打开”：关 = 原来的“仅点击”。
+  - 滑块“悬停延迟”：0、0.2、0.4（默认）、0.6、0.8 秒五档，旁边写着当前档。0 就是原来的“立即”。
+  - 关掉再打开，回到上次的延迟（`island.interaction.hoverOpen.lastDelay`）。
+- **移除静默会话**（`IdleSessionCleanup`，`island.sessions.idleCleanupMinutes`，默认 120 分钟，可选 30 分钟、1 小时、2 小时、6 小时、1 天）
+  - 一个会话还显示“工作中”，但它和它的子 Agent 都已经这么久没有任何动静：从岛上移除（不计数、不显示），子 Agent 行一起移除。
+  - 在等你的会话永远不会因此移除；已结束的会话按原来的规则过期，不归这里管。
+  - 只是不显示：它一有动静就回来。菜单栏的计数和 ⌃G 切换器不受影响。
+  - 以前是 24 小时（`LocalSessionTable.staleTTL`，那条规则没动，它仍然是最后的兜底）；默认改成 2 小时是照 Vibe。
+  - 到点后要等岛下一次刷新才会消失（任何会话有动静都会刷新），不是精确到秒。
+
+**和 Vibe 还不一样的**
+
+- Vibe 的滑块是不是连续的、有几档，我没有记录；这里是五档。
+- Vibe 的“空闲会话自动清理”只针对没有结束信号的会话（桌面 App、IDE 扩展、远程会话）；这里是所有还显示“工作中”却没有动静的会话。
+- Vibe 把“智能抑制”放在通用的“展开”里；Dev Island 的在通知里，没有挪。
+
+**验证**
+
+- `IdleSessionCleanupTests`（6 项）：静默超过时限的工作中会话被移除，刚到时限不移除；等你的和已结束的不移除；子 Agent 还在报告时父会话不算静默，都静默时一起移除；再有动静就回来；默认 2 小时、只取那几档；各档的名字。
+- `IslandHoverOpenTests`（新增 1 项，共 5 项）：开关和滑块是同一个值的两种看法，滑块落在最近的一档。
+- 本地化门禁通过。设置窗口没有打开看过：分组后的样子、滑块和选单都没有在真机上操作。
 
 ---
 
@@ -6443,6 +6486,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-24 | v7.2.69 | **通用设置分组、悬停开关与滑块、移除静默会话**：设置 › 通用的“岛”一组拆成快捷键 / 展开 / 收起 / 显示与隐藏 / 点击会话 / 外观六组（键不变）；悬停打开改为开关加五档延迟滑块（仍存 `island.interaction.hoverOpen`）；`IdleSessionCleanup`（`island.sessions.idleCleanupMinutes`，默认 120）把仍显示“工作中”却已静默的会话从岛上移除，等你的会话不移除。设置窗口没有在真机上看过。`IdleSessionCleanupTests`、`IslandHoverOpenTests`。 |
 | 2026-11-24 | v7.2.68 | **审查修正**：独立审查在 v7.2.58–v7.2.66 里找到 8 个问题，全部核实并修正：窗口收不到 `IslandPresence`（全屏隐藏会藏掉请求）、压缩标记被快照合并丢弃（`reconcileKeepingAnnotations`）、完成不让路于收起状态下的请求（`resultMayOpen`）并留下收不起的面板、点击跳转开关误伤切换器和回复按钮（`rowTapJumps`）、切换器跳不到被隐藏的会话、会话开始提示音在重启后误响（改用 `AgentTask.sessionStartedAt` / `LocalAgentEvent.startsSession`）、等你输入的会话被短暂展开折起、失败抢走请求的弹开。真机上验证了空闲隐藏随会话工作而恢复。 |
 | 2026-11-24 | v7.2.67 | **用量行的重置时间**：面板的用量行在已用百分比后写出该窗口多久后重置（`UsageSnapshotPresentation.resetsInLabel`，只舍不入；重置时间来自提供方，不推算）。`UsageSnapshotPresentationTests`。 |
 | 2026-11-24 | v7.2.66 | **“压缩中”**：新增 `AgentTask.compactingSince`（仅内存）与 `LocalAgentEvent.compaction`；Claude Code 订阅 `PreCompact`（Hook 定义变化，需要所有者在设置里点“更新”），`SessionStart(source: compact)` 或会话的任何新动静结束压缩，状态与 `updatedAt` 不变（`LocalSessionTable.annotate`）。卡片第三行紫色“压缩中 · 12s”，收起的岛中间“压缩中”、灯光变紫。Codex 日志只有压缩完成的记录，不显示。已记入数据流清单。`ClaudeCodeConnectorTests`、`CompactionPresentationTests`。 |

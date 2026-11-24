@@ -110,6 +110,8 @@ struct IslandRootView: View {
     private var autoExpandQuestions = true
     @AppStorage(IslandClickJump.preferenceKey)
     private var clickJumps = IslandClickJump.defaultValue
+    @AppStorage(IdleSessionCleanup.preferenceKey)
+    private var idleCleanupMinutes = IdleSessionCleanup.defaultMinutes
     @AppStorage(TaskNotificationPreferences.autoExpandAttentionKey)
     private var autoExpandAttention = true
     @AppStorage(IslandOutputSpeed.preferenceKey)
@@ -1047,7 +1049,13 @@ struct IslandRootView: View {
     /// one seam; answers to it are routed back to the tour, never to the
     /// store or an Agent.
     private var visibleTasks: [AgentTask] {
-        coordinator.tutorialDemo?.tasks ?? hiddenSessions.visible(store.tasks)
+        if let demo = coordinator.tutorialDemo { return demo.tasks }
+        // Sessions that went silent while "working" leave the island
+        // (`IdleSessionCleanup`), then the ones the user put away.
+        // The clock on the wall: `presentationNow` only moves when a recent
+        // result stops leading, which can be hours apart.
+        return hiddenSessions.visible(IdleSessionCleanup.visible(
+            store.tasks, now: .now, limit: TimeInterval(idleCleanupMinutes * 60)))
     }
 
     private var visibleRequests: [AgentActionRequest] {

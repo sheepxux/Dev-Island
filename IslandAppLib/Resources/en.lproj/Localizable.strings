@@ -694,6 +694,10 @@
 "More tools and connection help" = "More tools and connection help";
 "Show a system notification when a task needs input or fails." = "Show a system notification when a task needs input or fails.";
 "Expand when input is needed" = "Expand when input is needed";
+"Expand when a question is asked" = "Expand when a question is asked";
+"When this is off, a question or a session waiting for your reply does not open the island: it turns orange and waits there. Approvals still open it." = "When this is off, a question or a session waiting for your reply does not open the island: it turns orange and waits there. Approvals still open it.";
+"Click a Session to Go There" = "Click a Session to Go There";
+"Clicking a session's row brings its terminal or app to the front. When this is off, a click on a row does nothing; ⌃G still goes to a session." = "Clicking a session's row brings its terminal or app to the front. When this is off, a click on a row does nothing; ⌃G still goes to a session.";
 "Expand when a task finishes" = "Expand when a task finishes";
 "Open the island on the finished session for a few seconds, then fold it again. When this is off, a finished task leaves its green dot and the island stays shut." = "Open the island on the finished session for a few seconds, then fold it again. When this is off, a finished task leaves its green dot and the island stays shut.";
 "Smart suppression" = "Smart suppression";

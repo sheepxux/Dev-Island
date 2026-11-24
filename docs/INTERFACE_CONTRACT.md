@@ -1,7 +1,32 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-24 | 版本: v7.2.64（会话开始的提示音、每个事件可选系统音效、静音时段；把会话从岛上隐藏见 v7.2.63）
+> 最后更新: 2026-11-24 | 版本: v7.2.65（“有提问时展开”和“点击会话跳转过去”两个开关；声音见 v7.2.64）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## “有提问时展开”和“点击会话跳转过去”（v7.2.65）
+
+**对照**
+
+- Vibe Island：
+  - 通知里“完成时、提问时是否展开面板，分开设置”；它的更新日志把关掉提问展开叫作提问的紧凑模式，并注明这些设置不改变审批行为。
+  - 通用 › 交互里有“禁用点击跳转”。
+- Dev Island 此前：一个“需要输入时展开”管审批、提问和失败；点击会话行总是跳转。
+
+**规则**
+
+- **有提问时展开**（设置 › 通知，`island.notifications.autoExpandQuestions`，默认开，只在“需要输入时展开”开着时显示）
+  - 关掉后，这些不再把岛弹开：Claude Code 的提问卡（`AskUserQuestion`）、Codex 桌面版和 OpenClaw 的提问、以及任何会话转为“等你输入”（阶段是 `Needs input`）。岛照常变橙、显示铃铛和数字，提示音和通知不变；打开面板就能回答。
+  - 审批（阶段 `Needs approval`）、计划审阅和失败不受这个开关影响。
+  - 判断在两处，用同一条规则：`IslandAutomaticExpansionPolicy.reveal(... questions:)`（会话状态变化）和 `opensForRequest(isQuestion:attention:questions:)`（请求卡到达）。
+- **点击会话跳转过去**（设置 › 通用 › 岛，`island.interaction.clickToJump`，默认开）
+  - 关掉后，点击面板里的会话行什么也不做：不跳转，也不把绿点标成已读。⌃G 切换器和通知的点击照旧跳转。
+
+**验证**
+
+- `IslandQuestionExpansionTests`（5 项）：提问在开关关掉后不弹开，审批和计划审阅仍弹开，上一级开关关掉则都不弹开；失败和完成不受影响；请求卡用同一条规则；两个开关默认开。
+- 真机上没有试过（屏幕锁着，也没有真实的提问）。
 
 ---
 
@@ -6321,6 +6346,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-24 | v7.2.65 | **提问展开与点击跳转的开关**：`island.notifications.autoExpandQuestions`（默认开）关掉后，提问和“等你输入”不再弹开岛，审批、计划审阅和失败照旧；`island.interaction.clickToJump`（默认开）关掉后点击会话行不跳转。`IslandAutomaticExpansionPolicy.opensForRequest` / `inputPhase`、`IslandClickJump`。真机上没有试过。`IslandQuestionExpansionTests`。 |
 | 2026-11-24 | v7.2.64 | **会话开始的提示音、可选音效、静音时段**：新增 `IslandCue.sessionStart`（`DevIsland-Started.wav`，默认开，只在新会话 30 秒内第一次出现且在工作时响）；每个事件可选自带音效或 14 个 macOS 系统音效之一（`CueSound`，名单写死）；`QuietHours`（默认关，22:00–08:00，可跨午夜）期间不播放提示音，提醒横幅也不带声音。没有导入音效。没有人听过。`IslandCueTests`、`verify-signal-sounds.sh`。 |
 | 2026-11-24 | v7.2.63 | **把会话从岛上隐藏**：会话卡悬停时，时间胶囊的位置出现“隐藏”按钮（`TaskCard.onHide`）；被隐藏的会话不计数、不显示，需要你或开始新一轮时回来，面板底部“显示 N 个已隐藏的会话”一行全部恢复；只存内存（`HiddenSessions`、`HiddenSessionPolicy`）。等你的会话不能隐藏。被隐藏的会话结束时岛不为它弹开。真机上没有点过。`HiddenSessionsTests`。 |
 | 2026-11-24 | v7.2.62 | **全屏时隐藏、空闲时隐藏**：照 Vibe Island，`island.visibility.hideInFullscreen`（默认开）在别的 App 的窗口铺满岛所在屏幕时让岛淡出并不接收指针，请求和用户自己打开的面板仍出现，短暂展开不出现；`island.visibility.hideWhenIdle`（默认关）在 30 秒没有会话工作或等待后淡出，指针到位或有活动时回来。新增数据读取：在屏窗口的层级、所属进程和位置大小（`CGWindowListCopyWindowInfo`，不读标题和内容，开关关着时不读），已记入数据流清单。`IslandVisibility`、`FullscreenCover`、`IslandPresence`、`IslandWindow.applyVisibility`。真正的全屏空间和空闲隐藏没有在真机上看到。`IslandVisibilityTests`。 |

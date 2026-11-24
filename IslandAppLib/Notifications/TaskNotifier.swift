@@ -52,6 +52,10 @@ public enum TaskNotificationPreferences {
     public static let completionsKey = "island.notifications.completions"
     public static let signalSoundsKey = "island.notifications.signalSounds"
     public static let autoExpandAttentionKey = "island.notifications.autoExpandAttention"
+    /// Under the switch above: whether a question (as opposed to an
+    /// approval) opens the island. On by default; Vibe Island has the same
+    /// switch for keeping the island shut on questions.
+    public static let autoExpandQuestionsKey = "island.notifications.autoExpandQuestions"
     /// Hold the automatic opening back while the session's own app is in
     /// front (`SmartSuppression`); on by default, as in Vibe Island.
     public static let smartSuppressionKey = "island.notifications.smartSuppression"
@@ -68,6 +72,7 @@ public enum TaskNotificationPreferences {
             completionsKey: false,
             signalSoundsKey: true,
             autoExpandAttentionKey: true,
+            autoExpandQuestionsKey: true,
             smartSuppressionKey: true,
             followUpRemindersKey: false,
             followUpReminderMinutesKey: PendingRequestReminderPolicy.defaultMinutes,
@@ -171,6 +176,17 @@ enum IslandAutomaticExpansionPolicy {
             .shouldExpandIsland == true
     }
 
+    /// The phase every connector gives a session that waits for the user's
+    /// words rather than for a yes or no.
+    static let inputPhase = "Needs input"
+
+    /// Whether a new request may open the island, as far as the two
+    /// switches go: "Expand when input is needed", and under it the one
+    /// for questions.
+    static func opensForRequest(isQuestion: Bool, attention: Bool, questions: Bool) -> Bool {
+        attention && (!isQuestion || questions)
+    }
+
     /// What the island opens for, and how.
     enum Reveal: Equatable {
         /// A request waits on the user: the panel opens and stays.
@@ -184,9 +200,13 @@ enum IslandAutomaticExpansionPolicy {
 
     /// The two switches are independent: "Expand when input is needed"
     /// covers requests and failures, "Expand when a task finishes" results.
-    static func reveal(for transition: TaskTransition, attention: Bool, completion: Bool) -> Reveal? {
+    static func reveal(for transition: TaskTransition, attention: Bool, completion: Bool,
+                       questions: Bool = true) -> Reveal? {
         switch TaskNotificationKind.decide(for: transition, attentionRequired: attention,
                                            completions: completion) {
+        // With questions switched off, a session that waits for an answer
+        // or for the next prompt stays on the island; an approval opens it.
+        case .waiting where !questions && transition.task.currentPhase == inputPhase: nil
         case .waiting: .attention
         case .failed: .failure
         case .completed: .result
@@ -875,7 +895,8 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         if !quiet, let reveal = IslandAutomaticExpansionPolicy.reveal(
             for: transition,
             attention: defaults.bool(forKey: TaskNotificationPreferences.autoExpandAttentionKey),
-            completion: IslandBriefReveal.opensOnCompletion(in: defaults)
+            completion: IslandBriefReveal.opensOnCompletion(in: defaults),
+            questions: defaults.object(forKey: TaskNotificationPreferences.autoExpandQuestionsKey) as? Bool ?? true
         ), !SmartSuppression.suppressesAutomaticOpen(for: transition.task.identity, in: [transition.task],
                                                      defaults: defaults) {
             let coordinator = IslandCoordinator.shared

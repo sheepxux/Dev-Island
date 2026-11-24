@@ -1354,6 +1354,8 @@ private struct NotificationsSection: View {
     private var smartSuppression = true
     @AppStorage(IslandBriefReveal.completionKey)
     private var autoExpandCompletion = IslandBriefReveal.completionDefault
+    @AppStorage(TaskNotificationPreferences.autoExpandQuestionsKey)
+    private var autoExpandQuestions = true
 
     @AppStorage(TaskNotificationPreferences.signalSoundsKey)
     private var signalSounds = true
@@ -1454,6 +1456,13 @@ private struct NotificationsSection: View {
                     subtitle: "Keep questions and approvals visible without switching apps.",
                     isOn: $autoExpandAttention
                 )
+                if autoExpandAttention {
+                    SettingsToggleRow(
+                        title: "Expand when a question is asked",
+                        subtitle: "When this is off, a question or a session waiting for your reply does not open the island: it turns orange and waits there. Approvals still open it.",
+                        isOn: $autoExpandQuestions
+                    )
+                }
                 SettingsToggleRow(
                     title: "Expand when a task finishes",
                     subtitle: "Open the island on the finished session for a few seconds, then fold it again. When this is off, a finished task leaves its green dot and the island stays shut.",
@@ -3796,6 +3805,8 @@ private struct GeneralSection: View {
     private var revealClosesOnOutsideClick = IslandBriefReveal.closeOnOutsideClickDefault
     @AppStorage(IslandVisibility.hideInFullscreenKey)
     private var hideInFullscreen = IslandVisibility.hideInFullscreenDefault
+    @AppStorage(IslandClickJump.preferenceKey)
+    private var clickJumps = IslandClickJump.defaultValue
     @AppStorage(IslandVisibility.hideWhenIdleKey)
     private var hideWhenIdle = IslandVisibility.hideWhenIdleDefault
     @AppStorage(IslandPanelLook.preferenceKey)
@@ -3905,6 +3916,12 @@ private struct GeneralSection: View {
                     title: "A Click Elsewhere Closes a Brief Reveal",
                     subtitle: "When this is off, clicking in another app leaves a brief reveal until its time is up. Any other open panel still closes on a click outside.",
                     isOn: $revealClosesOnOutsideClick
+                )
+
+                SettingsToggleRow(
+                    title: "Click a Session to Go There",
+                    subtitle: "Clicking a session's row brings its terminal or app to the front. When this is off, a click on a row does nothing; ⌃G still goes to a session.",
+                    isOn: $clickJumps
                 )
 
                 SettingsToggleRow(

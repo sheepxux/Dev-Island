@@ -106,6 +106,10 @@ struct IslandRootView: View {
     @State private var nativeAppHandoff = NativeAppHandoffState()
     @State private var navigationFailure: IslandNavigationFailure?
     @State private var navigationFailureOwner: UUID?
+    @AppStorage(TaskNotificationPreferences.autoExpandQuestionsKey)
+    private var autoExpandQuestions = true
+    @AppStorage(IslandClickJump.preferenceKey)
+    private var clickJumps = IslandClickJump.defaultValue
     @AppStorage(TaskNotificationPreferences.autoExpandAttentionKey)
     private var autoExpandAttention = true
     @AppStorage(IslandOutputSpeed.preferenceKey)
@@ -500,19 +504,19 @@ struct IslandRootView: View {
             let newIDs = currentIDs.subtracting(observedHookRequestIDs)
             observedHookRequestIDs = currentIDs
             guard let request = store.pendingActionRequests.first(where: { newIDs.contains($0.id) }),
-                  opensByItself(for: request.taskIdentity) else { return }
+                  opensByItself(for: request.taskIdentity, isQuestion: request.kind == .question) else { return }
             coordinator.expandForAttention(highlighting: request.taskIdentity)
         }
         .onChange(of: nativeQuestionPresentation, initial: true) { _, snapshot in
             guard let conversationID = nativeQuestionAttention.consume(snapshot) else { return }
             let identity = TaskIdentity(source: "codex", id: conversationID)
-            guard opensByItself(for: identity) else { return }
+            guard opensByItself(for: identity, isQuestion: true) else { return }
             coordinator.expandForAttention(highlighting: identity)
         }
         .onChange(of: openClawQuestionPresentation, initial: true) { _, snapshot in
             guard let session = openClawQuestionAttention.consume(snapshot) else { return }
             let identity = TaskIdentity(source: "openclaw", id: session)
-            guard opensByItself(for: identity) else { return }
+            guard opensByItself(for: identity, isQuestion: true) else { return }
             coordinator.expandForAttention(highlighting: identity)
         }
         .onChange(of: codexApprovalEntries, initial: true) { _, entries in
@@ -536,8 +540,10 @@ struct IslandRootView: View {
     /// open it, the session's own app is not already in front
     /// (`SmartSuppression`), and this is not a quiet scene (`QuietScenes`).
     /// The request itself is shown either way.
-    private func opensByItself(for identity: TaskIdentity?) -> Bool {
-        autoExpandAttention && !QuietScenes.isActive()
+    private func opensByItself(for identity: TaskIdentity?, isQuestion: Bool = false) -> Bool {
+        IslandAutomaticExpansionPolicy.opensForRequest(isQuestion: isQuestion, attention: autoExpandAttention,
+                                                       questions: autoExpandQuestions)
+            && !QuietScenes.isActive()
             && !SmartSuppression.suppressesAutomaticOpen(for: identity, in: store.tasks)
     }
 
@@ -1102,6 +1108,9 @@ struct IslandRootView: View {
         if coordinator.recordTutorialDemoResponse(.taskTapped(task.identity)) {
             return
         }
+        // With click-to-jump off the row is only looked at: a stray click
+        // on the open island does not pull another app to the front.
+        guard clickJumps else { return }
         invalidateNavigationPresentation()
         CompletionReadMarks.shared.markRead(task.identity)
         openDestination(failure: .session(source: task.source)) {

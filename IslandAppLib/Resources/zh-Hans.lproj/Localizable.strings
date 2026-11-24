@@ -694,6 +694,10 @@
 "More tools and connection help" = "更多工具与连接帮助";
 "Show a system notification when a task needs input or fails." = "任务需要输入或失败时显示系统通知。";
 "Expand when input is needed" = "需要输入时展开";
+"Expand when a question is asked" = "有提问时展开";
+"When this is off, a question or a session waiting for your reply does not open the island: it turns orange and waits there. Approvals still open it." = "关闭后，Agent 向你提问、或会话在等你回复时，岛不会自己打开：它变成橙色，在那里等你。审批仍然会打开岛。";
+"Click a Session to Go There" = "点击会话跳转过去";
+"Clicking a session's row brings its terminal or app to the front. When this is off, a click on a row does nothing; ⌃G still goes to a session." = "点击一个会话的那一行，把它的终端或 App 带到最前面。关闭后，点击那一行什么也不做；⌃G 仍然可以跳到会话。";
 "Expand when a task finishes" = "任务完成时展开";
 "Open the island on the finished session for a few seconds, then fold it again. When this is off, a finished task leaves its green dot and the island stays shut." = "任务完成时，岛自己打开并停在这个会话上几秒，然后收起。关闭后，完成的任务只留下绿点，岛不打开。";
 "Smart suppression" = "智能抑制";

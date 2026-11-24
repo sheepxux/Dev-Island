@@ -1935,7 +1935,7 @@ public final class TaskStore {
             // Another session's Hook can carry a row older than the island's
             // decision. Preserve that newer row in both the UI and history;
             // snapshot membership still removes sessions that have ended.
-            normalized = StateReconciler.reconcile(
+            normalized = StateReconciler.reconcileKeepingAnnotations(
                 local: tasks.filter { $0.source == source }, incoming: normalized
             )
         }

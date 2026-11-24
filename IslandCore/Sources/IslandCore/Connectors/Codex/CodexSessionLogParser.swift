@@ -512,16 +512,19 @@ struct CodexSessionLogParser {
             fallback, maximumCharacters: Self.maximumTitleCharacters,
             maximumUTF8Bytes: Self.maximumTitleBytes
         ) ?? "Codex session"
+        var task = AgentTask(
+            id: sessionID, source: "codex", title: title,
+            status: status, currentPhase: phase,
+            createdAt: observation?.task.createdAt ?? min(sessionCreatedAt ?? date, date),
+            updatedAt: date, taskURL: url?.absoluteString ?? "",
+            parentIdentity: parentIdentity,
+            currentActivity: status == .running && toolActivityEnabled ? toolActivity : nil,
+            latestPrompt: parentIdentity == nil ? latestPrompt : nil
+        )
+        // The log's own record of when the session was created.
+        task.sessionStartedAt = sessionCreatedAt
         observation = CodexSessionObservation(
-            task: AgentTask(
-                id: sessionID, source: "codex", title: title,
-                status: status, currentPhase: phase,
-                createdAt: observation?.task.createdAt ?? min(sessionCreatedAt ?? date, date),
-                updatedAt: date, taskURL: url?.absoluteString ?? "",
-                parentIdentity: parentIdentity,
-                currentActivity: status == .running && toolActivityEnabled ? toolActivity : nil,
-                latestPrompt: parentIdentity == nil ? latestPrompt : nil
-            ),
+            task: task,
             turnID: turnID,
             taskChecklist: checklist,
             model: modelLabel,

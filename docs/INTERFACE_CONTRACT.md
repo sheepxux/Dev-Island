@@ -1,7 +1,45 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-24 | 版本: v7.2.67（面板的用量行写出每个窗口何时重置；“压缩中”见 v7.2.66）
+> 最后更新: 2026-11-24 | 版本: v7.2.68（独立审查找出的 8 个问题已修正；用量行的重置时间见 v7.2.67）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 独立审查找出的 8 个问题（v7.2.68）
+
+v7.2.58 到 v7.2.66 的改动大多没能在屏幕上验证，所以在 2026-11-24 夜里请了一个独立的审查者通读这段提交（只读，不改代码），要求只报能说出具体出错过程的问题。它报了 8 个，逐个对着代码核实，全部属实，全部修了。
+
+| # | 问题 | 后果 | 修正 |
+| --- | --- | --- | --- |
+| 1 | `IslandWindow.reposition()` 重建根视图时漏了 `onPresenceChanged`，而启动时就会调用它，所以窗口从来收不到“有没有请求、有没有会话在工作、面板开没开” | “全屏时隐藏”开着（默认）时，别的 App 铺满屏幕期间来的请求、你用 ⌃G 或菜单栏打开的面板都看不见、点不到；“空闲时隐藏”打开后，哪怕有会话在工作也会在 30 秒后隐藏 | 根视图只在 `makeRootView` 一处构建，启动和重新定位用同一套回调 |
+| 2 | 压缩的标记不改 `updatedAt`，而 Claude Code 的快照合并在时间相同时保留本地那一行 | “压缩中”通常根本不显示；偶尔显示了又清不掉，卡片一直数秒 | `StateReconciler.reconcileKeepingAnnotations`：谁新谁留不变，但压缩标记以连接器的为准 |
+| 3 | 完成让路看的是面板的“保持打开”标记，而这些标记只在面板开着时才有 | 岛收起、另一个会话有请求在等时，一个任务完成仍会把岛弹开；随后面板不再自己收起，请求在别处答完后也一直开着，直到按 Esc | `resultMayOpen` 直接看会话和请求本身；停留到点时若有请求挡着，记下“该收起”，请求答完、指针不在就收起 |
+| 4 | “点击会话跳转过去”关掉后，连 ⌃G 切换器选中后的跳转、回复卡上的“在 Codex 中打开”也一起失效 | 设置里写的是 ⌃G 仍然可以跳转 | 开关只管会话行自己的点击（`NotchPanelView.rowTapJumps`） |
+| 5 | 切换器选中一个被隐藏的会话时，按“岛上看得见的会话”去找 | 找不到，岛收起，什么也没打开 | 这条路径在全部会话里找 |
+| 6 | “会话开始”按“Dev Island 第一次看到它的时间”判断 | Dev Island 重启后，开着几个小时的会话下一次有动静就会响一声“会话开始”；闲置两小时掉出列表的会话也一样 | 只认 Agent 自己报告的开始：`AgentTask.sessionStartedAt`，由 Claude Code 的 `SessionStart`（启动、清空、分叉；恢复和压缩后的重启不算）、Codex 的 `SessionStart` Hook 或 Codex 会话日志里的创建时间给出。别的 Agent 不报告开始，就没有这个提示音 |
+| 7 | 短暂展开只显示一个会话时，没有卡片但在等你输入的会话被折到“显示全部”后面 | 等你的会话在停留期间看不到 | 有会话在等时显示完整列表 |
+| 8 | 请求正要把岛弹开的那一瞬间，另一个会话失败 | 请求的弹开被取消，换成失败的短暂展开，几秒后收起，请求没有把岛打开 | 这种时候失败照旧打开完整列表，面板留着 |
+
+审查者还提了几条把握不大的，其中三条一并改了：
+
+- `IslandCoordinator.isBriefReveal` 改为可观察的，否则修了第 1 条之后，“这是不是短暂展开”在被接管后不会更新。
+- 判断“指针是否在岛上”时，不算一座已经隐藏的岛（否则全屏时看不见的短暂展开会因为指针碰巧在屏幕顶部正中而被留住）。
+- Claude Code 的 `permission_prompt` 通知现在记为“Needs approval”（此前和其他通知一样是“Needs input”），这样关掉“有提问时展开”不会把审批的等待也当成提问。
+
+没有改、留给你定的：
+
+- 被隐藏的 Claude Code 会话空闲一阵后，Claude 会发“等你输入”的通知，它就按规则回来了，隐藏因此维持不久。
+- 关掉“有提问时展开”后，Manus 的提问仍会弹开（它的等待不带阶段）。
+- 带刘海的内建屏幕上，全屏窗口可能停在刘海下面，不算“铺满整块屏幕”，那样“全屏时隐藏”就不会生效；这台 Mac 没有刘海，没法验证。
+
+**验证**
+
+- 回归测试：`ClaudeCodeConnectorTests`（4 项：合并后压缩标记能设上也能清掉；只有会话真正开始才报告开始；会话知道 Agent 何时说它开始；权限通知是审批）、`IslandBriefRevealTests`（3 项：有会话或请求在等时完成不弹开；被请求接手的短暂展开在请求答完后收起；失败不抢请求的弹开）、`IslandCueTests`（1 项：刚被 Dev Island 看到不等于会话开始）。
+- 真机（2026-11-24 夜里，屏幕锁定，读系统窗口列表里岛窗口的透明度；“空闲时隐藏”临时打开，测完删掉）：
+  - 没有会话在工作 42 秒后，透明度 0。
+  - 启动一个真实的 Codex 会话：10 秒内回到 1，在它工作的 50 秒里一直是 1（超过 30 秒的空闲时长，说明“有会话在工作”确实传到了窗口，即第 1 条修好了）。
+  - 会话停下后 30 秒内回到 0；删掉开关后回到 1。
+- 第 1 条里“全屏时请求把岛叫回来”仍然没有在真机上看到（需要一个真实的请求和一个铺满屏幕的窗口同时存在）。
 
 ---
 
@@ -202,8 +240,8 @@
   - 第一种实现（让岛的窗口不加入全屏空间，去掉 `.fullScreenAuxiliary`）在屏幕没锁时试过：不起作用，岛照样盖在全屏窗口上，所以换成了现在的做法。
 - 没有验证的：
   - 真正的全屏空间（锁屏时测试窗口进不了全屏）；
-  - 全屏时请求把岛叫回来；
-  - 空闲隐藏（整晚都有会话在工作）；
+  - 全屏时请求把岛叫回来（而且 v7.2.62 发布时这一条其实是坏的，见 v7.2.68 第 1 条）；
+  - 空闲隐藏（v7.2.68 修正后在真机上验证了）；
   - 淡入淡出看起来的样子。
 
 ---
@@ -6405,6 +6443,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-24 | v7.2.68 | **审查修正**：独立审查在 v7.2.58–v7.2.66 里找到 8 个问题，全部核实并修正：窗口收不到 `IslandPresence`（全屏隐藏会藏掉请求）、压缩标记被快照合并丢弃（`reconcileKeepingAnnotations`）、完成不让路于收起状态下的请求（`resultMayOpen`）并留下收不起的面板、点击跳转开关误伤切换器和回复按钮（`rowTapJumps`）、切换器跳不到被隐藏的会话、会话开始提示音在重启后误响（改用 `AgentTask.sessionStartedAt` / `LocalAgentEvent.startsSession`）、等你输入的会话被短暂展开折起、失败抢走请求的弹开。真机上验证了空闲隐藏随会话工作而恢复。 |
 | 2026-11-24 | v7.2.67 | **用量行的重置时间**：面板的用量行在已用百分比后写出该窗口多久后重置（`UsageSnapshotPresentation.resetsInLabel`，只舍不入；重置时间来自提供方，不推算）。`UsageSnapshotPresentationTests`。 |
 | 2026-11-24 | v7.2.66 | **“压缩中”**：新增 `AgentTask.compactingSince`（仅内存）与 `LocalAgentEvent.compaction`；Claude Code 订阅 `PreCompact`（Hook 定义变化，需要所有者在设置里点“更新”），`SessionStart(source: compact)` 或会话的任何新动静结束压缩，状态与 `updatedAt` 不变（`LocalSessionTable.annotate`）。卡片第三行紫色“压缩中 · 12s”，收起的岛中间“压缩中”、灯光变紫。Codex 日志只有压缩完成的记录，不显示。已记入数据流清单。`ClaudeCodeConnectorTests`、`CompactionPresentationTests`。 |
 | 2026-11-24 | v7.2.65 | **提问展开与点击跳转的开关**：`island.notifications.autoExpandQuestions`（默认开）关掉后，提问和“等你输入”不再弹开岛，审批、计划审阅和失败照旧；`island.interaction.clickToJump`（默认开）关掉后点击会话行不跳转。`IslandAutomaticExpansionPolicy.opensForRequest` / `inputPhase`、`IslandClickJump`。真机上没有试过。`IslandQuestionExpansionTests`。 |

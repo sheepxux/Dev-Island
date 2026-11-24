@@ -81,7 +81,7 @@ public final class IslandCoordinator {
     /// The panel opened by itself to show a result or a failure and folds
     /// again when its dwell is over (`IslandBriefReveal`). Over as soon as
     /// the user points at the panel, or anything else opens or closes it.
-    @ObservationIgnored public private(set) var isBriefReveal = false
+    public private(set) var isBriefReveal = false
 
     /// The one session a brief reveal opened for. While it is set the panel
     /// shows only that session's row, with a row to see every session, as
@@ -379,7 +379,9 @@ public final class IslandCoordinator {
             guard wasShutOrBrief, tutorialDemo == nil, attentionOpenTimer == nil,
                   automaticCollapseHolds.isEmpty else { return false }
         }
-        guard wasShutOrBrief else {
+        // A failure opens the full list as it always did when the panel is
+        // open for something else, or a request is on its way to opening it.
+        guard wasShutOrBrief, attentionOpenTimer == nil, !focusesAttention else {
             expand(highlighting: task)
             return true
         }
@@ -444,9 +446,14 @@ public final class IslandCoordinator {
     private func finishBriefReveal(generation: UUID) {
         guard generation == briefRevealGeneration, isBriefReveal else { return }
         endBriefReveal()
+        guard mode == .expanded else { return }
         // A request arrived meanwhile, or a receipt is showing: the panel
-        // is about that now and stays.
-        guard mode == .expanded, automaticCollapseHolds.isEmpty else { return }
+        // is about that now and stays. The fold is owed: armed, the panel
+        // folds once the request is answered and the pointer is away.
+        guard automaticCollapseHolds.isEmpty else {
+            automaticCollapseArmed = true
+            return
+        }
         if pointerIsOnIsland() {
             // The user is pointing at it: it is theirs, and folds when the
             // pointer leaves.

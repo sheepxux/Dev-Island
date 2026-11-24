@@ -115,7 +115,17 @@ extension ClaudeCodeEvent {
             return LocalAgentEvent(sessionId: id, compaction: .finished, action: .ignored)
         }
         return LocalAgentEvent(sessionId: id, cwd: cwd, toolActivity: toolActivity,
-                               sessionTitle: liveSessionTitle, latestPrompt: latestPromptLine, action: action)
+                               sessionTitle: liveSessionTitle, latestPrompt: latestPromptLine,
+                               startsSession: startsNewSession, action: action)
+    }
+
+    /// A session beginning: started, cleared or forked. A resume picks an
+    /// old session up again, and a restart after compaction is neither. A
+    /// version of Claude Code that gives no reason counts as a start.
+    private var startsNewSession: Bool {
+        guard hookEventName == .sessionStart else { return false }
+        guard let reason = source?.value else { return true }
+        return ["startup", "clear", "fork"].contains(reason)
     }
 
     /// The first line the user wrote in this prompt, by the same rules as a
@@ -228,7 +238,10 @@ extension ClaudeCodeEvent {
         }
         // Known waiting subtypes — and, defensively, any unknown/missing
         // subtype: a notification generally means Claude wants attention.
-        return .waiting(phase: "Needs input", message: message)
+        // A permission prompt waits for a yes or no, like the request card
+        // it usually comes with; the rest wait for the user's words.
+        return .waiting(phase: notificationType == "permission_prompt" ? "Needs approval" : "Needs input",
+                        message: message)
     }
 }
 

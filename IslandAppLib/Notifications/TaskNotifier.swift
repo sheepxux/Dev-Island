@@ -187,6 +187,13 @@ enum IslandAutomaticExpansionPolicy {
         attention && (!isQuestion || questions)
     }
 
+    /// Whether a finished task may open the island: not while anything
+    /// waits on the user. Read from the sessions and requests themselves;
+    /// the panel's own holds exist only while it is open.
+    static func resultMayOpen(tasks: [AgentTask], pendingRequests: Int) -> Bool {
+        pendingRequests == 0 && !tasks.contains { $0.status == .waiting }
+    }
+
     /// What the island opens for, and how.
     enum Reveal: Equatable {
         /// A request waits on the user: the panel opens and stays.
@@ -912,7 +919,9 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
                 // The full list on its row, for the reveal's dwell.
                 coordinator.expandBriefly(highlighting: identity, dwell: IslandBriefReveal.dwell(in: defaults),
                                           yields: false)
-            case .result where !HiddenSessions.shared.isHidden(transition.task):
+            case .result where !HiddenSessions.shared.isHidden(transition.task)
+                && IslandAutomaticExpansionPolicy.resultMayOpen(
+                    tasks: TaskStore.shared.tasks, pendingRequests: TaskStore.shared.pendingActionRequests.count):
                 coordinator.expandBriefly(highlighting: identity, dwell: IslandBriefReveal.dwell(in: defaults))
             case .failure, .result:
                 break

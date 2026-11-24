@@ -194,17 +194,21 @@ enum QuietHours {
 /// Which cue a live change of state has, whatever the banner switches say.
 enum TaskCuePolicy {
     /// A session counts as starting when it is first seen already working
-    /// and was created within this long: the list loading at launch brings
-    /// in sessions that are older.
+    /// and its Agent reported it starting within this long.
     static let sessionStartWindow: TimeInterval = 30
 
-    /// A session that has just started. Its subagents are not announced
-    /// (they never reach the notifier), and neither is a session first seen
-    /// waiting or already ended.
+    /// A session that has just started, by its Agent's own word
+    /// (`AgentTask.sessionStartedAt`): Claude Code's and Codex's session
+    /// start, or the creation time in Codex's session log. When Dev Island
+    /// first heard of a session says nothing: after a relaunch, or once a
+    /// long-idle session has dropped off the list, an old session is "new"
+    /// to it. Agents that report no start have no start cue. Subagents are
+    /// not announced, and neither is a session first seen waiting or ended.
     static func startsSession(_ transition: TaskTransition, now: Date = .now) -> Bool {
         guard transition.oldStatus == nil, transition.newStatus == .running,
-              transition.task.parentIdentity == nil else { return false }
-        let age = now.timeIntervalSince(transition.task.createdAt)
+              transition.task.parentIdentity == nil,
+              let started = transition.task.sessionStartedAt else { return false }
+        let age = now.timeIntervalSince(started)
         return age >= -5 && age < sessionStartWindow
     }
 

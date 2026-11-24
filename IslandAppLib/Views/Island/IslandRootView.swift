@@ -208,7 +208,9 @@ struct IslandRootView: View {
         // its row would.
         .onChange(of: coordinator.sessionJumpRequest?.id) { _, newID in
             guard newID != nil, let target = coordinator.sessionJumpRequest?.target else { return }
-            if let task = visibleTasks.first(where: { $0.identity == target }) {
+            // Every session, also one put away from the island: the
+            // switcher lists those too.
+            if let task = (coordinator.tutorialDemo?.tasks ?? store.tasks).first(where: { $0.identity == target }) {
                 handleTaskTap(task)
             } else {
                 coordinator.collapse()
@@ -431,6 +433,7 @@ struct IslandRootView: View {
                 hiddenSessionCount: coordinator.tutorialDemo == nil ? hiddenSessions.hiddenCount(in: store.tasks) : 0,
                 onHideSession: coordinator.tutorialDemo == nil ? { hiddenSessions.hide($0) } : nil,
                 onShowHiddenSessions: { hiddenSessions.showAll() },
+                rowTapJumps: clickJumps,
                 onTaskTap: handleTaskTap,
                 onActionDecision: decide,
                 onActionAcceptRule: acceptSuggestedRule,
@@ -1109,9 +1112,6 @@ struct IslandRootView: View {
         if coordinator.recordTutorialDemoResponse(.taskTapped(task.identity)) {
             return
         }
-        // With click-to-jump off the row is only looked at: a stray click
-        // on the open island does not pull another app to the front.
-        guard clickJumps else { return }
         invalidateNavigationPresentation()
         CompletionReadMarks.shared.markRead(task.identity)
         openDestination(failure: .session(source: task.source)) {

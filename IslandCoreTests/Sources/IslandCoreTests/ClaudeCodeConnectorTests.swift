@@ -272,6 +272,74 @@ final class ClaudeCodeConnectorTests: XCTestCase {
         XCTAssertNil(restored.compactingSince)
     }
 
+    func testTheStoreKeepsCompactionAlthoughItIsNotActivity() {
+        // The store keeps its own row when the connector's is no newer, and
+        // compaction deliberately leaves `updatedAt` alone: the note must
+        // still get through, both when it is set and when it is cleared.
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        func row(compactingSince: Date?, updatedAt: Date = at) -> AgentTask {
+            var task = AgentTask(id: "s1", source: "claude-code", title: "Proj", status: .running,
+                                 createdAt: at, updatedAt: updatedAt, taskURL: "file:///p")
+            task.compactingSince = compactingSince
+            return task
+        }
+        let started = at.addingTimeInterval(40)
+        var merged = StateReconciler.reconcileKeepingAnnotations(
+            local: [row(compactingSince: nil)], incoming: [row(compactingSince: started)])
+        XCTAssertEqual(merged.first?.compactingSince, started, "it used to be dropped: Compacting never showed")
+
+        merged = StateReconciler.reconcileKeepingAnnotations(
+            local: [row(compactingSince: started)], incoming: [row(compactingSince: nil)])
+        XCTAssertNil(merged.first?.compactingSince, "it used to stay: the card went on counting")
+
+        // The island's newer row still wins for everything else.
+        var decided = row(compactingSince: nil, updatedAt: at.addingTimeInterval(5))
+        decided.status = .waiting
+        merged = StateReconciler.reconcileKeepingAnnotations(local: [decided], incoming: [row(compactingSince: started)])
+        XCTAssertEqual(merged.first?.status, .waiting)
+        XCTAssertEqual(merged.first?.updatedAt, at.addingTimeInterval(5))
+        XCTAssertEqual(merged.first?.compactingSince, started)
+        // A session that left the connector's snapshot is still dropped.
+        XCTAssertTrue(StateReconciler.reconcileKeepingAnnotations(local: [decided], incoming: []).isEmpty)
+    }
+
+    func testOnlyASessionBeginningIsReportedAsStarting() throws {
+        func starts(_ json: String) throws -> Bool { try XCTUnwrap(decode(json).normalized).startsSession }
+        XCTAssertTrue(try starts(#"{"session_id":"s1","hook_event_name":"SessionStart"}"#))
+        for reason in ["startup", "clear", "fork"] {
+            XCTAssertTrue(try starts(#"{"session_id":"s1","hook_event_name":"SessionStart","source":"\#(reason)"}"#), reason)
+        }
+        XCTAssertFalse(try starts(#"{"session_id":"s1","hook_event_name":"SessionStart","source":"resume"}"#),
+                       "a resume picks an old session up again")
+        XCTAssertFalse(try starts(#"{"session_id":"s1","hook_event_name":"SessionStart","source":"compact"}"#))
+        XCTAssertFalse(try starts(#"{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"go on"}"#),
+                       "a new turn is not a session starting")
+    }
+
+    func testASessionKnowsWhenItsAgentSaidItStarted() async {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        // A prompt from a session Dev Island had not heard of (it was
+        // relaunched, or the session had dropped off the list).
+        var tasks = await connector.apply(event(.userPromptSubmit).normalized, now: at)
+        XCTAssertNil(tasks[0].sessionStartedAt, "new to the island is not a session starting")
+        XCTAssertEqual(tasks[0].createdAt, at)
+
+        tasks = await connector.apply(event(.sessionStart, session: "s2").normalized, now: at.addingTimeInterval(9))
+        XCTAssertEqual(tasks.first { $0.id == "s2" }?.sessionStartedAt, at.addingTimeInterval(9))
+    }
+
+    func testAPermissionPromptWaitsForApprovalAndTheRestForInput() async {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        _ = await connector.apply(event(.userPromptSubmit))
+        var tasks = await connector.apply(event(.notification, message: "Needs permission", type: "permission_prompt"))
+        XCTAssertEqual(tasks[0].currentPhase, "Needs approval")
+        tasks = await connector.apply(event(.notification, message: "Waiting for your input", type: "idle_prompt"))
+        XCTAssertEqual(tasks[0].currentPhase, "Needs input")
+        tasks = await connector.apply(event(.notification, message: "Something"))
+        XCTAssertEqual(tasks[0].currentPhase, "Needs input")
+    }
+
     func testClaudeCodeSubscribesToPreCompact() {
         XCTAssertTrue(LocalAgentDescriptor.claudeCode.hookEvents.contains("PreCompact"))
     }

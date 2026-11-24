@@ -84,6 +84,10 @@ public struct LocalAgentEvent: Sendable, Equatable {
         case finished
     }
     public let compaction: Compaction?
+    /// The Agent reported that this session is starting (not a new turn of
+    /// a session, a resume or a restart after compaction). Display-only:
+    /// it stamps `AgentTask.sessionStartedAt` on a `.running` event.
+    public let startsSession: Bool
     public let action: Action
     /// The Agent process the managed launcher ran under, resolved by the
     /// listener while the hook was still in flight. Memory-only evidence for
@@ -107,6 +111,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
         sessionTitle: AgentSessionTitle? = nil,
         latestPrompt: String? = nil,
         compaction: Compaction? = nil,
+        startsSession: Bool = false,
         action: Action
     ) {
         self.sessionId = sessionId
@@ -122,6 +127,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
         self.sessionTitle = sessionTitle
         self.latestPrompt = latestPrompt
         self.compaction = compaction
+        self.startsSession = startsSession
         self.action = Self.bounded(action)
     }
 
@@ -140,6 +146,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
             sessionTitle: sessionTitle,
             latestPrompt: latestPrompt,
             compaction: compaction,
+            startsSession: startsSession,
             action: action
         )
         result.agentProcess = agentProcess

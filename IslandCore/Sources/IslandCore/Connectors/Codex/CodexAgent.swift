@@ -41,7 +41,8 @@ extension CodexEvent {
     /// payload carries no usable session identifier.
     public var normalized: LocalAgentEvent? {
         guard let id = LocalAgentEvent.validSessionId(sessionId) else { return nil }
-        return LocalAgentEvent(sessionId: id, cwd: cwd, action: action)
+        return LocalAgentEvent(sessionId: id, cwd: cwd, startsSession: hookEventName == .sessionStart,
+                               action: action)
     }
 
     private var action: LocalAgentEvent.Action {

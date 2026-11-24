@@ -49,6 +49,10 @@ struct NotchPanelView: View {
     var hiddenSessionCount = 0
     var onHideSession: ((AgentTask) -> Void)? = nil
     var onShowHiddenSessions: () -> Void = {}
+    /// Whether a click on a session's row goes to the session
+    /// (`IslandClickJump`). Off, a row is only looked at; the session
+    /// switcher and the reply's own button still go there.
+    var rowTapJumps = true
     let onTaskTap: (AgentTask) -> Void
     var onActionDecision: (UUID, AgentActionDecision) -> Bool = { _, _ in false }
     var onActionAcceptRule: (UUID, AgentPermissionRule) -> Bool = { _, _ in false }
@@ -876,7 +880,7 @@ struct NotchPanelView: View {
         let resultTask = AttentionFocusPolicy.resultFocus(resultFocus,
             rows: waiting + grouped.flatMap(\.tasks), identity: \.identity,
             focusesAttention: focusesAttention, showsAll: showsAllSessions,
-            pendingCount: attention.items.count + fallbackQuestions.count)
+            pendingCount: attention.items.count + fallbackQuestions.count + waiting.count)
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 2) {
@@ -1147,7 +1151,10 @@ struct NotchPanelView: View {
                          HiddenSessionPolicy.canHide(task.status) && task.parentIdentity == nil
                              ? { cancelPendingNavigation(); hide(task) } : nil
                      },
-                     onTap: { cancelPendingNavigation(); onTaskTap(task) })
+                     onTap: {
+                         guard rowTapJumps else { return }
+                         cancelPendingNavigation(); onTaskTap(task)
+                     })
             if let checklist = codexTaskChecklists[task.identity] {
                 TaskChecklistView(task: task, checklist: checklist, isLive: isLive)
             }
@@ -1240,7 +1247,8 @@ struct NotchPanelView: View {
         return AttentionFocusPolicy.resultFocus(resultFocus,
             rows: tasks.filter { $0.parentIdentity == nil }, identity: \.identity,
             focusesAttention: focusesAttention, showsAll: showsAllSessions,
-            pendingCount: attentionPresentation.items.count + nativeQuestionList.fallbackEntries.count)?.identity
+            pendingCount: attentionPresentation.items.count + nativeQuestionList.fallbackEntries.count
+                + tasks.filter { $0.status == .waiting }.count)?.identity
     }
 
     /// While the panel focuses on a request it stays open when the pointer

@@ -22,10 +22,29 @@ final class IslandCueTests: XCTestCase {
 
     private func appeared(_ status: TaskStatus, created: Date, old: TaskStatus? = nil,
                           parent: TaskIdentity? = nil) -> TaskTransition {
+        appeared(status, firstSeen: created, started: created, old: old, parent: parent)
+    }
+
+    private func appeared(_ status: TaskStatus, firstSeen: Date, started: Date?, old: TaskStatus? = nil,
+                          parent: TaskIdentity? = nil) -> TaskTransition {
         var task = AgentTask(id: "session", source: "codex", title: "DevLand", status: status,
-                             createdAt: created, updatedAt: created, taskURL: "file:///tmp/DevLand")
+                             createdAt: firstSeen, updatedAt: firstSeen, taskURL: "file:///tmp/DevLand")
         task.parentIdentity = parent
+        task.sessionStartedAt = started
         return TaskTransition(task: task, oldStatus: old)
+    }
+
+    func testASessionDevIslandHasOnlyJustHeardOfIsNotThereforeStarting() {
+        // After a relaunch an old session's next prompt makes a row that is
+        // new to Dev Island; so does a long-idle session that had dropped
+        // off the list. Neither is a session starting.
+        let now = Date()
+        XCTAssertFalse(TaskCuePolicy.startsSession(appeared(.running, firstSeen: now, started: nil), now: now))
+        XCTAssertFalse(TaskCuePolicy.startsSession(
+            appeared(.running, firstSeen: now, started: now.addingTimeInterval(-7_200)), now: now))
+        XCTAssertTrue(TaskCuePolicy.startsSession(
+            appeared(.running, firstSeen: now.addingTimeInterval(-3_600), started: now.addingTimeInterval(-2)), now: now),
+            "the Agent's own word is what counts")
     }
 
     // MARK: - The cues

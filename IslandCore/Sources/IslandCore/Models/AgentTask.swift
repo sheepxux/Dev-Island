@@ -53,6 +53,11 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
     /// never writes it. Compaction does not change `status`: a session
     /// that was working goes on working, and an idle one stays idle.
     public var compactingSince: Date? = nil
+    /// When the Agent itself reported this session starting, if it did.
+    /// Transient like `currentActivity`. `createdAt` cannot say this: for a
+    /// session followed through hooks it is when Dev Island first heard of
+    /// it, which is also what an old session looks like after a relaunch.
+    public var sessionStartedAt: Date? = nil
 
     /// A compaction that reported no end is not shown for ever.
     public static let compactionDisplayLimit: TimeInterval = 10 * 60

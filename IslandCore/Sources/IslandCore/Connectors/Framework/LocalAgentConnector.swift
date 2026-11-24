@@ -221,6 +221,7 @@ public actor LocalAgentConnector: AgentConnector {
                 task.currentActivity = event.toolActivity
                 // Any sign of life from the session means compaction is over.
                 task.compactingSince = nil
+                if event.startsSession { task.sessionStartedAt = now }
                 task.sessionTitle = AgentSessionTitle.merging(task.sessionTitle, with: event.sessionTitle)
                 // Each new prompt replaces the last; tool events carry none.
                 if let prompt = event.latestPrompt { task.latestPrompt = prompt }

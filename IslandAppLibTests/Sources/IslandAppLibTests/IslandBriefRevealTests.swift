@@ -105,6 +105,49 @@ final class IslandBriefRevealTests: XCTestCase {
         XCTAssertEqual(coordinator.mode, .expanded)
     }
 
+    func testAResultMayOpenTheIslandOnlyWhileNothingWaits() {
+        func task(_ id: String, _ status: TaskStatus) -> AgentTask {
+            AgentTask(id: id, source: "codex", title: id, status: status, createdAt: .now, updatedAt: .now,
+                      taskURL: "file:///tmp/\(id)")
+        }
+        typealias Policy = IslandAutomaticExpansionPolicy
+        XCTAssertTrue(Policy.resultMayOpen(tasks: [task("a", .completed), task("b", .running)], pendingRequests: 0))
+        XCTAssertFalse(Policy.resultMayOpen(tasks: [task("a", .completed), task("b", .waiting)], pendingRequests: 0),
+                       "a session waits: the shut island is not opened for a result (the panel's holds only exist while it is open)")
+        XCTAssertFalse(Policy.resultMayOpen(tasks: [task("a", .completed)], pendingRequests: 1))
+        XCTAssertTrue(Policy.resultMayOpen(tasks: [], pendingRequests: 0))
+    }
+
+    func testARevealThatARequestTookOverFoldsOnceTheRequestIsAnswered() async throws {
+        let coordinator = coordinator()
+        coordinator.expandBriefly(highlighting: finished, dwell: 0.1)
+        // A request arrives without opening the island itself; the open
+        // panel shows it and holds.
+        let request = UUID()
+        coordinator.setAutomaticCollapseSuppressed(true, owner: request)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .expanded, "it stays while the request waits")
+        XCTAssertTrue(coordinator.automaticCollapseArmed, "the fold is owed")
+        // Answered elsewhere, pointer away: the panel reports the hold gone and asks for the fold.
+        coordinator.setAutomaticCollapseSuppressed(false, owner: request)
+        coordinator.scheduleCollapse()
+        try await wait(IslandCoordinator.collapseDelay + 0.15)
+        XCTAssertEqual(coordinator.mode, .collapsed, "it used to stay open until Esc")
+    }
+
+    func testAFailureDoesNotTakeARequestsOpenThatIsOnItsWay() async throws {
+        let coordinator = coordinator()
+        coordinator.attentionOpenDelay = 0.05
+        coordinator.attentionCardWait = 0
+        coordinator.expandForAttention(highlighting: other)
+        XCTAssertTrue(coordinator.expandBriefly(highlighting: finished, dwell: 0.1, yields: false))
+        XCTAssertEqual(coordinator.mode, .expanded, "the failure opens the full list, as it always did")
+        XCTAssertFalse(coordinator.isBriefReveal)
+        XCTAssertNil(coordinator.briefRevealFocus)
+        try await wait(0.3)
+        XCTAssertEqual(coordinator.mode, .expanded, "and the panel stays: a request waits")
+    }
+
     func testAResultDoesNotOpenTheIslandWhileARequestWaits() {
         let coordinator = coordinator()
         let request = UUID()

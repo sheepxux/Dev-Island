@@ -108,6 +108,25 @@ public final class IslandWindow: NSWindow {
         silhouetteScreenRect.width > 0 && silhouetteScreenRect.contains(NSEvent.mouseLocation)
     }
 
+    /// The one place the root view is built: launch and every reposition
+    /// install the same callbacks. (A reposition that left the presence
+    /// callback out kept the window from ever learning that something
+    /// waited, so hiding in full screen hid requests too.)
+    private func makeRootView(layout: NotchMetrics.Layout) -> LocalizedAppRoot<IslandRootView> {
+        LocalizedAppRoot {
+            IslandRootView(
+                baseLayout: layout,
+                containerWidth: Self.containerWidth,
+                onSilhouetteRectChanged: { [weak self] rect in
+                    self?.cacheSilhouetteScreenRect(localRect: rect)
+                },
+                onPresenceChanged: { [weak self] presence in
+                    self?.updatePresence(presence)
+                }
+            )
+        }
+    }
+
     func updatePresence(_ new: IslandPresence) {
         guard new != presence else { return }
         presence = new
@@ -241,20 +260,7 @@ public final class IslandWindow: NSWindow {
         isReleasedWhenClosed = false
         animationBehavior = .none
 
-        let host = FirstMouseHostingView(
-            rootView: LocalizedAppRoot {
-                IslandRootView(
-                    baseLayout: initialLayout,
-                    containerWidth: Self.containerWidth,
-                    onSilhouetteRectChanged: { [weak self] rect in
-                        self?.cacheSilhouetteScreenRect(localRect: rect)
-                    },
-                    onPresenceChanged: { [weak self] presence in
-                        self?.updatePresence(presence)
-                    }
-                )
-            }
-        )
+        let host = FirstMouseHostingView(rootView: makeRootView(layout: initialLayout))
         self.hostingView = host
         contentView = host
 
@@ -592,7 +598,8 @@ public final class IslandWindow: NSWindow {
     static func pointerIsOnAnIsland() -> Bool {
         let cursor = NSEvent.mouseLocation
         return (NSApp?.windows ?? []).contains { window in
-            guard let island = window as? IslandWindow, island.isVisible else { return false }
+            // An island that is out of sight is not being pointed at.
+            guard let island = window as? IslandWindow, island.isVisible, !island.isOutOfSight else { return false }
             return island.silhouetteScreenRect.contains(cursor)
         }
     }
@@ -617,15 +624,7 @@ public final class IslandWindow: NSWindow {
         guard let screen = NSScreen.main else { return }
         let newLayout = NotchMetrics.layout(for: screen)
         layout = newLayout
-        hostingView.rootView = LocalizedAppRoot {
-            IslandRootView(
-                baseLayout: newLayout,
-                containerWidth: Self.containerWidth,
-                onSilhouetteRectChanged: { [weak self] rect in
-                    self?.cacheSilhouetteScreenRect(localRect: rect)
-                }
-            )
-        }
+        hostingView.rootView = makeRootView(layout: newLayout)
 
         let frame = screen.frame
         let origin = NSPoint(

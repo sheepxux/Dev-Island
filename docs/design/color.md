@@ -43,6 +43,11 @@ nothing else; running work is blue.
 | Completed | `#30D158` | `#1E7B34` | `#30D158` |
 | Running | `#409CFF` | `#0066CC` | `#409CFF` |
 
+A session compacting its context is purple (`#DA8FFF` for the card's line,
+around `#BF5AF2` for the light), as Vibe Island marks it. Purple is not a
+state: the session goes on working or resting underneath, and purple means
+nothing else on the island (contract v7.2.66).
+
 The published light orange and green (`#FF9500`, `#34C759`) are under 3:1 on
 white, so window text uses the darker values above; `#FF9500` stays as the
 `attention` tile fill. Increase Contrast moves each window value one step

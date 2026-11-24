@@ -26,9 +26,12 @@ struct IslandLiveActivityPresentation: Equatable {
     /// Whether `centerLine` is a tool call, which changes with every call:
     /// the island then keeps a fixed centre so it does not breathe.
     let centerIsToolCall: Bool
+    /// The session is compacting its context: every line says so and the
+    /// light turns purple, whatever the session's state.
+    let isCompacting: Bool
 
     init(context: String?, status: String, bandLine: String, state: BarState, tint: IslandLiveTint = .thinking,
-         centerLine: String? = nil, centerIsToolCall: Bool = false) {
+         centerLine: String? = nil, centerIsToolCall: Bool = false, isCompacting: Bool = false) {
         self.context = context
         self.status = status
         self.bandLine = bandLine
@@ -36,6 +39,7 @@ struct IslandLiveActivityPresentation: Equatable {
         self.tint = tint
         self.centerLine = centerLine ?? status
         self.centerIsToolCall = centerLine != nil && centerIsToolCall
+        self.isCompacting = isCompacting
     }
 
     /// - Parameters:
@@ -50,9 +54,20 @@ struct IslandLiveActivityPresentation: Equatable {
         needsYou: Bool,
         pendingCount: Int = 0,
         branch: String?,
-        language: DevIslandLanguage = .current
+        language: DevIslandLanguage = .current,
+        now: Date = .now
     ) -> IslandLiveActivityPresentation? {
         guard state != .idle || task != nil else { return nil }
+        // Compaction is reported in place of the tool call and the phase,
+        // but never over a request: that still says "Needs you".
+        if let task, !needsYou, task.isCompacting(at: now) {
+            let word = CompactionPresentation.word(language: language)
+            return IslandLiveActivityPresentation(
+                context: context(for: task, needsYou: false, branch: branch, language: language),
+                status: word, bandLine: word, state: state, tint: .thinking,
+                centerLine: word, centerIsToolCall: false, isCompacting: true
+            )
+        }
         let toolCall = toolCall(for: task, needsYou: needsYou)
         return IslandLiveActivityPresentation(
             context: task.map { context(for: $0, needsYou: needsYou, branch: branch, language: language) },

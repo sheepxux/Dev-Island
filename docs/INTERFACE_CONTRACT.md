@@ -1,7 +1,44 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-24 | 版本: v7.2.65（“有提问时展开”和“点击会话跳转过去”两个开关；声音见 v7.2.64）
+> 最后更新: 2026-11-24 | 版本: v7.2.66（Claude Code 压缩上下文时显示紫色的“压缩中”；提问展开与点击跳转的开关见 v7.2.65）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## “压缩中”（v7.2.66）
+
+**对照**
+
+- Vibe Island 实测（动手记录 A3、A5）：会话压缩上下文时，收起的岛灯光变紫、中间写“压缩中”；卡片第三行是紫色的“压缩中 · 4s”，秒数实时走。
+- Dev Island 此前：压缩不改变会话状态（v7.2.25），但也看不出正在压缩；压缩可能持续几十秒，这段时间岛上像是卡住了。
+
+**规则**
+
+- **数据**：`AgentTask.compactingSince`（只在内存里，不写历史，不进 Codable）。
+  - **开始**：Claude Code 的 `PreCompact` Hook（官方文档里的事件；手动 `/compact` 和自动压缩都会触发）。只用“会话 ID”和“事件发生了”；`/compact` 后面你打的说明（`custom_instructions`）不解码、不保存。
+  - **结束**：压缩完成后 Claude Code 会再发一次 `SessionStart`（来源 `compact`，本来就收得到）；另外，这个会话之后报告的任何事（新一轮、工具调用、请求、结束）也都算压缩已经结束。
+  - 压缩不是一轮：会话的状态、排序、过期时间都不变（`LocalSessionTable.annotate` 不动 `updatedAt`）。正在工作的继续算工作，空闲的继续算空闲。
+  - 岛上没有的会话不会因为压缩而出现。
+  - 一直没有收到结束的压缩，10 分钟后不再显示（`AgentTask.compactionDisplayLimit`）。
+- **显示**：
+  - 会话卡第三行：紫色“压缩中 · 12s”，每秒走一次；满一分钟后是“1m 05s”。它占的是工具调用和阶段那一行的位置。空闲的会话压缩时也一样走秒。
+  - 收起的岛：这个会话是岛上正在显示的那一个时，中间的文字是“压缩中”，像素灯光变紫（`IslandLiveMark.compactingRamp`）；灯光的动法仍按会话自己的状态。
+  - 有请求在等时不显示压缩：岛照常是“需要你”。
+  - 读屏：会话卡多读一个“压缩中”，不读秒数。
+- **颜色**：紫色只表示压缩，不表示别的（`Palette.stateCompacting`，#DA8FFF；灯光用 #BF5AF2 一带）。运行是蓝、需要你是橙的规则不变。
+- **需要你点一次“更新”**：订阅 `PreCompact` 改了 Claude Code 的 Hook 定义，设置 › Agents 里 Claude Code 那一行会显示需要更新。没点之前一切照旧，只是看不到“压缩中”。这一下点击还会一并带上此前已经排着的实时工具行更新。
+
+**没有做的、做不到的**
+
+- **Codex 不显示“压缩中”**：我只统计了 Codex 会话日志里记录的类型名（没有读内容），压缩只留下一条完成记录（`compacted`），没有“开始”的记录，所以从日志算不出正在压缩。Vibe 在 Codex 上能显示，它走的是别的途径。
+- Vibe 压缩结束后还有一个“对话已压缩”的状态，这里没有。
+
+**验证**
+
+- `ClaudeCodeConnectorTests`（新增 8 项）：`PreCompact` 解码后不带你打的说明；压缩中不改状态、不动 `updatedAt`；空闲会话压缩后仍空闲；任何新动静都结束压缩；不会凭空出现会话；10 分钟上限；不写入历史；Hook 列表里有 `PreCompact`。
+- `CompactionPresentationTests`（5 项）：秒数的写法；卡片那一行的中英文；收起的岛用“压缩中”取代工具调用，状态仍是会话自己的；请求不被压缩挡住；灯光在任何状态下变紫并交叉淡入。
+- 离屏渲染看过：卡片第三行的紫色“Compacting · 12s”（工作中和空闲的会话各一张）和紫色的灯光。
+- 真机上没有看到：这台 Mac 上的 Claude Code Hook 还没有更新，收不到 `PreCompact`；屏幕也锁着。
 
 ---
 
@@ -6346,6 +6383,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-24 | v7.2.66 | **“压缩中”**：新增 `AgentTask.compactingSince`（仅内存）与 `LocalAgentEvent.compaction`；Claude Code 订阅 `PreCompact`（Hook 定义变化，需要所有者在设置里点“更新”），`SessionStart(source: compact)` 或会话的任何新动静结束压缩，状态与 `updatedAt` 不变（`LocalSessionTable.annotate`）。卡片第三行紫色“压缩中 · 12s”，收起的岛中间“压缩中”、灯光变紫。Codex 日志只有压缩完成的记录，不显示。已记入数据流清单。`ClaudeCodeConnectorTests`、`CompactionPresentationTests`。 |
 | 2026-11-24 | v7.2.65 | **提问展开与点击跳转的开关**：`island.notifications.autoExpandQuestions`（默认开）关掉后，提问和“等你输入”不再弹开岛，审批、计划审阅和失败照旧；`island.interaction.clickToJump`（默认开）关掉后点击会话行不跳转。`IslandAutomaticExpansionPolicy.opensForRequest` / `inputPhase`、`IslandClickJump`。真机上没有试过。`IslandQuestionExpansionTests`。 |
 | 2026-11-24 | v7.2.64 | **会话开始的提示音、可选音效、静音时段**：新增 `IslandCue.sessionStart`（`DevIsland-Started.wav`，默认开，只在新会话 30 秒内第一次出现且在工作时响）；每个事件可选自带音效或 14 个 macOS 系统音效之一（`CueSound`，名单写死）；`QuietHours`（默认关，22:00–08:00，可跨午夜）期间不播放提示音，提醒横幅也不带声音。没有导入音效。没有人听过。`IslandCueTests`、`verify-signal-sounds.sh`。 |
 | 2026-11-24 | v7.2.63 | **把会话从岛上隐藏**：会话卡悬停时，时间胶囊的位置出现“隐藏”按钮（`TaskCard.onHide`）；被隐藏的会话不计数、不显示，需要你或开始新一轮时回来，面板底部“显示 N 个已隐藏的会话”一行全部恢复；只存内存（`HiddenSessions`、`HiddenSessionPolicy`）。等你的会话不能隐藏。被隐藏的会话结束时岛不为它弹开。真机上没有点过。`HiddenSessionsTests`。 |

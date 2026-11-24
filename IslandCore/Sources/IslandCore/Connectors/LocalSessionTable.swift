@@ -56,6 +56,19 @@ struct LocalSessionTable {
         enforceCapacity()
     }
 
+    /// Change something about a session that is already there, without
+    /// counting as activity: `updatedAt`, and with it the session's place
+    /// and its expiry, stay as they were. False when there is no such
+    /// session or nothing changed.
+    mutating func annotate(id: String, mutate: (inout AgentTask) -> Void) -> Bool {
+        guard var task = sessions[id] else { return false }
+        let before = task
+        mutate(&task)
+        guard task != before else { return false }
+        sessions[id] = task
+        return true
+    }
+
     mutating func remove(id: String) {
         sessions.removeValue(forKey: id)
         arrivalOrder.removeValue(forKey: id)

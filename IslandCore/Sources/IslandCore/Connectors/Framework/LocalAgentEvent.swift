@@ -75,6 +75,15 @@ public struct LocalAgentEvent: Sendable, Equatable {
     /// vendor reports the prompt. Display-only and memory-only, like
     /// `sessionTitle`; the rest of the prompt is never kept.
     public let latestPrompt: String?
+    /// The Agent started or finished compacting the session's context.
+    /// Display-only, like `toolActivity`: it travels with an `.ignored`
+    /// action, never changes the session's lifecycle, and applies only to
+    /// a session that is already known.
+    public enum Compaction: Sendable, Equatable {
+        case started
+        case finished
+    }
+    public let compaction: Compaction?
     public let action: Action
     /// The Agent process the managed launcher ran under, resolved by the
     /// listener while the hook was still in flight. Memory-only evidence for
@@ -97,6 +106,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
         toolActivity: AgentToolActivity? = nil,
         sessionTitle: AgentSessionTitle? = nil,
         latestPrompt: String? = nil,
+        compaction: Compaction? = nil,
         action: Action
     ) {
         self.sessionId = sessionId
@@ -111,6 +121,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
         self.toolActivity = toolActivity
         self.sessionTitle = sessionTitle
         self.latestPrompt = latestPrompt
+        self.compaction = compaction
         self.action = Self.bounded(action)
     }
 
@@ -128,6 +139,7 @@ public struct LocalAgentEvent: Sendable, Equatable {
             toolActivity: toolActivity,
             sessionTitle: sessionTitle,
             latestPrompt: latestPrompt,
+            compaction: compaction,
             action: action
         )
         result.agentProcess = agentProcess

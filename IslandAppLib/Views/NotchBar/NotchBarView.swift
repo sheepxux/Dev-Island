@@ -42,6 +42,8 @@ struct NotchBarView: View {
     /// The sprite's wave while sessions work: thought, or a tool call. The
     /// hue is the state's.
     var liveTint: IslandLiveTint = .thinking
+    /// The session the island names is compacting its context.
+    var liveIsCompacting = false
     /// Whether the sprite may loop; off while the silhouette morphs.
     var liveIsAnimated: Bool = true
     /// What the live session is doing, for VoiceOver.
@@ -178,7 +180,7 @@ struct NotchBarView: View {
             } else if state != .idle {
                 HStack(spacing: IslandBarMetrics.glyphSpacing) {
                     IslandLiveMark(state: state, tint: liveTint, isLive: liveIsAnimated,
-                                   size: IslandBarMetrics.markSize)
+                                   size: IslandBarMetrics.markSize, isCompacting: liveIsCompacting)
                     if let glyph = IslandStateGlyphKind.glyph(for: state) {
                         IslandStateGlyph(kind: glyph, color: state.color,
                                          isAnimated: liveIsAnimated)

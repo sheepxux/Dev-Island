@@ -48,6 +48,21 @@ public struct AgentTask: Identifiable, Hashable, Codable, Sendable {
     /// prompt text never enters persistent history, and it goes with the
     /// live session.
     public var latestPrompt: String? = nil
+    /// When the Agent began compacting this session's context, while it is
+    /// at it. Transient like `currentActivity`: Codable omits it and SQLite
+    /// never writes it. Compaction does not change `status`: a session
+    /// that was working goes on working, and an idle one stays idle.
+    public var compactingSince: Date? = nil
+
+    /// A compaction that reported no end is not shown for ever.
+    public static let compactionDisplayLimit: TimeInterval = 10 * 60
+
+    /// Whether the session is compacting its context right now.
+    public func isCompacting(at now: Date = .now) -> Bool {
+        guard let compactingSince else { return false }
+        let elapsed = now.timeIntervalSince(compactingSince)
+        return elapsed >= -5 && elapsed < Self.compactionDisplayLimit
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, source, title, status, currentPhase, createdAt, updatedAt

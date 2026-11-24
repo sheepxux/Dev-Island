@@ -25,6 +25,8 @@ struct IslandLiveMark: View {
     /// Continuous loops run only while the compact silhouette is at rest.
     var isLive: Bool = true
     var size: CGFloat = NotchMetrics.liveMarkSize
+    /// The session is compacting its context: the same mark, in purple.
+    var isCompacting: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -48,11 +50,17 @@ struct IslandLiveMark: View {
 
     /// The state's tones whatever the work: running is one blue for
     /// thought and every tool alike.
-    var ramp: PixelSpriteRamp { state.spriteRamp }
+    var ramp: PixelSpriteRamp { isCompacting ? Self.compactingRamp : state.spriteRamp }
+
+    /// Around Apple's dark-mode purple; the card's text uses the lighter,
+    /// accessible one (`Palette.stateCompacting`).
+    static let compactingRamp = PixelSpriteRamp(shadow: Color(hex: 0x24103A), mid: Color(hex: 0xBF5AF2),
+                                                high: Color(hex: 0xE5B8FF))
 
     /// Only the flow differs between kinds of work (thought, or any tool),
     /// so a switch between two tools of the same flow keeps the same mark.
     var markKey: String {
+        if isCompacting { return "compacting-\(state)" }
         guard state == .running else { return "state-\(state)" }
         return PixelSpriteWave.flow(for: state, tint: tint) == PixelSpriteWave.thinking ? "work-thinking" : "work-tool"
     }

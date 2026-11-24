@@ -157,6 +157,17 @@ public actor LocalAgentConnector: AgentConnector {
             return receipt(acceptedMutation: false)
         }
 
+        if let compaction = event.compaction {
+            // A note on a session that is already known; it starts none,
+            // and leaves the session's status and generation guards alone.
+            guard case .ignored = event.action else { return receipt(acceptedMutation: false) }
+            let changed = table.annotate(id: id) { task in
+                task.compactingSince = compaction == .started ? now : nil
+            }
+            if changed { acceptedRevision &+= 1 }
+            return receipt(acceptedMutation: changed, isActivityRefresh: changed)
+        }
+
         var action = event.action
         if let observation = event.runObservation {
             let resolution = runObservations.resolve(observation, sessionId: id)
@@ -208,6 +219,8 @@ public actor LocalAgentConnector: AgentConnector {
                 task.currentPhase = nil
                 task.waitingMessage = nil
                 task.currentActivity = event.toolActivity
+                // Any sign of life from the session means compaction is over.
+                task.compactingSince = nil
                 task.sessionTitle = AgentSessionTitle.merging(task.sessionTitle, with: event.sessionTitle)
                 // Each new prompt replaces the last; tool events carry none.
                 if let prompt = event.latestPrompt { task.latestPrompt = prompt }
@@ -234,6 +247,7 @@ public actor LocalAgentConnector: AgentConnector {
                 task.status = .waiting
                 task.currentPhase = phase
                 task.waitingMessage = message
+                task.compactingSince = nil
             }
             accepted = true
 
@@ -249,6 +263,7 @@ public actor LocalAgentConnector: AgentConnector {
                 task.currentPhase = phase
                 task.waitingMessage = nil
                 task.currentActivity = nil
+                task.compactingSince = nil
             }
             accepted = true
 
@@ -264,6 +279,7 @@ public actor LocalAgentConnector: AgentConnector {
                 task.currentPhase = phase
                 task.waitingMessage = nil
                 task.currentActivity = nil
+                task.compactingSince = nil
             }
             accepted = true
 

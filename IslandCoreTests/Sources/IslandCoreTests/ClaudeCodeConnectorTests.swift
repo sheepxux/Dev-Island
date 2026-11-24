@@ -185,6 +185,97 @@ final class ClaudeCodeConnectorTests: XCTestCase {
         XCTAssertTrue(tasks.isEmpty)
     }
 
+    func testPreCompactIsDecodedWithoutTheInstructionsTypedAfterIt() throws {
+        let event = try decode("""
+        {"session_id":"s1","cwd":"/Users/dev/Proj","hook_event_name":"PreCompact","trigger":"manual","custom_instructions":"keep the part about the release"}
+        """)
+        XCTAssertEqual(event.hookEventName, .preCompact)
+        let normalized = try XCTUnwrap(event.normalized)
+        XCTAssertEqual(normalized.compaction, .started)
+        guard case .ignored = normalized.action else { return XCTFail("compaction is not a turn") }
+        XCTAssertNil(normalized.latestPrompt)
+        XCTAssertNil(normalized.sessionTitle)
+        XCTAssertFalse(String(describing: normalized).contains("release"), "what was typed after /compact is not kept")
+        // Its end is the session starting again.
+        XCTAssertEqual(compacted().normalized?.compaction, .finished)
+        XCTAssertNil(self.event(.userPromptSubmit).normalized?.compaction)
+    }
+
+    func testCompactingIsShownOnTheSessionWithoutChangingWhatItIsDoing() async {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = await connector.apply(event(.userPromptSubmit).normalized, now: start)
+
+        var tasks = await connector.apply(event(.preCompact).normalized, now: start.addingTimeInterval(40))
+        XCTAssertEqual(tasks[0].status, .running)
+        XCTAssertEqual(tasks[0].compactingSince, start.addingTimeInterval(40))
+        XCTAssertEqual(tasks[0].updatedAt, start, "compacting is not activity: the session keeps its place")
+        XCTAssertTrue(tasks[0].isCompacting(at: start.addingTimeInterval(52)))
+
+        tasks = await connector.apply(compacted().normalized, now: start.addingTimeInterval(55))
+        XCTAssertNil(tasks[0].compactingSince, "the session started again: compaction is over")
+        XCTAssertEqual(tasks[0].status, .running)
+        XCTAssertEqual(tasks[0].updatedAt, start)
+    }
+
+    func testAnIdleSessionCompactsAndStaysIdle() async {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        _ = await connector.apply(event(.userPromptSubmit))
+        _ = await connector.apply(event(.stop))
+        var tasks = await connector.apply(event(.preCompact))
+        XCTAssertEqual(tasks[0].status, .completed)
+        XCTAssertNotNil(tasks[0].compactingSince)
+        tasks = await connector.apply(compacted())
+        XCTAssertEqual(tasks[0].status, .completed)
+        XCTAssertNil(tasks[0].compactingSince)
+    }
+
+    func testAnySignOfLifeEndsCompaction() async {
+        for next in [ClaudeCodeEvent.Kind.userPromptSubmit, .stop, .stopFailure] {
+            let connector = LocalAgentConnector(descriptor: .claudeCode)
+            _ = await connector.apply(event(.userPromptSubmit))
+            var tasks = await connector.apply(event(.preCompact))
+            XCTAssertNotNil(tasks[0].compactingSince)
+            tasks = await connector.apply(event(next))
+            XCTAssertNil(tasks[0].compactingSince, "\(next)")
+        }
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        _ = await connector.apply(event(.userPromptSubmit))
+        _ = await connector.apply(event(.preCompact))
+        let tasks = await connector.apply(
+            event(.notification, message: "Needs permission", type: "permission_prompt"))
+        XCTAssertNil(tasks[0].compactingSince)
+    }
+
+    func testCompactionNeverStartsASessionTheIslandDoesNotShow() async {
+        let connector = LocalAgentConnector(descriptor: .claudeCode)
+        let tasks = await connector.apply(event(.preCompact))
+        XCTAssertTrue(tasks.isEmpty)
+    }
+
+    func testACompactionThatNeverReportsItsEndIsNotShownForEver() {
+        var task = AgentTask(id: "s1", source: "claude-code", title: "Proj", status: .running,
+                             createdAt: .distantPast, updatedAt: .distantPast, taskURL: "file:///p")
+        let now = Date()
+        XCTAssertFalse(task.isCompacting(at: now))
+        task.compactingSince = now.addingTimeInterval(-30)
+        XCTAssertTrue(task.isCompacting(at: now))
+        task.compactingSince = now.addingTimeInterval(-AgentTask.compactionDisplayLimit)
+        XCTAssertFalse(task.isCompacting(at: now))
+    }
+
+    func testCompactingIsNotWrittenToHistory() throws {
+        var task = AgentTask(id: "s1", source: "claude-code", title: "Proj", status: .running,
+                             createdAt: .distantPast, updatedAt: .distantPast, taskURL: "file:///p")
+        task.compactingSince = Date()
+        let restored = try JSONDecoder().decode(AgentTask.self, from: JSONEncoder().encode(task))
+        XCTAssertNil(restored.compactingSince)
+    }
+
+    func testClaudeCodeSubscribesToPreCompact() {
+        XCTAssertTrue(LocalAgentDescriptor.claudeCode.hookEvents.contains("PreCompact"))
+    }
+
     private func compacted(session: String = "s1") -> ClaudeCodeEvent {
         ClaudeCodeEvent(hookEventName: .sessionStart, sessionId: session, cwd: "/Users/dev/Proj", source: "compact")
     }

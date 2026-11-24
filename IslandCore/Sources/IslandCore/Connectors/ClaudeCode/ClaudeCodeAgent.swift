@@ -15,6 +15,8 @@ import Foundation
 ///   StopFailure                            → .failed
 ///   SessionEnd                             → session removed
 ///   SubagentStart / SubagentStop            → owner-scoped child activity
+///   PreCompact                              → "compacting" since now, status unchanged
+///   SessionStart (source: compact)          → compaction over, status unchanged
 extension LocalAgentDescriptor {
     public static let claudeCode = LocalAgentDescriptor(
         source: "claude-code",
@@ -24,6 +26,7 @@ extension LocalAgentDescriptor {
         hookEvents: [
             "SessionStart", "UserPromptSubmit", "PermissionRequest", "PreToolUse", "PostToolUse",
             "Notification", "Stop", "StopFailure", "SessionEnd", "SubagentStart", "SubagentStop",
+            "PreCompact",
         ],
         hookEntryStyle: .nestedWithEmptyMatcher,
         appCandidates: [],
@@ -102,6 +105,14 @@ extension ClaudeCodeEvent {
                 && notificationType != "quota_auto_resume_fired": break
             default: return LocalAgentEvent(sessionId: id, action: .ignored)
             }
+        }
+        // Compaction is a note on the session, not a turn: it starts with
+        // PreCompact and is over when Claude Code starts the session again.
+        if hookEventName == .preCompact {
+            return LocalAgentEvent(sessionId: id, compaction: .started, action: .ignored)
+        }
+        if followsCompaction {
+            return LocalAgentEvent(sessionId: id, compaction: .finished, action: .ignored)
         }
         return LocalAgentEvent(sessionId: id, cwd: cwd, toolActivity: toolActivity,
                                sessionTitle: liveSessionTitle, latestPrompt: latestPromptLine, action: action)
@@ -187,7 +198,7 @@ extension ClaudeCodeEvent {
             return .failed(phase: "Turn ended with an API error")
         case .sessionEnd:
             return .sessionEnd
-        case .subagentStart, .subagentStop:
+        case .subagentStart, .subagentStop, .preCompact:
             return .ignored
         }
     }

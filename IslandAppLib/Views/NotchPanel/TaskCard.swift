@@ -53,6 +53,12 @@ struct TaskCard: View {
     var body: some View {
         if let now {
             card(at: now)
+        } else if task.compactingSince != nil {
+            // The seconds of "Compacting · 12s" run on any session, also
+            // one that is at rest.
+            TimelineView(.animation(minimumInterval: 1, paused: !isLive)) { context in
+                card(at: context.date)
+            }
         } else if PanelClockPresentation.taskNeedsLiveTick(task.status) {
             TimelineView(
                 .animation(minimumInterval: task.source == "codex" ? 60 : 1, paused: !isLive)
@@ -89,7 +95,7 @@ struct TaskCard: View {
                             .truncationMode(.tail)
                     }
 
-                    statusLine
+                    statusLine(at: referenceDate)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(Motion.colorTransition, value: liveActivity == nil)
@@ -220,10 +226,18 @@ struct TaskCard: View {
     /// turn's phase ("Reply finished", "Interrupted"). The model and the
     /// speed follow quietly when there is room.
     @ViewBuilder
-    private var statusLine: some View {
+    private func statusLine(at referenceDate: Date) -> some View {
         let extras = [model?.displayText,
                       outputSpeed.map { IslandOutputSpeed.text($0, language: language) }].compactMap { $0 }
-        if let activity = liveActivity {
+        if let compacting = CompactionPresentation.line(for: task, at: referenceDate, language: language) {
+            // In place of the tool call and the phase while it lasts.
+            Text(verbatim: compacting)
+                .font(Typo.islandMeta(textSize))
+                .monospacedDigit()
+                .foregroundStyle(Palette.stateCompacting)
+                .lineLimit(1)
+                .transition(.opacity)
+        } else if let activity = liveActivity {
             activityLine(activity)
                 .transition(.opacity)
         } else if displayedPhase != nil || !extras.isEmpty {
@@ -369,6 +383,8 @@ struct TaskCard: View {
             : [visibleTitle, task.title].joined(separator: L10n.string(", ", language: language))
         let details = [isUnread ? L10n.string("Unread", language: language) : nil,
                        promptLine,
+                       // The word only: the running seconds would be read out again and again.
+                       task.isCompacting(at: referenceDate) ? CompactionPresentation.word(language: language) : nil,
                        liveActivity.map { ToolActivityPresentation.summary($0, language: language) },
                        model?.displayText,
                        outputSpeed.map { IslandOutputSpeed.spokenText($0, language: language) },

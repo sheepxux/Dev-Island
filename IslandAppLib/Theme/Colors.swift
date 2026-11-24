@@ -132,6 +132,9 @@ enum IslandTone {
     /// The tool a session is calling, on its card's live line, as Vibe
     /// Island sets it: blue, monospaced.
     static let toolName: UInt32 = SystemHue.blueDarkAccessible
+    /// A session compacting its context: Apple's accessible dark purple,
+    /// as Vibe Island marks it. Purple means nothing else on the island.
+    static let compacting: UInt32 = 0xDA8FFF
 }
 
 /// Island color roles. The island is a Dynamic Island on the Mac: black,
@@ -184,6 +187,8 @@ enum Palette {
     static let stateWaiting   = Color(hex: IslandTone.waiting)
     static let stateCompleted = Color(hex: IslandTone.completed)
     static let stateFailed    = Color(hex: IslandTone.failed)
+    /// Not a state of its own: a session compacts while it works or rests.
+    static let stateCompacting = Color(hex: IslandTone.compacting)
 }
 
 extension TaskStatus {

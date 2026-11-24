@@ -710,6 +710,7 @@ struct IslandRootView: View {
             drawsBackdrop: false,
             bandWidth: compact.width,
             liveTint: compact.live?.tint ?? .thinking,
+            liveIsCompacting: compact.live?.isCompacting ?? false,
             liveIsAnimated: visualPhase == .collapsed,
             liveAccessibilityLabel: compact.live?.accessibilityLabel(language: language),
             centerStatus: centerStatus(compact.live, state: barState(presentation),

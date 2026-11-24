@@ -23,6 +23,10 @@ public struct ClaudeCodeEvent: Decodable, Sendable {
         case sessionEnd       = "SessionEnd"
         case subagentStart    = "SubagentStart"
         case subagentStop     = "SubagentStop"
+        /// Before Claude Code compacts the conversation, by hand
+        /// (`/compact`) or on its own. Only that it happened is used; the
+        /// instructions typed after `/compact` are not decoded.
+        case preCompact       = "PreCompact"
     }
 
     public let hookEventName: Kind

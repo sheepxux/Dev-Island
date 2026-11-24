@@ -370,6 +370,41 @@ private struct SettingsToggleRow: View {
     }
 }
 
+/// Which sound a cue plays: its own, or one of the sounds that come with
+/// macOS. Choosing one plays it.
+private struct CueSoundPicker: View {
+    let cue: IslandCue
+    let title: String
+    @AppStorage private var stored: String
+    @Environment(\.devIslandLanguage) private var language
+
+    init(cue: IslandCue, title: String) {
+        self.cue = cue
+        self.title = title
+        _stored = AppStorage(wrappedValue: "", cue.soundKey)
+    }
+
+    var body: some View {
+        Picker(selection: Binding(
+            get: { CueSound(storedValue: stored) },
+            set: { choice in
+                stored = choice.storedValue
+                TaskCuePlayer.shared.play(cue, volume: TaskCuePreferences.volume(), sound: choice)
+            }
+        )) {
+            Text(verbatim: "Dev Island").tag(CueSound.builtIn)
+            Divider()
+            ForEach(CueSound.systemNames, id: \.self) { name in
+                Text(verbatim: name).tag(CueSound.system(name))
+            }
+        } label: {
+            Text(L10n.format("Sound for “%@”", language: language, L10n.string(title, language: language)))
+        }
+        .labelsHidden()
+        .fixedSize()
+    }
+}
+
 /// The header of a pane's first group: one line on what the pane is for.
 /// The window's title already names the pane.
 private struct SettingsPaneIntro: View {
@@ -1334,11 +1369,12 @@ private struct NotificationsSection: View {
     private var quietWhenLocked = false
 
     /// One event's cue: hear it, and switch it on or off.
-    private func cueRow(_ kind: TaskNotificationKind, title: String, isOn: Binding<Bool>) -> some View {
+    private func cueRow(_ cue: IslandCue, title: String, isOn: Binding<Bool>) -> some View {
         LabeledContent {
             HStack(spacing: 10) {
+                CueSoundPicker(cue: cue, title: title)
                 Button(L10n.string("Preview", language: language)) {
-                    TaskNotifier.shared.previewSignalSound(kind)
+                    TaskNotifier.shared.previewCue(cue)
                 }
                 Toggle(L10n.string(title, language: language), isOn: isOn)
                     .labelsHidden()
@@ -1347,6 +1383,29 @@ private struct NotificationsSection: View {
         } label: {
             Text(L10n.string(title, language: language))
         }
+    }
+
+    @AppStorage(IslandCue.sessionStart.enabledKey)
+    private var cueSessionStart = true
+    @AppStorage(QuietHours.enabledKey)
+    private var quietHours = false
+    @AppStorage(QuietHours.startKey)
+    private var quietHoursStart = QuietHours.defaultStart
+    @AppStorage(QuietHours.endKey)
+    private var quietHoursEnd = QuietHours.defaultEnd
+
+    /// A time of day as the minutes after midnight the preference stores.
+    private func clockBinding(_ minutes: Binding<Int>) -> Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(bySettingHour: minutes.wrappedValue / 60, minute: minutes.wrappedValue % 60,
+                                      second: 0, of: Calendar.current.startOfDay(for: .now)) ?? .now
+            },
+            set: { date in
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                minutes.wrappedValue = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+            }
+        )
     }
 
     @AppStorage(TaskNotificationPreferences.followUpRemindersKey)
@@ -1472,6 +1531,7 @@ private struct NotificationsSection: View {
                 .accessibilityHint(L10n.string("Turns every cue on or off.", language: language))
 
                 if signalSounds {
+                    cueRow(.sessionStart, title: "When a Session Starts", isOn: $cueSessionStart)
                     cueRow(.waiting, title: "When Input Is Needed", isOn: $cueWaiting)
                     cueRow(.failed, title: "When a Task Fails", isOn: $cueFailed)
                     cueRow(.completed, title: "When a Task Finishes", isOn: $cueCompleted)
@@ -1485,6 +1545,27 @@ private struct NotificationsSection: View {
                         .accessibilityLabel(L10n.string("Cue Volume", language: language))
                     } label: {
                         Text(L10n.string("Cue Volume", language: language))
+                    }
+
+                    SettingsToggleRow(
+                        title: "Quiet Hours",
+                        subtitle: "No cue plays between these times, on either side of midnight. The island still shows and opens as usual.",
+                        isOn: $quietHours
+                    )
+                    if quietHours {
+                        LabeledContent {
+                            HStack(spacing: 8) {
+                                DatePicker(L10n.string("Quiet hours start", language: language),
+                                           selection: clockBinding($quietHoursStart), displayedComponents: .hourAndMinute)
+                                    .labelsHidden()
+                                Text(verbatim: "–").foregroundStyle(.secondary)
+                                DatePicker(L10n.string("Quiet hours end", language: language),
+                                           selection: clockBinding($quietHoursEnd), displayedComponents: .hourAndMinute)
+                                    .labelsHidden()
+                            }
+                        } label: {
+                            Text(L10n.string("From – to", language: language))
+                        }
                     }
                 }
 

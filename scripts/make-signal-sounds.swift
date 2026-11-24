@@ -18,6 +18,17 @@ private struct Cue {
 }
 
 private let cues = [
+    // A session starting: two soft rising notes, quieter and shorter than
+    // the cues that ask for something.
+    Cue(
+        filename: "DevIsland-Started.wav",
+        duration: 0.26,
+        notes: [
+            Note(start: 0.000, duration: 0.110, frequency: 523.25, gain: 0.17),
+            Note(start: 0.080, duration: 0.160, frequency: 698.46, gain: 0.18),
+            Note(start: 0.080, duration: 0.160, frequency: 349.23, gain: 0.035),
+        ]
+    ),
     Cue(
         filename: "DevIsland-Attention.wav",
         duration: 0.34,

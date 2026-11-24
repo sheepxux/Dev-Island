@@ -1,7 +1,46 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-24 | 版本: v7.2.63（会话卡悬停时可以把会话从岛上隐藏；全屏时隐藏、空闲时隐藏见 v7.2.62）
+> 最后更新: 2026-11-24 | 版本: v7.2.64（会话开始的提示音、每个事件可选系统音效、静音时段；把会话从岛上隐藏见 v7.2.63）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 会话开始的提示音、可选的音效、静音时段（v7.2.64）
+
+**对照**
+
+- Vibe Island 的声音设置（动手记录 A6）：
+  - 每个事件单独选音效、单独试听，事件里有“会话开始”；
+  - 每个事件的选项：自带音效、关闭、Apple 系统音效、导入音效；
+  - 有“静音时段”，可以跨午夜。
+- Dev Island v7.2.53：三个事件（需要输入、失败、完成）各有开关和试听，音效固定是自带的那一个；没有会话开始的提示音，没有静音时段。
+
+**规则**
+
+- **会话开始**（`IslandCue.sessionStart`，`island.sounds.sessionStart`，默认开）
+  - 一个新会话第一次出现、正在工作、并且是 30 秒内创建的，播放“会话开始”的提示音（`TaskCuePolicy.startsSession`）。
+  - 不响的情况：启动时载入的旧会话；已知会话的新一轮；第一次看到时已经在等待或已结束的会话；子 Agent。
+  - 音效是新做的 `DevIsland-Started.wav`：两个上行的短音，0.26 秒，比其余三个轻；和它们一样由 `scripts/make-signal-sounds.swift` 生成，签入仓库，门禁核对逐字节一致。
+  - 它优先级最低：1.2 秒内刚响过别的提示音时不响，也不会打断别的提示音。
+- **每个事件选音效**（`CueSound`，`island.sounds.choice.<事件>`）
+  - 设置 › 通知 › 提示音里，四个事件每行多一个选单：Dev Island（自带，默认），或 macOS 自带的 14 个提示音之一（Basso、Blow、Bottle、Frog、Funk、Glass、Hero、Morse、Ping、Pop、Purr、Sosumi、Submarine、Tink）。选中时立即试听。
+  - 名单是写死的，不读磁盘上的目录；存下来的值不在名单里就按自带音效。系统音效找不到时退回自带音效。
+  - “关闭”仍然是每行右边的开关。
+- **静音时段**（`QuietHours`，`island.sounds.quietHours`，默认关；开始和结束默认 22:00 和 08:00）
+  - 这段时间内不播放任何提示音；跟进提醒和用量提醒的横幅也不带声音。开始晚于结束就是跨午夜。开始和结束相同等于没有静音时段。
+  - 只管声音：岛照常显示、照常弹开。设置里的试听不受影响。
+
+**和 Vibe 还不一样的**
+
+- 没有“导入音效”和“我的音效”。
+- Vibe 还有这些事件的音效，这里没有：任务确认、上下文快满、闲置提醒、额度快用完、额度已刷新、重置卡到账、连续提交检测。
+- “会话开始”默认开是照 Vibe 的事件列表推断的（它只标出了默认关的几项）。
+
+**验证**
+
+- `IslandCueTests`（10 项）：四个提示音各有自己的文件、开关和选择；总开关和各自的开关；会话开始不打断别的；什么算会话开始；它跟随开关和安静场景；音效选择的解析（名单之外的一律按自带）；名单里的系统音效这台 Mac 上都有；静音时段的窗口（跨午夜、同一天内、首尾相同）；默认关、读墙上的时钟、无效值按默认；静音时段内横幅不带声音。
+- 声音门禁（`verify-signal-sounds.sh`）现在核对四个文件。
+- 没有验证的：没有人听过。新音效只核对了时长（0.26 秒）和峰值；系统音效的播放、设置里的选单和时间选择器都没有在真机上操作过。
 
 ---
 
@@ -6282,6 +6321,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-24 | v7.2.64 | **会话开始的提示音、可选音效、静音时段**：新增 `IslandCue.sessionStart`（`DevIsland-Started.wav`，默认开，只在新会话 30 秒内第一次出现且在工作时响）；每个事件可选自带音效或 14 个 macOS 系统音效之一（`CueSound`，名单写死）；`QuietHours`（默认关，22:00–08:00，可跨午夜）期间不播放提示音，提醒横幅也不带声音。没有导入音效。没有人听过。`IslandCueTests`、`verify-signal-sounds.sh`。 |
 | 2026-11-24 | v7.2.63 | **把会话从岛上隐藏**：会话卡悬停时，时间胶囊的位置出现“隐藏”按钮（`TaskCard.onHide`）；被隐藏的会话不计数、不显示，需要你或开始新一轮时回来，面板底部“显示 N 个已隐藏的会话”一行全部恢复；只存内存（`HiddenSessions`、`HiddenSessionPolicy`）。等你的会话不能隐藏。被隐藏的会话结束时岛不为它弹开。真机上没有点过。`HiddenSessionsTests`。 |
 | 2026-11-24 | v7.2.62 | **全屏时隐藏、空闲时隐藏**：照 Vibe Island，`island.visibility.hideInFullscreen`（默认开）在别的 App 的窗口铺满岛所在屏幕时让岛淡出并不接收指针，请求和用户自己打开的面板仍出现，短暂展开不出现；`island.visibility.hideWhenIdle`（默认关）在 30 秒没有会话工作或等待后淡出，指针到位或有活动时回来。新增数据读取：在屏窗口的层级、所属进程和位置大小（`CGWindowListCopyWindowInfo`，不读标题和内容，开关关着时不读），已记入数据流清单。`IslandVisibility`、`FullscreenCover`、`IslandPresence`、`IslandWindow.applyVisibility`。真正的全屏空间和空闲隐藏没有在真机上看到。`IslandVisibilityTests`。 |
 | 2026-11-24 | v7.2.61 | **短暂展开的面板高度**：真机上看到面板只有一个会话却是完整列表的高度（336pt，下面一块空黑）。改为等面板报出一行布局排好再展开（`noteBriefFocus`，上限 0.25 秒）、展开时焦点不离开（`openBriefReveal`）、收起时那一行多留 0.5 秒（`briefFocusLinger`）。那一次不缩回的原因没有证实。`IslandBriefRevealTests`、`IslandBriefRevealLayoutTests`。 |

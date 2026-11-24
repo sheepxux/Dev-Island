@@ -126,6 +126,13 @@
 "When a Task Fails" = "When a Task Fails";
 "When a Task Finishes" = "When a Task Finishes";
 "Cue Volume" = "Cue Volume";
+"When a Session Starts" = "When a Session Starts";
+"Quiet Hours" = "Quiet Hours";
+"No cue plays between these times, on either side of midnight. The island still shows and opens as usual." = "No cue plays between these times, on either side of midnight. The island still shows and opens as usual.";
+"Quiet hours start" = "Quiet hours start";
+"Quiet hours end" = "Quiet hours end";
+"From – to" = "From – to";
+"Sound for “%@”" = "Sound for “%@”";
 "Quiet While Locked" = "Quiet While Locked";
 "No cue and no automatic opening while the screen is locked or the display is asleep. What happened still shows on the island." = "No cue and no automatic opening while the screen is locked or the display is asleep. What happened still shows on the island.";
 "Mute Cues" = "Mute Cues";

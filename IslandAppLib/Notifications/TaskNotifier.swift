@@ -214,18 +214,22 @@ struct TaskSignalSoundGate {
         at date: Date,
         enabled: Bool
     ) -> Bool {
+        shouldEmit(priority: kind.signalPriority, at: date, enabled: enabled)
+    }
+
+    mutating func shouldEmit(priority: Int, at date: Date, enabled: Bool) -> Bool {
         guard enabled else { return false }
         guard let lastEmission else {
-            self.lastEmission = (date, kind.signalPriority)
+            self.lastEmission = (date, priority)
             return true
         }
 
         let elapsed = date.timeIntervalSince(lastEmission.date)
         let quietWindowElapsed = elapsed < 0 || elapsed >= Self.quietWindow
-        let deservesInterruption = kind.signalPriority > lastEmission.priority
+        let deservesInterruption = priority > lastEmission.priority
         guard quietWindowElapsed || deservesInterruption else { return false }
 
-        self.lastEmission = (date, kind.signalPriority)
+        self.lastEmission = (date, priority)
         return true
     }
 }
@@ -266,6 +270,8 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
     private var signalSoundGate = TaskSignalSoundGate()
     /// Plays a live cue. Replaced in tests, which have no bundled sounds.
     var playCue: (TaskNotificationKind, Float) -> Bool = { TaskCuePlayer.shared.play($0, volume: $1) }
+    /// The session-start cue, which no banner has.
+    var playSessionStartCue: (Float) -> Bool = { TaskCuePlayer.shared.play(.sessionStart, volume: $0) }
     private var reminderPolicy = PendingRequestReminderPolicy()
     private var reminderTimerID = UUID()
     private var reminderDeadline: Date?
@@ -418,6 +424,13 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// Whether a reminder or usage banner may carry its sound: the cues are
+    /// on, and these are not quiet hours.
+    static func bannerSoundsEnabled(defaults: UserDefaults = .standard, now: Date = .now) -> Bool {
+        defaults.bool(forKey: TaskNotificationPreferences.signalSoundsKey)
+            && !QuietHours.isActive(at: now, defaults: defaults)
+    }
+
     /// Settings owns this explicit audition, so it plays at once, whatever
     /// the gate or a quiet scene would say, at the volume a live cue has.
     @discardableResult
@@ -429,6 +442,14 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
     func previewSignalSound(_ kind: TaskNotificationKind) -> Bool {
         let played = playCue(kind, TaskCuePreferences.volume())
         if !played { AppLogger.notifier.error("Bundled signal-sound preview is unavailable") }
+        return played
+    }
+
+    /// The same audition for any cue, the session-start one included.
+    @discardableResult
+    func previewCue(_ cue: IslandCue) -> Bool {
+        let played = TaskCuePlayer.shared.play(cue, volume: TaskCuePreferences.volume())
+        if !played { AppLogger.notifier.error("Signal-sound preview is unavailable") }
         return played
     }
 
@@ -617,7 +638,7 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         content.title = L10n.string("Still waiting for you")
         content.body = L10n.string("Open the island to review your pending requests.")
         content.userInfo = [pendingReminderNotificationKey: true]
-        let soundsEnabled = UserDefaults.standard.bool(forKey: TaskNotificationPreferences.signalSoundsKey)
+        let soundsEnabled = Self.bannerSoundsEnabled()
         if signalSoundGate.shouldEmit(.waiting, at: .now, enabled: soundsEnabled) {
             content.sound = UNNotificationSound(named: UNNotificationSoundName(
                 rawValue: TaskNotificationKind.waiting.signalSoundFileName))
@@ -657,7 +678,7 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         content.title = L10n.string("Codex has an unread update")
         content.body = L10n.string("A session finished. Open the island to return to Codex.")
         content.userInfo = [codexCompletionReminderNotificationKey: true]
-        let sounds = UserDefaults.standard.bool(forKey: TaskNotificationPreferences.signalSoundsKey)
+        let sounds = Self.bannerSoundsEnabled()
         if signalSoundGate.shouldEmit(.completed, at: .now, enabled: sounds) {
             content.sound = UNNotificationSound(named: UNNotificationSoundName(
                 rawValue: TaskNotificationKind.completed.signalSoundFileName))
@@ -812,8 +833,7 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         content.body = UsageNotificationPresentation.body(for: alert, language: .current)
         content.userInfo = [usageNotificationKey: true]
         let kind: TaskNotificationKind = alert.kind == .resetConfirmed ? .completed : .waiting
-        if signalSoundGate.shouldEmit(kind, at: now,
-            enabled: UserDefaults.standard.bool(forKey: TaskNotificationPreferences.signalSoundsKey)) {
+        if signalSoundGate.shouldEmit(kind, at: now, enabled: Self.bannerSoundsEnabled()) {
             content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: kind.signalSoundFileName))
         }
         let registration = usageNotifications.begin(alert)
@@ -879,9 +899,14 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
         // The cue is the event's own, not the banner's: a task that
         // finishes is heard although its banner is off by default.
-        if let cue = TaskCuePolicy.cue(for: transition, quiet: quiet, defaults: defaults),
+        // Quiet hours hold back sound only: the island opened above as usual.
+        let silent = quiet || QuietHours.isActive(defaults: defaults)
+        if let cue = TaskCuePolicy.cue(for: transition, quiet: silent, defaults: defaults),
            signalSoundGate.shouldEmit(cue, at: .now, enabled: true) {
             _ = playCue(cue, TaskCuePreferences.volume(in: defaults))
+        } else if let start = TaskCuePolicy.sessionStartCue(for: transition, quiet: silent, defaults: defaults),
+                  signalSoundGate.shouldEmit(priority: start.priority, at: .now, enabled: true) {
+            _ = playSessionStartCue(TaskCuePreferences.volume(in: defaults))
         }
         guard let kind = TaskNotificationKind.decide(
             for: transition,

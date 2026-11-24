@@ -126,6 +126,13 @@
 "When a Task Fails" = "任务失败时";
 "When a Task Finishes" = "任务完成时";
 "Cue Volume" = "提示音音量";
+"When a Session Starts" = "会话开始时";
+"Quiet Hours" = "静音时段";
+"No cue plays between these times, on either side of midnight. The island still shows and opens as usual." = "这段时间内不播放提示音，可以跨过午夜。岛照常显示和展开。";
+"Quiet hours start" = "静音时段开始";
+"Quiet hours end" = "静音时段结束";
+"From – to" = "从 – 到";
+"Sound for “%@”" = "“%@”的音效";
 "Quiet While Locked" = "锁屏时保持安静";
 "No cue and no automatic opening while the screen is locked or the display is asleep. What happened still shows on the island." = "屏幕锁定或显示器睡眠时不出声，岛也不自动展开。发生的事仍会显示在岛上。";
 "Mute Cues" = "关闭提示音";

@@ -149,27 +149,29 @@ final class IslandLiveActivityGeometryTests: XCTestCase {
         XCTAssertNil(IslandEdgeGlow.flashColor(from: start, to: .init(running: 1)), "a session leaving lights nothing")
     }
 
-    func testTheHaloIsTheStatesOwnColour() {
-        // The owner's rule (2026-11-25): the halo and the state are one
-        // colour. Blue while a session works, orange while something waits.
-        XCTAssertEqual(IslandEdgeGlow.glow(state: .running, flashColor: nil, flashStrength: 0),
-                       IslandEdgeGlow(color: Palette.stateRunning, strength: 1), "steady while a session works")
+    func testTheHaloLightsWhenItDidAsARing() {
+        // The owner's rules (2026-11-25): the halo is the state's own
+        // colour, and it lights when the ring used to. Steady only while
+        // something waits; a working turn does not keep it on.
         XCTAssertEqual(IslandEdgeGlow.glow(state: .waiting, flashColor: nil, flashStrength: 0),
                        IslandEdgeGlow(color: Palette.stateWaiting, strength: 1))
-        XCTAssertNil(IslandEdgeGlow.glow(state: .idle, flashColor: nil, flashStrength: 0))
-        XCTAssertNil(IslandEdgeGlow.glow(state: .completed, flashColor: nil, flashStrength: 0),
-                     "a finished island rests dark once its flash has faded")
-        XCTAssertNil(IslandEdgeGlow.glow(state: .failed, flashColor: nil, flashStrength: 0))
+        for state in [BarState.running, .idle, .completed, .failed] {
+            XCTAssertNil(IslandEdgeGlow.glow(state: state, flashColor: nil, flashStrength: 0), "\(state)")
+        }
     }
 
-    func testAFlashShowsOverTheWorkingHaloButNeverOverTheWaitingOne() {
-        let flash = IslandEdgeGlow(color: Palette.stateCompleted, strength: 0.6)
-        XCTAssertEqual(IslandEdgeGlow.glow(state: .running, flashColor: Palette.stateCompleted, flashStrength: 0.6), flash)
-        XCTAssertEqual(IslandEdgeGlow.glow(state: .completed, flashColor: Palette.stateCompleted, flashStrength: 0.6), flash)
+    func testAFlashIsItsStatesColourAndNeverCoversTheWaitingHalo() {
+        // A session starting flashes blue, as it did.
+        XCTAssertEqual(IslandEdgeGlow.flashColor(from: .init(running: 1), to: .init(running: 2)), Palette.stateRunning)
+        XCTAssertEqual(IslandEdgeGlow.glow(state: .running, flashColor: Palette.stateRunning, flashStrength: 1),
+                       IslandEdgeGlow(color: Palette.stateRunning, strength: 1))
+        let finished = IslandEdgeGlow(color: Palette.stateCompleted, strength: 0.6)
+        XCTAssertEqual(IslandEdgeGlow.glow(state: .running, flashColor: Palette.stateCompleted, flashStrength: 0.6), finished)
+        XCTAssertEqual(IslandEdgeGlow.glow(state: .completed, flashColor: Palette.stateCompleted, flashStrength: 0.6), finished)
         XCTAssertEqual(IslandEdgeGlow.glow(state: .waiting, flashColor: Palette.stateFailed, flashStrength: 1),
                        IslandEdgeGlow(color: Palette.stateWaiting, strength: 1), "the one that asks outranks the rest")
-        XCTAssertEqual(IslandEdgeGlow.glow(state: .running, flashColor: Palette.stateCompleted, flashStrength: 0),
-                       IslandEdgeGlow(color: Palette.stateRunning, strength: 1), "a flash that has faded gives way")
+        XCTAssertNil(IslandEdgeGlow.glow(state: .running, flashColor: Palette.stateCompleted, flashStrength: 0),
+                     "a flash that has faded leaves the island dark")
     }
 
     func testTheHaloIsOneHueWithALighterStepAndFadesOutUpTheSides() {

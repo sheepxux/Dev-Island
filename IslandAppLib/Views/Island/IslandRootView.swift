@@ -733,8 +733,9 @@ struct IslandRootView: View {
     // MARK: - Edge glow
 
     /// The compact island's halo: steady orange while anything waits on
-    /// the user, one flash in green or red when a session finishes or
-    /// fails, and steady in the working hues while a session works.
+    /// the user; otherwise a state that appears or finishes lights it once
+    /// (blue for a session starting, green for a finish, red for a
+    /// failure) and lets it fade.
     private func edgeGlow(_ presentation: IslandPresentationSnapshot) -> IslandEdgeGlow? {
         guard mode == .collapsed else { return nil }
         return IslandEdgeGlow.glow(state: barState(presentation), flashColor: edgeFlashColor,
@@ -742,8 +743,7 @@ struct IslandRootView: View {
     }
 
     private func flashEdge(after old: TaskStatusSummary, _ new: TaskStatusSummary) {
-        // A session starting needs no flash: the working halo comes up.
-        guard let color = IslandEdgeGlow.flashColor(from: old, to: new), color != Palette.stateRunning else { return }
+        guard let color = IslandEdgeGlow.flashColor(from: old, to: new) else { return }
         let id = UUID()
         edgeFlashID = id
         edgeFlashColor = color

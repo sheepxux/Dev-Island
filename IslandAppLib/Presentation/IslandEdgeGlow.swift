@@ -10,8 +10,10 @@ import SwiftUI
 /// on the two sides it fades out towards the top instead of climbing to
 /// the menu bar.
 ///
-/// It is steady while a session works and while anything waits on the
-/// user, and it flashes once when a session finishes or fails.
+/// When it lights is as it was with the ring (the owner again, the same
+/// day: "光圈触发的状态就是跟之前一样就行"): steady while anything waits on
+/// the user, and one flash when a session starts, finishes or fails. It
+/// is not on for the whole of a working turn.
 struct IslandEdgeGlow: Equatable {
     /// The halo's tones, left to right along the island: one state's hue
     /// with a lighter step of it in the middle.
@@ -58,12 +60,11 @@ struct IslandEdgeGlow: Equatable {
     static let sideFadeEnd: CGFloat = 0.85
 
     /// Which halo the island wears. Waiting outranks everything: it is the
-    /// one that asks. A flash for a finish or a failure shows over the
-    /// working halo for as long as it lasts.
+    /// one that asks, and it is steady. Otherwise the island glows only
+    /// for as long as a flash lasts.
     static func glow(state: BarState, flashColor: Color?, flashStrength: Double) -> IslandEdgeGlow? {
         if state == .waiting { return IslandEdgeGlow(color: Palette.stateWaiting, strength: 1) }
         if let flashColor, flashStrength > 0 { return IslandEdgeGlow(color: flashColor, strength: flashStrength) }
-        if state == .running { return IslandEdgeGlow(color: Palette.stateRunning, strength: 1) }
         return nil
     }
 

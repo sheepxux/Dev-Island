@@ -70,10 +70,10 @@ both ears alike (`IslandBarMetrics`).
 
 The island glows by state (`IslandEdgeGlow`): a soft halo under its lower
 edge and round its lower corners, with no line on the edge itself, in the
-state's own colour (the owner's call, 2026-11-25). It is steady in blue
-while a session works and in orange while anything waits on the user, and
-flashes once in green or red when a session finishes or fails, held 1.2 s
-and faded. On the two sides it fades out towards the top, so it does not
+state's own colour (the owner's call, 2026-11-25). When it lights is as it
+was with the ring: steady in orange while anything waits on the user, and
+one flash when a session starts (blue), finishes (green) or fails (red),
+held 1.2 s and faded. It is not on for the whole of a working turn. On the two sides it fades out towards the top, so it does not
 climb to the menu bar. The halo is cut away inside the outline, so the
 island stays black; it fades out as the panel opens.
 

@@ -28,6 +28,25 @@ final class IslandQuestionExpansionTests: XCTestCase {
                                                            questions: true), "the switch above it rules both")
     }
 
+    func testACodexQuestionOpensTheIslandAndFollowsTheSwitchForQuestions() {
+        // Contract v7.2.81: Codex Desktop's own questions, read from its log.
+        let asked = TaskTransition(task: AgentTask(id: "s", source: "codex", title: "t", status: .waiting,
+                                                   currentPhase: CodexSessionPhase.questionAsked, createdAt: .now,
+                                                   updatedAt: .now, taskURL: "file:///tmp/p",
+                                                   waitingMessage: "Which package manager?"),
+                                   oldStatus: .running)
+        XCTAssertEqual(IslandAutomaticExpansionPolicy.reveal(for: asked, attention: true, completion: true), .attention)
+        XCTAssertNil(IslandAutomaticExpansionPolicy.reveal(for: asked, attention: true, completion: true,
+                                                           questions: false))
+        XCTAssertEqual(CodexSessionMonitoringPresentation.displayPhase(for: asked.task, language: .english),
+                       "Question: Which package manager?")
+        var untitled = asked.task
+        untitled.waitingMessage = nil
+        XCTAssertEqual(CodexSessionMonitoringPresentation.displayPhase(for: untitled, language: .english), "Question")
+        // It is something the user is asked, so a result does not open over it.
+        XCTAssertFalse(IslandAutomaticExpansionPolicy.resultMayOpen(tasks: [asked.task], pendingRequests: 0))
+    }
+
     func testTheSwitchForQuestionsLeavesFailuresAndResultsAlone() {
         func ended(_ status: TaskStatus) -> TaskTransition {
             TaskTransition(task: AgentTask(id: "s", source: "codex", title: "t", status: status,

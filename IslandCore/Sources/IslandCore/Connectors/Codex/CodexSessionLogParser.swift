@@ -16,6 +16,70 @@ struct CodexSessionObservation: Equatable, Sendable {
     /// Codex's desktop app started this session (its first record says so):
     /// it lives in that app, so it ends when the app quits.
     var isDesktopApp: Bool = false
+    /// A question Codex asked the user in this session and that has not been
+    /// answered yet (`request_user_input_async`). The monitor shows the
+    /// session as waiting while it is fresh; it never becomes a request the
+    /// island could answer.
+    var asyncQuestion: CodexAsyncQuestion? = nil
+}
+
+/// A question Codex asked without stopping its turn. Codex Desktop shows it
+/// in its own window; since 26.1120 the session log is the only place Dev
+/// Island learns of it. It is answered in Codex, never from the island.
+struct CodexAsyncQuestion: Equatable, Sendable {
+    /// Answers name the question by this id.
+    let callID: String
+    /// The first question's title, bounded; nil when it has none.
+    let title: String?
+    /// When Codex asked, by the log's own clock.
+    let askedAt: Date
+    /// The turn it was asked in.
+    let turnID: String?
+
+    /// A question nobody answered is shown this long.
+    static let retention: TimeInterval = 30 * 60
+    static let toolName = "request_user_input_async"
+    static let replyTag = "send_user_message_question_reply"
+
+    /// Bounded like a session title; the first line only.
+    static func title(fromArguments raw: Any?) -> String? {
+        guard let raw = raw as? String, raw.utf8.count <= 16 * 1_024,
+              let arguments = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              let questions = arguments["questions"] as? [[String: Any]],
+              let text = questions.first?["title"] as? String,
+              let line = text.split(whereSeparator: \.isNewline).first else { return nil }
+        let safe = String(String.UnicodeScalarView(line.unicodeScalars.filter {
+            !CharacterSet.controlCharacters.contains($0)
+        }))
+        return AgentActionTextPolicy.boundedNonempty(safe, maximumCharacters: 120, maximumUTF8Bytes: 512)
+    }
+
+    /// The call ids a reply answers. Codex sends replies as a user message
+    /// holding `<send_user_message_question_reply>[{"questionItemId": …}]`,
+    /// where each id is the JSON text `["request_user_input_async", callID,
+    /// index]`. Anything else answers nothing.
+    static func answeredCallIDs(inUserText text: String) -> Set<String> {
+        guard text.utf8.count <= 64 * 1_024,
+              let open = text.range(of: "<\(replyTag)>"),
+              let close = text.range(of: "</\(replyTag)>", range: open.upperBound..<text.endIndex),
+              let replies = try? JSONSerialization.jsonObject(
+                with: Data(text[open.upperBound..<close.lowerBound].utf8)) as? [[String: Any]]
+        else { return [] }
+        var ids: Set<String> = []
+        for reply in replies.prefix(32) {
+            guard let raw = reply["questionItemId"] as? String, raw.utf8.count <= 1_024,
+                  let parts = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [Any],
+                  parts.count == 3, parts[0] as? String == toolName,
+                  let callID = parts[1] as? String, isCallID(callID) else { continue }
+            ids.insert(callID)
+        }
+        return ids
+    }
+
+    static func isCallID(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= 128
+            && value.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || "_-.:".unicodeScalars.contains($0) }
+    }
 }
 
 /// Consumes complete JSONL records into bounded task metadata. A separate,
@@ -60,6 +124,8 @@ struct CodexSessionLogParser {
     private var toolActivityEnabled: Bool
     private var toolActivity: AgentToolActivity?
     private var toolActivityCallID: String?
+    /// The question Codex asked and nobody has answered yet (root sessions).
+    private var asyncQuestion: CodexAsyncQuestion?
 
     private struct PendingChecklist {
         let callID: String
@@ -144,6 +210,9 @@ struct CodexSessionLogParser {
         recapTurnID = nil
         checklistTurnID = nil
         pendingChecklist = nil
+        // The skipped span may hold the answer: never keep a session orange
+        // on a question that may already be answered.
+        asyncQuestion = nil
         retiredTurnIDs.removeAll(keepingCapacity: true)
     }
 
@@ -196,6 +265,7 @@ struct CodexSessionLogParser {
         }
 
         if type == "response_item" {
+            consumeQuestionResponse(payload, at: date)
             timeReply(payload, at: date)
             if allowsTaskChecklistExtraction { consumeChecklistResponse(payload, at: date) }
             if toolActivityEnabled { consumeToolResponse(payload, at: date) }
@@ -310,7 +380,43 @@ struct CodexSessionLogParser {
         isDesktopApp = payload["originator"] as? String == HostAppExitPolicy.codexDesktopOriginator
     }
 
+    /// A question Codex asked, and the reply that answers it. Only a root
+    /// session's own records count: a subagent's rollout repeats its
+    /// parent's history.
+    private mutating func consumeQuestionResponse(_ payload: [String: Any], at date: Date) {
+        guard parentIdentity == nil, observation != nil else { return }
+        switch payload["type"] as? String {
+        case "function_call":
+            guard payload["name"] as? String == CodexAsyncQuestion.toolName,
+                  let callID = payload["call_id"] as? String, CodexAsyncQuestion.isCallID(callID) else { return }
+            if let namespace = payload["namespace"], !(namespace is NSNull),
+               namespace as? String != "functions" { return }
+            asyncQuestion = CodexAsyncQuestion(callID: callID,
+                title: CodexAsyncQuestion.title(fromArguments: payload["arguments"]),
+                askedAt: date, turnID: observation?.turnID)
+            observation?.asyncQuestion = asyncQuestion
+        case "message":
+            guard payload["role"] as? String == "user", let pending = asyncQuestion else { return }
+            let parts = (payload["content"] as? [[String: Any]] ?? []).prefix(32)
+            let answered = parts.contains { part in
+                guard let text = part["text"] as? String else { return false }
+                return CodexAsyncQuestion.answeredCallIDs(inUserText: text).contains(pending.callID)
+            }
+            if answered { clearAsyncQuestion() }
+        default:
+            return
+        }
+    }
+
+    private mutating func clearAsyncQuestion() {
+        asyncQuestion = nil
+        observation?.asyncQuestion = nil
+    }
+
     private mutating func beginTurn(_ turnID: String?, at date: Date) {
+        // A new turn starts from something the user sent: the question is
+        // behind them.
+        if let pending = asyncQuestion, pending.turnID != turnID { clearAsyncQuestion() }
         if let turnID, let previous = observation, previous.turnID == turnID,
            previous.task.status != .running { return }
         // A new turn is measured on its own.
@@ -380,6 +486,9 @@ struct CodexSessionLogParser {
 
     private mutating func consumeUserMessage(_ text: String?, turnID: String?, at date: Date) {
         guard let message = Self.humanMessage(text) else { return }
+        // Anything the user wrote after the question puts it behind them;
+        // a reply names it and clears it the same way.
+        if let pending = asyncQuestion, date >= pending.askedAt { clearAsyncQuestion() }
         if let current = observation?.turnID, let turnID, current != turnID { return }
         humanTitle = humanTitle ?? Self.safeHumanTitle(message.text)
         if let line = AgentSessionTitle(prompt: message.text)?.text { latestPrompt = line }
@@ -529,7 +638,8 @@ struct CodexSessionLogParser {
             taskChecklist: checklist,
             model: modelLabel,
             outputSpeed: speedMeter.speed,
-            isDesktopApp: isDesktopApp
+            isDesktopApp: isDesktopApp,
+            asyncQuestion: parentIdentity == nil ? asyncQuestion : nil
         )
     }
 

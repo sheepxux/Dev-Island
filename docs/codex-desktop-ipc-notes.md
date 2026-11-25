@@ -24,7 +24,8 @@
 
 - Codex 桌面版的原生审批卡、岛内回答提问、以及“这一回合仍在运行”的桌面证明都不再可用。
 - Codex 桌面版的状态只剩两条路：读会话日志（开始、结束、当前步骤）和 Hook（`PermissionRequest` 的审批、
-  会话生命周期）。提问（`requestUserInput`）没有对应的 Hook，日志里也不当作操作，岛上看不到。
+  会话生命周期）。提问没有对应的 Hook；合约 v7.2.81 起从日志里的 `request_user_input_async` 读出，
+  会话显示为等你，在 Codex 里回答。
 - 证据在 `build/codex-30866-compatibility/`（`backend-review.*`、`frontend-review.*`；该目录不进版本库）。
   ASAR 在读取前后一致（SHA-256 `c6488597…631f13`），模块哈希与完整性条目一致，签名严格校验通过
   （`com.openai.codex`，Team `2DC432GLL2`）。

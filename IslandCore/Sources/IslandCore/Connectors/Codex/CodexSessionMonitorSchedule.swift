@@ -23,6 +23,10 @@ enum CodexSessionMonitorSchedule {
         let floor = now.addingTimeInterval(minimumDelay)
         if hasDeferredReads { return floor }
         let expiries = observations.compactMap { observation -> Date? in
+            // A question is shown until it is answered or this long has passed.
+            if let question = observation.asyncQuestion {
+                return question.askedAt.addingTimeInterval(CodexAsyncQuestion.retention)
+            }
             if observation.task.status == .running, observation.task.parentIdentity == nil,
                let turnID = observation.turnID {
                 let turn = CodexDesktopRunningTurn(taskIdentity: observation.task.identity, turnID: turnID)

@@ -53,6 +53,12 @@ at most once a second; until contract v7.2.79 every change waited a whole
 second. A pass that ran out of its byte budget is still followed one second
 later.
 
+One waiting comes from the log: a question Codex asked without stopping its
+turn (`request_user_input_async`, contract v7.2.81). A root session shows as
+waiting with the question's title for thirty minutes, until a reply names its
+call ID, the user writes anything, or a new turn starts. It is answered in
+Codex; the log still never creates an approval request or an action.
+
 Freshness uses actual recorded event time, never read time or mtime. Running
 observations expire after thirty minutes without a recognized event; terminal
 observations expire after two hours. Far-future records are rejected before

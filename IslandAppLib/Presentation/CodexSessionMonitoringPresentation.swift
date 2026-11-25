@@ -24,11 +24,21 @@ enum CodexSessionMonitoringPresentation {
         for task: AgentTask,
         language: DevIslandLanguage = .current
     ) -> String? {
+        if task.source == "codex", task.status == .waiting, task.currentPhase == CodexSessionPhase.questionAsked {
+            return questionLine(task.waitingMessage, language: language)
+        }
         if task.source == "codex",
            let response = responseStatus(task.status, phase: task.currentPhase, language: language) {
             return response
         }
         return PreviewAgentActivityPresentation.text(task.currentPhase, source: task.source, language: language)
+    }
+
+    /// "Question: Which package manager?": Codex asked and keeps working;
+    /// the answer is given in Codex.
+    static func questionLine(_ title: String?, language: DevIslandLanguage = .current) -> String {
+        guard let title, !title.isEmpty else { return L10n.string("Question", language: language) }
+        return L10n.format("Question: %@", language: language, title)
     }
 
     static func status(

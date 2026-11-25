@@ -239,6 +239,7 @@ public actor CodexSessionLogMonitor {
             guard age >= -5 * 60, age <= maximumAge || canContinue else { continue }
             if let existing = observations[observation.task.id],
                existing.task.updatedAt >= observation.task.updatedAt { continue }
+            Self.presentQuestion(&observation, now: now)
             observations[observation.task.id] = observation
             admittedTurns[observation.task.id] = canContinue ? turn : nil
         }
@@ -254,6 +255,24 @@ public actor CodexSessionLogMonitor {
             if $0.task.updatedAt != $1.task.updatedAt { return $0.task.updatedAt > $1.task.updatedAt }
             return $0.task.id < $1.task.id
         }
+    }
+
+    /// A fresh unanswered question shows the session as waiting on the
+    /// user, with the question's title. The waiting is the log's and asks
+    /// nothing of the island: there is no request to answer here, and the
+    /// row opens Codex. An old question is dropped rather than shown.
+    static func presentQuestion(_ observation: inout CodexSessionObservation, now: Date) {
+        guard let question = observation.asyncQuestion else { return }
+        let age = now.timeIntervalSince(question.askedAt)
+        guard observation.task.parentIdentity == nil, age >= -5 * 60, age <= CodexAsyncQuestion.retention else {
+            observation.asyncQuestion = nil
+            return
+        }
+        observation.task.status = .waiting
+        observation.task.currentPhase = CodexSessionPhase.questionAsked
+        observation.task.waitingMessage = question.title
+        observation.task.currentActivity = nil
+        observation.task.updatedAt = max(observation.task.updatedAt, question.askedAt)
     }
 
     private static func runningTurn(for observation: CodexSessionObservation) -> CodexDesktopRunningTurn? {

@@ -218,7 +218,10 @@ enum IslandAutomaticExpansionPolicy {
                                            completions: completion) {
         // With questions switched off, a session that waits for an answer
         // or for the next prompt stays on the island; an approval opens it.
-        case .waiting where !questions && transition.task.currentPhase == inputPhase: nil
+        // Codex's own questions (`CodexSessionPhase.questionAsked`) follow
+        // the same switch.
+        case .waiting where !questions && (transition.task.currentPhase == inputPhase
+                                           || transition.task.currentPhase == CodexSessionPhase.questionAsked): nil
         case .waiting: .attention
         case .failed: .failure
         case .completed: .result

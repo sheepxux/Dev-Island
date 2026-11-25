@@ -480,6 +480,7 @@
 "Check session monitoring and approval authorization in Settings › Agents." = "在设置 › Agent 中检查会话监控和审批授权。";
 "For manual setup, use %@ in Codex CLI to trust only Dev Island entries. Otherwise, use Review and authorize hooks below." = "手动设置时，请在 Codex CLI 中输入 %@，仅信任 Dev Island 条目；也可以使用下方的“审阅并授权 Hook”。";
 
+"Question: %@" = "问题：%@";
 "Response finished" = "本轮回复已结束";
 "Response interrupted" = "本轮回复已中断";
 "Response failed" = "本轮回复失败";

@@ -480,6 +480,7 @@
 "Check session monitoring and approval authorization in Settings › Agents." = "Check session monitoring and approval authorization in Settings › Agents.";
 "For manual setup, use %@ in Codex CLI to trust only Dev Island entries. Otherwise, use Review and authorize hooks below." = "For manual setup, use %@ in Codex CLI to trust only Dev Island entries. Otherwise, use Review and authorize hooks below.";
 
+"Question: %@" = "Question: %@";
 "Response finished" = "Response finished";
 "Response interrupted" = "Response interrupted";
 "Response failed" = "Response failed";

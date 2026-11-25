@@ -9,6 +9,9 @@ public enum CodexSessionPhase {
     /// interrupted, never announced as a failure.
     public static let interrupted = "codex.response.interrupted"
     public static let responseFailed = "codex.response.failed"
+    /// Codex asked the user a question and keeps working while it waits for
+    /// the answer, which is given in Codex (`CodexAsyncQuestion`).
+    public static let questionAsked = "codex.question.asked"
 
     public static func isInterruption(_ phase: String?) -> Bool {
         phase == interrupted

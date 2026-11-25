@@ -1,7 +1,37 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-25 | 版本: v7.2.80（Codex 桌面版里的请求，Codex 在最前面时也展开岛；延迟见 v7.2.79）
+> 最后更新: 2026-11-25 | 版本: v7.2.81（Codex 桌面版的提问从日志读出，岛上显示等你；v7.2.80 见下）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## Codex 桌面版的提问：从会话日志读出，岛上显示“等你”（v7.2.81）
+
+**来由**
+
+- v7.2.79 留下的另一种“不弹出”：Codex 桌面版的提问以前经本地 IPC 通道显示，26.1120 删掉了通道，Codex 也没有对应的 Hook。所有者让我“查一下”，查完后对“变橙、自动展开、点了跳到 Codex 回答”回答：“照这样做”。
+
+**查到的**（只看了记录的类型、键名和时间，没有打印任何提问或回答的内容）
+
+- 提问写在会话日志里：`response_item` 的 `function_call`，名字是 `request_user_input_async`，参数是 `{"questions":[{"title": …}]}`，带 `call_id`。最近 120 个会话里有 40 次，全部来自 Codex 桌面版。
+- 它不会让 Codex 停下来：0.2 秒内就有工具回执，回合照常继续。
+- 回答也写在日志里：一条用户消息，内容是 `<send_user_message_question_reply>[{"questionItemId": …}]</send_user_message_question_reply>`，其中的编号是 JSON 文本 `["request_user_input_async", call_id, 序号]`，和提问的 `call_id` 一一对上。真实的回答隔了 14 秒到 4 分钟。
+- 桌面版的日志里没有 `event_msg` 的 `user_message`，用户的消息以 `response_item` 和 `item_completed` 的形式出现。
+
+**规则**
+
+- 解析器（`CodexSessionLogParser`）记下根会话里最近一次提问（`CodexAsyncQuestion`：`call_id`、第一个问题标题的第一行（最多 120 字符、512 字节）、提问时间、所在回合）。子 Agent 的会话不记（它们的日志会复制父会话的历史）；工具命名空间不是 `functions`、`call_id` 不是短的普通标识的，不记。
+- 提问在以下任一情况下清除：回复里的编号对上这个 `call_id`；用户写了任何别的消息（`consumeUserMessage`）；开始了一个新回合；监视器为了预算跳过了一段记录（那一段里可能就有回答）。回合结束不清除：Codex 里这个问题仍然开着。
+- 监视器（`CodexSessionLogMonitor.presentQuestion`）在提问后 30 分钟内（`CodexAsyncQuestion.retention`）把这个会话显示为 `waiting`，阶段 `CodexSessionPhase.questionAsked`，`waitingMessage` 是标题，当前步骤清空；超过 30 分钟就丢掉提问，按原来的状态显示。到期时间排进 `CodexSessionMonitorSchedule.nextDeadline`。
+- 对账器（`CodexSessionReconciler`）原来不让日志产生 `waiting`；现在只放行带提问的那种。日志仍然不会产生审批请求，岛上没有回答按钮：这一行写 “Question: <标题>”（没有标题时 “Question”），点一下照常跳到 Codex。
+- 岛的反应和其他“等你”一样：变橙、出铃铛、提示音、横幅，自动展开并停在这个会话上；“收到提问时展开”的开关管它（关掉就只变橙不展开）；Codex 在最前面时也展开（v7.2.80）。结果不会在它之上展开。
+- 新增的数据读取：没有。读的是同样的日志记录；提问标题和其他会话标题一样只在内存里，不写进历史。
+
+**验证**
+
+- `CodexAsyncQuestionTests`（7 条）：提问让会话显示为等你、只取标题第一行、回合结束后仍在；对上编号的回复清除、别的回复不清除；新回合或用户写的消息清除；30 分钟后丢掉且到期时间排进计划；命名空间不对、`call_id` 不合规的不算，没有标题也算；跳过记录后忘掉；回复解析只认信封；对账器放行带提问的等待、不放行别的。
+- `IslandQuestionExpansionTests.testACodexQuestionOpensTheIslandAndFollowsTheSwitchForQuestions`：自动展开、跟随提问开关、显示文字、结果不在它之上展开。
+- 没有在真屏上看到：要等 Codex 桌面版真的问一次。
 
 ---
 
@@ -56,7 +86,7 @@
 **现在仍然会“不弹出”的两种情况**（这一版没有改；第一种在 v7.2.80 按所有者的决定改了）
 
 - **智能抑制**（设置里默认开，照 Vibe Island）：会话所在的 App 在最前面时，岛不自动展开，只变橙、出铃铛。Codex 桌面版的会话“所在的 App”就是 Codex 本身，所以正看着 Codex 时来的审批不会弹出。Dev Island 分不清 Codex 里当前显示的是哪个对话：在看对话 A 时对话 B 要审批，同样不弹。关掉这个开关，每个请求都会弹。
-- **Codex 桌面版的提问**（`requestUserInput`）：以前靠 IPC 通道显示，现在没有通道；Codex 没有对应的 Hook，日志里的记录按规则不当作操作。这类等待岛上看不到。
+- **Codex 桌面版的提问**（`requestUserInput`）：以前靠 IPC 通道显示，现在没有通道；Codex 没有对应的 Hook，日志里的记录按规则不当作操作。这类等待岛上看不到。（v7.2.81 起从日志读出，显示为等你。）
 
 **验证**
 
@@ -6846,6 +6876,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-25 | v7.2.81 | **Codex 桌面版的提问显示为等你**：按所有者决定（“照这样做”），日志里的 `request_user_input_async` 让根会话在 30 分钟内显示为 `waiting`（“Question: <标题>”），变橙、自动展开、点了跳到 Codex；对上 `call_id` 的回复、用户的新消息、新回合或跳过的记录清除它。对账器只放行这种等待；仍不产生审批请求，岛上没有回答按钮。`CodexAsyncQuestion`、`CodexSessionLogMonitor.presentQuestion`。真屏未验证。 |
 | 2026-11-25 | v7.2.80 | **Codex 在最前面时它的请求也展开岛**：按所有者决定（“也要弹出”），住在 Codex 自己 App 里的会话有审批或提问在等时，岛不再因智能抑制而不展开（`SmartSuppression.requestAlwaysOpens`、`Occasion`）；完成/失败的短暂展开、Codex 命令行会话、其他 Agent 的桌面 App 规则不变。设置说明多一句。真屏未验证。`SmartSuppressionTests`。 |
 | 2026-11-25 | v7.2.79 | **Codex 状态的延迟**：所有者反馈 Codex 的 waiting / running 有延迟、waiting 有时不弹出。查明 Codex 桌面版 26.1120.50957 / 30866（11-24 更新）删除了本地 IPC 通道，前后端静态复核一致，不放行（原生审批卡、提问回答、桌面运行证明在这一版不可用）；`CodexSessionLogWatcher` 第一次变化由等 1 秒改为 `settleDelay` 0.1 秒送达，之后仍最多每秒一次。真实审批经 Hook 约 0.7 秒弹出。智能抑制和桌面版提问两种“不弹出”没有改。 |
 | 2026-11-25 | v7.2.78 | **面板头部的用量条**：照 Vibe Island 实拍，无刘海屏上只要打开了任一来源的用量，头部左侧就显示用量条（`UsageHeaderStrip`：12pt 图标，等宽 11pt 的 `5h 5% 3h27m | 7d 43% 3d0h`，两个来源放得下时并排），取代状态词和计数；点一下仍打开“用量与限额”，头部下面的用量行只在刘海屏保留。百分比低于提醒阈值为绿、到阈值为红，不用 Vibe 的橙色；读数不是当前的不显示数字。没有新增数据读取。用量没开时头部不变。真屏上没有看到。`UsageStripPresentation`、`UsageSnapshotPresentationTests`、`OpenPanelVibeGeometryTests`。 |

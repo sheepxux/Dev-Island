@@ -1,7 +1,9 @@
 import Foundation
 
 /// Combines passive observations with the live Hook channel. A log record is
-/// never an approval request and cannot dismiss a real pending decision.
+/// never an approval request and cannot dismiss a real pending decision. The
+/// one waiting a log may show is a question Codex asked
+/// (`CodexAsyncQuestion`): it is answered in Codex, never on the island.
 enum CodexSessionReconciler {
     static func reconcile(
         hooks: [AgentTask],
@@ -17,7 +19,7 @@ enum CodexSessionReconciler {
         for observation in observations {
             let observed = observation.task
             guard observed.source == "codex",
-                  observed.status != .waiting,
+                  observed.status != .waiting || observation.asyncQuestion != nil,
                   LocalAgentEvent.validSessionId(observed.id) != nil,
                   endedSessions[observed.id].map({ observed.updatedAt > $0 }) ?? true
             else { continue }

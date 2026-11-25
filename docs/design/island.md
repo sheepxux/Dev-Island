@@ -68,11 +68,20 @@ without one they sit at the capsule's ends. The island is never narrower
 than the compact bar and never wider than the panel; an Agent's name widens
 both ears alike (`IslandBarMetrics`).
 
-The edge lights by state (`IslandEdgeGlow`): a steady ring in the waiting
-hue while anything waits on the user, and one flash in a state's hue when a
-session starts (running blue), finishes (green) or fails (red), held 1.2 s
-and faded. The halo is cut away inside the outline, so the island stays
-black and only its edge lights; it fades out as the panel opens.
+The island glows by state (`IslandEdgeGlow`): a soft halo under its lower
+edge and round its lower corners, with no line on the edge itself, in the
+state's own colour (the owner's call, 2026-11-25). It is steady in blue
+while a session works and in orange while anything waits on the user, and
+flashes once in green or red when a session finishes or fails, held 1.2 s
+and faded. On the two sides it fades out towards the top, so it does not
+climb to the menu bar. The halo is cut away inside the outline, so the
+island stays black; it fades out as the panel opens.
+
+The running mark's light goes round the 3×3 block, clockwise
+(`PixelSpriteWave.working`), also the owner's call that day. The words
+that say what a session is doing are English whatever the interface
+language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
+12s", "Read sidebar.tsx · 741 lines".
 
 ## Panel
 

@@ -18,7 +18,7 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
         )
 
         XCTAssertEqual(live?.context, "Claude Code · dev-island · design/apple-native")
-        XCTAssertEqual(live?.status, "Working")
+        XCTAssertEqual(live?.status, "Thinking")
         XCTAssertEqual(live?.state, .running)
     }
 
@@ -85,7 +85,7 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
             task: working, state: .running, needsYou: false, branch: "main", language: .english
         )
         XCTAssertEqual(live?.context, "Read sidebar.tsx · 741 lines")
-        XCTAssertEqual(live?.status, "Working")
+        XCTAssertEqual(live?.status, "Thinking")
     }
 
     func testTheCentreShowsTheToolCallWhileTheSessionWorks() throws {
@@ -101,7 +101,7 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
         let thinking = try XCTUnwrap(IslandLiveActivityPresentation.make(
             task: task("b", source: "claude-code", title: "dev-island", status: .running),
             state: .running, needsYou: false, branch: nil, language: .english))
-        XCTAssertEqual(thinking.centerLine, "Working", "no call in flight: the status")
+        XCTAssertEqual(thinking.centerLine, "Thinking", "no call in flight: the status")
         XCTAssertFalse(thinking.centerIsToolCall)
 
         let asking = try XCTUnwrap(IslandLiveActivityPresentation.make(
@@ -196,7 +196,7 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
             task: task("a", source: "claude-code", title: "app", status: .running),
             state: .running, needsYou: false, branch: nil, language: .english
         )
-        XCTAssertEqual(live?.accessibilityLabel(language: .english), "Claude Code · app, Working")
+        XCTAssertEqual(live?.accessibilityLabel(language: .english), "Claude Code · app, Thinking")
     }
 
     private func task(_ id: String, source: String, title: String, status: TaskStatus,

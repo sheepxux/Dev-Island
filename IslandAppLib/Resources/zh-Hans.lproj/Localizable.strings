@@ -1086,6 +1086,7 @@
 "Answer on the island" = "在灵动岛上回应";
 "Approvals and questions appear at the top of your screen when an Agent needs you." = "Agent 需要你时，审批和提问会出现在屏幕顶部。";
 "Working" = "工作中";
+"Thinking" = "思考中";
 "Compacting" = "压缩中";
 "Compacting · %@" = "压缩中 · %@";
 "%lld more changed lines not shown" = "还有 %lld 行改动未显示";

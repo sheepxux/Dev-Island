@@ -149,6 +149,43 @@ final class IslandLiveActivityGeometryTests: XCTestCase {
         XCTAssertNil(IslandEdgeGlow.flashColor(from: start, to: .init(running: 1)), "a session leaving lights nothing")
     }
 
+    func testTheHaloIsTheStatesOwnColour() {
+        // The owner's rule (2026-11-25): the halo and the state are one
+        // colour. Blue while a session works, orange while something waits.
+        XCTAssertEqual(IslandEdgeGlow.glow(state: .running, flashColor: nil, flashStrength: 0),
+                       IslandEdgeGlow(color: Palette.stateRunning, strength: 1), "steady while a session works")
+        XCTAssertEqual(IslandEdgeGlow.glow(state: .waiting, flashColor: nil, flashStrength: 0),
+                       IslandEdgeGlow(color: Palette.stateWaiting, strength: 1))
+        XCTAssertNil(IslandEdgeGlow.glow(state: .idle, flashColor: nil, flashStrength: 0))
+        XCTAssertNil(IslandEdgeGlow.glow(state: .completed, flashColor: nil, flashStrength: 0),
+                     "a finished island rests dark once its flash has faded")
+        XCTAssertNil(IslandEdgeGlow.glow(state: .failed, flashColor: nil, flashStrength: 0))
+    }
+
+    func testAFlashShowsOverTheWorkingHaloButNeverOverTheWaitingOne() {
+        let flash = IslandEdgeGlow(color: Palette.stateCompleted, strength: 0.6)
+        XCTAssertEqual(IslandEdgeGlow.glow(state: .running, flashColor: Palette.stateCompleted, flashStrength: 0.6), flash)
+        XCTAssertEqual(IslandEdgeGlow.glow(state: .completed, flashColor: Palette.stateCompleted, flashStrength: 0.6), flash)
+        XCTAssertEqual(IslandEdgeGlow.glow(state: .waiting, flashColor: Palette.stateFailed, flashStrength: 1),
+                       IslandEdgeGlow(color: Palette.stateWaiting, strength: 1), "the one that asks outranks the rest")
+        XCTAssertEqual(IslandEdgeGlow.glow(state: .running, flashColor: Palette.stateCompleted, flashStrength: 0),
+                       IslandEdgeGlow(color: Palette.stateRunning, strength: 1), "a flash that has faded gives way")
+    }
+
+    func testTheHaloIsOneHueWithALighterStepAndFadesOutUpTheSides() {
+        let halo = IslandEdgeGlow(color: Palette.stateRunning, strength: 1)
+        XCTAssertEqual(halo.colors.count, 3)
+        XCTAssertEqual(halo.colors.first, Palette.stateRunning)
+        XCTAssertEqual(halo.colors.last, Palette.stateRunning)
+        XCTAssertNotEqual(halo.colors[1], Palette.stateRunning)
+        // Nothing near the top of the sides, full by the lower corners.
+        XCTAssertGreaterThan(IslandEdgeGlow.sideFadeStart, 0)
+        XCTAssertLessThan(IslandEdgeGlow.sideFadeStart, IslandEdgeGlow.sideFadeEnd)
+        XCTAssertLessThanOrEqual(IslandEdgeGlow.sideFadeEnd, 1)
+        // The mask leaves the blurred bands room to spread.
+        XCTAssertGreaterThanOrEqual(IslandEdgeGlow.reach, IslandEdgeGlow.washWidth / 2 + 2 * IslandEdgeGlow.washBlur)
+    }
+
     // MARK: - Twinkle
 
     func testTwinkleKeepsEveryPointWithinRangeAndNoTwoPointsInStep() {

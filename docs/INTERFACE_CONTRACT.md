@@ -1,7 +1,51 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-25 | 版本: v7.2.71（⌃G 切换器只经过岛上显示的会话；第二轮审查修正见 v7.2.70）
+> 最后更新: 2026-11-25 | 版本: v7.2.72（像素灯绕圈、状态色的柔光光晕、状态文字用英文；⌃G 切换器见 v7.2.71）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 像素灯绕圈、柔光光晕、英文状态文字（v7.2.72）
+
+**来由**（2026-11-25，所有者当天的四条意见）
+
+1. 发来一张图：岛下面是一圈向外晕开的柔光，没有边线。“我想要的光圈其实是这样的，不是我们现在这个。”
+2. “工作中啥的，改为英文，比如读文件中等等状态。”
+3. “我希望的是转圈，而不是现在这样的”，随后发来参考视频的两帧（3×3 像素块，一帧缺一个角，一帧是五格亮的 L 形），并说明指的是左边光标的形态，不是岛的外形：“这个可以作为 running 的形状。”
+4. 看过柔光的渲染后：“很好，两侧不用非要到顶部”“光圈和状态颜色一样”。
+
+**规则**
+
+- **像素灯绕圈**（`PixelSpriteWave.working`）
+  - 工作中（不分思考还是调用工具）：光顺时针绕着 3×3 方块的外圈八格走，每格相隔八分之一圈，一圈 0.96 秒；中间那一格和右上角同步。任一时刻外圈大约五格亮、三格暗，看上去是一个暗的缺口在转。
+  - 取代原来的两种动法（思考时斜着穿过，调用工具时横着扫过）。颜色不变：运行是蓝色。
+  - 仍由 Core Animation 驱动九个颜色关键帧动画，岛不为它重绘。
+  - 等待、完成、失败的像素灯不变。
+- **光晕**（`IslandEdgeGlow`，`IslandEdgeGlowRing`）
+  - 样子：沿岛的轮廓画两条模糊的色带（贴边一条宽 8pt、模糊 5pt；外面一条宽 18pt、模糊 14pt、不透明度 0.85），岛内挖空，所以岛还是黑的，边上没有线，光从下缘和下面两个角晕出去约 25pt。原来是一条 1.5pt 的描边加两层小阴影。
+  - 两侧往上渐隐：在岛高的 20% 处为零、85% 处为满，不会一直亮到菜单栏。
+  - 颜色就是状态的颜色，同一个色相两端、中间一段稍亮：工作中蓝、等你橙、完成绿、失败红。（图里那种蓝紫到粉到橙的多色是我先做的版本，按第 4 条改掉了。）
+  - 什么时候亮：
+    - 有东西在等你：橙色常亮（不变）。
+    - 有会话在工作：蓝色常亮。这是新的，以前工作中只在开始时闪一下。
+    - 完成、失败：闪一次，亮 1.2 秒后淡出（不变），盖在蓝色常亮之上；等你的橙色不会被它盖掉。
+    - 会话开始不再单独闪：蓝色常亮自己会升起来。
+  - 光晕本身不动，只在岛变宽变窄或状态变色时重画；面板展开时淡出（不变）。
+- **状态文字用英文**（`DevIslandLanguage.sessionStatus`）
+  - 说“会话在做什么”的文字不随界面语言，固定英文：收起的岛中间那一行、上下文行和状态行；会话卡的阶段、工具那一行里的“741 lines / 3 matches / 2 files”、“Compacting · 12s”；读屏读的也是同一套词。
+  - 运行中又没有工具调用在进行时，现在写 “Thinking”（以前是 “Working” / “工作中”）。
+  - 例子：`Thinking`、`Read sidebar.tsx · 741 lines`、`Compacting · 12s`、`Response finished`、`Response failed`、`Needs you`、`3 pending items`。
+  - 不变的（仍随界面语言）：面板标题栏（“失败 1 · 3 个会话”）、会话卡第二行的“你：……”、按钮、请求卡、设置、通知。
+
+**验证**
+
+- `PixelSpriteWaveTests`（8 项）：思考和各种工具共用一个动法；外圈八格依次相隔八分之一圈、首尾相接；每一步外圈亮 3–5 格、暗 2–4 格，亮的格连成一段弧。
+- `IslandLiveActivityGeometryTests`（新增 3 项）：光晕是状态自己的颜色，工作中常亮、等待常亮、空闲和已结束不亮；闪光盖过工作中的光晕、盖不过等待的；一个色相加一段稍亮，两侧渐隐的两个比例和模糊留出的余量。
+- `IslandLiveActivityPresentationTests`：没有工具调用时写 “Thinking”。
+- 看过的图：
+  - 绕圈的八个步骤（按公式画出来的条带），其中一步是所有者那一帧的 L 形。
+  - 光晕在一个自己开的测试窗口里的真实渲染（浅色、深色、蓝色背景各一列），按第 4 条改过之后的版本已发给所有者。离屏渲染画不出模糊，所以用的是真窗口。
+- 没有看到的：岛本身在真屏上的样子。做这一版的时候屏幕上有一个 App 全屏着，岛按“全屏时隐藏”隐藏了（系统窗口列表里岛窗口的透明度是 0，这倒是第一次在真实的全屏下看到这条规则生效）。绕圈的节奏、光晕的浓淡和帧开销都要等岛露出来再看。
 
 ---
 
@@ -6533,6 +6577,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-25 | v7.2.72 | **像素灯绕圈、柔光光晕、英文状态文字**（所有者当天的意见）：`PixelSpriteWave.working` 让光顺时针绕 3×3 方块外圈走，取代思考与工具两种动法；`IslandEdgeGlow` 改为没有边线的柔光，颜色即状态色，工作中蓝色常亮、等待橙色常亮、完成与失败闪一次，两侧往上渐隐；`DevIslandLanguage.sessionStatus` 让说明会话在做什么的文字固定英文，运行中无工具调用时写 “Thinking”。岛本身在真屏上还没有看到（当时被全屏隐藏）。 |
 | 2026-11-25 | v7.2.71 | **切换器与岛用同一份会话名单**：`IslandSessionList.shown`（去掉静默的和被隐藏的会话）同时供收起的岛、面板和 ⌃G 切换器使用，高亮不再落在面板里没有的行上；被隐藏的会话不再出现在 ⌃G 轮转里（取代 v7.2.63 的说法）。`HiddenSessionsTests`。 |
 | 2026-11-24 | v7.2.70 | **第二轮审查修正**：`openedAsBriefReveal`（短暂展开收起时不再在全屏 App 上闪现）；`resultMayOpen` 与窗口的“需要你”不再把停在提示符的会话算作等待；`IdleSessionCleanup` 不移除长步骤中的会话并校验存值；悬停开关记住延迟；`CodexEvent.source`（恢复不算会话开始）；`briefFoldOwed`（欠着的收起不看指针开关）；用量倒计时换算设上限。全屏相关的两条真机上没有看到。 |
 | 2026-11-24 | v7.2.69 | **通用设置分组、悬停开关与滑块、移除静默会话**：设置 › 通用的“岛”一组拆成快捷键 / 展开 / 收起 / 显示与隐藏 / 点击会话 / 外观六组（键不变）；悬停打开改为开关加五档延迟滑块（仍存 `island.interaction.hoverOpen`）；`IdleSessionCleanup`（`island.sessions.idleCleanupMinutes`，默认 120）把仍显示“工作中”却已静默的会话从岛上移除，等你的会话不移除。设置窗口没有在真机上看过。`IdleSessionCleanupTests`、`IslandHoverOpenTests`。 |

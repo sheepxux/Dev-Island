@@ -641,7 +641,7 @@ struct IslandRootView: View {
             needsYou: attention.count > 0,
             pendingCount: attention.count,
             branch: task.flatMap { branchCache.branch(forTaskURL: $0.taskURL) },
-            language: language
+            language: .sessionStatus
         )
     }
 
@@ -732,20 +732,18 @@ struct IslandRootView: View {
 
     // MARK: - Edge glow
 
-    /// While anything waits on the user the compact island wears a steady
-    /// ring in the waiting hue; otherwise a state that appears or finishes
-    /// lights the edge once and lets it fade.
+    /// The compact island's halo: steady orange while anything waits on
+    /// the user, one flash in green or red when a session finishes or
+    /// fails, and steady in the working hues while a session works.
     private func edgeGlow(_ presentation: IslandPresentationSnapshot) -> IslandEdgeGlow? {
         guard mode == .collapsed else { return nil }
-        if barState(presentation) == .waiting {
-            return IslandEdgeGlow(color: Palette.stateWaiting, strength: 1)
-        }
-        guard let edgeFlashColor, edgeFlashStrength > 0 else { return nil }
-        return IslandEdgeGlow(color: edgeFlashColor, strength: edgeFlashStrength)
+        return IslandEdgeGlow.glow(state: barState(presentation), flashColor: edgeFlashColor,
+                                   flashStrength: edgeFlashStrength)
     }
 
     private func flashEdge(after old: TaskStatusSummary, _ new: TaskStatusSummary) {
-        guard let color = IslandEdgeGlow.flashColor(from: old, to: new) else { return }
+        // A session starting needs no flash: the working halo comes up.
+        guard let color = IslandEdgeGlow.flashColor(from: old, to: new), color != Palette.stateRunning else { return }
         let id = UUID()
         edgeFlashID = id
         edgeFlashColor = color
@@ -766,7 +764,7 @@ struct IslandRootView: View {
         for presentation: IslandPresentationSnapshot
     ) -> String {
         if attentionPresentation.count > 0 {
-            return L10n.string("Needs you", language: language)
+            return L10n.string("Needs you", language: .sessionStatus)
         }
         guard let task = presentation.primaryTask else {
             return L10n.string("No sessions")

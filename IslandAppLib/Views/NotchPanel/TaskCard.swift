@@ -229,7 +229,7 @@ struct TaskCard: View {
     private func statusLine(at referenceDate: Date) -> some View {
         let extras = [model?.displayText,
                       outputSpeed.map { IslandOutputSpeed.text($0, language: language) }].compactMap { $0 }
-        if let compacting = CompactionPresentation.line(for: task, at: referenceDate, language: language) {
+        if let compacting = CompactionPresentation.line(for: task, at: referenceDate, language: .sessionStatus) {
             // In place of the tool call and the phase while it lasts.
             Text(verbatim: compacting)
                 .font(Typo.islandMeta(textSize))
@@ -327,7 +327,7 @@ struct TaskCard: View {
                     .truncationMode(.middle)
             }
             if let detail = activity.detail {
-                Text(verbatim: "· \(ToolActivityPresentation.detail(detail, language: language))")
+                Text(verbatim: "· \(ToolActivityPresentation.detail(detail, language: .sessionStatus))")
                     .font(Typo.islandMeta(textSize))
                     .foregroundStyle(Palette.textTertiary)
                     .lineLimit(1)
@@ -384,8 +384,8 @@ struct TaskCard: View {
         let details = [isUnread ? L10n.string("Unread", language: language) : nil,
                        promptLine,
                        // The word only: the running seconds would be read out again and again.
-                       task.isCompacting(at: referenceDate) ? CompactionPresentation.word(language: language) : nil,
-                       liveActivity.map { ToolActivityPresentation.summary($0, language: language) },
+                       task.isCompacting(at: referenceDate) ? CompactionPresentation.word(language: .sessionStatus) : nil,
+                       liveActivity.map { ToolActivityPresentation.summary($0, language: .sessionStatus) },
                        model?.displayText,
                        outputSpeed.map { IslandOutputSpeed.spokenText($0, language: language) },
                        projectBranch, displayedPhase == statusLabel ? nil : displayedPhase]
@@ -405,7 +405,8 @@ struct TaskCard: View {
 
     private var statusLabel: String {
         if task.source == "codex",
-           let response = CodexSessionMonitoringPresentation.responseStatus(task.status, phase: task.currentPhase, language: language) {
+           let response = CodexSessionMonitoringPresentation.responseStatus(task.status, phase: task.currentPhase,
+                                                                            language: .sessionStatus) {
             return response
         }
         let key: String
@@ -415,11 +416,13 @@ struct TaskCard: View {
         case .completed: key = "Completed"
         case .failed:    key = "Failed"
         }
-        return L10n.string(key, language: language)
+        return L10n.string(key, language: .sessionStatus)
     }
 
+    /// What the session is doing, in the Agents' own vocabulary
+    /// (`DevIslandLanguage.sessionStatus`).
     private var displayedPhase: String? {
-        CodexSessionMonitoringPresentation.displayPhase(for: task, language: language)
+        CodexSessionMonitoringPresentation.displayPhase(for: task, language: .sessionStatus)
     }
 }
 

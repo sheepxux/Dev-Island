@@ -61,7 +61,7 @@ struct IslandLiveMark: View {
     /// so a switch between two tools of the same flow keeps the same mark.
     var markKey: String {
         if isCompacting { return "compacting-\(state)" }
-        guard state == .running else { return "state-\(state)" }
-        return PixelSpriteWave.flow(for: state, tint: tint) == PixelSpriteWave.thinking ? "work-thinking" : "work-tool"
+        // Thought and every tool move alike, so work is one mark.
+        return "state-\(state)"
     }
 }

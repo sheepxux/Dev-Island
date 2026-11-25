@@ -9,10 +9,9 @@ import SwiftUI
 /// lag by a fixed delay, the dark trough is nearly black, and the tone
 /// passes from a deep shadow through the state's hue to a light core
 /// (`BarState.spriteRamp`; running is blue). The "shapes" a viewer sees
-/// are the wave caught mid-travel. Five states have five flows: idle shows
-/// no mark, thought crosses the grid diagonally, a tool call sweeps
-/// across, waiting pulses, done and failed hold still. Every kind of tool
-/// moves and is lit alike: the hue says the state, not the tool.
+/// are the wave caught mid-travel. Idle shows no mark, work goes round
+/// the block, waiting pulses, done and failed hold still. Thought and
+/// every kind of tool move and are lit alike: the hue says the state.
 enum PixelSpriteWave {
     /// A flow: which cells take part, how long each lags the first, the
     /// period of the wave and how deep its trough goes.
@@ -26,21 +25,22 @@ enum PixelSpriteWave {
         var isStill: Bool { period == 0 }
     }
 
-    /// Thought: light enters at the bottom-right and crosses to the top
-    /// left, mostly column by column, the reference's own travel.
-    static let thinking = Flow(delays: [
-        0.42, 0.26, 0.10,
-        0.37, 0.21, 0.05,
-        0.32, 0.16, 0.00,
-    ], period: 0.88, floor: 0.0)
+    /// Working: the light goes round the block, clockwise through the
+    /// eight outer cells, an eighth of the loop apart. The owner asked for
+    /// this on 2026-11-25 in place of the diagonal and sideways sweeps
+    /// ("转圈"), pointing at two frames of the reference clip: a square
+    /// with one corner dark, then an L of five lit cells. With the wave's
+    /// plateaus about five outer cells are lit at a time and three are
+    /// dark, so the dark notch is what the eye follows round. The centre
+    /// keeps time with the top-right corner, as it does in those frames.
+    static let working = Flow(delays: [
+        0.00, 0.12, 0.24,
+        0.84, 0.24, 0.36,
+        0.72, 0.60, 0.48,
+    ], period: 0.96, floor: 0.0)
 
-    /// Calling a tool: the light sweeps left to right, the pace of
-    /// progress. Every tool shares this flow and the running blue.
-    static let tool = Flow(delays: [
-        0.00, 0.16, 0.32,
-        0.00, 0.16, 0.32,
-        0.00, 0.16, 0.32,
-    ], period: 0.8, floor: 0.0)
+    /// The outer cells in the order the light visits them.
+    static let ringOrder = [0, 1, 2, 5, 8, 7, 6, 3]
 
     /// Waiting: a slow pulse that spreads from the centre outward and never
     /// goes dark, so it asks without flashing.
@@ -58,7 +58,7 @@ enum PixelSpriteWave {
     static func flow(for state: BarState, tint: IslandLiveTint) -> Flow {
         switch state {
         case .running:
-            return tint == .thinking ? thinking : tool
+            return working
         case .waiting: return waiting
         case .completed: return completed
         case .failed: return failed

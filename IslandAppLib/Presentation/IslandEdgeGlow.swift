@@ -1,22 +1,71 @@
 import SwiftUI
 
-/// The light on the compact island's edge, as Vibe Island shows it: a
-/// steady ring in the waiting hue while anything waits on the user, and
-/// one flash in a state's hue when that state appears or finishes.
+/// The light around the compact island: a soft halo that spills out past
+/// its lower edge, with no line drawn on the edge itself. The owner asked
+/// for this look on 2026-11-25 from a picture of an island glowing softly
+/// underneath; before that it was a thin ring. Two things they then
+/// settled the same day: the halo is the state's own colour (blue while a
+/// session works, orange while something waits on the user, green and red
+/// for a finish and a failure), not the picture's run of several hues; and
+/// on the two sides it fades out towards the top instead of climbing to
+/// the menu bar.
+///
+/// It is steady while a session works and while anything waits on the
+/// user, and it flashes once when a session finishes or fails.
 struct IslandEdgeGlow: Equatable {
-    var color: Color
+    /// The halo's tones, left to right along the island: one state's hue
+    /// with a lighter step of it in the middle.
+    var colors: [Color]
     /// 0 is dark, 1 is full.
     var strength: Double
+
+    init(colors: [Color], strength: Double) {
+        self.colors = colors
+        self.strength = strength
+    }
+
+    /// A halo in one state's hue: the hue at both ends and a lighter step
+    /// of it between, which gives the glow some depth.
+    init(color: Color, strength: Double) {
+        self.init(colors: Self.ramp(around: color), strength: strength)
+    }
+
+    static func ramp(around color: Color) -> [Color] {
+        let lighter = DotMatrixColor(color).blended(toward: DotMatrixColor(.white), 0.35)
+        return [color, Color(.sRGB, red: lighter.red, green: lighter.green, blue: lighter.blue, opacity: lighter.alpha),
+                color]
+    }
 
     static let rise = Animation.easeOut(duration: 0.22)
     /// How long a flash stays lit before it fades.
     static let hold: TimeInterval = 1.2
     static let fade = Animation.easeInOut(duration: 0.9)
 
-    /// The ring itself, and the two soft halos around it.
-    static let ringWidth: CGFloat = 1.5
-    static let innerRadius: CGFloat = 4
-    static let outerRadius: CGFloat = 10
+    /// Two blurred bands along the outline: a narrow bright one against
+    /// the edge and a wide faint one that carries the colour outward.
+    static let coreWidth: CGFloat = 8
+    static let coreBlur: CGFloat = 5
+    static let washWidth: CGFloat = 18
+    static let washBlur: CGFloat = 14
+    static let washOpacity: Double = 0.85
+    /// How far the halo can reach past the edge; the mask leaves this much
+    /// room around the outline.
+    static let reach: CGFloat = 44
+    /// On the sides the halo is nothing at this share of the island's
+    /// height from the top and full by the second, so it wraps the lower
+    /// corners and the bottom edge without climbing to the menu bar.
+    static let sideFadeStart: CGFloat = 0.2
+    static let sideFadeEnd: CGFloat = 0.85
+
+    /// Which halo the island wears. Waiting outranks everything: it is the
+    /// one that asks. A flash for a finish or a failure shows over the
+    /// working halo for as long as it lasts.
+    static func glow(state: BarState, flashColor: Color?, flashStrength: Double) -> IslandEdgeGlow? {
+        if state == .waiting { return IslandEdgeGlow(color: Palette.stateWaiting, strength: 1) }
+        if let flashColor, flashStrength > 0 { return IslandEdgeGlow(color: flashColor, strength: flashStrength) }
+        if state == .running { return IslandEdgeGlow(color: Palette.stateRunning, strength: 1) }
+        return nil
+    }
 
     /// The hue a change in the sessions lights: a failure in red, a finish
     /// in green, a session starting in the running blue. A failure wins
@@ -30,26 +79,42 @@ struct IslandEdgeGlow: Equatable {
     }
 }
 
-/// The ring drawn along the island's outline, outside its clip so the halo
-/// reaches past the edge. The halo is cut away inside the outline, so the
-/// island stays black and only its edge lights.
+/// The halo drawn around the island's outline, outside its clip so it
+/// reaches past the edge, and cut away inside the outline so the island
+/// stays black. Nothing here moves by itself: it is drawn once and only
+/// redrawn when the island changes size or the hues change.
 struct IslandEdgeGlowRing: View {
     let outline: NotchPanelShape
     let glow: IslandEdgeGlow
 
     var body: some View {
+        let hues = LinearGradient(colors: glow.colors, startPoint: .leading, endPoint: .trailing)
         ZStack {
             outline
-                .stroke(glow.color, lineWidth: IslandEdgeGlow.ringWidth * 2)
-                .shadow(color: glow.color.opacity(0.9), radius: IslandEdgeGlow.innerRadius)
-                .shadow(color: glow.color.opacity(0.55), radius: IslandEdgeGlow.outerRadius)
-                .mask {
-                    Rectangle()
-                        .padding(-IslandEdgeGlow.outerRadius * 3)
-                        .overlay { outline.blendMode(.destinationOut) }
-                        .compositingGroup()
-                }
-            outline.stroke(glow.color, lineWidth: IslandEdgeGlow.ringWidth)
+                .stroke(hues, lineWidth: IslandEdgeGlow.washWidth)
+                .blur(radius: IslandEdgeGlow.washBlur)
+                .opacity(IslandEdgeGlow.washOpacity)
+            outline
+                .stroke(hues, lineWidth: IslandEdgeGlow.coreWidth)
+                .blur(radius: IslandEdgeGlow.coreBlur)
+        }
+        .mask {
+            Rectangle()
+                .padding(-IslandEdgeGlow.reach)
+                .overlay { outline.blendMode(.destinationOut) }
+                .compositingGroup()
+        }
+        // Nothing at the top of the sides, everything below the island.
+        .mask {
+            GeometryReader { proxy in
+                let reach = IslandEdgeGlow.reach
+                let total = proxy.size.height + 2 * reach
+                LinearGradient(stops: [
+                    .init(color: .clear, location: (reach + proxy.size.height * IslandEdgeGlow.sideFadeStart) / total),
+                    .init(color: .black, location: (reach + proxy.size.height * IslandEdgeGlow.sideFadeEnd) / total),
+                ], startPoint: .top, endPoint: .bottom)
+                .padding(-reach)
+            }
         }
         .opacity(glow.strength)
         .allowsHitTesting(false)

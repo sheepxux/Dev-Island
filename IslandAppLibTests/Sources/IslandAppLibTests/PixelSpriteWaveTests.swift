@@ -2,11 +2,11 @@ import XCTest
 @testable import IslandAppLib
 
 /// The sprite's flows are authored data fitted to the reference clip;
-/// these keep them well formed and keep the five states apart: thought
-/// and a tool call travel differently, waiting pulses, done holds still.
+/// these keep them well formed and keep the states apart: work goes round
+/// the block, waiting pulses, done holds still.
 final class PixelSpriteWaveTests: XCTestCase {
     func testEveryFlowHasNineCellsAndDelaysInsideItsPeriod() {
-        let all = [PixelSpriteWave.thinking, PixelSpriteWave.tool, PixelSpriteWave.waiting,
+        let all = [PixelSpriteWave.working, PixelSpriteWave.waiting,
                    PixelSpriteWave.completed, PixelSpriteWave.failed, PixelSpriteWave.idle]
         for flow in all {
             XCTAssertEqual(flow.delays.count, 9)
@@ -18,37 +18,45 @@ final class PixelSpriteWaveTests: XCTestCase {
         }
     }
 
-    func testEveryToolKindSharesOneFlowAndOnlyThoughtDiffers() {
-        for tint in [IslandLiveTint.reading, .making, .running] {
-            XCTAssertEqual(PixelSpriteWave.flow(for: .running, tint: tint), PixelSpriteWave.tool,
-                           "\(tint): every tool moves alike, and the hue is the state's")
+    func testThoughtAndEveryToolShareTheOneWorkingFlow() {
+        for tint in [IslandLiveTint.thinking, .reading, .making, .running] {
+            XCTAssertEqual(PixelSpriteWave.flow(for: .running, tint: tint), PixelSpriteWave.working,
+                           "\(tint): work moves alike, and the hue is the state's")
         }
-        XCTAssertEqual(PixelSpriteWave.flow(for: .running, tint: .thinking), PixelSpriteWave.thinking)
-        XCTAssertNotEqual(PixelSpriteWave.thinking.delays, PixelSpriteWave.tool.delays)
-        for flow in [PixelSpriteWave.thinking, PixelSpriteWave.tool] {
-            XCTAssertGreaterThan(flow.period, 0)
-            XCTAssertTrue(flow.delays.allSatisfy { $0 != nil }, "work lights every cell")
-            XCTAssertEqual(flow.floor, 0, "the trough is nearly black, as in the reference")
-            XCTAssertGreaterThan(Set(flow.delays.compactMap { $0 }).count, 2, "blinks instead of travelling")
-        }
+        let flow = PixelSpriteWave.working
+        XCTAssertGreaterThan(flow.period, 0)
+        XCTAssertTrue(flow.delays.allSatisfy { $0 != nil }, "work lights every cell")
+        XCTAssertEqual(flow.floor, 0, "the trough is nearly black, as in the reference")
     }
 
-    func testThinkingEntersAtTheBottomRightAndLeavesAtTheTopLeft() {
-        let delays = PixelSpriteWave.thinking.delays.map { $0! }
-        XCTAssertEqual(delays[8], 0)
-        XCTAssertEqual(delays.max(), delays[0])
-        for row in 0..<3 {
-            XCTAssertGreaterThan(delays[row * 3], delays[row * 3 + 2], "light reaches the right column first")
+    func testWorkGoesRoundTheBlockClockwise() {
+        // The owner's "转圈": the light visits the eight outer cells in
+        // order, an eighth of the loop apart, and comes back to the start.
+        let flow = PixelSpriteWave.working
+        let ring = PixelSpriteWave.ringOrder
+        XCTAssertEqual(ring, [0, 1, 2, 5, 8, 7, 6, 3], "top row, down the right, back along the bottom, up the left")
+        let delays = ring.map { flow.delays[$0]! }
+        XCTAssertEqual(delays[0], 0)
+        for step in 1..<ring.count {
+            XCTAssertEqual(delays[step] - delays[step - 1], flow.period / 8, accuracy: 0.0001, "an even pace")
         }
+        XCTAssertEqual(flow.period - delays[7], flow.period / 8, accuracy: 0.0001, "and round again without a jump")
+        XCTAssertEqual(flow.delays[4], flow.delays[2], "the centre keeps time with the top-right corner")
     }
 
-    func testAToolCallSweepsAcrossColumns() {
-        let delays = PixelSpriteWave.tool.delays.map { $0! }
-        for column in 0..<3 {
-            XCTAssertEqual(Set([delays[column], delays[3 + column], delays[6 + column]]).count, 1, "a whole column lights together")
+    func testAboutFiveOuterCellsAreLitAndThreeAreDarkSoTheNotchIsWhatTurns() {
+        let flow = PixelSpriteWave.working
+        for step in 0..<8 {
+            let time = Double(step) * flow.period / 8
+            let lit = PixelSpriteWave.ringOrder.filter { PixelSpriteWave.brightness(of: flow, cell: $0, time: time) > 0.5 }
+            let dark = PixelSpriteWave.ringOrder.filter { PixelSpriteWave.brightness(of: flow, cell: $0, time: time) < 0.05 }
+            XCTAssertTrue((3...5).contains(lit.count), "step \(step): \(lit.count) lit")
+            XCTAssertTrue((2...4).contains(dark.count), "step \(step): \(dark.count) dark")
+            // The lit cells sit next to one another on the ring: an arc, not a scatter.
+            let positions = lit.map { PixelSpriteWave.ringOrder.firstIndex(of: $0)! }.sorted()
+            let gaps = zip(positions, positions.dropFirst() + [positions[0] + 8]).map { $1 - $0 }
+            XCTAssertEqual(gaps.filter { $0 > 1 }.count, 1, "step \(step): one arc")
         }
-        XCTAssertLessThan(delays[0], delays[1])
-        XCTAssertLessThan(delays[1], delays[2])
     }
 
     func testWaitingNeverGoesDarkAndIsSlowerThanWork() {
@@ -56,7 +64,7 @@ final class PixelSpriteWaveTests: XCTestCase {
         XCTAssertEqual(PixelSpriteWave.flow(for: .waiting, tint: .reading), waiting)
         XCTAssertGreaterThan(waiting.floor, 0)
         XCTAssertEqual(waiting.delays[4], 0, "the pulse starts at the centre")
-        XCTAssertGreaterThan(waiting.period, max(PixelSpriteWave.thinking.period, PixelSpriteWave.tool.period))
+        XCTAssertGreaterThan(waiting.period, PixelSpriteWave.working.period)
     }
 
     func testDoneAndFailedHoldStillOnTheirSignatures() {
@@ -83,8 +91,8 @@ final class PixelSpriteWaveTests: XCTestCase {
     }
 
     func testCellsLagByTheirDelay() {
-        let flow = PixelSpriteWave.thinking
-        let first = PixelSpriteWave.brightness(of: flow, cell: 8, time: 0.2)
+        let flow = PixelSpriteWave.working
+        let first = PixelSpriteWave.brightness(of: flow, cell: 0, time: 0.2)
         let lagged = PixelSpriteWave.brightness(of: flow, cell: 5, time: 0.2 + flow.delays[5]!)
         XCTAssertEqual(first, lagged, accuracy: 0.0001)
     }

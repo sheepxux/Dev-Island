@@ -80,7 +80,7 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
                 }
             }
             .opacity(1 - tone)
-            .animation(IslandEdgeGlow.rise, value: edgeGlow?.color)
+            .animation(IslandEdgeGlow.rise, value: edgeGlow?.colors)
             .animation(IslandEdgeGlow.rise, value: edgeGlow == nil)
         }
         // The panel's shadow, cast by a plain copy of the outline behind

@@ -1086,6 +1086,7 @@
 "Answer on the island" = "Answer on the island";
 "Approvals and questions appear at the top of your screen when an Agent needs you." = "Approvals and questions appear at the top of your screen when an Agent needs you.";
 "Working" = "Working";
+"Thinking" = "Thinking";
 "Compacting" = "Compacting";
 "Compacting · %@" = "Compacting · %@";
 "%lld more changed lines not shown" = "%lld more changed lines not shown";

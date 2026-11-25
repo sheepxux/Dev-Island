@@ -152,7 +152,8 @@ struct IslandLiveActivityPresentation: Equatable {
         }
         let key: String
         switch task.status {
-        case .running:   key = "Working"
+        // No tool call in flight: the model is reasoning or writing.
+        case .running:   key = "Thinking"
         case .waiting:   key = "Needs attention"
         case .completed: key = "Done"
         case .failed:    key = "Failed"

@@ -100,15 +100,16 @@ final class IslandPaletteTests: XCTestCase {
         }
     }
 
-    /// The light is rebuilt (and cross-fades) only when its state or its
-    /// wave changes; a switch between two tools changes neither.
+    /// The light is rebuilt (and cross-fades) only when its state changes:
+    /// thought and every tool share the one working mark (the light going
+    /// round the block), so nothing inside a running turn rebuilds it.
     func testTheLightIsRebuiltOnlyWhenItsStateOrWaveChanges() {
         func key(_ state: BarState, _ tint: IslandLiveTint) -> String {
             IslandLiveMark(state: state, tint: tint).markKey
         }
         XCTAssertEqual(key(.running, .reading), key(.running, .making))
         XCTAssertEqual(key(.running, .making), key(.running, .running))
-        XCTAssertNotEqual(key(.running, .thinking), key(.running, .reading), "thought and a tool call move differently")
+        XCTAssertEqual(key(.running, .thinking), key(.running, .reading), "thought and a tool call move alike")
         XCTAssertEqual(key(.waiting, .thinking), key(.waiting, .making), "a waiting light ignores the tool")
         XCTAssertNotEqual(key(.running, .reading), key(.waiting, .reading))
     }

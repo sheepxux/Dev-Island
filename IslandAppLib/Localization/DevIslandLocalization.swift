@@ -11,6 +11,15 @@ public enum DevIslandLanguage: String, CaseIterable, Identifiable, Sendable {
 
     public static let preferenceKey = "devIsland.interfaceLanguage"
 
+    /// The language of the words that say what a session is doing, on the
+    /// compact island and on a session's card: "Thinking", "Compacting ·
+    /// 12s", "Read sidebar.tsx · 741 lines", "Response finished". English
+    /// whatever the interface language is: the owner asked for it on
+    /// 2026-11-25, and it is the Agents' own vocabulary (tool names and
+    /// file names on the same line are English already). Headings, buttons
+    /// and Settings follow the interface language as before.
+    public static let sessionStatus = DevIslandLanguage.english
+
     public var id: String { rawValue }
 
     public static var current: DevIslandLanguage {

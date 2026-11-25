@@ -191,6 +191,29 @@ final class IslandLiveActivityPresentationTests: XCTestCase {
         )
     }
 
+    func testTheCentreUsesAShortWordForACodexTurnThatEnded() throws {
+        // "Response finished" does not fit in the compact island's centre;
+        // the card keeps the full words.
+        func live(_ status: TaskStatus, phase: String? = nil, source: String = "codex") throws -> IslandLiveActivityPresentation {
+            let task = AgentTask(id: "a", source: source, title: "app", status: status, currentPhase: phase,
+                                 createdAt: .now, updatedAt: .now, taskURL: "file:///tmp/app")
+            return try XCTUnwrap(IslandLiveActivityPresentation.make(
+                task: task, state: BarState.derive(fromPrimaryStatus: status), needsYou: false, branch: nil,
+                language: .english))
+        }
+        let done = try live(.completed)
+        XCTAssertEqual(done.centerLine, "Done")
+        XCTAssertEqual(done.status, "Response finished", "the full words stay on the status line")
+        XCTAssertFalse(done.centerIsToolCall)
+        XCTAssertEqual(try live(.failed, phase: CodexSessionPhase.responseFailed).centerLine, "Failed")
+        XCTAssertEqual(try live(.failed, phase: CodexSessionPhase.interrupted).centerLine, "Stopped")
+        XCTAssertEqual(try live(.running).centerLine, "Thinking")
+        // Every word the centre can say by itself is short enough to fit.
+        for word in ["Done", "Failed", "Stopped", "Thinking", "Compacting", "Needs you"] {
+            XCTAssertLessThanOrEqual(word.count, 10, word)
+        }
+    }
+
     func testAccessibilityLabelJoinsBothLines() {
         let live = IslandLiveActivityPresentation.make(
             task: task("a", source: "claude-code", title: "app", status: .running),

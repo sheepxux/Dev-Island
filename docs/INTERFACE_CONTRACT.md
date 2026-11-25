@@ -18,9 +18,16 @@
 - 其余时间不亮，包括整段工作中。
 - 等你的橙色不会被闪光盖掉。
 
+**一并修正：岛中间放不下的英文**
+
+- v7.2.72 把状态文字改成英文后，真屏上看到 Codex 一轮结束时岛中间写的是 “Response fi…”：`Response finished` 比原来的“本轮回复已结束”长，放不下。
+- 现在岛中间对结束的 Codex 回合用短词：`Done`、`Failed`、`Stopped`（`IslandLiveActivityPresentation.centerStatus`）。会话卡和读屏仍用完整的 `Response finished` / `Response failed` / `Response interrupted`。
+
 **验证**
 
 - `IslandLiveActivityGeometryTests`：只有等待是常亮，运行、空闲、已结束都不亮；会话开始闪蓝色；闪光是状态色，淡出后岛是暗的；盖不过等待的橙色。
+- `IslandLiveActivityPresentationTests`（新增 1 项）：结束的 Codex 回合在岛中间是短词，状态行仍是完整的；岛中间自己会说的词都不超过 10 个字符。
+- 真机（2026-11-25，岛露出来之后只截岛那一条）：状态文字是英文；没有持续的光晕；截到 “Response fi…” 被截断，就是上面修的这一处。
 
 ---
 

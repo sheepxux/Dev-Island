@@ -75,9 +75,28 @@ struct IslandLiveActivityPresentation: Equatable {
             bandLine: bandLine(for: task, needsYou: needsYou, pendingCount: pendingCount, language: language),
             state: state,
             tint: tint(for: task, needsYou: needsYou),
-            centerLine: toolCall,
+            centerLine: toolCall ?? centerStatus(for: task, needsYou: needsYou, language: language),
             centerIsToolCall: toolCall != nil
         )
+    }
+
+    /// The status as the compact island's centre has room for it. A Codex
+    /// turn that ended reads "Response finished" on its card, which does
+    /// not fit beside the mark and the count ("Response fi…"): the centre
+    /// says "Done", "Failed" or "Stopped" instead. Nil leaves the centre
+    /// to the full status line.
+    static func centerStatus(for task: AgentTask?, needsYou: Bool,
+                             language: DevIslandLanguage = .current) -> String? {
+        guard let task, !needsYou, task.source == "codex" else { return nil }
+        switch task.status {
+        case .completed:
+            return L10n.string("Done", language: language)
+        case .failed:
+            let stopped = CodexSessionPhase.isInterruption(task.currentPhase)
+            return L10n.string(stopped ? "Stopped" : "Failed", language: language)
+        case .running, .waiting:
+            return nil
+        }
     }
 
     /// The tool call in flight, as one short line ("Bash npm test"), while

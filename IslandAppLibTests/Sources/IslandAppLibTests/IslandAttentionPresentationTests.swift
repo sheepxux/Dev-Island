@@ -145,25 +145,6 @@ final class IslandAttentionPresentationTests: XCTestCase {
         XCTAssertNotEqual(presentation.items[0].id, presentation.items[1].id)
     }
 
-    func testGroupingJoinsAgentsByFullProjectPathAndPreservesTaskOrder() {
-        let first = task("one", source: "codex", path: "/work/app")
-        let second = task("two", source: "claude-code", path: "/work/app")
-        let third = task("three", path: "/work/site")
-        let groups = IslandProjectGroup.groups(for: [first, third, second])
-        XCTAssertEqual(groups.count, 2)
-        XCTAssertEqual(groups[0].tasks.map(\.identity), [first.identity, second.identity])
-        XCTAssertEqual(groups[0].title, "app")
-    }
-
-    func testSameNamedDirectoriesStaySeparateAndRemoteSessionsDoNotBecomeLocalProjects() {
-        var remote = task("remote")
-        remote = AgentTask(id: remote.id, source: remote.source, title: remote.title, status: remote.status,
-                           createdAt: remote.createdAt, updatedAt: remote.updatedAt, taskURL: "https://example.invalid/app")
-        let groups = IslandProjectGroup.groups(for: [task("one", path: "/work/app"), task("two", path: "/other/app"), remote])
-        XCTAssertEqual(groups.map(\.title), ["/work/app", "/other/app", nil])
-        XCTAssertEqual(Set(groups.map(\.id)).count, 3)
-    }
-
     private func action(_ session: String) -> AgentActionRequest {
         .init(source: "claude-code", sessionId: session, kind: .permission, title: "Permission", message: "Confirm")
     }

@@ -89,7 +89,7 @@ struct TaskChecklistView: View {
                 }
             }
         }
-        .padding(.leading, TaskCardLeadingIdentityMetrics.width + 11)
+        .padding(.leading, TaskCardLeadingIdentityMetrics.width + TaskCardLeadingIdentityMetrics.gap)
         .padding(.horizontal, TaskCardMetrics.horizontalPadding)
         .padding(.bottom, 5)
         .onChange(of: checklist.turnID) { _, _ in isExpanded = false; contentHeight = 0 }

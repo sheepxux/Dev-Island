@@ -24,9 +24,15 @@ struct NotchPanelShape: Shape {
     /// shape is still bar-sized (~39pt tall), a 22pt bottom radius briefly
     /// over-rounds the silhouette, leaving a visible seam at the bottom
     /// edge as the spring expands.
-    var animatableData: CGFloat {
-        get { cornerRadius }
-        set { cornerRadius = newValue }
+    ///
+    /// The shoulders ride the same animation: they are wider on the open
+    /// panel than on the bar.
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(cornerRadius, shoulderRadius) }
+        set {
+            cornerRadius = newValue.first
+            shoulderRadius = max(0, newValue.second)
+        }
     }
 
     func path(in rect: CGRect) -> Path {

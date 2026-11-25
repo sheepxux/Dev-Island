@@ -31,8 +31,11 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
     /// A hidden panel keeps its layout but should not keep a blur filter.
     var panelBlurs = true
     var borderWidth: CGFloat = 0.5
-    /// The flare of the top corners on a display without a notch.
+    /// The flare of the top corners on a display without a notch, now or
+    /// where the island is heading: wider on the panel than on the bar.
     var shoulderRadius: CGFloat = 0
+    /// The bar's own flare, in either mode.
+    var compactShoulderRadius: CGFloat = 0
     /// Liquid Glass under the open panel, or nil for the black island. The
     /// bar is black either way; the glass shows as the black thins out.
     var glass: IslandGlassStyle? = nil
@@ -114,7 +117,8 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
             if showsBar {
                 bar
                     .frame(width: compact.width, height: compact.height, alignment: .top)
-                    .clipShape(Self.silhouette(cornerRadius: compact.cornerRadius, shoulderRadius: shoulderRadius))
+                    .clipShape(Self.silhouette(cornerRadius: compact.cornerRadius,
+                                               shoulderRadius: compactShoulderRadius))
                     .modifier(IslandBarBloom(progress: barProgress))
                     // Under Reduce Motion the mode changes without an
                     // animation, and so does this.

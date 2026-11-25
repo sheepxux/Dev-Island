@@ -63,7 +63,8 @@ both binaries and both plists with
 
 The panel container is clock-free. Running and Waiting task durations own a
 one-second row-local clock; terminal rows are static, and action countdowns
-update only the request header. `ScrollViewReader`, `LazyVStack`, Plan Review,
+update only the request header. `ScrollViewReader`, the list's stack (a plain
+`VStack` since contract v7.2.77), Plan Review,
 question options and decision controls therefore do not re-evaluate merely
 because a time label changed. Running and Waiting 3×3 marks use nine fixed Core
 Animation layers whose opacity keyframes are composited without rebuilding the

@@ -1,7 +1,61 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-25 | 版本: v7.2.76（完成的灯改回十字，v7.2.75 的圆撤掉；绿色见 v7.2.74）
+> 最后更新: 2026-11-25 | 版本: v7.2.77（展开的面板取 Vibe Island 的尺寸、外轮廓和行；完成的灯见 v7.2.76）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 展开的面板：尺寸、外轮廓和行都照 Vibe Island（v7.2.77）
+
+**来由**
+
+- 收起的岛在 v7.2.55 已和 Vibe Island 重合，展开的面板一直没有比过（v7.2.55、v7.2.56 的“没有做的”）。2026-11-25 所有者选了先做这一项。
+- 在这台 Mac 的同一块屏幕上（1920×1080pt，无刘海）临时打开 Vibe Island 1.0.56，后台点开它的面板，只截它自己的窗口来量；截完按原样退出。没有反编译或拆包，只量了屏幕上看得见的。
+- Dev Island 这边没有拿到屏幕控制权（申请没有等到回应），所以它的面板是用真实的面板代码在测试窗口里渲染出来量的，不是从运行的应用上截的。
+
+**量到的**（同样是一个三行会话、一个两行会话、三个空闲会话）
+
+| 项 | Vibe Island 1.0.56 | Dev Island 此前 |
+| --- | --- | --- |
+| 面板宽 | 648pt | 420pt |
+| 面板高 | 290pt，全部放下 | 到 392pt 的上限，只放下三个半，要滚动 |
+| 顶部肩膀 | 约 16pt 的内凹四分之一圆 | 5pt（和收起时一样） |
+| 底部圆角 | 连续圆角，约 21pt | 连续圆角 22pt |
+| 列表 | 平铺，每行第一行写“项目 ⎇ 分支 · 标题” | 按项目分组，每组上面一行项目名 |
+| 空闲会话 | 一行，40pt 高：灰色小圆点、灰色标题、标签、时间 | 和工作中的会话一样的整张卡 |
+| 行内文字起点 | 距面板边 69pt（空闲行 34pt，圆点 20pt） | 63pt |
+| 第一行字 | 12pt 半粗 | 13pt 中等 |
+| 标签和时间 | 10pt 中等，15pt 高，圆角矩形 | 11pt，16pt 高，胶囊 |
+| 头部按钮 | 28pt 见方，距顶 4pt，最后一个距边 18pt | 距顶 8pt，距边 8pt |
+| 行与行之间 | 没有间隙 | 2pt |
+
+**规则**（只对没有刘海的屏幕；有刘海的 Mac 没法在这里量，面板宽仍是刘海宽加 240、最多 440）
+
+- 宽 `NotchMetrics.panelWidth` = 648；窗口按最宽的面板留位置（`panelMaxWidth` = 648），刘海屏的上限另记为 `notchedPanelMaxWidth` = 440。
+- 高度上限 `panelMaxHeight` = 560（Vibe 设置里的“最大面板高度”），会话列表最多 488（`panelTaskListMaxHeight`）。窗口四周的留边 `shadowPadding` 28 → 36：最高的面板在弹簧最远处会多出约 15pt，阴影再往下 17pt。
+- 外轮廓：展开后肩膀 16pt（`panelShoulderRadius`），底角 21pt（`panelCornerRadius`）。肩膀随同一个形变动画从 5pt 长到 16pt（`NotchPanelShape.animatableData` 同时带圆角和肩膀；`IslandMorphSurface.compactShoulderRadius` 是岛条自己的那一份）。
+- 列表平铺：不再按项目分组，也没有项目标题行；每行第一行自己带项目名（`namesProject`）。`IslandProjectGroup` 和文案 “Other sessions” 删掉。顺序就是 `TaskPresentationPolicy` 排好的顺序，同一项目的会话不再被挪到一起。
+- 空闲的会话只占一行（`TaskCardPresentation.restsOnOneLine`）：已完成、结果已经看过、下面没有挂着清单、回顾或子 Agent、也不在压缩。行高 40pt，前面是 5.5pt 的灰点（`islandControlHover`），第一行用 `textSecondary`，右边照旧是标签和时间；悬停、隐藏按钮、点击跳转都和整行一样。工作中、等你、失败、未读的完成仍是整行。
+- 整行：左列宽 36pt（图标块仍是 30pt），文字从 69pt 开始；上下内边距 10pt；时间胶囊右缘距面板边 20.5pt。挂在行下面的清单、回顾和子 Agent 跟着同一列缩进。
+- 字：第一行 12pt 半粗（`Typo.islandRowTitle`），分支和它同字号、`textSecondary`；标签和时间 10pt 中等（`Typo.islandRowLabel`），圆角 4.5pt 的矩形。第二、三行不变（11pt；工具行 11.5pt 等宽）。“字号加大”的设置照旧各加 2pt。
+- 头部：按钮距顶 4pt、最后一个距边 18pt；头部下面直接是第一行。行与行之间不留间隙，列表底部留 7pt。
+- 会话列表不再是懒加载的（`LazyVStack` → `VStack`）。懒加载的列表对还没排版的行只能估高度；列表上限从 320 提到 488 之后，用户把列表滚回顶部再点一次“跳到这个请求”，约有一半的次数停在半路（`IslandPanelNavigationHostTests`，连跑 8 次失败 6 次；隔一会儿再滚一次也救不回来）。改成普通的 `VStack` 后每行都有真实高度，连跑 12 次都到位。代价是所有行一打开就排版，不在视野里的行也照常走自己的秒表；会话和请求加起来最多几十个。面板、`ScrollViewReader` 和这个列表仍然不许带面板级时钟（v6.53.0 的规则不变）。
+
+**没有照搬的**（各有原因）
+
+- 行首的图形：Vibe 是两个像素精灵，Dev Island 是自己的 Agent 图标块加状态角标。图形按口径用自己的。
+- 标签的颜色：Vibe 的 Agent 标签按 Agent 着色（Claude 是橙棕色，Codex 蓝，Antigravity 靛蓝）。Dev Island 仍是中性灰：橙色只表示“需要你”是所有者定的规则，要改得先出设计图。
+- 头部左侧：Vibe 是用量条（5h / 7d / 模型 / 重置卡），Dev Island 是状态词加计数，用量在头部下面另起一行，还多一个历史按钮。这一块留到下一步。
+- 分支位置上 Vibe 显示的是工作树的名字，Dev Island 显示的是 git 分支。
+- 第二行的前缀跟界面语言走（“You: ” / “你：”），和以前一样。
+
+**验证**
+
+- 用同样的五个会话渲染 Dev Island 的面板再量：648 × 289pt（Vibe 290）；第一行字顶距面板顶 50.5pt（Vibe 50.5）；三行空闲会话的字顶在 176 / 216 / 257pt（Vibe 176.5 / 216.5 / 257.5）；头部图标 12.5–25.5pt（Vibe 13–23.5）。
+- 外轮廓逐行比：底角 24 行里 16 行相同，其余差 1 个像素（0.5pt），最底一行差 3 个像素；肩膀 15 行里 6 行相同，8 行差 1 个像素，最顶一行（紧贴屏幕上沿的抗锯齿）差得多。
+- `OpenPanelVibeGeometryTests`：面板 648 宽、上限 560、底角 21、肩膀 16；刘海屏宽度不变；肩膀跟着圆角一起插值且不为负；整行和空闲行各列的位置；只有“完成且已读、下面没挂东西、不在压缩”的会话占一行；五个会话的面板量出来是 290 ± 2.5pt，再加一个空闲会话正好多 40pt。
+- `TaskCardLeadingIdentityMetricsTests` 改为左列容得下图标块和角标、文字列在 69pt；`ActionRequestReadingLayoutTests` 里长命令那一条不再要求阅读区让出高度（列表高了，整张卡放得下）；`IslandMorphMotionTests` 的阴影留边按新的 36pt 通过；`IslandAttentionPresentationTests` 删掉两条分组的测试；`IslandPanelNavigationHostTests` 的测试窗口改为面板的真实大小（648 × 560）。
+- 没有在真屏上看到的：运行中的 Dev Island 展开后的样子、肩膀在形变里长大的过程、更大的面板和非懒加载的列表在 160Hz 屏上的帧成本（没有重新测）、审批卡和提问卡在 648pt 宽下的样子（它们跟着面板一起变宽，只有测试覆盖）。Vibe 的行在悬停、未读完成时是什么样也没有看到。
 
 ---
 
@@ -6688,6 +6742,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-25 | v7.2.77 | **展开的面板照 Vibe Island**：同一块屏幕上实测 Vibe Island 1.0.56 的展开面板（没有反编译），无刘海屏上面板宽 420 → 648pt、高度上限 392 → 560pt、底角 22 → 21、展开后肩膀 5 → 16pt 并随形变长大，窗口留边 28 → 36；会话列表改为平铺（删掉 `IslandProjectGroup`、项目标题行和文案 “Other sessions”）；完成且已读的空闲会话只占一行 40pt（`TaskCardPresentation.restsOnOneLine`）；行内文字列 69pt、第一行 12pt 半粗、标签 10pt 圆角矩形、行间无间隙；会话列表由 `LazyVStack` 改为 `VStack`（更高的列表里按估算高度滚动会停在半路）。标签颜色、行首图形、头部用量条没有照搬。同样五个会话渲染出来 648 × 289pt（Vibe 290）。运行中的应用上没有展开看过。`OpenPanelVibeGeometryTests`。 |
 | 2026-11-25 | v7.2.76 | **完成的灯改回十字**：所有者看过五种圆形九宫格的设计图后说“还是之前的好看，改回去”；`PixelSpriteWave.completed` 恢复为五格十字，撤掉 `Flow.isRound` 和圆形蒙版；绿色仍是 v7.2.74 的翠绿。以后外观改动先出设计图、选定后再做 |
 | 2026-11-25 | v7.2.75 | **完成的灯是一个圆**：按所有者意见（先是“不要十字了吧，要全满的9宫格试试”，看过方块后“是不是做成圆形更好？”，指 done 状态），`PixelSpriteWave.completed` 由五格十字改为 3×3 全亮并裁成内切圆（`Flow.isRound`），仍静止、仍用亮档绿 `#4ADE80`；失败的 X、运行的绕圈、等待的呼吸不变 |
 | 2026-11-25 | v7.2.74 | **岛上的绿色换成量出来的翠绿**：按所有者意见（“用 vibe island 的那个高级绿”），从屏幕上量出 Vibe Island 的绿并按显示器 ICC 配置换算成 sRGB（约 `#1EC45E`，亮档约 `#49DE80`）；`IslandTone.completed` 由 Apple 的 `#30D158` 改为 `#22C55E`，新增 `completedLight = #4ADE80`；完成的像素灯不再落在发白的薄荷绿上，改用亮档；窗口里的绿仍是 Apple 的系统绿 |

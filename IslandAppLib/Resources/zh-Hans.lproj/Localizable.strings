@@ -695,7 +695,6 @@
 
 /* Native Codex questions */
 "Found on this Mac" = "已在此 Mac 上找到";
-"Other sessions" = "其他会话";
 "%lld pending items" = "%lld 项待处理";
 "%lld items need your attention. %lld sessions total." = "%lld 项需要你处理，共 %lld 个会话。";
 "Use a connected tool as usual. Your first activity confirms the connection here." = "照常使用已连接的工具，收到首次活动后，这里会确认连接。";

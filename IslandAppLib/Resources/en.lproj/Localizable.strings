@@ -695,7 +695,6 @@
 
 /* Native Codex questions */
 "Found on this Mac" = "Found on this Mac";
-"Other sessions" = "Other sessions";
 "%lld pending items" = "%lld pending items";
 "%lld items need your attention. %lld sessions total." = "%lld items need your attention. %lld sessions total.";
 "Use a connected tool as usual. Your first activity confirms the connection here." = "Use a connected tool as usual. Your first activity confirms the connection here.";

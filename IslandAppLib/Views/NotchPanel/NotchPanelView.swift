@@ -466,9 +466,12 @@ struct NotchPanelView: View {
                 Spacer()
                 trailingCluster
             }
+            // Measured off Vibe Island's panel: the buttons are 28 pt
+            // squares 4 pt under the top edge, the last one 18 pt from the
+            // side, and the first row's first line starts 48 pt down.
             .padding(.leading, NotchMetrics.panelInset + TaskCardMetrics.horizontalPadding)
-            .padding(.trailing, 8)
-            .padding(.top, 8)
+            .padding(.trailing, 18)
+            .padding(.top, 4)
             .padding(.bottom, 6)
         }
     }
@@ -715,7 +718,7 @@ struct NotchPanelView: View {
     ) -> some View {
         // The scroll container is deliberately clock-free. Task durations and
         // action countdowns own tiny row/header-local clocks, so a second tick
-        // cannot reconstruct ScrollViewReader, LazyVStack, Plan Review, hover
+        // cannot reconstruct ScrollViewReader, the list's stack, Plan Review, hover
         // state, or the decision buttons around the changing text.
         if let selectedNativeQuestionID,
            let nativeQuestions = questionCoordinator(for: selectedNativeQuestionID),
@@ -851,9 +854,9 @@ struct NotchPanelView: View {
         let receiptTaskIDs = Set(responseReceipts.values.map(\.taskIdentity))
         let remaining = tasks.filter { !represented.contains($0.identity) && !receiptTaskIDs.contains($0.identity) }
         let waiting = remaining.filter { $0.status == .waiting }
-        let grouped = IslandProjectGroup.groups(for: remaining.filter {
-            $0.parentIdentity == nil && $0.status != .waiting
-        })
+        // One flat list, as Vibe Island's panel has: every row names its
+        // own project in its first line, and no heading stands between rows.
+        let sessions = remaining.filter { $0.parentIdentity == nil && $0.status != .waiting }
         let separateRows = represented.union(receiptTaskIDs).union(waiting.map(\.identity))
         let firstAttention = Dictionary(attention.items.compactMap { item in
             item.taskIdentity.map { ($0, item.id) }
@@ -862,7 +865,7 @@ struct NotchPanelView: View {
             (TaskIdentity(source: "codex", id: entry.group.conversationID), entry.id)
         }, uniquingKeysWith: { first, _ in first })
         let revealTargets = IslandSessionRevealTargets(attention: attention.items,
-            fallbackQuestions: fallbackQuestions, visibleTasks: waiting + grouped.flatMap(\.tasks),
+            fallbackQuestions: fallbackQuestions, visibleTasks: waiting + sessions,
             families: familyPresentation)
         let focusing = isFocusingAttention
         let shownAttention = focusing
@@ -875,15 +878,22 @@ struct NotchPanelView: View {
         let focusedWaiting = focusing ? waiting.filter { focusSessions.contains($0.identity) } : []
         let hiddenCount = AttentionFocusPolicy.hiddenCount(attention: attention.items.count,
             shown: shownAttention.count, waiting: waiting.count, shownWaiting: focusedWaiting.count,
-            fallbackQuestions: fallbackQuestions.count, grouped: grouped.reduce(0) { $0 + $1.tasks.count })
+            fallbackQuestions: fallbackQuestions.count, grouped: sessions.count)
         // A brief reveal shows the one session it opened for.
         let resultTask = AttentionFocusPolicy.resultFocus(resultFocus,
-            rows: waiting + grouped.flatMap(\.tasks), identity: \.identity,
+            rows: waiting + sessions, identity: \.identity,
             focusesAttention: focusesAttention, showsAll: showsAllSessions,
             pendingCount: attention.items.count + fallbackQuestions.count + waiting.count)
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(spacing: 2) {
+                // Not lazy. A lazy stack only estimates the height of rows
+                // it has not laid out, and in the 488 pt list a reveal placed
+                // by those estimates stopped short of a request far down
+                // about every other time once the list had been scrolled
+                // back to its start (`IslandPanelNavigationHostTests`).
+                // Sessions and requests number in the tens at most; every
+                // row has its real height, and a reveal lands on it.
+                VStack(spacing: 0) {
                     Color.clear.frame(height: 0).id(IslandSessionRevealTargets.ListAnchor.start)
                     if shortcutHold.explainsItself, !attention.items.isEmpty {
                         shortcutHoldNotice
@@ -957,7 +967,6 @@ struct NotchPanelView: View {
                         }
                     } else {
                         ForEach(waiting, id: \.identity) { task in
-                            // These rows sit under no project heading.
                             taskRow(task, excludingChildren: separateRows, namesProject: true)
                                 .id(IslandSessionRevealTargets.TaskAnchor(task))
                         }
@@ -971,28 +980,15 @@ struct NotchPanelView: View {
                             }
                             .id(IslandAttentionItem.ID.nativeQuestion(entry.id))
                         }
-                        ForEach(grouped) { group in
-                            let showsHeading = group.title.map { title in
-                                grouped.count > 1 || group.tasks.count > 1
-                                    || group.tasks.first.map(TaskCardPresentation.liveTitle(for:)) != title
-                            } ?? (grouped.count > 1)
-                            if let title = group.title,
-                               showsHeading {
-                                projectHeading(title, path: group.path)
-                            } else if grouped.count > 1 {
-                                projectHeading(L10n.string("Other sessions", language: language), path: nil)
-                            }
-                            ForEach(group.tasks, id: \.identity) { task in
-                                taskRow(task, excludingChildren: separateRows,
-                                        projectContextTitle: showsHeading ? group.title : nil)
-                                    .id(IslandSessionRevealTargets.TaskAnchor(task))
-                            }
+                        ForEach(sessions, id: \.identity) { task in
+                            taskRow(task, excludingChildren: separateRows, namesProject: true)
+                                .id(IslandSessionRevealTargets.TaskAnchor(task))
                         }
                         hiddenSessionsRow
                     }
                 }
                 .padding(.horizontal, NotchMetrics.panelInset)
-                .padding(.bottom, NotchMetrics.panelInset)
+                .padding(.bottom, NotchMetrics.panelListBottomInset)
             }
             .coordinateSpace(name: sessionViewport)
             .background {
@@ -1140,13 +1136,18 @@ struct NotchPanelView: View {
     }
 
     private func taskRow(_ task: AgentTask, excludingChildren: Set<TaskIdentity> = [],
-                         projectContextTitle: String? = nil, namesProject: Bool = false) -> some View {
+                         namesProject: Bool = false) -> some View {
         VStack(spacing: 0) {
             TaskCard(task: task, isHighlighted: task.identity == highlightedTask,
-                     isLive: isLive, projectContextTitle: projectContextTitle, namesProject: namesProject,
+                     isLive: isLive, namesProject: namesProject,
                      model: sessionModels[task.identity],
                      outputSpeed: sessionOutputSpeeds[task.identity],
                      isUnread: CompletionReadMarks.shared.isUnread(task),
+                     restsOnOneLine: TaskCardPresentation.restsOnOneLine(
+                        task, isUnread: CompletionReadMarks.shared.isUnread(task),
+                        carriesDetail: codexTaskChecklists[task.identity] != nil
+                            || codexCompletionRecaps[task.identity] != nil
+                            || !familyPresentation.children(of: task.identity, excluding: excludingChildren).isEmpty),
                      onHide: onHideSession.flatMap { hide in
                          HiddenSessionPolicy.canHide(task.status) && task.parentIdentity == nil
                              ? { cancelPendingNavigation(); hide(task) } : nil
@@ -1188,20 +1189,6 @@ struct NotchPanelView: View {
                 }
             }
         }
-    }
-
-    private func projectHeading(_ title: String, path: String?) -> some View {
-        Text(title)
-            .font(Typo.islandMeta(textSize))
-            .foregroundStyle(Palette.textSecondary)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, TaskCardMetrics.horizontalPadding)
-            .padding(.top, 8)
-            .padding(.bottom, 2)
-            .help(path ?? title)
-            .accessibilityAddTraits(.isHeader)
     }
 
     /// The cards asking for a decision, with when each reached the app

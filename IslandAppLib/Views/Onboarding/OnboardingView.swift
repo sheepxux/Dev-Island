@@ -21,7 +21,7 @@ enum OnboardingMetrics {
     static let islandCompactHeight: CGFloat = 44
     /// Island radii mirror the real panel: the compact island is a capsule,
     /// the expanded one uses the panel's 22pt corner.
-    static let islandRequestRadius: CGFloat = 22
+    static let islandRequestRadius: CGFloat = NotchMetrics.panelCornerRadius
 }
 
 /// The setup card keeps connection and automatic verification together.

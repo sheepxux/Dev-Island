@@ -39,6 +39,13 @@ enum Typo {
     static let islandHeadline = Font.system(size: 13, weight: .semibold)
     /// Session titles in rows.
     static let islandTitle = Font.system(size: 13, weight: .medium)
+    /// The first line of a session row: 12 semibold, measured off Vibe
+    /// Island's cards (one point above its 11 pt content text).
+    static func islandRowTitle(_ size: IslandExpandedTextSize) -> Font {
+        .system(size: 12 + size.additionalPoints, weight: .semibold)
+    }
+    /// The Agent label and the time capsule at the end of a row's first line.
+    static let islandRowLabel = Font.system(size: 10, weight: .medium)
     /// Request messages and empty-state copy.
     static let islandBody = Font.system(size: 12)
     /// Agent · branch · phase lines. The floor.

@@ -11,6 +11,10 @@ import IslandCore
 /// opened and, under the pointer, to a button that puts the session away
 /// (`HiddenSessions`), as Vibe Island's cards have one; a row that cannot
 /// be put away shows a chevron there.
+/// A session at rest whose result has been seen takes one line instead
+/// (`restsOnOneLine`): a grey dot, the first line in grey, the label and the
+/// time; measured off Vibe Island 1.0.56 on 2026-11-25, as are the row's
+/// insets and heights.
 /// Rows stay transparent until hovered so the panel reads as one calm
 /// surface instead of a stack of animated cards.
 struct TaskCard: View {
@@ -35,6 +39,8 @@ struct TaskCard: View {
     /// a green dot where the chevron appears on hover, as Vibe Island marks
     /// it.
     var isUnread: Bool = false
+    /// The session rests and has nothing new to show: one line, no tile.
+    var restsOnOneLine = false
     /// Puts the session away from the island; nil for a row that cannot be
     /// (it waits on the user, or it is example content).
     var onHide: (() -> Void)? = nil
@@ -72,37 +78,13 @@ struct TaskCard: View {
 
     private func card(at referenceDate: Date) -> some View {
         Button(action: onTap) {
-            HStack(alignment: .top, spacing: 11) {
-                AgentStatusTile(source: task.source, status: task.status, isLive: isLive,
-                                isInterruption: task.isUserInterruption)
-                    .frame(
-                        width: TaskCardLeadingIdentityMetrics.width,
-                        alignment: .leading
-                    )
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        titleLine
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        trailingMarks(at: referenceDate)
-                    }
-
-                    if let prompt = promptLine {
-                        Text(verbatim: prompt)
-                            .font(Typo.islandMeta(textSize))
-                            .foregroundStyle(Palette.textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-
-                    statusLine(at: referenceDate)
+            Group {
+                if restsOnOneLine {
+                    restingRow(at: referenceDate)
+                } else {
+                    fullRow(at: referenceDate)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(Motion.colorTransition, value: liveActivity == nil)
             }
-            .padding(.horizontal, TaskCardMetrics.horizontalPadding)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: TaskCardMetrics.minHeight, alignment: .leading)
             .background {
                 RoundedRectangle(cornerRadius: NotchMetrics.panelRowRadius, style: .continuous)
                     .fill(cardBackground)
@@ -128,7 +110,7 @@ struct TaskCard: View {
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Palette.textSecondary)
                         .frame(width: 28, height: 17)
-                        .background(Capsule().fill(Palette.islandTile))
+                        .background(labelShape.fill(Palette.islandTile))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableButtonStyle())
@@ -136,8 +118,10 @@ struct TaskCard: View {
                 .help(L10n.string("Hide this session from the island until it works again or needs you.",
                                   language: language))
                 // Where the time capsule sits, level with the first line.
-                .padding(.trailing, TaskCardMetrics.horizontalPadding)
-                .padding(.top, 11)
+                .padding(.trailing, TaskCardMetrics.trailingPadding)
+                .padding(.top, restsOnOneLine
+                    ? (TaskCardMetrics.restingHeight - 17) / 2
+                    : TaskCardMetrics.verticalPadding + 1)
                 .transition(.opacity)
             }
         }
@@ -167,6 +151,60 @@ struct TaskCard: View {
 
     // MARK: - Pieces
 
+    /// The Agent tile, then up to three lines.
+    private func fullRow(at referenceDate: Date) -> some View {
+        HStack(alignment: .top, spacing: TaskCardLeadingIdentityMetrics.gap) {
+            AgentStatusTile(source: task.source, status: task.status, isLive: isLive,
+                            isInterruption: task.isUserInterruption)
+                .frame(
+                    width: TaskCardLeadingIdentityMetrics.width,
+                    alignment: .leading
+                )
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    titleLine
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    trailingMarks(at: referenceDate)
+                }
+
+                if let prompt = promptLine {
+                    Text(verbatim: prompt)
+                        .font(Typo.islandMeta(textSize))
+                        .foregroundStyle(Palette.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+
+                statusLine(at: referenceDate)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(Motion.colorTransition, value: liveActivity == nil)
+        }
+        .padding(.leading, TaskCardMetrics.horizontalPadding)
+        .padding(.trailing, TaskCardMetrics.trailingPadding)
+        .padding(.vertical, TaskCardMetrics.verticalPadding)
+        .frame(maxWidth: .infinity, minHeight: TaskCardMetrics.minHeight, alignment: .leading)
+    }
+
+    /// One line for a session at rest: a grey dot where the tile would
+    /// start, the first line in grey, the same marks at the right.
+    private func restingRow(at referenceDate: Date) -> some View {
+        HStack(alignment: .center, spacing: TaskCardMetrics.restingDotGap) {
+            Circle()
+                .fill(Palette.islandControlHover)
+                .frame(width: TaskCardMetrics.restingDotSize, height: TaskCardMetrics.restingDotSize)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                titleLine
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                trailingMarks(at: referenceDate)
+            }
+        }
+        .padding(.leading, TaskCardMetrics.restingLeadingPadding)
+        .padding(.trailing, TaskCardMetrics.trailingPadding)
+        .frame(maxWidth: .infinity, minHeight: TaskCardMetrics.restingHeight, alignment: .leading)
+    }
+
     /// "project ⎇ branch · title", bold, on one line. The branch gives way
     /// first when the row is narrow; it stays in the tooltip and VoiceOver.
     private var titleLine: some View {
@@ -175,15 +213,15 @@ struct TaskCard: View {
                 .fixedSize(horizontal: true, vertical: false)
             titleRow(includesBranch: false)
         }
-        .font(Typo.islandTitle(textSize))
+        .font(Typo.islandRowTitle(textSize))
     }
 
     private func titleRow(includesBranch: Bool) -> some View {
         let parts = titleParts
-        return HStack(spacing: 5) {
+        return HStack(spacing: 3) {
             if let project = parts.project {
                 Text(verbatim: project)
-                    .foregroundStyle(Palette.textPrimary)
+                    .foregroundStyle(titleInk)
                     .lineLimit(1)
                     .layoutPriority(1)
             }
@@ -193,19 +231,24 @@ struct TaskCard: View {
                         .font(.system(size: 10, weight: .semibold))
                         .accessibilityHidden(true)
                     Text(verbatim: branch)
-                        .font(Typo.islandMeta(textSize))
                 }
                 .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
+                .padding(.leading, 2)
             }
             if let session = parts.session {
                 if parts.project != nil || (includesBranch && projectBranch != nil) { separator }
                 Text(verbatim: session)
-                    .foregroundStyle(Palette.textPrimary)
+                    .foregroundStyle(titleInk)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
         }
+    }
+
+    /// A resting row's first line is quieter than a live one's.
+    private var titleInk: Color {
+        restsOnOneLine ? Palette.textSecondary : Palette.textPrimary
     }
 
     /// The project (when no heading above names it) and the session's own
@@ -264,25 +307,25 @@ struct TaskCard: View {
     /// The Agent's name as a label, then the time capsule; a green dot in
     /// the capsule's place on an unread finish, a chevron under the pointer.
     private func trailingMarks(at referenceDate: Date) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: TaskCardMetrics.labelGap) {
             Text(verbatim: agentDisplayName)
-                .font(Typo.islandMeta)
+                .font(Typo.islandRowLabel)
                 .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.horizontal, 6)
+                .padding(.horizontal, TaskCardMetrics.labelPadding)
                 .padding(.vertical, 1.5)
-                .background(Capsule().fill(Palette.islandTile))
+                .background(labelShape.fill(Palette.islandTile))
 
             ZStack {
                 Text(verbatim: PanelClockPresentation.compactElapsed(for: task, at: referenceDate))
-                    .font(Typo.islandMeta)
+                    .font(Typo.islandRowLabel)
                     .monospacedDigit()
                     .foregroundStyle(Palette.textTertiary)
                     .fixedSize()
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, TaskCardMetrics.labelPadding)
                     .padding(.vertical, 1.5)
-                    .background(Capsule().fill(Palette.islandTile))
+                    .background(labelShape.fill(Palette.islandTile))
                     .opacity(isUnread || isHovering ? 0 : 1)
                 if isUnread {
                     Circle()
@@ -302,6 +345,11 @@ struct TaskCard: View {
             .animation(Motion.colorTransition, value: isUnread)
         }
         .accessibilityHidden(true)
+    }
+
+    /// The Agent label and the time: rounded rectangles, as Vibe Island's.
+    private var labelShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: TaskCardMetrics.labelRadius, style: .continuous)
     }
 
     /// The tool call in flight while the session works: its third line, as
@@ -427,6 +475,14 @@ struct TaskCard: View {
 }
 
 enum TaskCardPresentation {
+    /// Whether a row takes one line: the session finished, the user has seen
+    /// the result, and nothing hangs under the row (a recap, a checklist).
+    /// A session that works, waits, failed or compacts keeps its three lines.
+    static func restsOnOneLine(_ task: AgentTask, isUnread: Bool, carriesDetail: Bool,
+                               at now: Date = .now) -> Bool {
+        task.status == .completed && !isUnread && !carriesDetail && !task.isCompacting(at: now)
+    }
+
     /// The live session's own name or first prompt line, else its title.
     static func liveTitle(for task: AgentTask) -> String {
         task.sessionTitle?.text ?? task.title
@@ -481,12 +537,16 @@ enum TaskCardLeadingIdentityMetrics {
     static let statusSize: CGFloat = 12
     static let spacing: CGFloat = 9
     static let tileSize: CGFloat = 30
+    /// Between the leading column and the text.
+    static let gap: CGFloat = 11
     /// The badge's edge, ring excluded.
     static let badgeSize: CGFloat = 14
     static let badgeRing: CGFloat = 1.5
     /// How far the badge hangs past the tile's corner.
     static let badgeOverhang: CGFloat = 3
-    static let width = tileSize
+    /// 36: with the row's inset and the gap, the text starts 69 pt from the
+    /// panel's edge, where Vibe Island's does.
+    static let width: CGFloat = 36
 }
 
 /// A row's leading mark: the Agent's logo on a tile, with its state in a
@@ -571,7 +631,21 @@ struct AgentStatusTile: View {
 /// so their leading marks sit in one column.
 enum TaskCardMetrics {
     static let horizontalPadding: CGFloat = 12
+    /// The time capsule ends 20.5 pt from the panel's edge.
+    static let trailingPadding: CGFloat = 10.5
+    /// Above the first line and below the last.
+    static let verticalPadding: CGFloat = 10
     static let minHeight: CGFloat = 52
+    /// A session at rest: one line.
+    static let restingHeight: CGFloat = 40
+    static let restingDotSize: CGFloat = 5.5
+    /// The dot starts 20 pt from the panel's edge, the text 34 pt.
+    static let restingLeadingPadding: CGFloat = 10
+    static let restingDotGap: CGFloat = 8.5
+    /// The Agent label and the time capsule.
+    static let labelRadius: CGFloat = 4.5
+    static let labelPadding: CGFloat = 5
+    static let labelGap: CGFloat = 7
     /// The green dot on a finished turn the user has not opened.
     static let unreadDotSize: CGFloat = 7
 }

@@ -93,19 +93,29 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
   never truncates. VoiceOver always hears the full summary.
 - The connection mark appears only while a transport is reconnecting or
   broken. A healthy connection shows nothing.
+- On a display without a notch the panel has the size and outline of Vibe
+  Island's, measured on 2026-11-25 (contract v7.2.77): 648pt wide, as tall
+  as its content up to 560pt, bottom corners of 21pt, and shoulders that
+  grow from the bar's 5pt to 16pt as it opens. Beside a hardware notch it
+  stays at the notch plus 240pt, at most 440pt.
+- The list is flat: no project headings, no gap between rows. A session
+  that finished and whose result has been seen, with nothing hanging under
+  it, takes one 40pt line (`TaskCardPresentation.restsOnOneLine`): a small
+  grey dot, the first line in `textSecondary`, the label and the time.
 - Rows are laid out as Vibe Island's session card (`TaskCard`): the
   Agent's logo on a tile with its state in a corner badge
   (`AgentStatusTile`: running blue, waiting orange, done green, failed red,
-  each with a black glyph; a stop neutral), then three lines. First, bold
-  on one line (`islandTitle`, `textPrimary`), "project ⎇ branch · title":
-  the project only when no heading above names it, the branch in
+  each with a black glyph; a stop neutral), then three lines starting 69pt
+  from the panel's edge. First, on one line (`islandRowTitle`, 12pt
+  semibold, `textPrimary`), "project ⎇ branch · title": the branch in
   `textSecondary`, giving way first when the row is narrow. Second, "You:
   …" (`islandMeta`, `textSecondary`), the first line of the latest prompt,
   when the Agent reports it and it is not the title itself. Third, the step
   in flight, else the turn's phase, with the model and speed after it in
   `textTertiary`. At the right of the first line: the Agent's name as a
-  neutral label and a time capsule ("<1m", "5m", "2h", "3d", `islandTile`
-  capsules); an unread finish shows its green dot in the capsule's place,
+  neutral label and a time capsule ("<1m", "5m", "2h", "3d";
+  `islandRowLabel`, 10pt medium, on `islandTile` rounded rectangles); an
+  unread finish shows its green dot in the capsule's place,
   and under the pointer a chevron takes it. State leads the row; the logo
   identifies. Leading marks, the header mark and receipts share one column
   (`TaskCardMetrics.horizontalPadding`). Under the pointer the row gains a

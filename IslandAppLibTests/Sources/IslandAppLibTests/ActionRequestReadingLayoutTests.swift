@@ -151,8 +151,11 @@ final class ActionRequestReadingLayoutTests: XCTestCase {
             }
             XCTAssertGreaterThanOrEqual(body.height, ActionRequestReadingMetrics.minimumHeight - 1,
                                         "the command stays readable")
-            XCTAssertLessThan(body.height, ActionRequestReadingMetrics.maximumHeight,
-                              "the reading area gave up height for what is below it")
+            // In the taller list (488 pt since the panel took Vibe Island's
+            // size) this card fits with its reading area whole; the cap
+            // itself is held by `testTheReadingCapLeavesRoomForTheRestOfTheCard`.
+            XCTAssertLessThanOrEqual(body.height, ActionRequestReadingMetrics.maximumHeight,
+                                     "the reading area never grows past its cap")
         }
     }
 

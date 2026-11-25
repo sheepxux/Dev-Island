@@ -144,12 +144,14 @@ final class IslandPanelNavigationHostTests: XCTestCase {
                     transaction.disablesAnimations = true
                 }
                 .environment(\.devIslandLanguage, .english)
-                .frame(width: 420, height: 400, alignment: .top)
+                .frame(width: Host.size.width, height: Host.size.height, alignment: .top)
         }
     }
 
     @MainActor
     private final class Host {
+        /// The room the island's window gives the widest, tallest panel.
+        static let size = NSSize(width: NotchMetrics.panelMaxWidth, height: NotchMetrics.panelMaxHeight)
         let view: NSHostingView<Fixture>
         let window: NSWindow
         let model: Model
@@ -158,8 +160,8 @@ final class IslandPanelNavigationHostTests: XCTestCase {
             self.model = model
             _ = NSApplication.shared
             view = NSHostingView(rootView: Fixture(model: model))
-            view.frame = NSRect(x: 0, y: 0, width: 420, height: 400)
-            window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 420, height: 400),
+            view.frame = NSRect(origin: .zero, size: Self.size)
+            window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: Self.size),
                               styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = view

@@ -26,25 +26,38 @@ public enum NotchMetrics {
     /// Fitted to Vibe Island's the same day: a concave quarter circle of
     /// 5 pt.
     public static let syntheticShoulderRadius: CGFloat = 5
-    /// Outer-bottom corner radius for the expanded panel (Task 2).
-    public static let panelCornerRadius: CGFloat = 22
+    /// The same shoulders on the open panel: 16 pt, fitted to Vibe Island's
+    /// open panel on 2026-11-25, edge row by edge row.
+    public static let panelShoulderRadius: CGFloat = 16
+    /// Outer-bottom corner radius for the expanded panel: 21, continuous,
+    /// fitted the same day (22 before).
+    public static let panelCornerRadius: CGFloat = 21
     /// Horizontal inset of the panel's rows and request cards.
     public static let panelInset: CGFloat = 10
+    /// Under the last row of the session list.
+    public static let panelListBottomInset: CGFloat = 7
     /// Rows and cards sit inside the panel's corner, so their radius is
-    /// derived rather than repeated: 22 − 10.
+    /// derived rather than repeated: 21 − 10.
     public static let panelRowRadius: CGFloat = panelCornerRadius - panelInset
     /// Command and plan wells inside a request card.
     public static let panelWellRadius: CGFloat = 8
-    /// Default panel width (synthetic-notch displays).
-    public static let panelWidth: CGFloat = 420
-    /// Maximum panel width on notched displays — never exceed this.
-    public static let panelMaxWidth: CGFloat = 440
+    /// Default panel width (synthetic-notch displays). 648, measured off
+    /// Vibe Island 1.0.56's open panel on the same display on 2026-11-25
+    /// (its "maximum panel width" is 640 there).
+    public static let panelWidth: CGFloat = 648
+    /// The widest the panel gets on any display; the island's window is
+    /// sized from it. Beside a hardware notch the panel stays at the notch
+    /// plus 240 (`panelWidth(for:)`): no notched Mac was here to measure.
+    public static let panelMaxWidth: CGFloat = 648
+    /// Ceiling beside a hardware notch, as before the panel was widened.
+    public static let notchedPanelMaxWidth: CGFloat = 440
     /// Vertical space the task list may occupy before it starts scrolling.
-    public static let panelTaskListMaxHeight: CGFloat = 320
-    /// Ceiling for the expanded panel. The silhouette clips its content, so
-    /// this must stay above the tallest layout the panel can produce:
-    /// header + a full `panelTaskListMaxHeight` list + panel padding.
-    public static let panelMaxHeight: CGFloat = 392
+    public static let panelTaskListMaxHeight: CGFloat = 488
+    /// Ceiling for the expanded panel: 560, Vibe Island's "maximum panel
+    /// height". The silhouette clips its content, so this must stay above
+    /// the tallest layout the panel can produce: header + a full
+    /// `panelTaskListMaxHeight` list + panel padding.
+    public static let panelMaxHeight: CGFloat = 560
     /// Floor for the expanded panel, so a transient zero/short measurement
     /// can't collapse the silhouette into a sliver mid-morph.
     public static let panelMinHeight: CGFloat = 104
@@ -59,7 +72,7 @@ public enum NotchMetrics {
     /// host root and panel content from drifting apart during future tuning.
     public static func panelWidth(for layout: Layout) -> CGFloat {
         layout.hasNotch
-            ? min(panelMaxWidth, layout.notchWidth + 240)
+            ? min(notchedPanelMaxWidth, layout.notchWidth + 240)
             : panelWidth
     }
 
@@ -79,7 +92,9 @@ public enum NotchMetrics {
 
     /// Padding around the bar inside the window so SwiftUI .shadow renders
     /// fully (the NSWindow content view clips otherwise).
-    public static let shadowPadding: CGFloat = 28
+    /// 36: the tallest panel (560) runs about 15 pt past its edge at the far
+    /// end of the spring, and the shadow reaches 17 pt below that.
+    public static let shadowPadding: CGFloat = 36
     /// Conservative default notch width (14" ≈ 200, 16" ≈ 220) used when
     /// the OS doesn't expose the real one.
     public static let defaultNotchWidth: CGFloat = 200

@@ -71,8 +71,9 @@ The request that owns keyboard shortcuts prints them on its decision buttons
 `ActionDecisionLabel`; other requests show none, because their shortcuts
 would not fire. On a permission request the two keys work from any app for
 as long as the two buttons are on screen, and are not registered otherwise.
-"Continue in Claude" keeps ⌃T in its tooltip only: the plan footer has 4pt
-to spare at 420pt, and the two decisions are the ones used many times a day.
+"Continue in Claude" keeps ⌃T in its tooltip only: beside a hardware notch
+the plan footer has 4pt to spare, and the two decisions are the ones used
+many times a day.
 A Codex desktop approval prints the same two keys on its quiet buttons.
 
 ## Rules

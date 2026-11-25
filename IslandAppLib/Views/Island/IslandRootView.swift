@@ -362,7 +362,8 @@ struct IslandRootView: View {
                 increased: InterfaceContrastPolicy.usesIncreasedContrast(accessibilityContrast),
                 standard: 0.5
             ),
-            shoulderRadius: baseLayout.hasNotch ? 0 : NotchMetrics.syntheticShoulderRadius,
+            shoulderRadius: shoulderRadius,
+            compactShoulderRadius: baseLayout.hasNotch ? 0 : NotchMetrics.syntheticShoulderRadius,
             glass: IslandPanelLook.glass(storedLook: panelLook, storedLevel: glassLevel,
                                          storedReadability: glassReadability,
                                          reduceTransparency: reduceTransparency),
@@ -671,6 +672,13 @@ struct IslandRootView: View {
             return NotchMetrics.panelCornerRadius
         }
         return compact.cornerRadius
+    }
+
+    /// The flare of the top corners: the bar's, or the open panel's wider
+    /// one. The animation that changes the mode carries it between the two.
+    private var shoulderRadius: CGFloat {
+        guard !baseLayout.hasNotch else { return 0 }
+        return mode == .expanded ? NotchMetrics.panelShoulderRadius : NotchMetrics.syntheticShoulderRadius
     }
 
     private var panelWidth: CGFloat {

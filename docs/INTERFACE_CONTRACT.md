@@ -1,7 +1,26 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-25 | 版本: v7.2.81（Codex 桌面版的提问从日志读出，岛上显示等你；v7.2.80 见下）
+> 最后更新: 2026-11-25 | 版本: v7.2.82（面板开着时用量条的倒计时每分钟走一格；Codex 提问见 v7.2.81）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 面板开着时，用量条的倒计时会走（v7.2.82）
+
+**来由**
+
+- 照 Vibe Island：它的用量条在面板开着时倒计时会动。Dev Island 的用量条（v7.2.78）只在面板打开那一刻算一次“距重置还有多久”，开着不动。
+
+**规则**
+
+- `UsageHeaderStrip` 有自己的一分钟时钟（`TimelineView(.everyMinute)`），面板在屏幕上时每到整分钟重算一次倒计时；面板隐藏时不走（`isLive`）。面板本身仍然不带时钟（v6.53.0 的规则，性能检查照旧通过）。
+- 时钟不会让读数比控制器自己的刷新时间更旧（`UsageHeaderStrip.referenceDate` 取两者中较晚的）。
+- 只重算文字，不读文件、不查用量。
+
+**验证**
+
+- `UsageSnapshotPresentationTests.testTheStripsCountdownMovesWithItsOwnMinuteClock`：过一分钟 `3h27m` 变成 `3h26m`；时钟落后于刷新时间时用刷新时间。
+- 没有在真屏上看着它走。
 
 ---
 
@@ -6876,6 +6895,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-25 | v7.2.82 | **用量条倒计时会走**：照 Vibe Island，面板开着时 `UsageHeaderStrip` 用自己的一分钟时钟重算距重置的时间，隐藏时停；面板仍不带时钟。`UsageSnapshotPresentationTests`。 |
 | 2026-11-25 | v7.2.81 | **Codex 桌面版的提问显示为等你**：按所有者决定（“照这样做”），日志里的 `request_user_input_async` 让根会话在 30 分钟内显示为 `waiting`（“Question: <标题>”），变橙、自动展开、点了跳到 Codex；对上 `call_id` 的回复、用户的新消息、新回合或跳过的记录清除它。对账器只放行这种等待；仍不产生审批请求，岛上没有回答按钮。`CodexAsyncQuestion`、`CodexSessionLogMonitor.presentQuestion`。真屏未验证。 |
 | 2026-11-25 | v7.2.80 | **Codex 在最前面时它的请求也展开岛**：按所有者决定（“也要弹出”），住在 Codex 自己 App 里的会话有审批或提问在等时，岛不再因智能抑制而不展开（`SmartSuppression.requestAlwaysOpens`、`Occasion`）；完成/失败的短暂展开、Codex 命令行会话、其他 Agent 的桌面 App 规则不变。设置说明多一句。真屏未验证。`SmartSuppressionTests`。 |
 | 2026-11-25 | v7.2.79 | **Codex 状态的延迟**：所有者反馈 Codex 的 waiting / running 有延迟、waiting 有时不弹出。查明 Codex 桌面版 26.1120.50957 / 30866（11-24 更新）删除了本地 IPC 通道，前后端静态复核一致，不放行（原生审批卡、提问回答、桌面运行证明在这一版不可用）；`CodexSessionLogWatcher` 第一次变化由等 1 秒改为 `settleDelay` 0.1 秒送达，之后仍最多每秒一次。真实审批经 Hook 约 0.7 秒弹出。智能抑制和桌面版提问两种“不弹出”没有改。 |

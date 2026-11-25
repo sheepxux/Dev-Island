@@ -184,6 +184,10 @@ struct UsageHeaderStrip: View {
     /// Deterministic override for previews/tests. Production leaves this nil
     /// and reads the two opt-in controllers.
     var providersOverride: [Provider]? = nil
+    /// While the panel is on screen the time to each reset counts down, as
+    /// Vibe Island's does: this strip owns a once-a-minute clock of its own
+    /// (the panel itself stays clock-free). Hidden, it stops.
+    var isLive: Bool = true
     var onOpenUsage: () -> Void
     @State private var usage = AgentUsageController.shared
     @State private var claude = ClaudeUsageController.shared
@@ -200,7 +204,7 @@ struct UsageHeaderStrip: View {
         let id: String
         let name: String
         let snapshot: AgentUsageSnapshot?
-        let referenceDate: Date
+        var referenceDate: Date
         var refreshing = false
         var emptyLabel = ""
     }
@@ -226,8 +230,22 @@ struct UsageHeaderStrip: View {
     }
 
     var body: some View {
-        let providers = providers
-        Button(action: onOpenUsage) {
+        if isLive {
+            TimelineView(.everyMinute) { context in strip(at: context.date) }
+        } else {
+            strip(at: nil)
+        }
+    }
+
+    /// `now` is the strip's own minute clock, or nil to use the time the
+    /// controllers last refreshed (when the panel opened).
+    private func strip(at now: Date?) -> some View {
+        let providers = providers.map { provider in
+            var timed = provider
+            if let now { timed.referenceDate = Self.referenceDate(clock: now, refreshed: provider.referenceDate) }
+            return timed
+        }
+        return Button(action: onOpenUsage) {
             // Both providers when they fit; else the first alone. Never a
             // strip cut off in the middle of a number.
             ViewThatFits(in: .horizontal) {
@@ -299,6 +317,10 @@ struct UsageHeaderStrip: View {
             }
         }
     }
+
+    /// The minute clock never runs the strip behind the controllers' own
+    /// refresh, so a reading just taken is not shown as from a minute ago.
+    static func referenceDate(clock: Date, refreshed: Date) -> Date { max(clock, refreshed) }
 
     /// Green below the user's alert threshold, red from it on. Not orange,
     /// as Vibe Island has in between: on the island orange means "needs you".

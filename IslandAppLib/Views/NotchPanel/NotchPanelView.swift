@@ -467,7 +467,8 @@ struct NotchPanelView: View {
                 // and the counts stay in the bar, and for VoiceOver here.
                 if usageStripOverride != nil || (showsUsageInsights && UsageHeaderStrip.isEnabled) {
                     UsageHeaderStrip(stateSummary: headerAccessibilityLabel,
-                                     providersOverride: usageStripOverride, onOpenUsage: openUsageSettings)
+                                     providersOverride: usageStripOverride, isLive: isLive && !isPanelHidden,
+                                     onOpenUsage: openUsageSettings)
                 } else {
                     titleLabel
                 }

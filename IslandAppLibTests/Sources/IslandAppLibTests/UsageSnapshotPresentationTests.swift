@@ -212,6 +212,18 @@ final class UsageSnapshotPresentationTests: XCTestCase {
                        [.init(label: "5h", percent: "12%", level: .normal, reset: nil)])
     }
 
+    func testTheStripsCountdownMovesWithItsOwnMinuteClock() {
+        // Contract v7.2.82: the strip counts down while the panel is open.
+        let reset = now.addingTimeInterval(3 * 3_600 + 27 * 60 + 30)
+        let reading = snapshot(observedAt: now, window: window(used: 5, reset: reset))
+        let opened = UsageStripPresentation.segments(reading, at: now, threshold: 80).first?.reset
+        let later = UsageHeaderStrip.referenceDate(clock: now.addingTimeInterval(60), refreshed: now)
+        XCTAssertEqual(opened, "3h27m")
+        XCTAssertEqual(UsageStripPresentation.segments(reading, at: later, threshold: 80).first?.reset, "3h26m")
+        XCTAssertEqual(UsageHeaderStrip.referenceDate(clock: now.addingTimeInterval(-60), refreshed: now), now,
+                       "never behind the controllers' own refresh")
+    }
+
     private func window(used: Double = 42, reset: Date? = nil) -> AgentUsageWindow {
         AgentUsageWindow(kind: .primary, usedPercent: used, durationMinutes: 300, resetsAt: reset)!
     }

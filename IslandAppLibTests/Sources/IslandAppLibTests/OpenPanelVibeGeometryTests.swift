@@ -107,7 +107,30 @@ final class OpenPanelVibeGeometryTests: XCTestCase {
                        accuracy: 0.5)
     }
 
-    private func measuredHeight(_ tasks: [AgentTask]) throws -> CGFloat {
+    func testTheUsageStripTakesTheHeadersPlaceWithoutChangingItsHeight() throws {
+        // Contract v7.2.78: on a display without a notch the strip stands
+        // where the state word stood; beside a notch usage keeps its own row.
+        let now = Date.now
+        let tasks = TaskPresentationPolicy.ordered([
+            AgentTask(id: "geometry-strip", source: "claude-code", title: "app", status: .running,
+                      createdAt: now.addingTimeInterval(-600), updatedAt: now, taskURL: "https://devisland.app/test"),
+        ])
+        let reading = try XCTUnwrap(AgentUsageSnapshot(provider: .claudeCode, observedAt: now, windows: [
+            try XCTUnwrap(AgentUsageWindow(kind: .primary, usedPercent: 5, durationMinutes: 300,
+                                           resetsAt: now.addingTimeInterval(3_600))),
+            try XCTUnwrap(AgentUsageWindow(kind: .secondary, usedPercent: 43, durationMinutes: 10_080,
+                                           resetsAt: now.addingTimeInterval(86_400))),
+        ]))
+        let strip = [UsageHeaderStrip.Provider(id: "claude-code", name: "Claude Code", snapshot: reading,
+                                               referenceDate: now)]
+        XCTAssertEqual(try measuredHeight(tasks, usageStrip: strip), try measuredHeight(tasks), accuracy: 0.5)
+        XCTAssertEqual(Typo.islandUsageNSFont.pointSize, 11)
+        XCTAssertTrue(Typo.islandUsageNSFont.isFixedPitch)
+        XCTAssertEqual(UsageHeaderStripMetrics.logoSize, 12)
+    }
+
+    private func measuredHeight(_ tasks: [AgentTask],
+                                usageStrip: [UsageHeaderStrip.Provider]? = nil) throws -> CGFloat {
         final class Measured { var height: CGFloat = 0 }
         let measured = Measured()
         let presentation = IslandPresentationSnapshot(tasks: tasks, pendingActionRequests: [], now: .now)
@@ -117,7 +140,7 @@ final class OpenPanelVibeGeometryTests: XCTestCase {
                 apiKeyStatus: .notConfigured, layout: plain, highlightedTask: nil, pendingActionRequests: [],
                 onTaskTap: { _ in }, onSettingsTap: {}, onConnectTap: {}, drawsBackdrop: false,
                 presentationState: presentation.state, presentationSummary: presentation.summary,
-                presentationFamilies: presentation.families, isLive: false)
+                presentationFamilies: presentation.families, isLive: false, usageStripOverride: usageStrip)
                 .onPreferenceChange(PanelContentHeightKey.self) { measured.height = $0 }
         })
         host.frame = NSRect(x: 0, y: 0, width: NotchMetrics.panelMaxWidth, height: NotchMetrics.panelMaxHeight)

@@ -86,7 +86,16 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
 ## Panel
 
 
-- Header: `[state matrix] [state word] [count] · [n sessions]`. The state
+- Header, usage on, no notch: the usage strip stands where the state word
+  would (`UsageHeaderStrip`, contract v7.2.78, measured off Vibe Island's):
+  per provider a 12pt logo, then per window "5h 5% 3h27m" in SF Mono 11
+  (`islandUsage`), the window and its percent bold, the time to the reset
+  in `textTertiary`, a hairline rule between windows. The percent is
+  `stateCompleted` below the user's alert threshold and `stateFailed` from
+  it on; never orange, which means "needs you". A reading that is not
+  current shows no number; an old one is all `textTertiary`. A click opens
+  Usage & Limits. Beside a notch usage keeps its own row under the header.
+- Header otherwise: `[state matrix] [state word] [count] · [n sessions]`. The state
   word names what the count counts: Needs you / Failed / Completed /
   Running; No sessions when idle, with no count. Beside a hardware notch the
   wing is 88–120pt, so `ViewThatFits` drops the total, then the word; it

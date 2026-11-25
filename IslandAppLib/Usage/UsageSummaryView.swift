@@ -83,6 +83,256 @@ enum UsageSnapshotPresentation {
     }
 }
 
+extension UsageSnapshotPresentation {
+    /// The Codex reading that may be shown: none while there is nothing
+    /// current to read.
+    static func shownCodexSnapshot(_ snapshot: AgentUsageSnapshot?, status: AgentUsageLoadStatus) -> AgentUsageSnapshot? {
+        switch status {
+        case .available, .loading: return snapshot
+        case .idle, .unavailable, .failed: return nil
+        }
+    }
+
+    static func codexEmptyLabel(_ status: AgentUsageLoadStatus, language: DevIslandLanguage) -> String {
+        switch status {
+        case .idle, .loading: return L10n.string("Reading local Codex usage", language: language)
+        case .failed: return L10n.string("Usage data unavailable", language: language)
+        case .available, .unavailable: return L10n.string("No recent Codex limit snapshot", language: language)
+        }
+    }
+
+    static func statusLabel(_ snapshot: AgentUsageSnapshot?, at referenceDate: Date, refreshing: Bool,
+                            language: DevIslandLanguage) -> String? {
+        guard let snapshot else { return nil }
+        switch freshness(snapshot, at: referenceDate) {
+        case .stale: return L10n.string("Old snapshot", language: language)
+        case .future: return L10n.string("Snapshot time unavailable", language: language)
+        case .fresh:
+            return refreshing ? L10n.string("Refreshing…", language: language) : nil
+        }
+    }
+}
+
+/// One provider's limits as the short strip in the panel's header, the way
+/// Vibe Island's reads: "5h 5% 3h27m | 7d 43% 3d0h". The tokens are the
+/// same in every interface language, as the session status words are.
+enum UsageStripPresentation {
+    enum Level: Equatable {
+        case normal
+        /// At or past the threshold the user set for usage alerts.
+        case high
+    }
+
+    struct Segment: Equatable {
+        /// The window: "5h", "7d".
+        let label: String
+        /// "5%"; none when the reading cannot be shown as current.
+        let percent: String?
+        let level: Level
+        /// How long until the window resets: "3h27m".
+        let reset: String?
+    }
+
+    static func windowLabel(durationMinutes: Int) -> String {
+        if durationMinutes.isMultiple(of: 1_440) { return "\(durationMinutes / 1_440)d" }
+        if durationMinutes.isMultiple(of: 60) { return "\(durationMinutes / 60)h" }
+        return "\(durationMinutes)m"
+    }
+
+    /// Whole percent, rounded down: 99.6 never reads as an exhausted window.
+    static func percentLabel(_ usedPercent: Double) -> String {
+        "\(Int(min(max(usedPercent, 0), 100).rounded(.down)))%"
+    }
+
+    /// "15d4h", "3h27m", "12m", "<1m": never rounded up past the reset.
+    static func resetLabel(until reset: Date, at now: Date) -> String {
+        // Bounded before the conversion: a corrupt reset time must not trap.
+        let seconds = min(max(reset.timeIntervalSince(now), 0), 999 * 86_400)
+        let minutes = Int((seconds / 60).rounded(.down))
+        if minutes >= 1_440 { return "\(minutes / 1_440)d\((minutes % 1_440) / 60)h" }
+        if minutes >= 60 { return "\(minutes / 60)h\(minutes % 60)m" }
+        return minutes >= 1 ? "\(minutes)m" : "<1m"
+    }
+
+    /// One segment per window. A reading from the future, or one whose
+    /// window has already reset, names the window and shows no number: the
+    /// old percent is not current and zero would be invented.
+    static func segments(_ snapshot: AgentUsageSnapshot, at now: Date, threshold: Int) -> [Segment] {
+        let future = UsageSnapshotPresentation.freshness(snapshot, at: now) == .future
+        return snapshot.windows.map { window in
+            let label = windowLabel(durationMinutes: window.durationMinutes)
+            if future || (window.resetsAt.map { $0 <= now } ?? false) {
+                return Segment(label: label, percent: nil, level: .normal, reset: nil)
+            }
+            return Segment(
+                label: label,
+                percent: percentLabel(window.usedPercent),
+                level: window.usedPercent >= Double(UsagePreferences.normalizedThreshold(threshold)) ? .high : .normal,
+                reset: window.resetsAt.map { resetLabel(until: $0, at: now) }
+            )
+        }
+    }
+}
+
+/// The usage strip at the left of the panel's header on a display without
+/// a notch, where Vibe Island has its own. Each provider the user turned on
+/// has its logo and its windows; a click opens Usage & Limits in Settings.
+/// Like the summary below, it never changes task counts or opens the island.
+struct UsageHeaderStrip: View {
+    /// What the header said before the strip took its place, for VoiceOver.
+    var stateSummary: String
+    /// Deterministic override for previews/tests. Production leaves this nil
+    /// and reads the two opt-in controllers.
+    var providersOverride: [Provider]? = nil
+    var onOpenUsage: () -> Void
+    @State private var usage = AgentUsageController.shared
+    @State private var claude = ClaudeUsageController.shared
+    @AppStorage(UsagePreferences.alertThresholdKey) private var alertThreshold = UsagePreferences.defaultThreshold
+    @Environment(\.devIslandLanguage) private var language
+
+    /// Whether any provider is on, read where the header decides its layout.
+    @MainActor static var isEnabled: Bool {
+        AgentUsageController.shared.isEnabled || ClaudeUsageController.shared.isEnabled
+    }
+
+    struct Provider: Identifiable {
+        /// The Agent's source id, which also names its logo.
+        let id: String
+        let name: String
+        let snapshot: AgentUsageSnapshot?
+        let referenceDate: Date
+        var refreshing = false
+        var emptyLabel = ""
+    }
+
+    private var providers: [Provider] {
+        if let providersOverride { return providersOverride }
+        var result: [Provider] = []
+        if usage.isEnabled {
+            result.append(.init(
+                id: "codex", name: "Codex",
+                snapshot: UsageSnapshotPresentation.shownCodexSnapshot(usage.snapshot, status: usage.status),
+                referenceDate: usage.referenceDate, refreshing: usage.status == .loading,
+                emptyLabel: UsageSnapshotPresentation.codexEmptyLabel(usage.status, language: language)))
+        }
+        if claude.isEnabled {
+            result.append(.init(
+                id: "claude-code", name: "Claude Code", snapshot: claude.snapshot,
+                referenceDate: claude.referenceDate, refreshing: false,
+                emptyLabel: L10n.string(ClaudeUsagePresentation.emptyTitle(state: claude.connection),
+                                        language: language)))
+        }
+        return result
+    }
+
+    var body: some View {
+        let providers = providers
+        Button(action: onOpenUsage) {
+            // Both providers when they fit; else the first alone. Never a
+            // strip cut off in the middle of a number.
+            ViewThatFits(in: .horizontal) {
+                row(providers)
+                row(Array(providers.prefix(1)))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointingHandCursor()
+        .help(tooltip(providers))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([stateSummary, tooltip(providers)].filter { !$0.isEmpty }.joined(separator: "\n"))
+        .accessibilityHint(L10n.string("Opens Usage & Limits in Settings", language: language))
+    }
+
+    private func row(_ providers: [Provider]) -> some View {
+        HStack(spacing: UsageHeaderStripMetrics.providerGap) {
+            ForEach(providers) { provider in
+                HStack(spacing: UsageHeaderStripMetrics.logoGap) {
+                    AgentLogoBadge(source: provider.id, size: UsageHeaderStripMetrics.logoSize,
+                                   ink: Palette.textPrimary, badge: Palette.islandTile)
+                    if let snapshot = provider.snapshot {
+                        windows(snapshot, at: provider.referenceDate)
+                    } else {
+                        Text(provider.emptyLabel)
+                            .font(Typo.islandMeta)
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                }
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+    private func windows(_ snapshot: AgentUsageSnapshot, at now: Date) -> some View {
+        let fresh = UsageSnapshotPresentation.freshness(snapshot, at: now) == .fresh
+        let segments = UsageStripPresentation.segments(snapshot, at: now, threshold: alertThreshold)
+        return HStack(spacing: UsageHeaderStripMetrics.separatorGap) {
+            ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
+                if index > 0 {
+                    Rectangle()
+                        .fill(Palette.hairline)
+                        .frame(width: 1, height: UsageHeaderStripMetrics.separatorHeight)
+                }
+                segmentText(segment, fresh: fresh)
+            }
+        }
+    }
+
+    /// "5h" bold, the percent bold in its level's colour, the time to the
+    /// reset quiet. An old reading is all quiet.
+    private func segmentText(_ segment: UsageStripPresentation.Segment, fresh: Bool) -> some View {
+        let quiet = Palette.textTertiary
+        return HStack(spacing: UsageHeaderStripMetrics.tokenGap) {
+            Text(verbatim: segment.label)
+                .font(Typo.islandUsageStrong)
+                .foregroundStyle(fresh ? Palette.textPrimary : quiet)
+            if let percent = segment.percent {
+                Text(verbatim: percent)
+                    .font(Typo.islandUsageStrong)
+                    .foregroundStyle(fresh ? Self.color(for: segment.level) : quiet)
+            } else {
+                Text(verbatim: "–").font(Typo.islandUsage).foregroundStyle(quiet)
+            }
+            if let reset = segment.reset {
+                Text(verbatim: reset).font(Typo.islandUsage).foregroundStyle(quiet)
+            }
+        }
+    }
+
+    /// Green below the user's alert threshold, red from it on. Not orange,
+    /// as Vibe Island has in between: on the island orange means "needs you".
+    static func color(for level: UsageStripPresentation.Level) -> Color {
+        level == .high ? Palette.stateFailed : Palette.stateCompleted
+    }
+
+    private func tooltip(_ providers: [Provider]) -> String {
+        providers.map { provider -> String in
+            guard let snapshot = provider.snapshot else { return "\(provider.name): \(provider.emptyLabel)" }
+            let status = UsageSnapshotPresentation.statusLabel(snapshot, at: provider.referenceDate,
+                                                               refreshing: provider.refreshing, language: language)
+            let lines = snapshot.windows.map {
+                UsageSnapshotPresentation.windowSummary($0, snapshot: snapshot, at: provider.referenceDate,
+                                                        language: language)
+            }
+            return ([status.map { "\(provider.name) · \($0)" } ?? provider.name] + lines).joined(separator: "\n")
+        }
+        .joined(separator: "\n")
+    }
+}
+
+/// Measured off Vibe Island's header strip on 2026-11-25: a 12 pt logo, SF
+/// Mono 11, a thin rule between windows.
+enum UsageHeaderStripMetrics {
+    static let logoSize: CGFloat = 12
+    static let logoGap: CGFloat = 5
+    /// Between "5h", "5%" and "3h27m": tighter than a space of the font.
+    static let tokenGap: CGFloat = 4.4
+    static let separatorGap: CGFloat = 4
+    static let separatorHeight: CGFloat = 11
+    static let providerGap: CGFloat = 14
+}
+
 /// A non-attention summary: it never changes task counts or opens the island.
 /// Every window observes the same opt-in, in-memory controllers. Each provider
 /// the user turned on has its own lines.
@@ -161,28 +411,15 @@ struct UsageSummaryView: View {
     }
 
     private var codexSnapshot: AgentUsageSnapshot? {
-        switch usage.status {
-        case .available, .loading: return usage.snapshot
-        case .idle, .unavailable, .failed: return nil
-        }
+        UsageSnapshotPresentation.shownCodexSnapshot(usage.snapshot, status: usage.status)
     }
 
     private func statusLabel(_ snapshot: AgentUsageSnapshot?, at referenceDate: Date, refreshing: Bool) -> String? {
-        guard let snapshot else { return nil }
-        switch UsageSnapshotPresentation.freshness(snapshot, at: referenceDate) {
-        case .stale: return L10n.string("Old snapshot", language: language)
-        case .future: return L10n.string("Snapshot time unavailable", language: language)
-        case .fresh:
-            return refreshing ? L10n.string("Refreshing…", language: language) : nil
-        }
+        UsageSnapshotPresentation.statusLabel(snapshot, at: referenceDate, refreshing: refreshing, language: language)
     }
 
     private var codexEmptyLabel: String {
-        switch usage.status {
-        case .idle, .loading: return L10n.string("Reading local Codex usage", language: language)
-        case .failed: return L10n.string("Usage data unavailable", language: language)
-        case .available, .unavailable: return L10n.string("No recent Codex limit snapshot", language: language)
-        }
+        UsageSnapshotPresentation.codexEmptyLabel(usage.status, language: language)
     }
 
     private var claudeEmptyLabel: String {

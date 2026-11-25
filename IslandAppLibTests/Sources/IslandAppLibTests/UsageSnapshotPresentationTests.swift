@@ -148,6 +148,70 @@ final class UsageSnapshotPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.usageRequestID, 2)
     }
 
+    // MARK: - The header strip (contract v7.2.78)
+
+    func testTheStripNamesWindowsTheShortWay() {
+        XCTAssertEqual(UsageStripPresentation.windowLabel(durationMinutes: 300), "5h")
+        XCTAssertEqual(UsageStripPresentation.windowLabel(durationMinutes: 10_080), "7d")
+        XCTAssertEqual(UsageStripPresentation.windowLabel(durationMinutes: 1_440), "1d")
+        XCTAssertEqual(UsageStripPresentation.windowLabel(durationMinutes: 90), "90m")
+    }
+
+    func testTheStripsPercentIsWholeAndNeverRoundsUpToExhausted() {
+        XCTAssertEqual(UsageStripPresentation.percentLabel(5.4), "5%")
+        XCTAssertEqual(UsageStripPresentation.percentLabel(43.9), "43%")
+        XCTAssertEqual(UsageStripPresentation.percentLabel(99.96), "99%")
+        XCTAssertEqual(UsageStripPresentation.percentLabel(100), "100%")
+        XCTAssertEqual(UsageStripPresentation.percentLabel(0), "0%")
+    }
+
+    func testTheStripsResetTimeIsShortAndNeverRoundedUp() {
+        func label(_ seconds: TimeInterval) -> String {
+            UsageStripPresentation.resetLabel(until: now.addingTimeInterval(seconds), at: now)
+        }
+        XCTAssertEqual(label(3 * 3_600 + 27 * 60 + 59), "3h27m")
+        XCTAssertEqual(label(3 * 86_400 + 59 * 60), "3d0h")
+        XCTAssertEqual(label(15 * 86_400 + 4 * 3_600), "15d4h")
+        XCTAssertEqual(label(2 * 3_600), "2h0m")
+        XCTAssertEqual(label(12 * 60 + 59), "12m")
+        XCTAssertEqual(label(59), "<1m")
+        XCTAssertEqual(label(-30), "<1m", "a reset that has passed is not a negative time")
+        XCTAssertEqual(label(.greatestFiniteMagnitude), "999d0h", "a corrupt reset time does not trap")
+    }
+
+    func testTheStripTurnsHighAtTheUsersAlertThreshold() {
+        let reset = now.addingTimeInterval(3_600)
+        let current = snapshot(observedAt: now, window: window(used: 79.9, reset: reset))
+        XCTAssertEqual(UsageStripPresentation.segments(current, at: now, threshold: 80),
+                       [.init(label: "5h", percent: "79%", level: .normal, reset: "1h0m")])
+        let high = snapshot(observedAt: now, window: window(used: 80, reset: reset))
+        XCTAssertEqual(UsageStripPresentation.segments(high, at: now, threshold: 80).first?.level, .high)
+        XCTAssertEqual(UsageStripPresentation.segments(current, at: now, threshold: 50).first?.level, .high)
+        XCTAssertEqual(UsageStripPresentation.segments(current, at: now, threshold: 7).first?.level, .normal,
+                       "a threshold that is not one of the choices counts as the default, 80")
+        // Green below, red from the threshold on; never the orange that
+        // means "needs you" on the island.
+        XCTAssertEqual(UsageHeaderStrip.color(for: .normal), Palette.stateCompleted)
+        XCTAssertEqual(UsageHeaderStrip.color(for: .high), Palette.stateFailed)
+    }
+
+    func testTheStripShowsNoNumberForAReadingThatIsNotCurrent() {
+        // The window has reset since the reading: the old percent is not
+        // current, and zero would be invented.
+        let expired = snapshot(observedAt: now, window: window(used: 88, reset: now))
+        XCTAssertEqual(UsageStripPresentation.segments(expired, at: now, threshold: 80),
+                       [.init(label: "5h", percent: nil, level: .normal, reset: nil)])
+        // A reading from the future says nothing about now.
+        let future = snapshot(observedAt: now.addingTimeInterval(60),
+                              window: window(used: 88, reset: now.addingTimeInterval(3_600)))
+        XCTAssertEqual(UsageStripPresentation.segments(future, at: now, threshold: 80),
+                       [.init(label: "5h", percent: nil, level: .normal, reset: nil)])
+        // No reset time from the provider: the percent alone.
+        let open = snapshot(observedAt: now, window: window(used: 12))
+        XCTAssertEqual(UsageStripPresentation.segments(open, at: now, threshold: 80),
+                       [.init(label: "5h", percent: "12%", level: .normal, reset: nil)])
+    }
+
     private func window(used: Double = 42, reset: Date? = nil) -> AgentUsageWindow {
         AgentUsageWindow(kind: .primary, usedPercent: used, durationMinutes: 300, resetsAt: reset)!
     }

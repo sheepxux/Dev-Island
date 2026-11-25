@@ -54,6 +54,11 @@ enum Typo {
     static let islandLabel = Font.system(size: 11, weight: .semibold)
     /// Counts and clocks.
     static let islandNumeric = Font.system(size: 11, weight: .medium, design: .monospaced)
+    /// The usage strip in the panel's header: SF Mono 11, as Vibe Island
+    /// sets its own; the window and its percent bold, the reset time plain.
+    static let islandUsageNSFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    static let islandUsage = Font.system(size: 11, design: .monospaced)
+    static let islandUsageStrong = Font.system(size: 11, weight: .bold, design: .monospaced)
     /// Commands and plan code.
     static let islandCode = Font.system(size: 11.5, design: .monospaced)
     static let islandControl = Font.system(size: 12, weight: .semibold)

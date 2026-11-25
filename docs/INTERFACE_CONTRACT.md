@@ -1,7 +1,49 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-25 | 版本: v7.2.77（展开的面板取 Vibe Island 的尺寸、外轮廓和行；完成的灯见 v7.2.76）
+> 最后更新: 2026-11-25 | 版本: v7.2.78（面板头部的用量条；面板的尺寸、外轮廓和行见 v7.2.77）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 面板头部：用量条（v7.2.78）
+
+**来由**
+
+- v7.2.77 留下的一项：Vibe Island 面板头部左侧是用量条，Dev Island 是状态词加计数，用量另起一行。2026-11-25 所有者说“做头部”。
+- 数值来自同一次对 Vibe Island 1.0.56 展开面板的实拍（v7.2.77），没有反编译。
+
+**量到的**（Vibe，距面板左边的距离）
+
+- 一个 12pt 的 Agent 图标在 22pt 处，后面是 `5h 5% 3h27m | 7d 43% | …`：窗口名和百分比是粗体，重置倒计时是常规字重的灰色，窗口之间一条细竖线。
+- 字是 11pt 的等宽字体（按“3h27m”五个字符宽 32pt 算出来的）；词与词之间约 5.5pt，比一个空格窄；竖线两侧各约 5pt；整条垂直居中在 18pt，和右边的按钮同一条线。
+- 百分比的颜色：5% 和 43% 是绿色，77% 是橙色。
+
+**规则**（只对没有刘海的屏幕）
+
+- 用户打开了任何一个来源的用量（Codex 或 Claude Code）时，头部左侧显示用量条（`UsageHeaderStrip`），原来的状态词和计数不再显示：收起的岛上已经有状态和数量。VoiceOver 仍然先读到原来的那句状态，再读用量。
+- 每个打开的来源一段：图标（`AgentLogoBadge`，12pt），然后每个窗口一组“窗口名 百分比 倒计时”（`UsageStripPresentation.segments`）。两个来源都开着且放得下时并排，放不下只显示第一个，不截断数字。
+- 写法：窗口名 `5h` / `7d`（其余按天、小时、分钟）；百分比取整并向下舍入，99.6 不会显示成 100%；倒计时 `15d4h` / `3h27m` / `12m` / `<1m`，不向上取整。这些词和会话状态词一样，不随界面语言变。
+- 读数不是当前的就不显示数字：窗口已经重置过、或读数的时间在未来，只写窗口名加一个短横；旧读数整条变灰。没有读数时在图标后面写原来的说明文字（例如 “Reading local Codex usage”）。
+- 点一下和原来的用量行一样：收起面板并打开设置里的“用量与限额”。悬停提示里是原来的完整句子（窗口、已用、多久重置、是否旧读数）。
+- 字 `Typo.islandUsage` / `islandUsageStrong`（等宽 11pt，常规和粗体）；间距在 `UsageHeaderStripMetrics`。头部高度不变。
+- 用量没有打开时，头部和以前一样是状态词加计数。Vibe 在这种时候显示一句“点击查看用量限额”的提示，没有照搬。
+- 有刘海的屏幕不变：头部分在刘海两侧，放不下用量条，用量仍是头部下面的一行（`UsageSummaryView`）。
+- 新增的数据读取：没有。用量条读的是同两个控制器已经有的读数，开关也是原来的两个。
+
+**和 Vibe 不同的**
+
+- 百分比的颜色：低于用户设的提醒阈值（设置里的 50 / 80 / 90，默认 80）是绿色，到了阈值是红色。没有用 Vibe 中间那档橙色：岛上橙色只表示“需要你”，这是所有者定的规则。Vibe 自己的分档界线我不知道（只看到 43% 绿、77% 橙）。
+- Vibe 一次只显示一个 Agent 的用量，用快捷键切换；Dev Island 把打开的来源并排放。
+- Vibe 还有按模型的窗口（“Fable 77% 3d0h”）和重置卡（“↻3 15d4h”）。Dev Island 没有这两种数据，没有做。
+- 图标用的是自己的 Agent 图标块，不是 Vibe 的彩色图标。
+- 历史按钮是 Dev Island 自己的功能，留着。
+
+**验证**
+
+- 渲染出来和 Vibe 的实拍比（距面板左边，pt）：`5h` 39.5–52（Vibe 39.5–52），`5%` 58–71（57.5–71），`3h27m` 76.5–109.5（76–108），`7d` 119.5–132（118.5–131），`43%` 137.5–157.5（136.5–156.5）；字的上下沿 13.5–22（13–23.5）。
+- `UsageSnapshotPresentationTests` 新增五条：窗口名的写法；百分比取整且不会向上变成 100%；倒计时的写法、不向上取整、不出负数、坏数据不崩；到阈值变红、不在可选范围内的阈值按 80 算、两种颜色分别是完成的绿和失败的红；窗口已重置、读数在未来、没有重置时间这三种情况各自显示什么。
+- `OpenPanelVibeGeometryTests.testTheUsageStripTakesTheHeadersPlaceWithoutChangingItsHeight`：换成用量条后面板高度不变；字是 11pt 等宽。
+- 没有在真屏上看到的：运行中的应用里的用量条（要等用量开关开着、并且把面板展开；我没有屏幕控制权）、两个来源并排时在真实数据下的宽度、旧读数变灰的样子。
 
 ---
 
@@ -45,7 +87,7 @@
 
 - 行首的图形：Vibe 是两个像素精灵，Dev Island 是自己的 Agent 图标块加状态角标。图形按口径用自己的。
 - 标签的颜色：Vibe 的 Agent 标签按 Agent 着色（Claude 是橙棕色，Codex 蓝，Antigravity 靛蓝）。Dev Island 仍是中性灰：橙色只表示“需要你”是所有者定的规则，要改得先出设计图。
-- 头部左侧：Vibe 是用量条（5h / 7d / 模型 / 重置卡），Dev Island 是状态词加计数，用量在头部下面另起一行，还多一个历史按钮。这一块留到下一步。
+- 头部左侧：Vibe 是用量条（5h / 7d / 模型 / 重置卡），Dev Island 是状态词加计数，用量在头部下面另起一行，还多一个历史按钮。这一块留到下一步。（v7.2.78 已做。）
 - 分支位置上 Vibe 显示的是工作树的名字，Dev Island 显示的是 git 分支。
 - 第二行的前缀跟界面语言走（“You: ” / “你：”），和以前一样。
 
@@ -6742,6 +6784,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-25 | v7.2.78 | **面板头部的用量条**：照 Vibe Island 实拍，无刘海屏上只要打开了任一来源的用量，头部左侧就显示用量条（`UsageHeaderStrip`：12pt 图标，等宽 11pt 的 `5h 5% 3h27m | 7d 43% 3d0h`，两个来源放得下时并排），取代状态词和计数；点一下仍打开“用量与限额”，头部下面的用量行只在刘海屏保留。百分比低于提醒阈值为绿、到阈值为红，不用 Vibe 的橙色；读数不是当前的不显示数字。没有新增数据读取。用量没开时头部不变。真屏上没有看到。`UsageStripPresentation`、`UsageSnapshotPresentationTests`、`OpenPanelVibeGeometryTests`。 |
 | 2026-11-25 | v7.2.77 | **展开的面板照 Vibe Island**：同一块屏幕上实测 Vibe Island 1.0.56 的展开面板（没有反编译），无刘海屏上面板宽 420 → 648pt、高度上限 392 → 560pt、底角 22 → 21、展开后肩膀 5 → 16pt 并随形变长大，窗口留边 28 → 36；会话列表改为平铺（删掉 `IslandProjectGroup`、项目标题行和文案 “Other sessions”）；完成且已读的空闲会话只占一行 40pt（`TaskCardPresentation.restsOnOneLine`）；行内文字列 69pt、第一行 12pt 半粗、标签 10pt 圆角矩形、行间无间隙；会话列表由 `LazyVStack` 改为 `VStack`（更高的列表里按估算高度滚动会停在半路）。标签颜色、行首图形、头部用量条没有照搬。同样五个会话渲染出来 648 × 289pt（Vibe 290）。运行中的应用上没有展开看过。`OpenPanelVibeGeometryTests`。 |
 | 2026-11-25 | v7.2.76 | **完成的灯改回十字**：所有者看过五种圆形九宫格的设计图后说“还是之前的好看，改回去”；`PixelSpriteWave.completed` 恢复为五格十字，撤掉 `Flow.isRound` 和圆形蒙版；绿色仍是 v7.2.74 的翠绿。以后外观改动先出设计图、选定后再做 |
 | 2026-11-25 | v7.2.75 | **完成的灯是一个圆**：按所有者意见（先是“不要十字了吧，要全满的9宫格试试”，看过方块后“是不是做成圆形更好？”，指 done 状态），`PixelSpriteWave.completed` 由五格十字改为 3×3 全亮并裁成内切圆（`Flow.isRound`），仍静止、仍用亮档绿 `#4ADE80`；失败的 X、运行的绕圈、等待的呼吸不变 |

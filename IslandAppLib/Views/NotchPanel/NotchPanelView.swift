@@ -102,6 +102,9 @@ struct NotchPanelView: View {
     var todaySummary: String? = nil
     /// Tutorial and isolated preview hosts must not show real usage data.
     var showsUsageInsights: Bool = false
+    /// Deterministic override for previews/tests: the header's usage strip
+    /// drawn from these readings instead of the live controllers.
+    var usageStripOverride: [UsageHeaderStrip.Provider]? = nil
     /// "X is running but not reporting" notice for the idle state.
     var reportingNotice: LocalAgentReportingNotice? = nil
 
@@ -189,14 +192,11 @@ struct NotchPanelView: View {
 
             VStack(spacing: 0) {
                 topRow
-                if showsUsageInsights {
-                    UsageSummaryView {
-                        cancelPendingNavigation()
-                        revealCoordinator.collapse()
-                        NotificationCenter.default.post(name: .islandOpenSettingsRequested,
-                            object: nil, userInfo: ["showUsage": true])
-                    }
-                    .padding(.horizontal, NotchMetrics.panelInset)
+                // Beside a hardware notch the wings have no room for the
+                // strip, so usage keeps its own row under the header.
+                if showsUsageInsights, layout.hasNotch {
+                    UsageSummaryView(onOpenUsage: openUsageSettings)
+                        .padding(.horizontal, NotchMetrics.panelInset)
                 }
                 panelBody(requestPresentation: requestPresentation)
                     .padding(.top, layout.hasNotch ? 8 : 0)
@@ -462,7 +462,15 @@ struct NotchPanelView: View {
             .frame(height: layout.notchHeight)
         } else {
             HStack(spacing: 6) {
-                titleLabel
+                // Where Vibe Island's header has its usage strip, this one
+                // has it too once the user turned usage on; the state word
+                // and the counts stay in the bar, and for VoiceOver here.
+                if usageStripOverride != nil || (showsUsageInsights && UsageHeaderStrip.isEnabled) {
+                    UsageHeaderStrip(stateSummary: headerAccessibilityLabel,
+                                     providersOverride: usageStripOverride, onOpenUsage: openUsageSettings)
+                } else {
+                    titleLabel
+                }
                 Spacer()
                 trailingCluster
             }
@@ -474,6 +482,13 @@ struct NotchPanelView: View {
             .padding(.top, 4)
             .padding(.bottom, 6)
         }
+    }
+
+    private func openUsageSettings() {
+        cancelPendingNavigation()
+        revealCoordinator.collapse()
+        NotificationCenter.default.post(name: .islandOpenSettingsRequested,
+            object: nil, userInfo: ["showUsage": true])
     }
 
     /// Gap between the header's state mark and its title; the empty state

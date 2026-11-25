@@ -73,6 +73,26 @@ final class HiddenSessionsTests: XCTestCase {
         XCTAssertEqual(Array(hidden.hiddenAt.keys), [TaskIdentity(source: "codex", id: "b")])
     }
 
+    func testTheSwitcherGoesThroughTheSessionsTheIslandShows() {
+        // One list for the compact island, the panel and the switcher: the
+        // switcher's highlight must land on a row the panel has.
+        let now = Date()
+        func session(_ id: String, _ status: TaskStatus, silentFor seconds: TimeInterval = 10) -> AgentTask {
+            AgentTask(id: id, source: "codex", title: id, status: status, createdAt: now.addingTimeInterval(-90_000),
+                      updatedAt: now.addingTimeInterval(-seconds), taskURL: "file:///tmp/\(id)")
+        }
+        let hidden = HiddenSessions()
+        let tasks = [session("working", .running), session("put-away", .completed),
+                     session("silent", .running, silentFor: 9_000), session("asks", .waiting, silentFor: 9_000)]
+        hidden.hide(tasks[1])
+        let shown = IslandSessionList.shown(tasks, now: now, idleLimit: 7_200, hidden: hidden)
+        XCTAssertEqual(Set(shown.map(\.id)), ["working", "asks"])
+        let round = SessionSwitcherCandidates.identities(tasks: shown, requests: [], now: now).map(\.id)
+        XCTAssertEqual(Set(round), ["working", "asks"])
+        XCTAssertFalse(round.contains("put-away"), "it is brought back from the list's last row, not by the switcher")
+        XCTAssertFalse(round.contains("silent"))
+    }
+
     func testTheRowThatBringsThemBackSaysHowMany() {
         XCTAssertEqual(HiddenSessionsPresentation.showTitle(count: 1, language: .english), "Show 1 hidden session")
         XCTAssertEqual(HiddenSessionsPresentation.showTitle(count: 3, language: .english), "Show 3 hidden sessions")

@@ -132,8 +132,9 @@ Under the pointer a session's time capsule gives way to a hide button (a
 struck-out eye in the capsule's place). A hidden session leaves the count,
 the compact line and the list until it needs the user or starts a new
 turn; the list's last row, "Show N hidden sessions", brings them all back.
-A session that waits on the user cannot be hidden. `HiddenSessions`,
-contract v7.2.63.
+A session that waits on the user cannot be hidden. The session switcher
+goes through the sessions the island shows, so a hidden one is not in its
+round. `HiddenSessions`, `IslandSessionList`, contracts v7.2.63 and v7.2.71.
 
 ### Out of sight
 

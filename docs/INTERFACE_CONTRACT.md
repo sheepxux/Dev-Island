@@ -1,7 +1,26 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-24 | 版本: v7.2.70（第二轮独立审查的修正；通用设置分组、悬停开关与滑块、静默会话移除见 v7.2.69）
+> 最后更新: 2026-11-25 | 版本: v7.2.71（⌃G 切换器只经过岛上显示的会话；第二轮审查修正见 v7.2.70）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## ⌃G 切换器只经过岛上显示的会话（v7.2.71）
+
+**问题**
+
+- v7.2.63（隐藏会话）和 v7.2.69（移除静默会话）都只改了岛和面板显示哪些会话，⌃G 切换器仍按全部会话轮转。切换器的高亮是画在面板那一行上的，所以轮到一个面板里没有的会话时，高亮落在看不见的地方（第二轮审查指出）。
+
+**规则**
+
+- 收起的岛、面板和切换器用同一份名单：`IslandSessionList.shown`，即全部会话去掉静默的（`IdleSessionCleanup`）和被你隐藏的（`HiddenSessions`）。
+- 所以被隐藏的会话不再出现在 ⌃G 的轮转里；要找回它，用面板最下面的“显示 N 个已隐藏的会话”。这一点取代 v7.2.63 里“⌃G 切换器里仍然有它”的说法。
+- 菜单栏的计数不变，仍然是全部会话。
+
+**验证**
+
+- `HiddenSessionsTests`（新增 1 项，共 7 项）：切换器的名单里没有被隐藏的和静默的会话，有在等你的会话。
+- 真机上没有按过 ⌃G。
 
 ---
 
@@ -6514,6 +6533,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-25 | v7.2.71 | **切换器与岛用同一份会话名单**：`IslandSessionList.shown`（去掉静默的和被隐藏的会话）同时供收起的岛、面板和 ⌃G 切换器使用，高亮不再落在面板里没有的行上；被隐藏的会话不再出现在 ⌃G 轮转里（取代 v7.2.63 的说法）。`HiddenSessionsTests`。 |
 | 2026-11-24 | v7.2.70 | **第二轮审查修正**：`openedAsBriefReveal`（短暂展开收起时不再在全屏 App 上闪现）；`resultMayOpen` 与窗口的“需要你”不再把停在提示符的会话算作等待；`IdleSessionCleanup` 不移除长步骤中的会话并校验存值；悬停开关记住延迟；`CodexEvent.source`（恢复不算会话开始）；`briefFoldOwed`（欠着的收起不看指针开关）；用量倒计时换算设上限。全屏相关的两条真机上没有看到。 |
 | 2026-11-24 | v7.2.69 | **通用设置分组、悬停开关与滑块、移除静默会话**：设置 › 通用的“岛”一组拆成快捷键 / 展开 / 收起 / 显示与隐藏 / 点击会话 / 外观六组（键不变）；悬停打开改为开关加五档延迟滑块（仍存 `island.interaction.hoverOpen`）；`IdleSessionCleanup`（`island.sessions.idleCleanupMinutes`，默认 120）把仍显示“工作中”却已静默的会话从岛上移除，等你的会话不移除。设置窗口没有在真机上看过。`IdleSessionCleanupTests`、`IslandHoverOpenTests`。 |
 | 2026-11-24 | v7.2.68 | **审查修正**：独立审查在 v7.2.58–v7.2.66 里找到 8 个问题，全部核实并修正：窗口收不到 `IslandPresence`（全屏隐藏会藏掉请求）、压缩标记被快照合并丢弃（`reconcileKeepingAnnotations`）、完成不让路于收起状态下的请求（`resultMayOpen`）并留下收不起的面板、点击跳转开关误伤切换器和回复按钮（`rowTapJumps`）、切换器跳不到被隐藏的会话、会话开始提示音在重启后误响（改用 `AgentTask.sessionStartedAt` / `LocalAgentEvent.startsSession`）、等你输入的会话被短暂展开折起、失败抢走请求的弹开。真机上验证了空闲隐藏随会话工作而恢复。 |

@@ -252,16 +252,20 @@ public final class SessionSwitcherService {
         switch key {
         case .next, .previous:
             let store = TaskStore.shared
+            // The sessions the island shows, so the highlight always lands
+            // on a row the panel has.
             let candidates = SessionSwitcherCandidates.identities(
-                tasks: store.tasks, requests: store.pendingActionRequests
+                tasks: IslandSessionList.shown(store.tasks), requests: store.pendingActionRequests
             )
             let wasOpen = state.isOpen
             apply(state.press(candidates: candidates, backwards: key == .previous))
             if !wasOpen { beginWatchingForRelease() }
         case .up, .down:
             let store = TaskStore.shared
+            // The sessions the island shows, so the highlight always lands
+            // on a row the panel has.
             let candidates = SessionSwitcherCandidates.identities(
-                tasks: store.tasks, requests: store.pendingActionRequests
+                tasks: IslandSessionList.shown(store.tasks), requests: store.pendingActionRequests
             )
             apply(state.move(candidates: candidates, backwards: key == .up))
         case .confirm:

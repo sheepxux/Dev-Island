@@ -1059,8 +1059,9 @@ struct IslandRootView: View {
         // (`IdleSessionCleanup`), then the ones the user put away.
         // The clock on the wall: `presentationNow` only moves when a recent
         // result stops leading, which can be hours apart.
-        return hiddenSessions.visible(IdleSessionCleanup.visible(
-            store.tasks, now: .now, limit: IdleSessionCleanup.limit(minutes: idleCleanupMinutes)))
+        return IslandSessionList.shown(store.tasks, now: .now,
+                                       idleLimit: IdleSessionCleanup.limit(minutes: idleCleanupMinutes),
+                                       hidden: hiddenSessions)
     }
 
     private var visibleRequests: [AgentActionRequest] {

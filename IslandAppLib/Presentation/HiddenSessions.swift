@@ -1,5 +1,20 @@
+import Foundation
 import IslandCore
 import Observation
+
+/// The sessions the island shows: every session but the ones that went
+/// silent while "working" (`IdleSessionCleanup`) and the ones the user put
+/// away (`HiddenSessions`). The compact island, the panel and the session
+/// switcher all go by this one list, so the switcher never lands on a row
+/// the panel does not have.
+@MainActor
+enum IslandSessionList {
+    static func shown(_ tasks: [AgentTask], now: Date = .now,
+                      idleLimit: TimeInterval = IdleSessionCleanup.limit(),
+                      hidden: HiddenSessions = .shared) -> [AgentTask] {
+        hidden.visible(IdleSessionCleanup.visible(tasks, now: now, limit: idleLimit))
+    }
+}
 
 /// When a session the user hid from the island stays hidden.
 enum HiddenSessionPolicy {
@@ -29,8 +44,8 @@ enum HiddenSessionPolicy {
 /// Island brings them all back.
 ///
 /// Hiding takes a session out of the island's count, its compact line and
-/// its panel. It does not end the session or touch its Agent, and the
-/// session still appears in the menu bar's count and the session switcher.
+/// its panel, and out of the session switcher's round. It does not end the
+/// session or touch its Agent, and the menu bar still counts it.
 @Observable @MainActor
 final class HiddenSessions {
     static let shared = HiddenSessions()

@@ -59,6 +59,24 @@ final class IslandPaletteTests: XCTestCase {
         }
     }
 
+    /// The owner's call (2026-11-25): the island's green is Vibe Island's
+    /// emerald, not Apple's system green. Measured at about #1EC45E.
+    func testTheCompletedGreenIsTheMeasuredEmerald() {
+        XCTAssertEqual(IslandTone.completed, 0x22C55E)
+        XCTAssertNotEqual(IslandTone.completed, SystemHue.greenDark, "the island no longer uses Apple's green")
+        XCTAssertTrue((139...146).contains(Self.hue(IslandTone.completed)), "leans towards blue, as measured (143)")
+        XCTAssertTrue((139...146).contains(Self.hue(IslandTone.completedLight)), "the light step is the same hue")
+        for (measured, ours) in [(0x1EC45E, IslandTone.completed), (0x49DE80, IslandTone.completedLight)] {
+            for shift in [16, 8, 0] {
+                let difference = abs(Int((UInt32(measured) >> UInt32(shift)) & 0xFF) - Int((ours >> UInt32(shift)) & 0xFF))
+                XCTAssertLessThanOrEqual(difference, 6, "within the measurement's few units")
+            }
+        }
+        XCTAssertEqual(BarState.completed.spriteRamp.mid, DotMatrixColor(Palette.stateCompleted))
+        // Windows keep Apple's green.
+        XCTAssertEqual(SystemHue.greenDark, 0x30D158)
+    }
+
     func testStatesKeepDistinctHues() {
         let states = [IslandTone.waiting, IslandTone.failed, IslandTone.completed, IslandTone.running]
         XCTAssertEqual(Set(states).count, states.count)

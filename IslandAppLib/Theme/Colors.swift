@@ -128,7 +128,17 @@ enum IslandTone {
     /// stays the one hue that means "needs you".
     static let running: UInt32 = SystemHue.blueDarkAccessible
     static let failed: UInt32 = SystemHue.redDark
-    static let completed: UInt32 = SystemHue.greenDark
+    /// A finished turn: the emerald Vibe Island uses, at the owner's
+    /// request (2026-11-25, "用 vibe island 的那个高级绿"). Measured off
+    /// its island on this Mac and converted from the display's colour
+    /// space to sRGB: about #1EC45E for the main tone and #49DE80 for the
+    /// light one, a few units either side. Against Apple's dark-mode green
+    /// (#30D158, which it replaces on the island) it leans a little
+    /// towards blue, sits a little deeper and is more saturated. About
+    /// 9:1 on black. Windows keep Apple's green (`SystemHue`).
+    static let completed: UInt32 = 0x22C55E
+    /// The light step of the same green: the core of the finished mark.
+    static let completedLight: UInt32 = 0x4ADE80
     /// The tool a session is calling, on its card's live line, as Vibe
     /// Island sets it: blue, monospaced.
     static let toolName: UInt32 = SystemHue.blueDarkAccessible

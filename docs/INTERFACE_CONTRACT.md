@@ -1,7 +1,41 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-25 | 版本: v7.2.73（光晕什么时候亮改回原来的规则；像素灯绕圈、柔光、英文状态文字见 v7.2.72）
+> 最后更新: 2026-11-25 | 版本: v7.2.74（岛上的绿色换成从 Vibe Island 量出来的翠绿；光晕什么时候亮见 v7.2.73）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 岛上的绿色：换成量出来的翠绿（v7.2.74）
+
+**来由**
+
+- 2026-11-25，所有者：“我们这个绿色，可以设计一个高级的绿色不，用 vibe island 的那个高级绿。”
+- 此前岛上的“完成”用的是 Apple 深色模式的系统绿 `#30D158`。
+
+**怎么量的**
+
+- 只用屏幕：退出 Dev Island 约一分钟，单独打开 Vibe Island，只截岛那一条，量完把两个应用恢复成原样（Vibe Island 本来没开，量完又退出）。没有解包或反编译 Vibe Island。
+- 这台显示器是广色域，截图里的原始数值不是 sRGB。用截图自带的 ICC 配置换算成 sRGB：
+  - 主色：原始 `#7ABD6C` → sRGB `#1EC45E`
+  - 暗一档：原始 `#6DA85F` → sRGB `#21AE53`
+  - 亮一档：原始 `#93D78B` → sRGB `#49DE80`
+- 校验换算：我们自己的 `#30D158` 在同一块屏上截出来是 `#84CA6A`，按配置反推应为 `#85CA6A`，差一个单位；白色 `#F5F5F7` 换算前后不变。
+- 和 Apple 的绿比：色相约 143°（Apple 的是 135°），偏蓝一点，深一点，饱和度更高。
+
+**规则**
+
+- `IslandTone.completed = #22C55E`，`IslandTone.completedLight = #4ADE80`（亮一档）。两个值都在量出来的数值上下几个单位之内。黑底上对比度约 9:1。
+- 岛上所有用“完成绿”的地方跟着变（都走 `Palette.stateCompleted`）：紧凑岛的灯、结果点、`Done` 字样、完成时闪的光晕，面板里会话卡的完成状态、清单的勾、文件改动里新增的行、已回答和已确认的标记。
+- 完成的像素灯（一个“+”）原来落在色阶最亮的一档上，那一档是接近白色的薄荷绿 `#B9F5C9`，和旁边的绿字、绿点比显得发白。现在色阶的亮档就是 `completedLight`，灯和字是同一种绿；暗档 `#0B2E1A`。
+- **窗口不变**：设置、引导等窗口里的绿仍是 Apple 的系统绿（`SystemHue`，深色 `#30D158`、浅色 `#1E7B34`），因为窗口跟随系统外观，要和系统控件放在一起看。
+- 所有者的颜色规则不变：运行是蓝色，橙色只表示“需要你”；这次只动绿色。
+- 没有照抄的东西：Vibe Island 的图形、图标、像素画仍然不用；颜色是一个数值，不是作品。
+
+**验证**
+
+- `IslandPaletteTests.testTheCompletedGreenIsTheMeasuredEmerald`（新增）：主色和亮档与量出来的值每个通道相差不超过 6；色相在 139° 到 146° 之间；岛不再用 Apple 的绿；像素灯色阶的中档就是这个绿；窗口的绿仍是 `#30D158`。
+- 真窗口渲染（测试里开一个无边框窗口再截窗口，临时测试已删）：新旧两种绿各画一个岛，带光晕和静止两种，浅底深底各一份。从图里读回来并换算成 sRGB：旧的灯 `#B9F5C9`、点和字 `#2CD158`；新的灯 `#49DE80`、点和字 `#21C55E`。图已发给所有者。
+- 没在真屏上看到的：运行中的应用里一次真实的“完成”（要等一个真实会话结束）。差别是同一色相里的细调，够不够“高级”由所有者看了定。
 
 ---
 
@@ -6603,6 +6637,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-25 | v7.2.74 | **岛上的绿色换成量出来的翠绿**：按所有者意见（“用 vibe island 的那个高级绿”），从屏幕上量出 Vibe Island 的绿并按显示器 ICC 配置换算成 sRGB（约 `#1EC45E`，亮档约 `#49DE80`）；`IslandTone.completed` 由 Apple 的 `#30D158` 改为 `#22C55E`，新增 `completedLight = #4ADE80`；完成的像素灯不再落在发白的薄荷绿上，改用亮档；窗口里的绿仍是 Apple 的系统绿 |
 | 2026-11-25 | v7.2.73 | **光晕的触发改回原样**：按所有者意见，光晕只换样子不换时机：等待时橙色常亮，会话开始、完成、失败各闪一次，工作中不常亮（撤掉 v7.2.72 里的蓝色常亮，恢复会话开始的蓝色闪光）。`IslandEdgeGlow.glow`。 |
 | 2026-11-25 | v7.2.72 | **像素灯绕圈、柔光光晕、英文状态文字**（所有者当天的意见）：`PixelSpriteWave.working` 让光顺时针绕 3×3 方块外圈走，取代思考与工具两种动法；`IslandEdgeGlow` 改为没有边线的柔光，颜色即状态色，工作中蓝色常亮、等待橙色常亮、完成与失败闪一次，两侧往上渐隐；`DevIslandLanguage.sessionStatus` 让说明会话在做什么的文字固定英文，运行中无工具调用时写 “Thinking”。岛本身在真屏上还没有看到（当时被全屏隐藏）。 |
 | 2026-11-25 | v7.2.71 | **切换器与岛用同一份会话名单**：`IslandSessionList.shown`（去掉静默的和被隐藏的会话）同时供收起的岛、面板和 ⌃G 切换器使用，高亮不再落在面板里没有的行上；被隐藏的会话不再出现在 ⌃G 轮转里（取代 v7.2.63 的说法）。`HiddenSessionsTests`。 |

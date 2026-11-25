@@ -40,13 +40,19 @@ nothing else; running work is blue.
 | --- | --- | --- | --- |
 | Waiting (needs you) | `#FF9F0A` | `#A85A00` | `#FF9F0A` |
 | Failed | `#FF6961` | `#D70015` | `#FF6961` |
-| Completed | `#30D158` | `#1E7B34` | `#30D158` |
+| Completed | `#22C55E` | `#1E7B34` | `#30D158` |
 | Running | `#409CFF` | `#0066CC` | `#409CFF` |
 
 A session compacting its context is purple (`#DA8FFF` for the card's line,
 around `#BF5AF2` for the light), as Vibe Island marks it. Purple is not a
 state: the session goes on working or resting underneath, and purple means
 nothing else on the island (contract v7.2.66).
+
+The island's completed green is not Apple's: it is the emerald Vibe Island
+uses, measured off its island and converted from the display's colour space
+to sRGB (about `#1EC45E`; `IslandTone.completed` is `#22C55E`, light step
+`#4ADE80`). The owner asked for it on 2026-11-25. Windows keep Apple's
+green.
 
 The published light orange and green (`#FF9500`, `#34C759`) are under 3:1 on
 white, so window text uses the darker values above; `#FF9500` stays as the

@@ -72,10 +72,21 @@ final class PixelSpriteWaveTests: XCTestCase {
         XCTAssertTrue(PixelSpriteWave.failed.isStill)
         XCTAssertEqual(PixelSpriteWave.flow(for: .completed, tint: .making), PixelSpriteWave.completed)
         XCTAssertEqual(PixelSpriteWave.flow(for: .failed, tint: .making), PixelSpriteWave.failed)
-        XCTAssertEqual(PixelSpriteWave.completed.delays.map { $0 != nil }, [false, true, false, true, true, true, false, true, false])
+        // Done is the whole block lit and cut round (the owner, 2026-11-25:
+        // "不要十字了吧，要全满的9宫格", then "是不是做成圆形更好？"); failed
+        // keeps its X.
+        XCTAssertEqual(PixelSpriteWave.completed.delays.map { $0 != nil }, Array(repeating: true, count: 9))
         XCTAssertEqual(PixelSpriteWave.failed.delays.map { $0 != nil }, [true, false, true, false, true, false, true, false, true])
         XCTAssertEqual(PixelSpriteWave.brightness(of: PixelSpriteWave.completed, cell: 4, time: 0.37), 1)
-        XCTAssertEqual(PixelSpriteWave.brightness(of: PixelSpriteWave.completed, cell: 0, time: 0.37), 0)
+        for cell in 0..<9 {
+            XCTAssertEqual(PixelSpriteWave.brightness(of: PixelSpriteWave.completed, cell: cell, time: 0.37), 1)
+        }
+        XCTAssertEqual(PixelSpriteWave.tonePosition(of: PixelSpriteWave.completed, brightness: 1), 1, "every cell rests on the light step")
+        XCTAssertEqual(PixelSpriteWave.brightness(of: PixelSpriteWave.failed, cell: 1, time: 0.37), 0)
+        XCTAssertTrue(PixelSpriteWave.completed.isRound, "a disc, not a square")
+        for flow in [PixelSpriteWave.working, PixelSpriteWave.waiting, PixelSpriteWave.failed, PixelSpriteWave.idle] {
+            XCTAssertFalse(flow.isRound, "only done is round: the others keep their square pixels")
+        }
     }
 
     func testWaveHoldsBrightAndDarkPlateausAndSlidesBetweenThem() {

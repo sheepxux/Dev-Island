@@ -49,6 +49,12 @@ does there: the tool and the first line of the command to approve ("Bash:
 npm run build", obvious secrets masked), or the file an edit would change
 (`IslandAttentionItem.compactLine`).
 
+The light's resting shapes (`PixelSpriteWave`): done is a disc in the
+green's light step (the whole 3 × 3 block lit and cut to its inscribed
+circle), as the owner asked on 2026-11-25 in place of a plus (contract
+v7.2.75); failed is an X of five cells. Working goes round the block and
+waiting pulses from the centre; only done is round.
+
 Beside the light, a 3 × 5 pixel glyph in the state's hue says what the
 state asks (`IslandStateGlyph`): a "?" that rises one pixel and settles
 while something waits (1.2 s), a cursor bar that blinks once the session is

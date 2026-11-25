@@ -910,6 +910,7 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
             completion: IslandBriefReveal.opensOnCompletion(in: defaults),
             questions: defaults.object(forKey: TaskNotificationPreferences.autoExpandQuestionsKey) as? Bool ?? true
         ), !SmartSuppression.suppressesAutomaticOpen(for: transition.task.identity, in: [transition.task],
+                                                     occasion: reveal == .attention ? .request : .result,
                                                      defaults: defaults) {
             let coordinator = IslandCoordinator.shared
             let identity = transition.task.identity

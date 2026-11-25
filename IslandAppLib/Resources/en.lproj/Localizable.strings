@@ -708,7 +708,7 @@
 "Expand when a task finishes" = "Expand when a task finishes";
 "Open the island on the finished session for a few seconds, then fold it again. When this is off, a finished task leaves its green dot and the island stays shut." = "Open the island on the finished session for a few seconds, then fold it again. When this is off, a finished task leaves its green dot and the island stays shut.";
 "Smart suppression" = "Smart suppression";
-"Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there." = "Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there.";
+"Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there. A request from the Codex app always opens it." = "Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there. A request from the Codex app always opens it.";
 "Keep questions and approvals visible without switching apps." = "Keep questions and approvals visible without switching apps.";
 "Safely restart and connect" = "Safely restart and connect";
 "Check Gateway authentication in OpenClaw before requesting a safe restart." = "Check Gateway authentication in OpenClaw before requesting a safe restart.";

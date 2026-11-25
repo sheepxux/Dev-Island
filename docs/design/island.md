@@ -206,7 +206,9 @@ folds as it would have. A panel the user opened shows everything, as
 before, and so does an open for a failure. The island does not open by
 itself for a session whose own app is already in front (`SmartSuppression`,
 a setting, on by default): the request still shows on the compact island
-and in the list. The hidden panel is laid out focused a frame before it opens, so
+and in the list. One exception, the owner's (contract v7.2.80): a request
+of a session that lives in Codex's own desktop app opens the island even
+while Codex is in front; a finished or failed Codex turn does not. The hidden panel is laid out focused a frame before it opens, so
 the silhouette morphs to the focused height in one spring.
 
 ## Request card

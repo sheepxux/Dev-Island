@@ -550,7 +550,7 @@ struct IslandRootView: View {
         IslandAutomaticExpansionPolicy.opensForRequest(isQuestion: isQuestion, attention: autoExpandAttention,
                                                        questions: autoExpandQuestions)
             && !QuietScenes.isActive()
-            && !SmartSuppression.suppressesAutomaticOpen(for: identity, in: store.tasks)
+            && !SmartSuppression.suppressesAutomaticOpen(for: identity, in: store.tasks, occasion: .request)
     }
 
     // MARK: - Silhouette

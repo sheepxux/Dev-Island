@@ -1,7 +1,33 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-25 | 版本: v7.2.79（Codex 状态的延迟；桌面版 26.1120 没有 IPC 通道，不放行）
+> 最后更新: 2026-11-25 | 版本: v7.2.80（Codex 桌面版里的请求，Codex 在最前面时也展开岛；延迟见 v7.2.79）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## Codex 在最前面时，它的请求也展开岛（v7.2.80）
+
+**来由**
+
+- v7.2.79 查到“waiting 有时不弹出”的一个原因是智能抑制：Codex 桌面版的会话所在的 App 就是 Codex，正用着 Codex 时来的审批只变橙、不展开。问所有者“Codex 窗口在最前面时，它的审批也要让岛弹出吗”，回答：“也要弹出”。
+
+**规则**（智能抑制的一个例外；开关和其余规则不变）
+
+- 住在 Codex 自己 App 里的会话，有请求在等用户时（审批、提问），岛照常自己展开，不管 Codex 是不是在最前面（`SmartSuppression.requestAlwaysOpens`，场合 `Occasion.request`）。
+- “住在 Codex 自己 App 里”指：Agent 是 Codex，并且会话没有报告终端，或者 Hook 报告的宿主就是 Codex 这个 App（桌面版运行的 Hook 会继承它自己的 bundle id）。
+- 不变的：
+  - Codex 命令行会话仍按它的终端抑制（终端在最前面就不展开）。
+  - Codex 的回合完成或失败时的短暂展开，Codex 在最前面时仍然不展开（场合 `Occasion.result`）。所有者问的是审批。
+  - 其他 Agent 的桌面 App（Claude 桌面版等）规则不变：只定了 Codex。
+  - “需要输入时展开”“收到提问时展开”两个开关、锁屏安静场景照旧先于它生效。
+- 设置里智能抑制的说明多一句：“Codex 桌面版里的请求总会展开。”
+- 理由记在代码里：Codex 一次只显示一个对话，请求可能来自另一个；26.1120 之后岛只有 Hook 能知道有请求。
+- 这一点和 Vibe Island 不同，是所有者定的：Vibe 的 Codex 审批默认“跟随焦点”（Codex 在前面时由 Codex 自己显示），Dev Island 之前照它做。
+
+**验证**
+
+- `SmartSuppressionTests.testARequestFromCodexsOwnAppOpensTheIslandEvenWhileCodexIsInFront`：Codex 在最前面时，没有终端的 Codex 会话、以及宿主报告为 Codex App 的会话，请求不被抑制；同一会话的完成/失败仍被抑制；报告了终端的 Codex 会话仍按终端抑制；Claude 桌面版的请求仍被抑制。原有五条测试不变并通过。
+- 没有在真屏上看到：需要 Codex 桌面版在最前面时真的来一个审批，我没有操作所有者的 Codex。
 
 ---
 
@@ -27,7 +53,7 @@
 - 性能检查新增两条：`settleDelay: TimeInterval = 0\.1` 必须在监视器里，回归测试 `testTheFirstChangeIsDeliveredAfterTheSettleDelayNotAWholeWindow` 必须在。
 - 没有新增数据读取，没有改 Hook、信任或审批的任何行为。
 
-**现在仍然会“不弹出”的两种情况**（没有改，等所有者决定）
+**现在仍然会“不弹出”的两种情况**（这一版没有改；第一种在 v7.2.80 按所有者的决定改了）
 
 - **智能抑制**（设置里默认开，照 Vibe Island）：会话所在的 App 在最前面时，岛不自动展开，只变橙、出铃铛。Codex 桌面版的会话“所在的 App”就是 Codex 本身，所以正看着 Codex 时来的审批不会弹出。Dev Island 分不清 Codex 里当前显示的是哪个对话：在看对话 A 时对话 B 要审批，同样不弹。关掉这个开关，每个请求都会弹。
 - **Codex 桌面版的提问**（`requestUserInput`）：以前靠 IPC 通道显示，现在没有通道；Codex 没有对应的 Hook，日志里的记录按规则不当作操作。这类等待岛上看不到。
@@ -6820,6 +6846,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-25 | v7.2.80 | **Codex 在最前面时它的请求也展开岛**：按所有者决定（“也要弹出”），住在 Codex 自己 App 里的会话有审批或提问在等时，岛不再因智能抑制而不展开（`SmartSuppression.requestAlwaysOpens`、`Occasion`）；完成/失败的短暂展开、Codex 命令行会话、其他 Agent 的桌面 App 规则不变。设置说明多一句。真屏未验证。`SmartSuppressionTests`。 |
 | 2026-11-25 | v7.2.79 | **Codex 状态的延迟**：所有者反馈 Codex 的 waiting / running 有延迟、waiting 有时不弹出。查明 Codex 桌面版 26.1120.50957 / 30866（11-24 更新）删除了本地 IPC 通道，前后端静态复核一致，不放行（原生审批卡、提问回答、桌面运行证明在这一版不可用）；`CodexSessionLogWatcher` 第一次变化由等 1 秒改为 `settleDelay` 0.1 秒送达，之后仍最多每秒一次。真实审批经 Hook 约 0.7 秒弹出。智能抑制和桌面版提问两种“不弹出”没有改。 |
 | 2026-11-25 | v7.2.78 | **面板头部的用量条**：照 Vibe Island 实拍，无刘海屏上只要打开了任一来源的用量，头部左侧就显示用量条（`UsageHeaderStrip`：12pt 图标，等宽 11pt 的 `5h 5% 3h27m | 7d 43% 3d0h`，两个来源放得下时并排），取代状态词和计数；点一下仍打开“用量与限额”，头部下面的用量行只在刘海屏保留。百分比低于提醒阈值为绿、到阈值为红，不用 Vibe 的橙色；读数不是当前的不显示数字。没有新增数据读取。用量没开时头部不变。真屏上没有看到。`UsageStripPresentation`、`UsageSnapshotPresentationTests`、`OpenPanelVibeGeometryTests`。 |
 | 2026-11-25 | v7.2.77 | **展开的面板照 Vibe Island**：同一块屏幕上实测 Vibe Island 1.0.56 的展开面板（没有反编译），无刘海屏上面板宽 420 → 648pt、高度上限 392 → 560pt、底角 22 → 21、展开后肩膀 5 → 16pt 并随形变长大，窗口留边 28 → 36；会话列表改为平铺（删掉 `IslandProjectGroup`、项目标题行和文案 “Other sessions”）；完成且已读的空闲会话只占一行 40pt（`TaskCardPresentation.restsOnOneLine`）；行内文字列 69pt、第一行 12pt 半粗、标签 10pt 圆角矩形、行间无间隙；会话列表由 `LazyVStack` 改为 `VStack`（更高的列表里按估算高度滚动会停在半路）。标签颜色、行首图形、头部用量条没有照搬。同样五个会话渲染出来 648 × 289pt（Vibe 290）。运行中的应用上没有展开看过。`OpenPanelVibeGeometryTests`。 |

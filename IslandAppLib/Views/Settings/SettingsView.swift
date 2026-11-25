@@ -1471,7 +1471,7 @@ private struct NotificationsSection: View {
                 if autoExpandAttention || autoExpandCompletion {
                     SettingsToggleRow(
                         title: "Smart suppression",
-                        subtitle: "Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there.",
+                        subtitle: "Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there. A request from the Codex app always opens it.",
                         isOn: $smartSuppression
                     )
                 }

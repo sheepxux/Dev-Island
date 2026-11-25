@@ -708,7 +708,7 @@
 "Expand when a task finishes" = "任务完成时展开";
 "Open the island on the finished session for a few seconds, then fold it again. When this is off, a finished task leaves its green dot and the island stays shut." = "任务完成时，岛自己打开并停在这个会话上几秒，然后收起。关闭后，完成的任务只留下绿点，岛不打开。";
 "Smart suppression" = "智能抑制";
-"Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there." = "会话所在的 App 已在最前面时，不自动展开岛。请求仍会显示在岛上，打开面板就能在岛上回答。";
+"Don't open the island while the session's own app is in front. The request still shows on the island; open the panel to answer it there. A request from the Codex app always opens it." = "会话所在的 App 已在最前面时，不自动展开岛。请求仍会显示在岛上，打开面板就能在岛上回答。Codex 桌面版里的请求总会展开。";
 "Keep questions and approvals visible without switching apps." = "自动展开问题和审批，无需切换应用。";
 "Safely restart and connect" = "安全重启并连接";
 "Check Gateway authentication in OpenClaw before requesting a safe restart." = "请先在 OpenClaw 中检查 Gateway 认证设置，再安全重启。";

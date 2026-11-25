@@ -44,17 +44,41 @@ final class SmartSuppressionTests: XCTestCase {
         XCTAssertFalse(held(codexApp, "unknown-agent", nil))
     }
 
+    func testARequestFromCodexsOwnAppOpensTheIslandEvenWhileCodexIsInFront() {
+        // The owner's rule of 2026-11-25 (contract v7.2.80).
+        func held(_ frontmost: String?, _ source: String, _ jump: SessionJumpContext?,
+                  _ occasion: SmartSuppression.Occasion) -> Bool {
+            SmartSuppression.suppresses(frontmostBundleIdentifier: frontmost, source: source,
+                                        jumpContext: jump, enabled: true, occasion: occasion)
+        }
+        XCTAssertFalse(held(codexApp, "codex", nil, .request), "an approval in Codex Desktop opens the island")
+        XCTAssertFalse(held(codexApp, "codex", context(nil), .request))
+        XCTAssertFalse(held(codexApp, "codex", context(""), .request))
+        XCTAssertFalse(held(codexApp, "codex", context(codexApp), .request),
+                       "a Hook run by the desktop app names the app itself as the session's host")
+        XCTAssertTrue(SmartSuppression.requestAlwaysOpens(source: "codex", jumpContext: context(codexApp)))
+        XCTAssertTrue(held(codexApp, "codex", nil, .result), "a finished or failed turn is still held back")
+        // A Codex CLI session is held back by its terminal, as any CLI is.
+        XCTAssertTrue(held(terminal, "codex", context(terminal), .request))
+        XCTAssertFalse(SmartSuppression.requestAlwaysOpens(source: "codex", jumpContext: context(terminal)))
+        XCTAssertTrue(SmartSuppression.requestAlwaysOpens(source: "codex", jumpContext: nil))
+        // Other Agents' apps keep the rule: only Codex was decided.
+        XCTAssertTrue(held(SmartSuppression.claudeDesktopBundleIdentifier, "claude-code", nil, .request))
+        XCTAssertFalse(SmartSuppression.requestAlwaysOpens(source: "claude-code", jumpContext: nil))
+    }
+
     @MainActor
     func testARequestWithNoSessionIsNeverHeldBackAndTheSettingDefaultsOn() throws {
         let suite = "SmartSuppressionTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertFalse(SmartSuppression.suppressesAutomaticOpen(for: nil, in: [], defaults: defaults))
+        XCTAssertFalse(SmartSuppression.suppressesAutomaticOpen(for: nil, in: [], occasion: .request,
+                                                                defaults: defaults))
         TaskNotificationPreferences.registerDefaults(in: defaults)
         XCTAssertTrue(defaults.bool(forKey: TaskNotificationPreferences.smartSuppressionKey), "on by default")
         // An Agent with no app of its own cannot be in front.
         XCTAssertFalse(SmartSuppression.suppressesAutomaticOpen(
-            for: TaskIdentity(source: "unknown-agent", id: "s"), in: [], defaults: defaults))
+            for: TaskIdentity(source: "unknown-agent", id: "s"), in: [], occasion: .request, defaults: defaults))
     }
 
     func testAWaitingRequestHoldsThePanelOpenHoweverItWasOpened() {

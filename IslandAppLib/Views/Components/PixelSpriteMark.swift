@@ -21,9 +21,6 @@ enum PixelSpriteWave {
         let period: TimeInterval
         /// The trough's tone on the ramp (0 is the shadow); the crest is 1.
         let floor: Double
-        /// The lit cells are cut to the circle inscribed in the block, so
-        /// a full block reads as a disc.
-        var isRound: Bool = false
 
         var isStill: Bool { period == 0 }
     }
@@ -53,12 +50,11 @@ enum PixelSpriteWave {
         0.36, 0.24, 0.36,
     ], period: 1.8, floor: 0.3)
 
-    /// Resting signatures for the states that hold still. Done is a disc:
-    /// the whole block lit and cut round. The owner asked for the full
-    /// block in place of the plus (2026-11-25: "不要十字了吧，要全满的9宫格",
-    /// about the done state) and, on seeing it as a square, for a circle
-    /// ("我觉得是不是做成圆形更好？"). Failed keeps its X of five cells.
-    static let completed = Flow(delays: Array(repeating: 0, count: 9), period: 0, floor: 1, isRound: true)
+    /// Resting signatures for the states that hold still. Done is a plus
+    /// of five cells. On 2026-11-25 the owner tried the whole block lit
+    /// and then a disc in its place, looked at five more round variants
+    /// as pictures, and chose to keep the plus ("还是之前的好看，改回去").
+    static let completed = Flow(delays: [nil, 0, nil, 0, 0, 0, nil, 0, nil], period: 0, floor: 1)
     static let failed = Flow(delays: [0, nil, 0, nil, 0, nil, 0, nil, 0], period: 0, floor: 1)
     static let idle = Flow(delays: Array(repeating: 0, count: 9), period: 0, floor: 0.35)
 
@@ -193,11 +189,6 @@ final class PixelSpriteLayerView: NSView {
     /// One soft halo behind the whole lit shape. Its path is the cells that
     /// take part; its strength breathes with the wave.
     private let glow = CALayer()
-    /// Holds the nine cells, so a round flow can cut them to a circle
-    /// without clipping the halo behind them.
-    private let grid = CALayer()
-    private let roundMask = CAShapeLayer()
-    private var footprintRect: CGRect = .zero
     private var configuration: Configuration?
     private var lastSize: CGSize = .zero
     private var cellRects: [CGRect] = Array(repeating: .zero, count: 9)
@@ -210,9 +201,7 @@ final class PixelSpriteLayerView: NSView {
         glow.masksToBounds = false
         glow.shadowOffset = .zero
         layer?.addSublayer(glow)
-        grid.masksToBounds = false
-        layer?.addSublayer(grid)
-        cells.forEach { grid.addSublayer($0) }
+        cells.forEach { layer?.addSublayer($0) }
     }
 
     convenience init() {
@@ -278,9 +267,6 @@ final class PixelSpriteLayerView: NSView {
                 cellRects[row * 3 + column] = rect
             }
         }
-        footprintRect = CGRect(x: xEdges[0], y: yEdges[0], width: xEdges[3] - xEdges[0], height: yEdges[3] - yEdges[0])
-        grid.frame = bounds
-        roundMask.frame = grid.bounds
         glow.frame = bounds
         glow.shadowRadius = max(1.5, cell * 0.8)
         // The animations carry geometry, so rebuild them with it.
@@ -289,7 +275,6 @@ final class PixelSpriteLayerView: NSView {
     }
 
     private func glowPath(for flow: PixelSpriteWave.Flow) -> CGPath {
-        if flow.isRound { return CGPath(ellipseIn: footprintRect, transform: nil) }
         let path = CGMutablePath()
         for (index, delay) in flow.delays.enumerated() where delay != nil {
             path.addRect(cellRects[index])
@@ -325,12 +310,6 @@ final class PixelSpriteLayerView: NSView {
         let mediaTime = animates ? CACurrentMediaTime() : 0
 
         glow.shadowPath = glowPath(for: flow)
-        if flow.isRound {
-            roundMask.path = CGPath(ellipseIn: footprintRect, transform: nil)
-            grid.mask = roundMask
-        } else {
-            grid.mask = nil
-        }
         let meanBrightness: (TimeInterval) -> Double = { time in
             let lit = flow.delays.indices.filter { flow.delays[$0] != nil }
             guard !lit.isEmpty else { return 0 }

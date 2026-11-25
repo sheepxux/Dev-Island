@@ -1,11 +1,38 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-25 | 版本: v7.2.75（完成的灯是一个圆，不再是十字；绿色见 v7.2.74）
+> 最后更新: 2026-11-25 | 版本: v7.2.76（完成的灯改回十字，v7.2.75 的圆撤掉；绿色见 v7.2.74）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
 
 ---
 
+## 完成的灯改回十字（v7.2.76）
+
+**来由**
+
+- v7.2.75 把“完成”的灯从十字改成了实心的圆。所有者随后问能不能“圆形的，但形态还是之前那张形态”，并说：“你先给我设计图，而不是去做。”
+- 于是只出了设计图（九个圆点、九宫格裁成圆、九宫格加圆角、圆点十字、圆点环，加上当时装着的实心圆），没有改代码。所有者看过后：“好吧，不得不说还是之前的好看，改回去。”
+
+**规则**（取代 v7.2.75）
+
+- “完成”的灯是五格的十字，静止不动（`PixelSpriteWave.completed`），和 v7.2.75 之前一样。
+- v7.2.75 为圆加的代码（`Flow.isRound`、格子的容器层和圆形蒙版）全部撤掉，不留开关。
+- 绿色不动：仍是 v7.2.74 的翠绿，十字落在亮档 `#4ADE80` 上。
+- 我对“之前的”的理解是今天改动之前的十字（九格方块从没装进运行的应用里）。如果指的是别的，改一行就能换。
+
+**以后外观改动的做法**
+
+- 先把候选画成设计图（实际大小加放大图，编号，带上当前的样子）发给所有者，选定后再改应用、合约和提交。今天连着两次提交（方块没提交、圆提交了）都在几分钟内被推翻，就是因为先做了再给看。
+
+**验证**
+
+- `PixelSpriteWaveTests.testDoneAndFailedHoldStillOnTheirSignatures`：完成是五格十字、静止；失败是 X。
+- 真屏（重启后只截岛左端那一小块）：岛当时在运行状态，读到的是蓝色方像素的绕圈灯，说明撤掉圆形蒙版后灯照常画。十字本身没在真屏上看到：当时没有处于“完成”的会话，要等下一次真实的完成。
+
+---
+
 ## 完成的灯：一个圆（v7.2.75）
+
+> 已被 v7.2.76 取代：所有者看过更多设计图后要回了十字。下面保留当时的记录。
 
 **来由**（2026-11-25，所有者看过新绿色后的两句话）
 
@@ -6661,6 +6688,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-25 | v7.2.76 | **完成的灯改回十字**：所有者看过五种圆形九宫格的设计图后说“还是之前的好看，改回去”；`PixelSpriteWave.completed` 恢复为五格十字，撤掉 `Flow.isRound` 和圆形蒙版；绿色仍是 v7.2.74 的翠绿。以后外观改动先出设计图、选定后再做 |
 | 2026-11-25 | v7.2.75 | **完成的灯是一个圆**：按所有者意见（先是“不要十字了吧，要全满的9宫格试试”，看过方块后“是不是做成圆形更好？”，指 done 状态），`PixelSpriteWave.completed` 由五格十字改为 3×3 全亮并裁成内切圆（`Flow.isRound`），仍静止、仍用亮档绿 `#4ADE80`；失败的 X、运行的绕圈、等待的呼吸不变 |
 | 2026-11-25 | v7.2.74 | **岛上的绿色换成量出来的翠绿**：按所有者意见（“用 vibe island 的那个高级绿”），从屏幕上量出 Vibe Island 的绿并按显示器 ICC 配置换算成 sRGB（约 `#1EC45E`，亮档约 `#49DE80`）；`IslandTone.completed` 由 Apple 的 `#30D158` 改为 `#22C55E`，新增 `completedLight = #4ADE80`；完成的像素灯不再落在发白的薄荷绿上，改用亮档；窗口里的绿仍是 Apple 的系统绿 |
 | 2026-11-25 | v7.2.73 | **光晕的触发改回原样**：按所有者意见，光晕只换样子不换时机：等待时橙色常亮，会话开始、完成、失败各闪一次，工作中不常亮（撤掉 v7.2.72 里的蓝色常亮，恢复会话开始的蓝色闪光）。`IslandEdgeGlow.glow`。 |

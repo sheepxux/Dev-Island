@@ -9,7 +9,7 @@ extension BarState {
         switch self {
         case .running: return PixelSpriteRamp(shadow: Color(hex: 0x0A1A33), mid: Palette.stateRunning, high: Color(hex: 0x9ACBFF))
         case .waiting: return PixelSpriteRamp(shadow: Color(hex: 0x3A1E05), mid: Palette.stateWaiting, high: Color(hex: 0xFFD79A))
-        // The finished mark (a disc) rests on the ramp's top tone. That used to be a
+        // The finished mark rests on the ramp's top tone. That used to be a
         // near-white mint (#B9F5C9), which read as pale next to the green of
         // the text and the dot; it is the green's own light step now, as
         // Vibe Island's sprite is drawn in its green and not in white.

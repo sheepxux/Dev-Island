@@ -1,7 +1,43 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-25 | 版本: v7.2.78（面板头部的用量条；面板的尺寸、外轮廓和行见 v7.2.77）
+> 最后更新: 2026-11-25 | 版本: v7.2.79（Codex 状态的延迟；桌面版 26.1120 没有 IPC 通道，不放行）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## Codex 的状态来得慢、有时不弹出：原因和这次改的（v7.2.79）
+
+**来由**
+
+- 2026-11-25 所有者说：“Codex的waiting和running有延迟，尤其是waiting甚至有时候不会弹出”。
+- 最近的 Codex 会话全部来自 Codex 桌面版（会话元数据里的 originator 是 “Codex Desktop”，内置 codex-cli 0.171.0-alpha.13.2）。
+
+**查到的**
+
+1. **桌面版在 2026-11-24 23:03 更新到 26.1120.50957 / 30866，把 Dev Island 用的本地 IPC 通道删掉了。** 这一版不在审核表里，连接在版本预检就被拒绝；按上次的区域清单对前后端做了静态复核（只读、未连接、未落盘厂商源码），结论一致：路由、客户端、owner/follower 协议和 `thread-stream-state-changed` 在整个包里出现 0 次，`~/.codex/ipc/ipc.sock` 是 11 月 19 日留下的旧文件。不是适配能恢复的。详见 `docs/codex-desktop-ipc-notes.md` 顶部。
+2. **读日志这条路每次都多等 1 秒。** `CodexSessionLogWatcher` 在第一次写入后固定等满 1 秒才通知读取；桌面通道没了以后，“运行中”“已结束”和当前步骤只能从这里来，所以都晚一秒多。
+3. **应用刚启动的十几秒里读不全。** 每次读取最多 2MB，读不完的要等下一轮，而下一轮固定隔 1 秒；这台 Mac 上有 215 个会话文件共 5GB，实测要 16 轮，也就是启动后约 16 秒才读完（最新的文件先读）。
+4. **Hook 这条路是好的。** 用桌面版自带的 codex-cli 0.171 在临时目录里跑了一次真实的审批请求（没有批准，随后取消）：工具调用记录写入后约 0.7 秒，岛已经自己展开成审批卡（含展开动画，截图间隔 0.14 秒）。当时最前面的 App 不是 Codex。
+
+**规则**
+
+- 不把 26.1120.50957 / 30866 加进 `CodexDesktopCompatibility`；`CodexDesktopConnectionTests.testTheBuildThatRemovedTheTransportIsNotAdmitted` 固定这一点。岛内的 Codex 桌面原生审批卡、提问回答和桌面“仍在运行”的证明，在这一版上不可用。
+- `CodexSessionLogWatcher`：安静之后的第一次变化在 `settleDelay`（0.1 秒）后送达，让同一条记录的几次写入一起到；随后的变化仍然最多每 `coalescingLatency`（1 秒）读一次，窗口内有变化就在窗口结束时再读一次，安静的窗口结束时不读也不留定时器。连续写入的文件最后一次写入不会被落下，也不会比以前读得更勤（每个安静期多一次）。
+- 启动后读不全的那十几秒（上面第 3 条）没有改：我试过把“读不完时下一轮隔 1 秒”缩到 0.25 秒，性能检查（`verify-performance-analysis`）明确钉着这 1 秒，于是撤回。最新的文件先读，正在进行的会话在第一轮就能读到。每轮 2MB、每文件 512KB、最多 64 个文件的上限都不变。
+- 性能检查新增两条：`settleDelay: TimeInterval = 0\.1` 必须在监视器里，回归测试 `testTheFirstChangeIsDeliveredAfterTheSettleDelayNotAWholeWindow` 必须在。
+- 没有新增数据读取，没有改 Hook、信任或审批的任何行为。
+
+**现在仍然会“不弹出”的两种情况**（没有改，等所有者决定）
+
+- **智能抑制**（设置里默认开，照 Vibe Island）：会话所在的 App 在最前面时，岛不自动展开，只变橙、出铃铛。Codex 桌面版的会话“所在的 App”就是 Codex 本身，所以正看着 Codex 时来的审批不会弹出。Dev Island 分不清 Codex 里当前显示的是哪个对话：在看对话 A 时对话 B 要审批，同样不弹。关掉这个开关，每个请求都会弹。
+- **Codex 桌面版的提问**（`requestUserInput`）：以前靠 IPC 通道显示，现在没有通道；Codex 没有对应的 Hook，日志里的记录按规则不当作操作。这类等待岛上看不到。
+
+**验证**
+
+- `CodexSessionLogWatcherTests.testTheFirstChangeIsDeliveredAfterTheSettleDelayNotAWholeWindow`（窗口 1 秒、等待 0.05 秒）：一条记录在 0.6 秒内送达；同一窗口里再写五次只在窗口结束时多送一次；之后安静 2.3 秒没有多余的通知。其余 14 条监视器测试不变并通过。
+- 核心库里 Codex 相关的 464 项测试通过。
+- 真屏：上面第 4 条的那次审批，岛弹出的是 648pt 宽的新面板，头部是用量条（真实数据：Codex 图标、`7d 30% 5d20h`），下面一行“显示全部 3 个会话”。这是 v7.2.77 和 v7.2.78 第一次在运行中的应用上被看到。
+- 没有量到的：改后“运行中”从日志到岛上的端到端时间（当时岛上已有别的会话在运行，看不出这一个的变化）；Codex 桌面版里的审批是否每一种都会触发 `PermissionRequest` Hook（没有操作所有者的 Codex）。
 
 ---
 
@@ -6784,6 +6820,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-25 | v7.2.79 | **Codex 状态的延迟**：所有者反馈 Codex 的 waiting / running 有延迟、waiting 有时不弹出。查明 Codex 桌面版 26.1120.50957 / 30866（11-24 更新）删除了本地 IPC 通道，前后端静态复核一致，不放行（原生审批卡、提问回答、桌面运行证明在这一版不可用）；`CodexSessionLogWatcher` 第一次变化由等 1 秒改为 `settleDelay` 0.1 秒送达，之后仍最多每秒一次。真实审批经 Hook 约 0.7 秒弹出。智能抑制和桌面版提问两种“不弹出”没有改。 |
 | 2026-11-25 | v7.2.78 | **面板头部的用量条**：照 Vibe Island 实拍，无刘海屏上只要打开了任一来源的用量，头部左侧就显示用量条（`UsageHeaderStrip`：12pt 图标，等宽 11pt 的 `5h 5% 3h27m | 7d 43% 3d0h`，两个来源放得下时并排），取代状态词和计数；点一下仍打开“用量与限额”，头部下面的用量行只在刘海屏保留。百分比低于提醒阈值为绿、到阈值为红，不用 Vibe 的橙色；读数不是当前的不显示数字。没有新增数据读取。用量没开时头部不变。真屏上没有看到。`UsageStripPresentation`、`UsageSnapshotPresentationTests`、`OpenPanelVibeGeometryTests`。 |
 | 2026-11-25 | v7.2.77 | **展开的面板照 Vibe Island**：同一块屏幕上实测 Vibe Island 1.0.56 的展开面板（没有反编译），无刘海屏上面板宽 420 → 648pt、高度上限 392 → 560pt、底角 22 → 21、展开后肩膀 5 → 16pt 并随形变长大，窗口留边 28 → 36；会话列表改为平铺（删掉 `IslandProjectGroup`、项目标题行和文案 “Other sessions”）；完成且已读的空闲会话只占一行 40pt（`TaskCardPresentation.restsOnOneLine`）；行内文字列 69pt、第一行 12pt 半粗、标签 10pt 圆角矩形、行间无间隙；会话列表由 `LazyVStack` 改为 `VStack`（更高的列表里按估算高度滚动会停在半路）。标签颜色、行首图形、头部用量条没有照搬。同样五个会话渲染出来 648 × 289pt（Vibe 290）。运行中的应用上没有展开看过。`OpenPanelVibeGeometryTests`。 |
 | 2026-11-25 | v7.2.76 | **完成的灯改回十字**：所有者看过五种圆形九宫格的设计图后说“还是之前的好看，改回去”；`PixelSpriteWave.completed` 恢复为五格十字，撤掉 `Flow.isRound` 和圆形蒙版；绿色仍是 v7.2.74 的翠绿。以后外观改动先出设计图、选定后再做 |

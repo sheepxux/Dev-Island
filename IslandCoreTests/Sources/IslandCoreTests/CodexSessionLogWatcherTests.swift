@@ -78,6 +78,45 @@ final class CodexSessionLogWatcherTests: XCTestCase {
         XCTAssertTrue(notified, "an appended record must wake the monitor")
     }
 
+    func testTheFirstChangeIsDeliveredAfterTheSettleDelayNotAWholeWindow() async throws {
+        // With the production window of a second the first record used to
+        // reach the monitor a second late. It now waits the settle delay.
+        let file = try writeRollout("prompt")
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        let counter = ChangeCounter()
+        let watcher = CodexSessionLogWatcher(root: root, latency: 1.0, settleDelay: 0.05) { counter.bump() }
+        XCTAssertTrue(watcher.start())
+        defer {
+            watcher.stop()
+            try? handle.close()
+        }
+        XCTAssertTrue(watcher.updateFiles([try fileTarget(file)]))
+        // Past the window the setup writes opened.
+        try await Task.sleep(for: .milliseconds(1_400))
+        let before = counter.count
+
+        let started = ContinuousClock.now
+        try handle.write(contentsOf: Data("{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}\n".utf8))
+        try handle.synchronize()
+        let notified = await counter.waitUntil(atLeast: before + 1, timeout: 0.6)
+        XCTAssertTrue(notified, "the record is delivered well inside the window")
+        XCTAssertLessThan(ContinuousClock.now - started, .milliseconds(600))
+
+        // More writes inside the same window are read once more, at its end,
+        // however many they are.
+        for _ in 0..<5 {
+            try handle.write(contentsOf: Data("{\"type\":\"event_msg\"}\n".utf8))
+            try handle.synchronize()
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        let trailing = await counter.waitUntil(atLeast: before + 2, timeout: 2)
+        XCTAssertTrue(trailing, "the last write of a burst is never left unread")
+        // A quiet window ends without a delivery and leaves no timer running.
+        try await Task.sleep(for: .milliseconds(2_300))
+        XCTAssertEqual(counter.count, before + 2)
+    }
+
     func testSuccessiveAppendsNotifyWhileTheWriterRemainsOpen() async throws {
         let file = try writeRollout("open-writer")
         // Codex retains its rollout writer across turns, including while the

@@ -47,6 +47,12 @@ is labeled **Response finished**; interruption remains **Interrupted** instead
 of turning green. Known old-turn terminal records cannot overwrite a newer
 turn. Unknown records do not become user actions.
 
+A change reaches the reader a tenth of a second after the first write of a
+quiet spell (`CodexSessionLogWatcher.settleDelay`), and further writes are read
+at most once a second; until contract v7.2.79 every change waited a whole
+second. A pass that ran out of its byte budget is still followed one second
+later.
+
 Freshness uses actual recorded event time, never read time or mtime. Running
 observations expire after thirty minutes without a recognized event; terminal
 observations expire after two hours. Far-future records are rejected before

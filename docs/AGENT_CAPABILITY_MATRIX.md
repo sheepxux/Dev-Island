@@ -80,6 +80,9 @@
   and 26.1002.52244 / 13536 builds, plus 26.1021.31345 / 21828 and 26.1111.71704 / 29030 (state stream v13),
   enable exact-request blocking replies and
   ordinary command/file approvals.
+  Desktop 26.1120.50957 / 30866 (installed here since 2026-11-24) removed this IPC transport
+  altogether, so none of this is available with it: Codex Desktop is then followed through its
+  session log and its Hooks only, and its questions are not shown.
   Their optimistic Desktop response stays unconfirmed; removal is never reported as success.
   The current composer reply projection accepts bounded plain-text multipart inputs
   and its exact request/context separator while retaining original-turn/question binding.

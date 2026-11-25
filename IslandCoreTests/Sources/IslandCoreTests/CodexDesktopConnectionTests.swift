@@ -44,6 +44,18 @@ final class CodexDesktopConnectionTests: XCTestCase {
         }
     }
 
+    func testTheBuildThatRemovedTheTransportIsNotAdmitted() {
+        // 26.1120.50957 / 30866 was reviewed on 2026-11-25 (contract v7.2.79):
+        // the Desktop app no longer runs the IPC router, and the follower
+        // protocol and `thread-stream-state-changed` are gone from its
+        // bundle. There is nothing to talk to, so admitting the pair would
+        // only add a refused connection attempt to every retry.
+        XCTAssertFalse(CodexDesktopCompatibility.isReviewed(version: "26.1120.50957", build: "30866"))
+        XCTAssertFalse(CodexDesktopCompatibility.isExactRequestActionReviewed(version: "26.1120.50957", build: "30866"))
+        XCTAssertNil(CodexDesktopCompatibility.stateStreamVersion(version: "26.1120.50957", build: "30866"),
+                     "an unlisted build never falls through to a default state version")
+    }
+
     func testEachReviewedBuildIsReadAtTheStateVersionItSends() {
         XCTAssertEqual(CodexDesktopCompatibility.stateStreamVersion(version: "26.1111.71704", build: "29030"), 13)
         XCTAssertEqual(CodexDesktopCompatibility.stateStreamVersion(version: "26.1021.31345", build: "21828"), 11)

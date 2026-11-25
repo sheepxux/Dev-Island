@@ -8,8 +8,9 @@ import Foundation
 /// FSEvents discovers new sessions and directory changes, but may defer writes
 /// until Codex closes its long-lived rollout descriptor. Vnode subscriptions
 /// cover the monitor's exact candidates while those writers remain open. Neither
-/// callback reads content or event paths. One event-triggered callback coalesces
-/// changes using `coalescingLatency`; this watcher has no periodic timer.
+/// callback reads content or event paths. Changes are coalesced: the first one
+/// after a quiet spell is delivered after `settleDelay`, later ones at most once
+/// per `coalescingLatency`; this watcher has no periodic timer.
 ///
 /// FSEvents resolves the watched path when the stream is created, so a root
 /// that does not exist yet is watched through its parent directory (`~/.codex`)
@@ -19,6 +20,11 @@ import Foundation
 /// disappears or is renamed arrives as a root-changed event and re-arms.
 final class CodexSessionLogWatcher: @unchecked Sendable {
     static let coalescingLatency: TimeInterval = 1.0
+    /// How long the first change after a quiet spell waits, so the writes of
+    /// one record arrive together. It used to wait a whole
+    /// `coalescingLatency`: every status Codex wrote reached the island a
+    /// second late.
+    static let settleDelay: TimeInterval = 0.1
     static let maximumFileWatches = 64
 
     struct FileTarget: Equatable, Sendable {
@@ -34,6 +40,7 @@ final class CodexSessionLogWatcher: @unchecked Sendable {
 
     private let root: URL
     private let latency: TimeInterval
+    private let settleDelay: TimeInterval
     private let onChange: @Sendable () -> Void
     private let startStream: (FSEventStreamRef) -> Bool
     private let queue = DispatchQueue(label: "dev-island.codex.session-watcher", qos: .utility)
@@ -46,6 +53,15 @@ final class CodexSessionLogWatcher: @unchecked Sendable {
     }
     private var armedTarget: Target?
     private var fileWatches: [String: FileWatch] = [:]
+    /// Where the coalescing stands. `settling`: a change waits out the
+    /// settle delay. `cooling`: one was just delivered and the rest of the
+    /// window runs; `dirty` when another change arrived meanwhile.
+    private enum Coalescing: Equatable {
+        case idle
+        case settling
+        case cooling(dirty: Bool)
+    }
+    private var coalescing = Coalescing.idle
     private var pendingChange: DispatchWorkItem?
     private var changeGeneration: UInt64 = 0
     private var stopped = false
@@ -53,11 +69,13 @@ final class CodexSessionLogWatcher: @unchecked Sendable {
     init(
         root: URL,
         latency: TimeInterval = CodexSessionLogWatcher.coalescingLatency,
+        settleDelay: TimeInterval = CodexSessionLogWatcher.settleDelay,
         startStream: @escaping (FSEventStreamRef) -> Bool = FSEventStreamStart,
         onChange: @escaping @Sendable () -> Void
     ) {
         self.root = root
         self.latency = latency
+        self.settleDelay = min(max(settleDelay, 0), latency)
         self.startStream = startStream
         self.onChange = onChange
     }
@@ -151,6 +169,7 @@ final class CodexSessionLogWatcher: @unchecked Sendable {
         changeGeneration &+= 1
         pendingChange?.cancel()
         pendingChange = nil
+        coalescing = .idle
         fileWatches.values.forEach { $0.source.cancel() }
         fileWatches.removeAll()
         disarm()
@@ -209,15 +228,32 @@ final class CodexSessionLogWatcher: @unchecked Sendable {
         enqueueChangeLocked()
     }
 
-    /// First event starts one window. Later events do not postpone it, so a
-    /// continuous writer cannot defer its last notification indefinitely.
+    /// The first change after a quiet spell is delivered once the settle
+    /// delay has passed. For the rest of the window further changes only
+    /// mark it dirty, and a dirty window ends in one more delivery and a new
+    /// window. Later events never postpone a delivery, so a continuous
+    /// writer cannot defer its last notification indefinitely, and is read
+    /// at most once per window.
     private func enqueueChangeLocked() {
-        guard !stopped, pendingChange == nil else { return }
+        guard !stopped else { return }
+        switch coalescing {
+        case .idle:
+            coalescing = .settling
+            scheduleDeliveryLocked(after: settleDelay)
+        case .settling:
+            break
+        case .cooling:
+            coalescing = .cooling(dirty: true)
+        }
+    }
+
+    /// Caller holds `lock`.
+    private func scheduleDeliveryLocked(after delay: TimeInterval) {
         changeGeneration &+= 1
         let generation = changeGeneration
         let work = DispatchWorkItem { [weak self] in self?.deliverQueuedChange(generation) }
         pendingChange = work
-        queue.asyncAfter(deadline: .now() + latency, execute: work)
+        queue.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func deliverQueuedChange(_ generation: UInt64) {
@@ -227,8 +263,24 @@ final class CodexSessionLogWatcher: @unchecked Sendable {
             return
         }
         pendingChange = nil
+        let delivers: Bool
+        switch coalescing {
+        case .settling:
+            // Delivered now; the rest of the window follows.
+            delivers = true
+            coalescing = .cooling(dirty: false)
+            scheduleDeliveryLocked(after: latency - settleDelay)
+        case .cooling(dirty: true):
+            delivers = true
+            coalescing = .cooling(dirty: false)
+            scheduleDeliveryLocked(after: latency)
+        case .cooling(dirty: false), .idle:
+            // A quiet window: nothing to read, and no timer is left behind.
+            delivers = false
+            coalescing = .idle
+        }
         lock.unlock()
-        onChange()
+        if delivers { onChange() }
     }
 
     /// Reference-counted by the stream itself, so a callback that races

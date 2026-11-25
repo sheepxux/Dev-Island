@@ -1,6 +1,38 @@
 # Codex Desktop IPC：问答接入证据
 
-## 当前兼容范围 — 2026-11-20
+## 当前状态 — 2026-11-25：安装版 26.1120.50957 / 30866 已没有这条通道
+
+这台 Mac 上的 Codex 桌面版在 2026-11-24 23:03 更新到 **26.1120.50957 / 30866**（内置 codex-cli
+0.171.0-alpha.13.2）。按上次的区域清单对前后端重新做了静态复核（只读、未连接、未落盘厂商源码），
+两份复核的结论一致：**不兼容，而且不是改几行能适配的：这条本地 IPC 通道被整个拿掉了。**
+
+- 后端 43 个模块、前端 9,610 个 JS 文件以及整个 `app.asar` 的原始字节里，`thread-stream-state-changed`、
+  `thread-stream-following-changed`、`thread-owner-discovery`、所有 `thread-follower-*`、`handledByClientId`、
+  `acceptedTextChanges` 的出现次数都是 0。IPC 路由、IPC 客户端、owner 发现、快照/补丁的发布与应用、
+  follower 分发都已删除；会话管理移进了 Electron 的 utility 进程，走 MessagePort，`ipcBridge` 为 null。
+- `~/.codex/ipc/ipc.sock` 还在，但日期是 11 月 19 日，早于这次更新：是旧版本留下的文件，没有进程在听。
+  运行中的桌面版只持有 `/tmp/codex-app-tools/<uuid>.sock`、浏览器工具的管道和它的单例 socket，
+  都不是替代品，也没有复核过。
+- 载荷形状大多没变（异步问题 ID、回复信封与 `\n## My request:\n`、`answers[questionID].answers`、
+  `accept` / `decline`、steer 参数），但没有任何外部入口可以送达。`conversationState.turnHistory`
+  去掉了 `{kind:"canonical", history}` 这层包装：将来若有新的状态来源，`CodexNativeQuestions` 的解析
+  也得跟着改。
+- **因此不把 30866 加进审核表**（`CodexDesktopCompatibility`）。版本预检照旧在打开 socket 之前就拒绝，
+  不产生连接尝试。`CodexDesktopConnectionTests.testTheBuildThatRemovedTheTransportIsNotAdmitted` 固定这一点。
+
+对 Dev Island 的后果（只要安装的是这一版或之后同样结构的版本）：
+
+- Codex 桌面版的原生审批卡、岛内回答提问、以及“这一回合仍在运行”的桌面证明都不再可用。
+- Codex 桌面版的状态只剩两条路：读会话日志（开始、结束、当前步骤）和 Hook（`PermissionRequest` 的审批、
+  会话生命周期）。提问（`requestUserInput`）没有对应的 Hook，日志里也不当作操作，岛上看不到。
+- 证据在 `build/codex-30866-compatibility/`（`backend-review.*`、`frontend-review.*`；该目录不进版本库）。
+  ASAR 在读取前后一致（SHA-256 `c6488597…631f13`），模块哈希与完整性条目一致，签名严格校验通过
+  （`com.openai.codex`，Team `2DC432GLL2`）。
+
+没有确认的：运行时行为（没有连接任何东西，结论来自静态阅读、`lsof` 和文件日期）；随包的 Computer Use
+辅助程序里还留着这套协议的客户端字符串，没有反汇编，不知道是否还在用；`/tmp/codex-app-tools` 管道能读到什么。
+
+## 历史兼容范围 — 2026-11-20
 
 已复核当前安装的 **26.1111.71704 / 29030**。厂商把打包方式整个换了（后端变为
 `.vite/build/early-bootstrap*.js` 分块，前端变为 `webview/assets/async/*` 编号分块），

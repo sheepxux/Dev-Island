@@ -752,7 +752,9 @@ for regression in \
 done
 
 # Codex session monitoring wakes on filesystem events or one expiry deadline;
-# bursts coalesce to at most one wakeup per second and an idle Codex costs none.
+# the first change after a quiet spell is delivered after a tenth of a second,
+# further bursts coalesce to at most one wakeup per second, and an idle Codex
+# costs none.
 CODEX_WATCHER="IslandCore/Sources/IslandCore/Connectors/Codex/CodexSessionLogWatcher.swift"
 CODEX_SCHEDULE="IslandCore/Sources/IslandCore/Connectors/Codex/CodexSessionMonitorSchedule.swift"
 CODEX_WATCHER_TESTS="IslandCoreTests/Sources/IslandCoreTests/CodexSessionLogWatcherTests.swift"
@@ -760,6 +762,8 @@ CODEX_SCHEDULE_TESTS="IslandCoreTests/Sources/IslandCoreTests/CodexSessionMonito
 CODEX_SIGNAL_TESTS="IslandCoreTests/Sources/IslandCoreTests/CodexSessionChangeSignalTests.swift"
 rg -q 'coalescingLatency: TimeInterval = 1\.0' "$CODEX_WATCHER" \
   || fail "Codex session watcher coalescing latency must stay pinned at one second"
+rg -q 'settleDelay: TimeInterval = 0\.1' "$CODEX_WATCHER" \
+  || fail "Codex session watcher settle delay must stay pinned at a tenth of a second"
 for invariant in \
   'runningRetention: TimeInterval = 30 \* 60' \
   'endedRetention: TimeInterval = 2 \* 60 \* 60' \
@@ -777,6 +781,7 @@ for regression in \
     || fail "Codex monitor schedule regression missing: $regression"
 done
 for regression in \
+  'testTheFirstChangeIsDeliveredAfterTheSettleDelayNotAWholeWindow' \
   'testAppendInsideExistingRootNotifies' \
   'testNewDayDirectoryAndAtomicWriteNotify' \
   'testDeeperMissingChainNeedsARefreshAndThenNotifies' \

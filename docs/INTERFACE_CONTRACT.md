@@ -1,7 +1,37 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-26 | 版本: v7.2.86（Hook 请求没等到回答就离开时，面板留一条回执）
+> 最后更新: 2026-11-26 | 版本: v7.2.87（设置里的“安静场景”：锁屏一项移进来，新增“录屏或共享屏幕时”）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 安静场景：录屏或共享屏幕时（v7.2.87）
+
+**对照**
+
+- Vibe Island 的通知设置里有一组 “Quiet scenes”：专注模式、锁屏或屏幕睡眠、录屏或共享屏幕，默认都关。生效时岛不自动展开、不出声，审批也一样（`docs/vibe-island-handson-20261121.md` 第 13 项）。
+- Dev Island 此前只有锁屏一项（v7.2.53 的“锁屏时保持安静”），单独放在提示音下面。共享屏幕时，审批卡上的命令会直接出现在别人眼前。
+- 主人 2026-11-26 从两种布局中选了 1：照 Vibe 放成一组“安静场景”。
+
+**规则**
+
+- 设置 › 通知 › **安静场景**（`Quiet Scenes`）一组两个开关：
+  - **锁屏或显示器睡眠时**：就是 v7.2.53 的开关，键不变（`island.quiet.whenLocked`），行为不变，只是换了名字和位置。
+  - **录屏或共享屏幕时**（`TaskCuePreferences.hideFromScreenCaptureKey` = `island.quiet.hideFromScreenCapture`，默认关）：打开后岛的窗口 `sharingType` 设为 `.none`（`QuietScenes.sharingType`、`IslandWindow.applyCaptureExclusion`），改了立即生效。
+- **录屏这一项和 Vibe 做法不同**：macOS 没有公开接口告诉 App 现在是否在录屏或共享，Dev Island 也不用私有接口。所以改为让岛始终不出现在任何捕获里：屏幕录制、屏幕共享、截图都看不到岛和审批里的命令，你自己照常看得到、照常回答。代价是你自己的截图和录屏里也没有岛，所以默认关。2026-11-26 在本机 macOS 27 上实测：标为 `.none` 的窗口，`screencapture` 拿不到它的图像，整屏截图里也没有它。
+- 这一项不检测、不读取任何录屏或共享，只设置自己窗口的一个属性。声音不受它影响。
+- **专注模式这次没有做**：读专注状态（`INFocusStatusCenter`）据开发者报告需要 Apple 的 “communication notifications” 权利（entitlement），没有时读到的永远是“未专注”。Dev Island 现在是 ad-hoc 签名，带不了这个权利。Apple 工程师也说过这个接口是用来告诉别人你在专注，不是给 App 自己安静用的。读系统的私有文件不在允许范围内。
+- `PRIVACY.md`（中英文）、`docs/DATA_FLOW_INVENTORY.md`、`README.md` 已改写；法律与数据流门禁钉住新的披露。
+
+**测试**
+
+- `TaskCueTests.testTheIslandLeavesScreenCapturesOnlyWhenTheSwitchIsOn`：默认关；开关决定 `.none` 还是 `.readOnly`。
+- `TaskCueTests.testAWindowMarkedNotToBeCapturedIsLeftOutOfACapture`：在屏幕上放一个真窗口，`.readOnly` 能被 `screencapture` 截到，`.none` 截不到（主机没有截屏权限时跳过）。
+- 在测试窗口里渲染过设置 › 通知，中英文的“安静场景”组都正常。
+
+**未做的验证**
+
+- 没有在真实的会议共享或录屏软件里看过；`screencapture` 和系统截图已经验证。
 
 ---
 
@@ -7004,6 +7034,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-26 | v7.2.87 | **安静场景**：设置 › 通知里锁屏一项和新的“录屏或共享屏幕时”（`island.quiet.hideFromScreenCapture`，默认关，岛窗口 `sharingType = .none`）放成一组；专注模式因需要签名权利暂不做。`TaskCueTests`。 |
 | 2026-11-26 | v7.2.86 | **请求没等到回答时的回执**：`TaskStore.lapsedActionRequests` / `dismissLapsedActionRequest(_:)` 与 `AgentActionRequestLapse`；Hook 请求超时或会话在等待中停下、出错、结束时，面板回执区留一条，带原因和“前往会话”，2 秒内的合并。`TaskStoreActionLapseTests`、`ActionRequestLapsePresentationTests`。 |
 | 2026-11-26 | v7.2.85 | **空闲行改回灰点**：撤回 v7.2.83 的转圈灰灯，`restingMarkRamp` 和 `PixelSpriteMark.flow` 去掉。`OpenPanelVibeGeometryTests`。 |
 | 2026-11-26 | v7.2.84 | **图标块角上换成像素灯**：`AgentStatusTile` 的状态圆球换成岛上的 `IslandLiveMark`（12pt，黑底方块），动作和岛上一样；停止仍是中性圆球。 |

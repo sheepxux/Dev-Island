@@ -1,3 +1,4 @@
+import AppKit
 import IslandCore
 import XCTest
 @testable import IslandAppLib
@@ -100,6 +101,48 @@ final class TaskCueTests: XCTestCase {
         XCTAssertFalse(QuietScenes.isQuiet(UserPresenceSignals(), quietWhenLocked: true))
         XCTAssertFalse(QuietScenes.isQuiet(idle, quietWhenLocked: true),
                        "sitting still at an unlocked Mac is not a quiet scene")
+    }
+
+    /// Contract v7.2.87: the island leaves screen captures only when asked.
+    func testTheIslandLeavesScreenCapturesOnlyWhenTheSwitchIsOn() {
+        XCTAssertFalse(defaults.bool(forKey: TaskCuePreferences.hideFromScreenCaptureKey),
+                       "off by default: it also leaves the island out of the user's own screenshots")
+        XCTAssertEqual(QuietScenes.sharingType(defaults: defaults), .readOnly)
+        defaults.set(true, forKey: TaskCuePreferences.hideFromScreenCaptureKey)
+        XCTAssertEqual(QuietScenes.sharingType(defaults: defaults), .none)
+        defaults.set(false, forKey: TaskCuePreferences.hideFromScreenCaptureKey)
+        XCTAssertEqual(QuietScenes.sharingType(defaults: defaults), .readOnly)
+    }
+
+    /// The window a capture would take: with `.none` macOS's own
+    /// `screencapture` makes no image of it at all.
+    @MainActor
+    func testAWindowMarkedNotToBeCapturedIsLeftOutOfACapture() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("capture-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func captured(_ type: NSWindow.SharingType) throws -> Bool {
+            let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 60, height: 40), styleMask: .borderless,
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.backgroundColor = .systemTeal
+            window.sharingType = type
+            window.orderFrontRegardless()
+            defer { window.orderOut(nil); window.close() }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            let file = folder.appendingPathComponent("\(type.rawValue).png")
+            let capture = Process()
+            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            capture.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", file.path]
+            capture.standardError = FileHandle.nullDevice
+            try capture.run()
+            capture.waitUntilExit()
+            return FileManager.default.fileExists(atPath: file.path)
+        }
+        guard try captured(.readOnly) else {
+            throw XCTSkip("This host gives no screen captures (no Screen Recording access).")
+        }
+        XCTAssertFalse(try captured(.none))
     }
 
     @MainActor

@@ -17,6 +17,9 @@ public enum TaskCuePreferences {
     /// No cue and no automatic opening while the screen is locked or the
     /// displays are asleep. Off by default, as in Vibe Island.
     public static let quietWhenLockedKey = "island.quiet.whenLocked"
+    /// The island stays out of recordings, screen sharing and screenshots.
+    /// Off by default: it also leaves the island out of the user's own.
+    public static let hideFromScreenCaptureKey = "island.quiet.hideFromScreenCapture"
 
     /// Vibe Island's default: a cue should be noticed, not startle.
     public static let defaultVolume = 0.3
@@ -32,6 +35,7 @@ public enum TaskCuePreferences {
             completedKey: true,
             volumeKey: defaultVolume,
             quietWhenLockedKey: false,
+            hideFromScreenCaptureKey: false,
         ])
     }
 
@@ -257,6 +261,15 @@ enum QuietScenes {
         // while it is off.
         guard defaults.bool(forKey: TaskCuePreferences.quietWhenLockedKey) else { return false }
         return isQuiet(UserPresence.current(), quietWhenLocked: true)
+    }
+
+    /// Recording or sharing the screen. macOS does not tell an app whether
+    /// that is going on, and Dev Island asks no private interface, so the
+    /// island is kept out of every capture instead (`NSWindow.SharingType.none`,
+    /// checked to work on macOS 27): whoever watches never sees it or a
+    /// request's command, and the user still does.
+    static func sharingType(defaults: UserDefaults = .standard) -> NSWindow.SharingType {
+        defaults.bool(forKey: TaskCuePreferences.hideFromScreenCaptureKey) ? .none : .readOnly
     }
 }
 

@@ -1369,6 +1369,8 @@ private struct NotificationsSection: View {
     private var cueVolume = TaskCuePreferences.defaultVolume
     @AppStorage(TaskCuePreferences.quietWhenLockedKey)
     private var quietWhenLocked = false
+    @AppStorage(TaskCuePreferences.hideFromScreenCaptureKey)
+    private var hideFromScreenCapture = false
 
     /// One event's cue: hear it, and switch it on or off.
     private func cueRow(_ cue: IslandCue, title: String, isOn: Binding<Bool>) -> some View {
@@ -1578,10 +1580,19 @@ private struct NotificationsSection: View {
                     }
                 }
 
+            }
+
+            // Vibe Island's "Quiet scenes" (contract v7.2.87).
+            Section(L10n.string("Quiet Scenes", language: language)) {
                 SettingsToggleRow(
-                    title: "Quiet While Locked",
-                    subtitle: "No cue and no automatic opening while the screen is locked or the display is asleep. What happened still shows on the island.",
+                    title: "When the Screen Is Locked or Asleep",
+                    subtitle: "No cue and no automatic opening, requests included. What happened still shows on the island.",
                     isOn: $quietWhenLocked
+                )
+                SettingsToggleRow(
+                    title: "When Recording or Sharing the Screen",
+                    subtitle: "The island stays out of recordings, screen sharing and screenshots, so nobody watching sees it or a request's command. You still see it as usual.",
+                    isOn: $hideFromScreenCapture
                 )
             }
         }

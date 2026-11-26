@@ -931,10 +931,16 @@ played on this Mac by Dev Island, not handed to Notification Center, so it is
 heard whether or not a notification is shown. These cues do not follow macOS
 Focus. Each can be switched off on its own, all of them with one switch (in
 Settings or in the island's panel), and their volume is set in Settings. With
-**Quiet While Locked** on (off by default), Dev Island checks, at the moment of
+**When the Screen Is Locked or Asleep** on (off by default), Dev Island checks, at the moment of
 such an event and on this Mac only, whether the screen is locked or the display
 is asleep; if so it plays no cue and does not open the island by itself. It
 reads only those two flags, stores nothing, and needs no extra permission.
+This switch is **Settings → Notifications → Quiet Scenes → When the Screen Is
+Locked or Asleep**. Its other switch, **When Recording or Sharing the Screen**
+(off by default), marks the island's window as not to be captured, so macOS
+leaves it out of screen recordings, screen sharing and screenshots. Dev Island
+does not detect or read any recording or sharing session to do this; it sets
+one property of its own window.
 
 The optional **Remind once if still waiting** preference is off by default.
 When enabled, it waits 1, 2, 3, or 5 minutes (initially 1 minute) and checks that
@@ -1805,9 +1811,12 @@ revision，以及构建前后的 Swift/Xcode/SDK 指纹；只记录哈希与 rev
 **实时任务事件的提示音由 Dev Island 自己播放。** 会话需要你处理、失败或完成时，提示音来自
 App 内置的音效，由 Dev Island 在本机播放，不交给通知中心，所以不论是否显示通知都会响。这些
 提示音不遵循 macOS 的专注模式。每一种都可以单独关闭，也可以用一个开关全部关闭（在设置里，
-或在岛的面板上），音量在设置里调。打开“锁屏时保持安静”（默认关闭）后，Dev Island 只在这类
+或在岛的面板上），音量在设置里调。打开“锁屏或显示器睡眠时”（默认关闭）后，Dev Island 只在这类
 事件发生的那一刻、只在本机检查屏幕是否锁定、显示器是否睡眠；是的话不出声，岛也不自动展开。
-它只读这两个标志，不保存任何内容，也不需要额外权限。
+它只读这两个标志，不保存任何内容，也不需要额外权限。这个开关现在位于“设置 › 通知 › 安静场景 ›
+锁屏或显示器睡眠时”。同一组的另一个开关“录屏或共享屏幕时”（默认关闭）把岛的窗口标为不可捕获，
+macOS 就不会把它录进屏幕录制、屏幕共享和截图。Dev Island 为此不检测、不读取任何录屏或共享，
+只设置自己窗口的一个属性。
 
 可选的「仍待处理时提醒一次」默认关闭。开启后，可选择等待 1、2、3 或 5 分钟（初始为
 1 分钟），到点重新确认现有请求仍待处理，才发送一条通用本地提醒。提醒不包含 Agent

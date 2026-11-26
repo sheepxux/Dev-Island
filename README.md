@@ -257,8 +257,9 @@ agent connection. Waiting, failure and
 completion have distinct, restrained cues that Dev Island plays itself, with or
 without a notification banner, so they are also heard while a Focus is on. Each
 cue can be previewed and switched off in Settings, all of them muted with one
-click in the island's panel, and **Quiet While Locked** keeps them silent while
-the screen is locked.
+click in the island's panel. Under **Quiet Scenes**, one switch keeps them silent
+while the screen is locked, and another keeps the island out of recordings,
+screen sharing and screenshots.
 
 The interface follows the Mac language by default. Choose **Settings → General
 → Language** to switch Dev Island itself between English and Simplified Chinese

@@ -133,8 +133,11 @@
 "Quiet hours end" = "静音时段结束";
 "From – to" = "从 – 到";
 "Sound for “%@”" = "“%@”的音效";
-"Quiet While Locked" = "锁屏时保持安静";
-"No cue and no automatic opening while the screen is locked or the display is asleep. What happened still shows on the island." = "屏幕锁定或显示器睡眠时不出声，岛也不自动展开。发生的事仍会显示在岛上。";
+"Quiet Scenes" = "安静场景";
+"When the Screen Is Locked or Asleep" = "锁屏或显示器睡眠时";
+"No cue and no automatic opening, requests included. What happened still shows on the island." = "不出声，也不自动展开，审批也一样。发生的事照常显示在岛上。";
+"When Recording or Sharing the Screen" = "录屏或共享屏幕时";
+"The island stays out of recordings, screen sharing and screenshots, so nobody watching sees it or a request's command. You still see it as usual." = "岛不出现在录屏、共享屏幕和截图里，看你屏幕的人看不到它，也看不到审批里的命令。你自己照常看得到。";
 "Mute Cues" = "关闭提示音";
 "Turn Cues On" = "打开提示音";
 "Cues are on" = "提示音已打开";

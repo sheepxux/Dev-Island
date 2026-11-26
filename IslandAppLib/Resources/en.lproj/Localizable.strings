@@ -133,8 +133,11 @@
 "Quiet hours end" = "Quiet hours end";
 "From – to" = "From – to";
 "Sound for “%@”" = "Sound for “%@”";
-"Quiet While Locked" = "Quiet While Locked";
-"No cue and no automatic opening while the screen is locked or the display is asleep. What happened still shows on the island." = "No cue and no automatic opening while the screen is locked or the display is asleep. What happened still shows on the island.";
+"Quiet Scenes" = "Quiet Scenes";
+"When the Screen Is Locked or Asleep" = "When the Screen Is Locked or Asleep";
+"No cue and no automatic opening, requests included. What happened still shows on the island." = "No cue and no automatic opening, requests included. What happened still shows on the island.";
+"When Recording or Sharing the Screen" = "When Recording or Sharing the Screen";
+"The island stays out of recordings, screen sharing and screenshots, so nobody watching sees it or a request's command. You still see it as usual." = "The island stays out of recordings, screen sharing and screenshots, so nobody watching sees it or a request's command. You still see it as usual.";
 "Mute Cues" = "Mute Cues";
 "Turn Cues On" = "Turn Cues On";
 "Cues are on" = "Cues are on";

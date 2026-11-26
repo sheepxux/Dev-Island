@@ -277,9 +277,19 @@ public final class IslandWindow: NSWindow {
         visibilityDefaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.applyVisibility() }
+            MainActor.assumeIsolated {
+                self?.applyVisibility()
+                self?.applyCaptureExclusion()
+            }
         }
         applyVisibility()
+        applyCaptureExclusion()
+    }
+
+    /// Quiet scenes › When Recording or Sharing the Screen (contract v7.2.87).
+    private func applyCaptureExclusion() {
+        let type = QuietScenes.sharingType()
+        if sharingType != type { sharingType = type }
     }
 
     deinit {

@@ -116,8 +116,10 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
   line in `textSecondary`, the label and the time.
 - Rows are laid out as Vibe Island's session card (`TaskCard`): the
   Agent's logo on a tile with its state in a corner badge
-  (`AgentStatusTile`: running blue, waiting orange, done green, failed red,
-  each with a black glyph; a stop neutral), then three lines starting 69pt
+  (`AgentStatusTile`: the island's own 3×3 pixel mark at 12pt on a black
+  plate, moving as the island's does: running blue going round, waiting
+  orange pulsing, done a green plus, failed a red cross; a stopped turn
+  keeps a neutral stop; contract v7.2.84), then three lines starting 69pt
   from the panel's edge. First, on one line (`islandRowTitle`, 12pt
   semibold, `textPrimary`), "project ⎇ branch · title": the branch in
   `textSecondary`, giving way first when the row is narrow. Second, "You:

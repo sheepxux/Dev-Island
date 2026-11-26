@@ -549,6 +549,10 @@ enum TaskCardLeadingIdentityMetrics {
     static let badgeRing: CGFloat = 1.5
     /// How far the badge hangs past the tile's corner.
     static let badgeOverhang: CGFloat = 3
+    /// The island's pixel mark in the badge: three 4 pt cells on a black
+    /// plate a point larger each side.
+    static let badgeMarkSize: CGFloat = 12
+    static let badgePlateRadius: CGFloat = 3.5
     /// 36: with the row's inset and the gap, the text starts 69 pt from the
     /// panel's edge, where Vibe Island's does.
     static let width: CGFloat = 36
@@ -567,8 +571,6 @@ struct AgentStatusTile: View {
     /// The user stopped this turn: a neutral stop, not a red cross.
     var isInterruption: Bool = false
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
         AgentLogoBadge(
             source: source,
@@ -585,16 +587,47 @@ struct AgentStatusTile: View {
         .accessibilityHidden(true)
     }
 
+    /// The island's own pixel mark on the tile's corner, moving as the
+    /// island's does: going round while it works, pulsing while it waits,
+    /// a plus once done, a cross when it failed. The owner asked for it in
+    /// place of the round badge with its dots on 2026-11-26 ("和灵动岛的图标
+    /// 一样", contract v7.2.84). A stopped turn keeps its neutral stop.
+    @ViewBuilder
     private var badge: some View {
+        if isInterruption {
+            stopBadge
+        } else {
+            IslandLiveMark(state: barState, isLive: isLive,
+                           size: TaskCardLeadingIdentityMetrics.badgeMarkSize)
+                .frame(width: TaskCardLeadingIdentityMetrics.badgeSize,
+                       height: TaskCardLeadingIdentityMetrics.badgeSize)
+                .background(
+                    RoundedRectangle(cornerRadius: TaskCardLeadingIdentityMetrics.badgePlateRadius,
+                                     style: .continuous)
+                        .fill(Palette.notchBlack)
+                )
+                .padding(TaskCardLeadingIdentityMetrics.badgeRing)
+                .background(
+                    RoundedRectangle(cornerRadius: TaskCardLeadingIdentityMetrics.badgePlateRadius
+                                     + TaskCardLeadingIdentityMetrics.badgeRing, style: .continuous)
+                        .fill(ringColor)
+                )
+        }
+    }
+
+    private var barState: BarState {
+        switch status {
+        case .running:   return .running
+        case .waiting:   return .waiting
+        case .completed: return .completed
+        case .failed:    return .failed
+        }
+    }
+
+    private var stopBadge: some View {
         Image(systemName: symbolName)
             .font(.system(size: 7.5, weight: .black))
             .foregroundStyle(glyphColor)
-            .contentTransition(.symbolEffect(.replace))
-            .symbolEffect(
-                .variableColor.iterative.dimInactiveLayers.nonReversing,
-                options: .repeating,
-                isActive: status == .running && isLive && !reduceMotion
-            )
             .frame(
                 width: TaskCardLeadingIdentityMetrics.badgeSize,
                 height: TaskCardLeadingIdentityMetrics.badgeSize
@@ -602,7 +635,6 @@ struct AgentStatusTile: View {
             .background(Circle().fill(badgeColor))
             .padding(TaskCardLeadingIdentityMetrics.badgeRing)
             .background(Circle().fill(ringColor))
-            .animation(Motion.colorTransition, value: status)
     }
 
     private var symbolName: String {

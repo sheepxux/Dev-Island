@@ -1,7 +1,27 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-26 | 版本: v7.2.83（一行的空闲会话行首换成会转圈的灰色像素灯；用量倒计时见 v7.2.82）
+> 最后更新: 2026-11-26 | 版本: v7.2.84（会话行首图标块角上的状态圆球换成岛上的像素灯；空闲行见 v7.2.83）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 行首图标块角上的状态：岛上的像素灯（v7.2.84）
+
+**来由**
+
+- 主人 2026-11-26 指着行首“图标块 + 角上带三个点的蓝色小圆球”说要换的是这一部分，要用和灵动岛一样会动的图标（设计图 `rowmark-1` 的 2 号：图标块不变，角上的小圆球换成像素灯）。
+
+**规则**
+
+- `AgentStatusTile` 角上不再画带 SF 符号的彩色圆球，改画岛上的像素灯（`IslandLiveMark`），12pt（每格 4pt），垫在 14pt 的黑色圆角方块上，外圈 1.5pt 用身后表面的颜色，所以占的位置和原来的圆球一样。
+- 动作和岛上一样：运行中蓝色转圈，等你橙色脉动，完成绿色加号，失败红色叉，都不动的两种静止。面板隐藏（`isLive` 为假）或系统开了“减少动态效果”时静止。
+- 用户自己停掉的回合仍是中性的停止圆球（像素灯没有这个状态）。
+- 所有用到 `AgentStatusTile` 的地方一起换：会话行、请求卡、Hermes 和 OpenClaw 的审批卡。
+
+**验证**
+
+- 在临时测试窗口里画了四种状态的行、截了八帧：运行中在转、等你在脉动、完成是加号、失败是叉。
+- 没有在真屏上看。
 
 ---
 
@@ -6918,6 +6938,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-26 | v7.2.84 | **图标块角上换成像素灯**：`AgentStatusTile` 的状态圆球换成岛上的 `IslandLiveMark`（12pt，黑底方块），动作和岛上一样；停止仍是中性圆球。 |
 | 2026-11-26 | v7.2.83 | **空闲行的转圈灰灯**：一行的空闲会话行首由灰点改成岛上的 3×3 像素灯，灰色、9pt、用岛上的转圈波；面板隐藏或减少动态效果时静止。`PixelSpriteMark.flow`。`OpenPanelVibeGeometryTests`。 |
 | 2026-11-25 | v7.2.82 | **用量条倒计时会走**：照 Vibe Island，面板开着时 `UsageHeaderStrip` 用自己的一分钟时钟重算距重置的时间，隐藏时停；面板仍不带时钟。`UsageSnapshotPresentationTests`。 |
 | 2026-11-25 | v7.2.81 | **Codex 桌面版的提问显示为等你**：按所有者决定（“照这样做”），日志里的 `request_user_input_async` 让根会话在 30 分钟内显示为 `waiting`（“Question: <标题>”），变橙、自动展开、点了跳到 Codex；对上 `call_id` 的回复、用户的新消息、新回合或跳过的记录清除它。对账器只放行这种等待；仍不产生审批请求，岛上没有回答按钮。`CodexAsyncQuestion`、`CodexSessionLogMonitor.presentQuestion`。真屏未验证。 |

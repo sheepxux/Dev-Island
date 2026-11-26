@@ -380,6 +380,8 @@ struct IslandRootView: View {
                 layout: baseLayout,
                 highlightedTask: coordinator.highlightedTask,
                 pendingActionRequests: visibleRequests,
+                lapsedActionRequests: coordinator.tutorialDemo == nil ? store.lapsedActionRequests : [],
+                onDismissLapsedRequest: { store.dismissLapsedActionRequest($0) },
                 nativeQuestions: coordinator.tutorialDemo == nil ? store.codexQuestions : nil,
                 openClawQuestions: coordinator.tutorialDemo == nil ? store.openClawQuestions : nil,
                 onOpenOpenClawQuestion: { groupID in

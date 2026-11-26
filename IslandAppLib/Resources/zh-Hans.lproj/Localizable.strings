@@ -1166,3 +1166,20 @@
 "%lld matches" = "%lld 处匹配";
 "%lld file" = "%lld 个文件";
 "%lld files" = "%lld 个文件";
+
+/* A hook request that left without the user's answer (contract v7.2.86). */
+"Request timed out" = "请求已超时";
+"%lld requests timed out" = "%lld 个请求已超时";
+"Request closed" = "请求已关闭";
+"%lld requests closed" = "%lld 个请求已关闭";
+"Answer it in %@" = "请到 %@ 里回答";
+"Answer them in %@" = "请到 %@ 里回答";
+"Answer them in their sessions" = "请到各自的会话里回答";
+"%@ stopped before you answered" = "%@ 在你回答前停下了";
+"The sessions stopped before you answered" = "这些会话在你回答前停下了";
+"%@ hit an error before you answered" = "%@ 在你回答前出错了";
+"The sessions hit errors before you answered" = "这些会话在你回答前出错了";
+"The session ended before you answered" = "会话在你回答前结束了";
+"The sessions ended before you answered" = "这些会话在你回答前结束了";
+"Go to session" = "前往会话";
+"Opens the session this request came from." = "打开这个请求所在的会话。";

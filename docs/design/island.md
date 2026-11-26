@@ -144,6 +144,14 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
   `textTertiary`. The compact island of a display without a notch centres
   the same call (tool and subject), at most 168pt wide, and keeps that
   whole width while the session works so it never breathes with each call.
+- A hook request that left without an answer (it timed out, or its turn
+  stopped, failed or ended while it waited) leaves a receipt at the top,
+  drawn as the OpenClaw "Approval expired" receipt (`islandRaised` card,
+  Agent tile): what happened in `islandLabel`, where it can still be
+  answered in `islandMeta`, the command in `islandCode`, all `textSecondary`;
+  a quiet "Go to session ↗" pill while the session is on the island, and a
+  close cross at the top right. Requests cut off together share one receipt
+  (contract v7.2.86).
 - Empty state: the header already names the state; the body is one
   sentence plus "Connect an agent", aligned under the header text.
 

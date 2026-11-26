@@ -1,7 +1,57 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-26 | 版本: v7.2.85（空闲行行首改回灰点，撤回 v7.2.83；图标块角上的像素灯见 v7.2.84）
+> 最后更新: 2026-11-26 | 版本: v7.2.86（Hook 请求没等到回答就离开时，面板留一条回执）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## Hook 请求没等到回答就离开时，面板留一条回执（v7.2.86）
+
+**对照**
+
+- `docs/vibe-island-handson-20261121.md` 第 12 项：Vibe Island 在交互没等到回答就结束时留一张结束卡。超时的提示去终端回答，等审批时被打断的写明原因，几个会话一起被打断时合并成一条，都带 `Go to session`。
+- 改之前：Claude Code 和 Codex 的 Hook 请求一过期，或会话在等待中结束，请求就从岛上直接消失，什么也不留（v7.2.10）。Hermes、OpenClaw 和 Codex 桌面版的请求本来就有回执。
+
+**规则**
+
+- `TaskStore.lapsedActionRequests`（新的公开只读状态，`[AgentActionRequestLapse]`，按结束时间排列）：Hook 请求没有得到用户的回答就离开时记一条，带原因 `AgentActionRequestLapse.Reason`：
+  - `timedOut`：时间到了，Agent 改在自己的窗口里问。用户在截止之后才点按钮，也算超时。
+  - `turnStopped` / `turnFailed` / `sessionEnded`：请求还在等时，会话的这一轮停了（`completed`）、出错了（`failed`）、会话结束了（`sessionEnd`，或终端已经不在）。
+- 不留回执的情况：用户回答了，用户点了“交给 Agent”，系统睡眠、退出、关掉某个 Agent 时 Dev Island 自己撤回的请求，以及 Hook 连接自己断开（多半是已经在终端里答了）。
+- 回执什么时候消失：
+  - 用户点关闭（`TaskStore.dismissLapsedActionRequest(_:)`）。
+  - 同一会话来了新请求，或有下一个事件（`running`、`completed`、`failed`、`sessionEnd`）：会话已经往前走了。
+  - 超时的回执跟着会话：会话从岛上消失时一起消失，最长 30 分钟。其余原因的回执留 1 分钟，会话已经不在了也照样显示。
+  - 最多保留与等待队列一样多的条数。只在内存里，不写盘，不发网络。
+- 面板：回执显示在面板顶部的回执区，外观与 OpenClaw 的“审批已过期”回执相同：Agent 图标块、标题、说明、命令一行，右上角一个关闭按钮。
+  - 标题：“请求已超时”，或“请求已关闭”。
+  - 说明：超时时是“请到 Claude Code 里回答”；其余是原因，如“Claude Code 在你回答前停下了”“会话在你回答前结束了”。
+  - 命令一行和收起的岛中间的一样（`IslandAttentionItem.compactLine`，明显的密钥先遮盖）。
+  - 会话还在岛上时有“前往会话 ↗”，跳转方式与点会话行相同。
+  - 原因相同、前后相隔不超过 2 秒的几条合并成一条（“3 个请求已关闭”），“前往会话”去最后一个。合并后的回执不写命令。
+  - 文字只说岛上不再拿着这个请求，以及还能去哪里回答。不说请求被允许或被拒绝。
+- 回执不会自己展开岛，也不让面板保持打开。
+
+**测试**
+
+- `TaskStoreActionLapseTests`：
+  - 超时留下回执，会话仍是等待，下一个 `running` 事件把它清掉。
+  - 停下、出错、结束各自写明原因；会话结束后回执还在。
+  - 回答、交给 Agent、系统睡眠都不留回执。
+  - 截止后才点的按钮算超时。
+  - 新请求和关闭按钮清掉回执。
+  - 各原因的保留时长。
+- `ActionRequestLapsePresentationTests`：
+  - 超时的文字和命令行（中英文）、每个原因的说明。
+  - 中英文都不出现“允许 / 批准 / 拒绝”。
+  - 2 秒内的合并、不同原因或相隔远的分开。
+  - 两个 Agent 一起超时时写“请到各自的会话里回答”。
+  - 命令里的密钥被遮盖。
+- 在测试窗口里渲染过面板：超时的回执（带“前往会话”），以及两个已结束会话合并成的一条（没有按钮），中英文各一张。
+
+**未做的验证**
+
+- 真实屏幕上没有看到：需要一次真的超时或被打断的 Hook 请求。Claude Code 的请求要等 2 分钟才超时。
 
 ---
 
@@ -6954,6 +7004,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-26 | v7.2.86 | **请求没等到回答时的回执**：`TaskStore.lapsedActionRequests` / `dismissLapsedActionRequest(_:)` 与 `AgentActionRequestLapse`；Hook 请求超时或会话在等待中停下、出错、结束时，面板回执区留一条，带原因和“前往会话”，2 秒内的合并。`TaskStoreActionLapseTests`、`ActionRequestLapsePresentationTests`。 |
 | 2026-11-26 | v7.2.85 | **空闲行改回灰点**：撤回 v7.2.83 的转圈灰灯，`restingMarkRamp` 和 `PixelSpriteMark.flow` 去掉。`OpenPanelVibeGeometryTests`。 |
 | 2026-11-26 | v7.2.84 | **图标块角上换成像素灯**：`AgentStatusTile` 的状态圆球换成岛上的 `IslandLiveMark`（12pt，黑底方块），动作和岛上一样；停止仍是中性圆球。 |
 | 2026-11-26 | v7.2.83 | **空闲行的转圈灰灯**：一行的空闲会话行首由灰点改成岛上的 3×3 像素灯，灰色、9pt、用岛上的转圈波；面板隐藏或减少动态效果时静止。`PixelSpriteMark.flow`。`OpenPanelVibeGeometryTests`。 |

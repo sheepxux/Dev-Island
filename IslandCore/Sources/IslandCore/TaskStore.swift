@@ -138,6 +138,11 @@ public final class TaskStore {
             stopHermesReconciliationForApprovals()
         }
     }
+    /// Hook requests that left without the user's answer, oldest first: the
+    /// panel shows each as a receipt with a way to its session (contract
+    /// v7.2.86). In memory only, and never more than the queue could hold.
+    public private(set) var lapsedActionRequests: [AgentActionRequestLapse] = []
+    @ObservationIgnored private var lapseExpiryTask: Task<Void, Never>?
     public private(set) var connectionStatus: ConnectionStatus = .disconnected
     public private(set) var apiKeyStatus: APIKeyStatus = .notConfigured
     /// Read-only persisted snapshots. These records are deliberately separate
@@ -642,6 +647,7 @@ public final class TaskStore {
         let visible = Set(tasks.map(\.identity))
         let transitions = TaskTransition.diff(old: tasks + transitionBaselines.filter { !visible.contains($0.identity) }, new: newTasks)
         tasks = newTasks
+        dropLapsesOfVanishedSessions()
         refreshCodexCompletionRecaps()
         refreshCodexTaskChecklists()
         codexDesktopQuestions?.updateTasks(newTasks,
@@ -2734,6 +2740,8 @@ public final class TaskStore {
         }
 
         actionContinuations[request.id] = continuation
+        // A new request for the session supersedes what its last one left.
+        dropLapsedActionRequests(for: request.taskIdentity)
         pendingActionRequests.append(request)
         markSessionWaiting(for: request)
         #if DEV_ISLAND_PERFORMANCE_QA
@@ -2747,7 +2755,8 @@ public final class TaskStore {
             _ = self?.finishActionRequest(
                 request.id,
                 response: nil,
-                restoreSession: false
+                restoreSession: false,
+                lapse: .timedOut
             )
         }
         IslandLogger.store.info("Queued local action request for \(request.source, privacy: .public)")
@@ -2763,7 +2772,8 @@ public final class TaskStore {
         _ requestID: UUID,
         response: AgentActionResponse?,
         restoreSession: Bool,
-        returnedByUser: Bool = false
+        returnedByUser: Bool = false,
+        lapse: AgentActionRequestLapse.Reason? = nil
     ) -> Bool {
         guard let continuation = actionContinuations.removeValue(forKey: requestID) else {
             return false
@@ -2786,6 +2796,12 @@ public final class TaskStore {
         }
         #endif
         continuation.resume(returning: admittedResponse)
+        // A click that came after the deadline found the request already
+        // timed out, the same as if the timeout had run first.
+        let lapse = lapse ?? (responseIsCurrent ? nil : .timedOut)
+        if admittedResponse == nil, !returnedByUser, let lapse, let request, !shutdownRequested {
+            recordLapsedActionRequest(request, reason: lapse)
+        }
 
         switch admittedResponse {
         case .permission(.allow), .permissionAllowingRule, .planReview(.allow, _):
@@ -2922,12 +2938,66 @@ public final class TaskStore {
         }
     }
 
-    internal func cancelActionRequests(for identity: TaskIdentity) {
+    /// `lapse` names why the session cut its requests off, for their
+    /// receipts; `nil` leaves none (the store itself withdrew them).
+    internal func cancelActionRequests(for identity: TaskIdentity,
+                                       lapse: AgentActionRequestLapse.Reason? = nil) {
         let ids = pendingActionRequests
             .filter { $0.taskIdentity == identity }
             .map(\.id)
         for id in ids {
-            _ = finishActionRequest(id, response: nil, restoreSession: false)
+            _ = finishActionRequest(id, response: nil, restoreSession: false, lapse: lapse)
+        }
+    }
+
+    // MARK: - Requests that left without an answer
+
+    /// The user closed the receipt.
+    public func dismissLapsedActionRequest(_ id: UUID) {
+        guard lapsedActionRequests.contains(where: { $0.id == id }) else { return }
+        lapsedActionRequests.removeAll { $0.id == id }
+        scheduleLapseExpiry()
+    }
+
+    private func recordLapsedActionRequest(_ request: AgentActionRequest,
+                                           reason: AgentActionRequestLapse.Reason) {
+        lapsedActionRequests.removeAll { $0.id == request.id }
+        lapsedActionRequests.append(AgentActionRequestLapse(request: request, reason: reason, endedAt: .now))
+        if lapsedActionRequests.count > Self.maximumPendingActionRequests {
+            lapsedActionRequests.removeFirst(lapsedActionRequests.count - Self.maximumPendingActionRequests)
+        }
+        scheduleLapseExpiry()
+    }
+
+    /// The session moved on (a new turn, a new request, its next event):
+    /// what its earlier requests left no longer applies.
+    private func dropLapsedActionRequests(for identity: TaskIdentity) {
+        guard lapsedActionRequests.contains(where: { $0.taskIdentity == identity }) else { return }
+        lapsedActionRequests.removeAll { $0.taskIdentity == identity }
+        scheduleLapseExpiry()
+    }
+
+    /// A timed-out request is still asked in its session, so its receipt
+    /// goes with the session; the others outlive it on purpose.
+    private func dropLapsesOfVanishedSessions() {
+        guard lapsedActionRequests.contains(where: { $0.reason == .timedOut }) else { return }
+        let live = Set(tasks.map(\.identity))
+        let kept = lapsedActionRequests.filter { $0.reason != .timedOut || live.contains($0.taskIdentity) }
+        guard kept.count != lapsedActionRequests.count else { return }
+        lapsedActionRequests = kept
+        scheduleLapseExpiry()
+    }
+
+    private func scheduleLapseExpiry() {
+        lapseExpiryTask?.cancel()
+        lapseExpiryTask = nil
+        guard let next = lapsedActionRequests.map(\.expiresAt).min() else { return }
+        lapseExpiryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self else { return }
+            let now = Date.now
+            self.lapsedActionRequests.removeAll { $0.expiresAt <= now }
+            self.scheduleLapseExpiry()
         }
     }
 
@@ -3471,12 +3541,19 @@ public final class TaskStore {
         // can swap connectors safely.
         guard let connector = localConnectors[source] else { return }
 
+        // A session that moves on leaves its earlier receipts behind; one
+        // that ends or stops while a request waits leaves a new one.
+        let eventIdentity = TaskIdentity(source: source, id: event.sessionId)
         switch event.action {
         case .completed, .failed, .sessionEnd:
+            dropLapsedActionRequests(for: eventIdentity)
             if source != "hermes" {
-                cancelActionRequests(for: TaskIdentity(source: source, id: event.sessionId))
+                cancelActionRequests(for: eventIdentity,
+                                     lapse: AgentActionRequestLapse.Reason(ending: event.action))
             }
-        case .running, .waiting, .ignored:
+        case .running:
+            dropLapsedActionRequests(for: eventIdentity)
+        case .waiting, .ignored:
             break
         }
 
@@ -3496,7 +3573,8 @@ public final class TaskStore {
                 if hermesPendingReceipts[identity]?.isEmpty == true { hermesPendingReceipts.removeValue(forKey: identity) }
                 if receipt.acceptedMutation {
                     switch event.action {
-                    case .completed, .failed, .sessionEnd: cancelActionRequests(for: identity)
+                    case .completed, .failed, .sessionEnd:
+                        cancelActionRequests(for: identity, lapse: AgentActionRequestLapse.Reason(ending: event.action))
                     case .running, .waiting, .ignored: break
                     }
                 }
@@ -3694,7 +3772,7 @@ public final class TaskStore {
                     id: candidate.id, observedUpdatedAt: candidate.updatedAt, now: now
                 ) else { continue }
                 guard !shutdownRequested, localConnectors[source] === connector else { return }
-                cancelActionRequests(for: identity)
+                cancelActionRequests(for: identity, lapse: .sessionEnded)
                 cancelLocalActivityFlush(source: source)
                 localActivityThrottle.didPublish(source: source, now: .now)
                 IslandLogger.store.info("Ended a session whose Agent is gone")

@@ -1166,3 +1166,20 @@
 "%lld matches" = "%lld matches";
 "%lld file" = "%lld file";
 "%lld files" = "%lld files";
+
+/* A hook request that left without the user's answer (contract v7.2.86). */
+"Request timed out" = "Request timed out";
+"%lld requests timed out" = "%lld requests timed out";
+"Request closed" = "Request closed";
+"%lld requests closed" = "%lld requests closed";
+"Answer it in %@" = "Answer it in %@";
+"Answer them in %@" = "Answer them in %@";
+"Answer them in their sessions" = "Answer them in their sessions";
+"%@ stopped before you answered" = "%@ stopped before you answered";
+"The sessions stopped before you answered" = "The sessions stopped before you answered";
+"%@ hit an error before you answered" = "%@ hit an error before you answered";
+"The sessions hit errors before you answered" = "The sessions hit errors before you answered";
+"The session ended before you answered" = "The session ended before you answered";
+"The sessions ended before you answered" = "The sessions ended before you answered";
+"Go to session" = "Go to session";
+"Opens the session this request came from." = "Opens the session this request came from.";

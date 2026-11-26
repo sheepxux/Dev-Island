@@ -27,6 +27,10 @@ struct NotchPanelView: View {
     let highlightedTask: TaskIdentity?
     var revealCoordinator: IslandCoordinator = .shared
     var pendingActionRequests: [AgentActionRequest] = []
+    /// Hook requests that left without an answer (`TaskStore.lapsedActionRequests`):
+    /// receipts at the top that stay until closed or the session moves on.
+    var lapsedActionRequests: [AgentActionRequestLapse] = []
+    var onDismissLapsedRequest: (UUID) -> Void = { _ in }
     var nativeQuestions: CodexQuestionCoordinator? = nil
     var openClawQuestions: CodexQuestionCoordinator? = nil
     var onOpenOpenClawQuestion: (String) -> Void = { _ in }
@@ -775,7 +779,8 @@ struct NotchPanelView: View {
                     && pendingActionRequests.isEmpty && nativeQuestionList.entries.isEmpty
                     && (nativeQuestions?.nativeApprovals.isEmpty ?? true)
                     && hermesApprovalEntries.isEmpty && openClawApprovalEntries.isEmpty
-                    && nativeReceiptTracker.listReceipts.isEmpty && responseReceipts.isEmpty {
+                    && nativeReceiptTracker.listReceipts.isEmpty && responseReceipts.isEmpty
+                    && lapsedActionRequests.isEmpty {
             VStack(spacing: 0) {
                 emptyState
                 hiddenSessionsRow
@@ -795,12 +800,20 @@ struct NotchPanelView: View {
     ) -> some View {
         VStack(spacing: 0) {
             if !nativeReceiptTracker.listReceipts.isEmpty || !responseReceipts.isEmpty
-                || !hermesReceiptEntries.isEmpty || !openClawReceiptEntries.isEmpty {
+                || !hermesReceiptEntries.isEmpty || !openClawReceiptEntries.isEmpty
+                || !lapsedActionRequests.isEmpty {
                 // Receipts stay visible even when attention scrolls the sessions
                 // list to a newly arrived question. Their area shares the same
                 // height budget, with scrolling only for simultaneous answers.
                 ScrollView(.vertical) {
                     VStack(spacing: 6) {
+                        ForEach(ActionRequestLapsePresentation.groups(lapsedActionRequests)) { group in
+                            let task = tasks.first { $0.identity == group.taskIdentity }
+                            ActionRequestLapseRow(
+                                group: group,
+                                onOpenSession: task.map { task in { onTaskTap(task) } },
+                                onDismiss: { group.lapses.forEach { onDismissLapsedRequest($0.id) } })
+                        }
                         ForEach(responseReceipts.values.sorted { $0.createdAt < $1.createdAt }) { receipt in
                             ActionResponseReceiptRow(snapshot: receipt.snapshot, isLive: isLive)
                                 .modifier(IslandReceiptDisplayTimer(identity: receipt.isCompleting ? nil : receipt.id,
@@ -855,6 +868,7 @@ struct NotchPanelView: View {
         let estimate = CGFloat(nativeReceiptTracker.listReceipts.count) * 72
             + CGFloat(responseReceipts.count) * TaskCardMetrics.minHeight
             + CGFloat(hermesReceiptEntries.count + openClawReceiptEntries.count) * 72
+            + CGFloat(ActionRequestLapsePresentation.groups(lapsedActionRequests).count) * 104
         return min(receiptContentHeight > 0 ? receiptContentHeight : estimate, 144)
     }
 

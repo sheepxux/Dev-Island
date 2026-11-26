@@ -109,11 +109,11 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
   stays at the notch plus 240pt, at most 440pt.
 - The list is flat: no project headings, no gap between rows. A session
   that finished and whose result has been seen, with nothing hanging under
-  it, takes one 40pt line (`TaskCardPresentation.restsOnOneLine`): the
-  island's 3×3 pixel mark at 9pt in a dimmed grey, going round with the
-  island's working wave (the owner's choice on 2026-11-26, contract
-  v7.2.83; still when the panel is hidden or motion is reduced), the first
-  line in `textSecondary`, the label and the time.
+  it, takes one 40pt line (`TaskCardPresentation.restsOnOneLine`): a small
+  grey dot, the first line in `textSecondary`, the label and the time. (A
+  grey pixel mark going round was tried in v7.2.83 and taken back in
+  v7.2.85: the owner had meant the tile's badge, and a turning mark read
+  as work.)
 - Rows are laid out as Vibe Island's session card (`TaskCard`): the
   Agent's logo on a tile with its state in a corner badge
   (`AgentStatusTile`: the island's own 3×3 pixel mark at 12pt on a black

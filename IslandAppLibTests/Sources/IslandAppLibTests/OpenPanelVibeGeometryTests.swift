@@ -54,10 +54,11 @@ final class OpenPanelVibeGeometryTests: XCTestCase {
         XCTAssertEqual(edge + TaskCardMetrics.horizontalPadding
                        + TaskCardLeadingIdentityMetrics.width + TaskCardLeadingIdentityMetrics.gap, 69)
         XCTAssertEqual(edge + TaskCardMetrics.trailingPadding, 20.5)
-        // A session at rest: the dot starts 20 pt in, the text 34 pt.
+        // A session at rest: the grey pixel mark starts 20 pt in, the text
+        // 34 pt, where Vibe's dot row puts it.
         XCTAssertEqual(edge + TaskCardMetrics.restingLeadingPadding, 20)
         XCTAssertEqual(edge + TaskCardMetrics.restingLeadingPadding
-                       + TaskCardMetrics.restingDotSize + TaskCardMetrics.restingDotGap, 34)
+                       + TaskCardMetrics.restingMarkSize + TaskCardMetrics.restingMarkGap, 34)
         XCTAssertEqual(TaskCardMetrics.restingHeight, 40)
     }
 

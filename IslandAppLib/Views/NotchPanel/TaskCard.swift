@@ -26,6 +26,7 @@ struct TaskCard: View {
     var now: Date? = nil
     /// Hidden panel rows stop their local status animation completely.
     var isLive: Bool = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Set only when a visible project heading already supplies this context.
     var projectContextTitle: String? = nil
     /// For a row with no project heading above it: the title carries the
@@ -187,13 +188,17 @@ struct TaskCard: View {
         .frame(maxWidth: .infinity, minHeight: TaskCardMetrics.minHeight, alignment: .leading)
     }
 
-    /// One line for a session at rest: a grey dot where the tile would
-    /// start, the first line in grey, the same marks at the right.
+    /// One line for a session at rest: the island's own pixel mark in grey
+    /// where the tile would start, going round as the island's does, the
+    /// first line in grey, the same marks at the right. The owner chose the
+    /// grey pixel mark over the grey dot on 2026-11-26 and asked for it to
+    /// move like the island's ("和灵动岛的图标一样").
     private func restingRow(at referenceDate: Date) -> some View {
-        HStack(alignment: .center, spacing: TaskCardMetrics.restingDotGap) {
-            Circle()
-                .fill(Palette.islandControlHover)
-                .frame(width: TaskCardMetrics.restingDotSize, height: TaskCardMetrics.restingDotSize)
+        HStack(alignment: .center, spacing: TaskCardMetrics.restingMarkGap) {
+            PixelSpriteMark(state: .idle, ramp: TaskCardMetrics.restingMarkRamp,
+                            size: TaskCardMetrics.restingMarkSize,
+                            isAnimated: isLive && !reduceMotion,
+                            flow: PixelSpriteWave.working)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 titleLine
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -638,10 +643,15 @@ enum TaskCardMetrics {
     static let minHeight: CGFloat = 52
     /// A session at rest: one line.
     static let restingHeight: CGFloat = 40
-    static let restingDotSize: CGFloat = 5.5
-    /// The dot starts 20 pt from the panel's edge, the text 34 pt.
+    /// The grey pixel mark: three 3 pt cells.
+    static let restingMarkSize: CGFloat = 9
+    /// The mark starts 20 pt from the panel's edge, the text 34 pt.
     static let restingLeadingPadding: CGFloat = 10
-    static let restingDotGap: CGFloat = 8.5
+    static let restingMarkGap: CGFloat = 5
+    /// Greys a step below the island's idle ramp, so a row at rest stays
+    /// quieter than the live rows' state colours.
+    static let restingMarkRamp = PixelSpriteRamp(shadow: Color(hex: 0x1C1C1E), mid: Color(hex: 0x636366),
+                                                 high: Color(hex: 0xAEAEB2))
     /// The Agent label and the time capsule.
     static let labelRadius: CGFloat = 4.5
     static let labelPadding: CGFloat = 5

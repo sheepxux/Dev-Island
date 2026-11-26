@@ -127,6 +127,9 @@ struct PixelSpriteMark: View {
     var ramp: PixelSpriteRamp
     var size: CGFloat
     var isAnimated: Bool = true
+    /// A flow other than the state's own, for a mark that moves like the
+    /// island's while it says something else with its tones.
+    var flow: PixelSpriteWave.Flow? = nil
 
     /// Room around the grid for the halo, inside this view's own layer so
     /// no ancestor clips it. The layout footprint stays `size`.
@@ -137,7 +140,7 @@ struct PixelSpriteMark: View {
         PixelSpriteLayerRepresentable(
             configuration: .init(
                 ramp: ramp,
-                flow: PixelSpriteWave.flow(for: state, tint: tint),
+                flow: flow ?? PixelSpriteWave.flow(for: state, tint: tint),
                 size: size,
                 isAnimated: isAnimated
             )

@@ -1,7 +1,30 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-25 | 版本: v7.2.82（面板开着时用量条的倒计时每分钟走一格；Codex 提问见 v7.2.81）
+> 最后更新: 2026-11-26 | 版本: v7.2.83（一行的空闲会话行首换成会转圈的灰色像素灯；用量倒计时见 v7.2.82）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 空闲会话行首：会转圈的灰色像素灯（v7.2.83）
+
+**来由**
+
+- 主人 2026-11-26 在设计图 `rowmark-1` 里给空闲行选了 B（灰色像素灯，不用灰点），并要求它“是动态的，和灵动岛的图标一样”。
+
+**规则**
+
+- 一行的空闲会话（`TaskCardPresentation.restsOnOneLine`：已看过的完成会话）行首不再画 5.5pt 灰点，改画岛上那个 3×3 像素灯（`PixelSpriteMark`），9pt（每格 3pt），用岛上“工作中”的转圈波（`PixelSpriteWave.working`），颜色是比岛上空闲灰更暗一级的灰（`TaskCardMetrics.restingMarkRamp`：#1C1C1E / #636366 / #AEAEB2）。
+- 文字仍从面板边起 34pt：行内留白 10 + 灯 9 + 间距 5。
+- 所有灯和岛上的灯共用同一个墙钟相位，所以几行一起转、步调一致。面板隐藏（`isLive` 为假）或系统开了“减少动态效果”时灯静止。
+- `PixelSpriteMark` 多了一个可选的 `flow`，让灯能用另一种动作而颜色说别的状态；不传时和以前一样。
+- 只改了一行空闲会话；多行的会话行首（Agent 图标块加角上状态圆球）没动，设计图里的 1–5 号没有选。
+
+**验证**
+
+- `OpenPanelVibeGeometryTests`：灯从 20pt 起，文字 34pt。
+- 在临时测试窗口里画了三行、截了六帧：灰灯每帧形状不同，在转圈，两行同步。
+- 十五个灯一起转，测试进程 5 秒内用的 CPU 和灯不动时一样（约 0.54–0.59 秒对 0.54–0.56 秒）：动画由 Core Animation 合成，不重画视图。
+- 没有在真屏上看。
 
 ---
 
@@ -6895,6 +6918,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-26 | v7.2.83 | **空闲行的转圈灰灯**：一行的空闲会话行首由灰点改成岛上的 3×3 像素灯，灰色、9pt、用岛上的转圈波；面板隐藏或减少动态效果时静止。`PixelSpriteMark.flow`。`OpenPanelVibeGeometryTests`。 |
 | 2026-11-25 | v7.2.82 | **用量条倒计时会走**：照 Vibe Island，面板开着时 `UsageHeaderStrip` 用自己的一分钟时钟重算距重置的时间，隐藏时停；面板仍不带时钟。`UsageSnapshotPresentationTests`。 |
 | 2026-11-25 | v7.2.81 | **Codex 桌面版的提问显示为等你**：按所有者决定（“照这样做”），日志里的 `request_user_input_async` 让根会话在 30 分钟内显示为 `waiting`（“Question: <标题>”），变橙、自动展开、点了跳到 Codex；对上 `call_id` 的回复、用户的新消息、新回合或跳过的记录清除它。对账器只放行这种等待；仍不产生审批请求，岛上没有回答按钮。`CodexAsyncQuestion`、`CodexSessionLogMonitor.presentQuestion`。真屏未验证。 |
 | 2026-11-25 | v7.2.80 | **Codex 在最前面时它的请求也展开岛**：按所有者决定（“也要弹出”），住在 Codex 自己 App 里的会话有审批或提问在等时，岛不再因智能抑制而不展开（`SmartSuppression.requestAlwaysOpens`、`Occasion`）；完成/失败的短暂展开、Codex 命令行会话、其他 Agent 的桌面 App 规则不变。设置说明多一句。真屏未验证。`SmartSuppressionTests`。 |

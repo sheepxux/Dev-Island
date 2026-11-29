@@ -1,7 +1,33 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-29 | 版本: v7.2.89（像素灯四个外角按刘海的比例磨圆）
+> 最后更新: 2026-11-29 | 版本: v7.2.90（像素灯改回直角方块，撤回 v7.2.89）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 像素灯改回直角方块（v7.2.90）
+
+**对照**
+
+- 主人在岛上看过 v7.2.89 磨圆外角的灯，觉得“没有那个方正的看着舒服”，2026-11-29 说“改回吧”。
+- 讨论里认为原因有三：
+  - 像素灯靠一格一格的方格来表达，磨圆后成了 5 个方格加 4 个近似四分之一圆的格子，不再统一；
+  - 13pt 的灯每格 4.3pt，圆角却有 3.4pt，刘海的比例放在 3 格的小图标上太重；
+  - 暗缺口转到角上会变形，一圈下来节奏不稳。
+
+**规则**
+
+- 撤回 v7.2.89 的全部代码：
+  - 四个角格回到普通 `CALayer`，颜色动画回到 `backgroundColor`；
+  - 光晕回到直角路径；
+  - 去掉 `PixelSpriteWave.outerCornerRatio` 和 `outerCorners`，以及它们的两个测试；
+  - `docs/design/island.md` 的那句话也撤掉。
+- 3×3 方块、转法、颜色和 v7.2.88 时完全一样。
+- 以后不要再按刘海比例磨圆像素灯。
+
+**测试**
+
+- 原有的 `PixelSpriteWaveTests` 照旧通过。
 
 ---
 
@@ -7108,6 +7134,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-29 | v7.2.90 | **像素灯改回直角**：撤回 v7.2.89 的外角磨圆，主人觉得方正的更舒服；代码、测试、设计文档恢复到 v7.2.88。 |
 | 2026-11-29 | v7.2.89 | **像素灯外角磨圆**：3×3 方块的四个外角按刘海比例（边长 × 8.4/32）磨圆，四个角格改用 `CAShapeLayer`，光晕同形；转法、颜色不变。`PixelSpriteWaveTests`。 |
 | 2026-11-29 | v7.2.88 | **审批卡去会话**：卡头倒计时后加 ↗（`ActionRequestSurface.onOpenSession`，`IslandQuietActionButtonStyle(compact: true)`），会话在岛上时才有；点了走会话行同一跳转，去 Agent 的 App 或终端标签页；无按键，VoiceOver 为卡头命名操作。`ActionRequestJumpTests`、`ActionRequestKeyboardContractTests`。 |
 | 2026-11-26 | v7.2.87 | **安静场景**：设置 › 通知里锁屏一项和新的“录屏或共享屏幕时”（`island.quiet.hideFromScreenCapture`，默认关，岛窗口 `sharingType = .none`）放成一组；专注模式因需要签名权利暂不做。`TaskCueTests`。 |

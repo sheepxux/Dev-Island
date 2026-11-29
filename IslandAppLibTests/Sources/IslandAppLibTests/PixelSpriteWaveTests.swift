@@ -1,4 +1,3 @@
-import AppKit
 import XCTest
 @testable import IslandAppLib
 
@@ -98,53 +97,5 @@ final class PixelSpriteWaveTests: XCTestCase {
         let first = PixelSpriteWave.brightness(of: flow, cell: 0, time: 0.2)
         let lagged = PixelSpriteWave.brightness(of: flow, cell: 5, time: 0.2 + flow.delays[5]!)
         XCTAssertEqual(first, lagged, accuracy: 0.0001)
-    }
-
-    /// Contract v7.2.89: the block's four outer corners round as a notch's
-    /// lower corners do, and only those four.
-    func testTheBlocksOuterCornersRoundAsTheNotchsDo() {
-        XCTAssertEqual(PixelSpriteWave.outerCornerRatio, 8.4 / 32, accuracy: 0.0001)
-        XCTAssertEqual(PixelSpriteWave.outerCornerRadius(forSide: 13), 3.41, accuracy: 0.01, "on the island")
-        XCTAssertEqual(PixelSpriteWave.outerCornerRadius(forSide: 12), 3.15, accuracy: 0.01, "on the tile's badge")
-        XCTAssertEqual(Set(PixelSpriteWave.outerCorners.keys), [0, 2, 6, 8])
-        XCTAssertEqual(Set(PixelSpriteWave.outerCorners.values.map(\.rawValue)).count, 4,
-                       "each corner cell rounds a different corner")
-        XCTAssertLessThan(PixelSpriteWave.outerCornerRadius(forSide: 13), 13.0 / 3,
-                          "a corner never rounds past its own cell")
-    }
-
-    /// The drawn block: at each outer corner the very tip is empty while the
-    /// cell's middle and its inner corner stay lit, and the centre is square.
-    @MainActor
-    func testTheDrawnBlockIsEmptyAtItsOuterTipsOnly() throws {
-        let side: CGFloat = 13
-        let view = PixelSpriteLayerView()
-        view.frame = NSRect(x: 0, y: 0, width: side, height: side)
-        view.apply(.init(ramp: BarState.failed.spriteRamp, flow: PixelSpriteWave.idle, size: side, isAnimated: false))
-        view.layout()
-        let layer = try XCTUnwrap(view.layer)
-        let scale = 8
-        let width = Int(side) * scale
-        var data = [UInt8](repeating: 0, count: width * width * 4)
-        data.withUnsafeMutableBytes { buffer in
-            let context = CGContext(data: buffer.baseAddress, width: width, height: width, bitsPerComponent: 8,
-                                    bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
-            layer.render(in: context)
-        }
-        func alpha(_ x: CGFloat, _ y: CGFloat) -> UInt8 {
-            data[(Int(y * CGFloat(scale)) * width + Int(x * CGFloat(scale))) * 4 + 3]
-        }
-        let tip: CGFloat = 0.3, cell = side / 3
-        for (x, y) in [(tip, tip), (side - tip, tip), (tip, side - tip), (side - tip, side - tip)] {
-            XCTAssertEqual(alpha(x, y), 0, "the outer tip at (\(x), \(y)) is rounded away")
-        }
-        for (x, y) in [(cell / 2, cell / 2), (cell - tip, cell - tip), (side - cell + tip, side - cell + tip)] {
-            XCTAssertGreaterThan(alpha(x, y), 200, "the corner cell's middle and inner corner stay lit")
-        }
-        for (x, y) in [(cell + tip, cell + tip), (cell * 2 - tip, cell * 2 - tip), (side / 2, tip)] {
-            XCTAssertGreaterThan(alpha(x, y), 200, "the centre and the edge cells stay square")
-        }
     }
 }

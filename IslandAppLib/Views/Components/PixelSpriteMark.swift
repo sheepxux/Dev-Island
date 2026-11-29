@@ -42,22 +42,6 @@ enum PixelSpriteWave {
     /// The outer cells in the order the light visits them.
     static let ringOrder = [0, 1, 2, 5, 8, 7, 6, 3]
 
-    /// The block's four outer corners are rounded as a MacBook's notch
-    /// rounds its lower corners: about 8.4 pt on a notch 32 pt tall, so a
-    /// radius of 0.26 of the mark's side. The owner picked this on
-    /// 2026-11-29 from three ways of rounding the mark ("就是这个1").
-    static let outerCornerRatio: CGFloat = 8.4 / 32
-
-    /// The corner cells and, for each, which of its corners is the block's.
-    /// Given in the layer's own coordinates, so they hold however the view
-    /// is flipped: cell 0 sits at the least x and y, cell 8 at the most.
-    static let outerCorners: [Int: CACornerMask] = [
-        0: .layerMinXMinYCorner, 2: .layerMaxXMinYCorner,
-        6: .layerMinXMaxYCorner, 8: .layerMaxXMaxYCorner,
-    ]
-
-    static func outerCornerRadius(forSide side: CGFloat) -> CGFloat { side * outerCornerRatio }
-
     /// Waiting: a slow pulse that spreads from the centre outward and never
     /// goes dark, so it asks without flashing.
     static let waiting = Flow(delays: [
@@ -197,21 +181,10 @@ final class PixelSpriteLayerView: NSView {
     /// them is invisible at the wave's pace.
     static let samplesPerLoop = 48
 
-    /// The four corner cells are shapes, each with its one outer corner
-    /// rounded; the rest are plain squares. A shape draws the same on
-    /// screen and when rendered off screen, which `maskedCorners` does not.
-    private let cells: [CALayer] = (0..<9).map { index in
-        let layer: CALayer = PixelSpriteWave.outerCorners[index] == nil ? CALayer() : CAShapeLayer()
+    private let cells: [CALayer] = (0..<9).map { _ in
+        let layer = CALayer()
         layer.masksToBounds = false
         return layer
-    }
-
-    private static func colorKeyPath(of layer: CALayer) -> String {
-        layer is CAShapeLayer ? "fillColor" : "backgroundColor"
-    }
-
-    private static func setColor(_ color: CGColor, on layer: CALayer) {
-        if let shape = layer as? CAShapeLayer { shape.fillColor = color } else { layer.backgroundColor = color }
     }
     /// One soft halo behind the whole lit shape. Its path is the cells that
     /// take part; its strength breathes with the wave.
@@ -219,7 +192,6 @@ final class PixelSpriteLayerView: NSView {
     private var configuration: Configuration?
     private var lastSize: CGSize = .zero
     private var cellRects: [CGRect] = Array(repeating: .zero, count: 9)
-    private var outerRadius: CGFloat = 0
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -278,7 +250,6 @@ final class PixelSpriteLayerView: NSView {
         let originY = (bounds.height - footprint) / 2
         let scale = window?.backingScaleFactor ?? 2
         func snapped(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
-        outerRadius = PixelSpriteWave.outerCornerRadius(forSide: footprint)
         let xEdges = (0...3).map { snapped(originX + CGFloat($0) * cell) }
         let yEdges = (0...3).map { snapped(originY + CGFloat($0) * cell) }
 
@@ -292,13 +263,8 @@ final class PixelSpriteLayerView: NSView {
                     width: xEdges[column + 1] - xEdges[column],
                     height: yEdges[row + 1] - yEdges[row]
                 )
-                let index = row * 3 + column
-                cells[index].frame = rect
-                cellRects[index] = rect
-                if let corner = PixelSpriteWave.outerCorners[index], let shape = cells[index] as? CAShapeLayer {
-                    shape.path = Self.cellPath(CGRect(origin: .zero, size: rect.size),
-                                               roundedCorner: corner, radius: outerRadius)
-                }
+                cells[row * 3 + column].frame = rect
+                cellRects[row * 3 + column] = rect
             }
         }
         glow.frame = bounds
@@ -311,37 +277,8 @@ final class PixelSpriteLayerView: NSView {
     private func glowPath(for flow: PixelSpriteWave.Flow) -> CGPath {
         let path = CGMutablePath()
         for (index, delay) in flow.delays.enumerated() where delay != nil {
-            if let corner = PixelSpriteWave.outerCorners[index] {
-                path.addPath(Self.cellPath(cellRects[index], roundedCorner: corner, radius: outerRadius))
-            } else {
-                path.addRect(cellRects[index])
-            }
+            path.addRect(cellRects[index])
         }
-        return path
-    }
-
-    /// A cell's outline with one corner rounded: the same
-    /// shape the corner cell draws, so the halo follows the block's outline.
-    static func cellPath(_ rect: CGRect, roundedCorner corner: CACornerMask, radius: CGFloat) -> CGPath {
-        let r = min(radius, rect.width, rect.height)
-        let path = CGMutablePath()
-        let points = [
-            (CGPoint(x: rect.minX, y: rect.minY), CACornerMask.layerMinXMinYCorner),
-            (CGPoint(x: rect.maxX, y: rect.minY), CACornerMask.layerMaxXMinYCorner),
-            (CGPoint(x: rect.maxX, y: rect.maxY), CACornerMask.layerMaxXMaxYCorner),
-            (CGPoint(x: rect.minX, y: rect.maxY), CACornerMask.layerMinXMaxYCorner),
-        ]
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-        for step in 1...4 {
-            let (point, mask) = points[step % 4]
-            let next = points[(step + 1) % 4].0
-            if mask == corner, r > 0 {
-                path.addArc(tangent1End: point, tangent2End: next, radius: r)
-            } else {
-                path.addLine(to: point)
-            }
-        }
-        path.closeSubpath()
         return path
     }
 
@@ -393,10 +330,10 @@ final class PixelSpriteLayerView: NSView {
 
         for index in 0..<9 {
             let cell = cells[index]
-            Self.setColor(color(of: flow, cell: index, time: elapsed, ramp: ramp), on: cell)
+            cell.backgroundColor = color(of: flow, cell: index, time: elapsed, ramp: ramp)
             guard animates else { continue }
 
-            let colors = CAKeyframeAnimation(keyPath: Self.colorKeyPath(of: cell))
+            let colors = CAKeyframeAnimation(keyPath: "backgroundColor")
             colors.values = sampleTimes.map { color(of: flow, cell: index, time: $0, ramp: ramp) }
             colors.keyTimes = keyTimes
             colors.duration = period

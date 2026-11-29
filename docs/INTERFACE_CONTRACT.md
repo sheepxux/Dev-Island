@@ -1,7 +1,44 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-29 | 版本: v7.2.88（审批卡倒计时旁加一个 ↗，点了跳到 Agent 的 App 里那个会话）
+> 最后更新: 2026-11-29 | 版本: v7.2.89（像素灯四个外角按刘海的比例磨圆）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 像素灯的四个外角按刘海比例磨圆（v7.2.89）
+
+**对照**
+
+- 主人问刘海下方两角的弧度。苹果没有公开，也没有接口读得到。外面的估计是：底角约 8.4pt，刘海高 32pt（14 寸 M4 MacBook Pro，默认缩放，开发者肉眼对齐的数）。
+- 主人想让转圈的像素灯也带这种圆角。2026-11-29 从三种画法中选了 1：还是 3×3 方格，转法不变，只把方块的四个外角磨圆。
+
+**规则**
+
+- 圆角半径 = 灯的边长 × 8.4 / 32（`PixelSpriteWave.outerCornerRatio`）。岛上 13pt 的灯是 3.4pt，图标块角标里 12pt 的灯是 3.2pt。
+- 只圆四个角格的外角（`PixelSpriteWave.outerCorners`）。格与格之间、内角、边上的格子、中间格都还是直角。
+- 四个状态都用这一套格子，所以都跟着变：
+  - 转圈、等待脉动的外形变成圆角方块；
+  - 失败的叉号四个角是圆的；
+  - 完成的加号没有角格，看不出变化。
+- 时间、颜色、哪些格子亮都不变。
+- 画法：四个角格改成 `CAShapeLayer`，路径只在外角画圆弧，颜色动画走 `fillColor`；其余五格还是 `CALayer` 的 `backgroundColor`。没有用 `maskedCorners`，因为离屏渲染（`CALayer.render(in:)`）不认它，会把四个角全磨圆。光晕的路径也按同样的外形画。
+
+**测试**
+
+- `PixelSpriteWaveTests.testTheBlocksOuterCornersRoundAsTheNotchsDo`：
+  - 比例是 8.4/32，13pt 时 3.41，12pt 时 3.15；
+  - 只有 0、2、6、8 四格，各圆一个不同的角；
+  - 半径小于一格。
+- `PixelSpriteWaveTests.testTheDrawnBlockIsEmptyAtItsOuterTipsOnly`：把真的图层画出来：
+  - 四个外角尖是空的；
+  - 角格中心和它的内角是亮的；
+  - 中间格、边上的格子保持方角。
+- 在屏幕窗口里实拍了四种状态和图标块角标，见上。
+
+**未做的验证**
+
+- 刘海的 8.4pt 不是官方数据，只是估计，不同机型也不一样。
+- 主人还没在岛上亲眼看过。
 
 ---
 
@@ -7071,6 +7108,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-29 | v7.2.89 | **像素灯外角磨圆**：3×3 方块的四个外角按刘海比例（边长 × 8.4/32）磨圆，四个角格改用 `CAShapeLayer`，光晕同形；转法、颜色不变。`PixelSpriteWaveTests`。 |
 | 2026-11-29 | v7.2.88 | **审批卡去会话**：卡头倒计时后加 ↗（`ActionRequestSurface.onOpenSession`，`IslandQuietActionButtonStyle(compact: true)`），会话在岛上时才有；点了走会话行同一跳转，去 Agent 的 App 或终端标签页；无按键，VoiceOver 为卡头命名操作。`ActionRequestJumpTests`、`ActionRequestKeyboardContractTests`。 |
 | 2026-11-26 | v7.2.87 | **安静场景**：设置 › 通知里锁屏一项和新的“录屏或共享屏幕时”（`island.quiet.hideFromScreenCapture`，默认关，岛窗口 `sharingType = .none`）放成一组；专注模式因需要签名权利暂不做。`TaskCueTests`。 |
 | 2026-11-26 | v7.2.86 | **请求没等到回答时的回执**：`TaskStore.lapsedActionRequests` / `dismissLapsedActionRequest(_:)` 与 `AgentActionRequestLapse`；Hook 请求超时或会话在等待中停下、出错、结束时，面板回执区留一条，带原因和“前往会话”，2 秒内的合并。`TaskStoreActionLapseTests`、`ActionRequestLapsePresentationTests`。 |

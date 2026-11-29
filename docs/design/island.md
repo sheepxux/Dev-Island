@@ -6,7 +6,10 @@ Source: `IslandAppLib/Views/NotchBar/`, `Views/NotchPanel/`,
 ## The status matrix
 
 A fixed 3×3 grid; the footprint never changes. State is carried by pattern
-and color together, so it survives color blindness and Reduce Motion:
+and color together, so it survives color blindness and Reduce Motion.
+The block's four outer corners are rounded as a MacBook notch rounds its
+lower corners, a radius of 8.4/32 of the mark's side (3.4pt on the island,
+3.2pt in a tile's badge); every inner edge stays square (contract v7.2.89):
 
 | State | Pattern | Motion | Color |
 | --- | --- | --- | --- |

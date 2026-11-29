@@ -27,6 +27,9 @@ struct ActionRequestSurface: View {
     /// Deny, or reject the plan, with the user's reason for the Agent.
     var onDenyWithReason: (AgentDenialReason) -> Void = { _ in }
     var onDenialDraftChange: (String?) -> Void = { _ in }
+    /// Brings the Agent's app forward at this session (contract v7.2.88);
+    /// `nil` while the island has no session row to go to.
+    var onOpenSession: (() -> Void)? = nil
     private let initialQuestionDraft: QuestionAnswerDraft?
 
     @State private var questionDraft: QuestionAnswerDraft
@@ -64,7 +67,8 @@ struct ActionRequestSurface: View {
         onDeferToAgent: @escaping () -> Void = {},
         onQuestionDraftChange: @escaping (QuestionAnswerDraft) -> Void = { _ in },
         onDenyWithReason: @escaping (AgentDenialReason) -> Void = { _ in },
-        onDenialDraftChange: @escaping (String?) -> Void = { _ in }
+        onDenialDraftChange: @escaping (String?) -> Void = { _ in },
+        onOpenSession: (() -> Void)? = nil
     ) {
         self.request = request
         self.contextTitle = contextTitle
@@ -79,6 +83,7 @@ struct ActionRequestSurface: View {
         self.onQuestionDraftChange = onQuestionDraftChange
         self.onDenyWithReason = onDenyWithReason
         self.onDenialDraftChange = onDenialDraftChange
+        self.onOpenSession = onOpenSession
         self.initialQuestionDraft = initialQuestionDraft
         _denialDraft = State(initialValue: request.kind == .question ? nil : initialDenialDraft)
         _questionDraft = State(
@@ -835,6 +840,7 @@ struct ActionRequestSurface: View {
                 expiresIn
             )
         )
+        .accessibilityAction(named: L10n.string("Go to session", language: language), ifPresent: onOpenSession)
     }
 
     private var accessibilityLabel: String {
@@ -897,6 +903,21 @@ struct ActionRequestSurface: View {
                 .accessibilityLabel(
                     L10n.format("Expires in %@", language: language, expiresIn)
                 )
+
+            if let onOpenSession {
+                // As in Vibe Island, the way to the session sits beside the
+                // time left: the same jump as the session row, into the
+                // Agent's own app or terminal tab.
+                Button(action: onOpenSession) {
+                    Image(systemName: "arrow.up.forward")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .buttonStyle(IslandQuietActionButtonStyle(compact: true))
+                // Drawn at full size but laid out no taller than the text
+                // beside it, so the card does not move when it appears.
+                .padding(.vertical, -IslandQuietActionMetrics.compactLineOverhang)
+                .help(L10n.string("Go to session", language: language))
+            }
         }
     }
 
@@ -1482,5 +1503,18 @@ private struct QuestionOptionButtonBody: View {
             .contentShape(Rectangle())
             .onHover { isHovering = $0 }
             .pointingHandCursor()
+    }
+}
+
+private extension View {
+    /// The header is one VoiceOver element, so its button is offered as the
+    /// element's own named action.
+    @ViewBuilder
+    func accessibilityAction(named name: String, ifPresent action: (() -> Void)?) -> some View {
+        if let action {
+            accessibilityAction(named: Text(name), action)
+        } else {
+            self
+        }
     }
 }

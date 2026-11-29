@@ -1,7 +1,44 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-26 | 版本: v7.2.87（设置里的“安静场景”：锁屏一项移进来，新增“录屏或共享屏幕时”）
+> 最后更新: 2026-11-29 | 版本: v7.2.88（审批卡倒计时旁加一个 ↗，点了跳到 Agent 的 App 里那个会话）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 审批卡上去会话的入口（v7.2.88）
+
+**对照**
+
+- Vibe Island 的审批卡有两处能去会话：卡头右侧时间旁的“⌃G ↗”，理由那一行右侧的“在终端中审批 ↗”。
+- Dev Island 的审批卡头右侧只有过期倒计时。要去会话，只能先关掉面板，再点会话行或按 ⌃G。
+- 主人 2026-11-29 从三种画法中选了 1：倒计时旁一个小 ↗。主人还要求跳转最好直接到 Agent 的 App。
+
+**规则**
+
+- 卡头那一行在倒计时后面多一个 ↗ 小胶囊（`ActionRequestSurface.onOpenSession`）。样式和 v7.2.86 回执上的“前往会话”是同一种，缩到 18pt 高（`IslandQuietActionButtonStyle(compact: true)`）。
+- 胶囊的布局高度不超过那行文字（`IslandQuietActionMetrics.compactLineOverhang`），出现与否卡片都不变高，下面的内容不动。
+- 只在这个请求的会话还在岛上时出现（`NotchPanelView` 按 `request.taskIdentity` 找会话行），找不到就不画。
+- 点了和点会话行走同一条路（`onTaskTap` → `TaskStore.navigateToTaskAwaitingHandoff`），也就是去 Agent 的 App：
+  - 有 deep link 的先开 deep link：Codex 桌面端、Claude 桌面端、Cursor、OpenClaw、Hermes；
+  - 否则把宿主终端里那个标签页带到前台；
+  - 都不行才打开 Agent 的 App 本身。
+- 请求留在卡上不动。在终端里答了，卡照常收起。
+- 不写“⌃G”，也不给它按键：我们的 ⌃G 轻按是打开会话列表，不是跳过去；审批卡的 ⌃Y、⌃N、⌃T 等键全不变。
+- VoiceOver：卡头本来就是一个整体元素，“前往会话”挂成这个元素的命名操作。鼠标悬停显示“前往会话”。
+
+**测试**
+
+- `ActionRequestJumpTests.testTheArrowIsDrawnBesideTheCountdownOnlyWhenThereIsASessionToGoTo`：渲染两张卡（有会话、无会话）：
+  - 只有卡头右端不同；
+  - 卡片同高，左边的文字和卡头以下逐像素相同。
+  - 这个测试抓到过初版让卡片高了 4pt。
+- `ActionRequestKeyboardContractTests.testTheWayToTheSessionTakesNoKeyFromTheDecisions`：带 ↗ 的卡，⌃Y、⌃N 照常决定，Esc 不决定，跳转一次都没触发。
+- `ActionRequestJumpTests.testTheButtonIsNamedInBothLanguages`。
+
+**未做的验证**
+
+- 测试窗口里的 SwiftUI 按钮收不到合成的点击，也不建无障碍树，所以“点了就跳”靠的是和会话行共用同一个回调，没有自动测试。
+- 没有在真机上点过它跳到终端或 Codex App。
 
 ---
 
@@ -7034,6 +7071,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-11-29 | v7.2.88 | **审批卡去会话**：卡头倒计时后加 ↗（`ActionRequestSurface.onOpenSession`，`IslandQuietActionButtonStyle(compact: true)`），会话在岛上时才有；点了走会话行同一跳转，去 Agent 的 App 或终端标签页；无按键，VoiceOver 为卡头命名操作。`ActionRequestJumpTests`、`ActionRequestKeyboardContractTests`。 |
 | 2026-11-26 | v7.2.87 | **安静场景**：设置 › 通知里锁屏一项和新的“录屏或共享屏幕时”（`island.quiet.hideFromScreenCapture`，默认关，岛窗口 `sharingType = .none`）放成一组；专注模式因需要签名权利暂不做。`TaskCueTests`。 |
 | 2026-11-26 | v7.2.86 | **请求没等到回答时的回执**：`TaskStore.lapsedActionRequests` / `dismissLapsedActionRequest(_:)` 与 `AgentActionRequestLapse`；Hook 请求超时或会话在等待中停下、出错、结束时，面板回执区留一条，带原因和“前往会话”，2 秒内的合并。`TaskStoreActionLapseTests`、`ActionRequestLapsePresentationTests`。 |
 | 2026-11-26 | v7.2.85 | **空闲行改回灰点**：撤回 v7.2.83 的转圈灰灯，`restingMarkRamp` 和 `PixelSpriteMark.flow` 去掉。`OpenPanelVibeGeometryTests`。 |

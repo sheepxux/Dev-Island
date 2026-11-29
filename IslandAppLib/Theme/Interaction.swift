@@ -199,13 +199,24 @@ private struct IslandPillButtonBody: View {
 /// uses it so the next step reads as interactive without turning a quiet
 /// state into a promotion.
 struct IslandQuietActionButtonStyle: ButtonStyle {
+    /// The header-line size: a glyph beside a countdown, not a pill of its own.
+    var compact = false
+
     func makeBody(configuration: Configuration) -> some View {
-        IslandQuietActionButtonBody(configuration: configuration)
+        IslandQuietActionButtonBody(configuration: configuration, compact: compact)
     }
+}
+
+enum IslandQuietActionMetrics {
+    static let compactHeight: CGFloat = 18
+    static let compactHorizontalPadding: CGFloat = 7
+    /// How far the compact capsule may reach past a header line's text.
+    static let compactLineOverhang: CGFloat = 2
 }
 
 private struct IslandQuietActionButtonBody: View {
     let configuration: ButtonStyle.Configuration
+    let compact: Bool
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -216,8 +227,8 @@ private struct IslandQuietActionButtonBody: View {
         configuration.label
             .font(Typo.islandControl)
             .foregroundStyle(foreground)
-            .padding(.horizontal, 12)
-            .frame(height: IslandPillMetrics.height)
+            .padding(.horizontal, compact ? IslandQuietActionMetrics.compactHorizontalPadding : 12)
+            .frame(height: compact ? IslandQuietActionMetrics.compactHeight : IslandPillMetrics.height)
             .background {
                 capsule
                     .fill(Palette.textPrimary.opacity(configuration.isPressed ? 0.10 : (isHovering ? 0.07 : 0.035)))

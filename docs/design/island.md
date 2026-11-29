@@ -152,6 +152,12 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
   a quiet "Go to session ↗" pill while the session is on the island, and a
   close cross at the top right. Requests cut off together share one receipt
   (contract v7.2.86).
+- A waiting request's card ends its header line, after the time left, in a
+  small "↗" capsule (`IslandQuietActionButtonStyle(compact: true)`, 18pt,
+  laid out no taller than the line's text) while the session is on the
+  island. It takes the session row's own jump, into the Agent's app or
+  terminal tab; it has no key, and VoiceOver offers it as the header's
+  "Go to session" action (contract v7.2.88).
 - Empty state: the header already names the state; the body is one
   sentence plus "Connect an agent", aligned under the header text.
 

@@ -48,6 +48,29 @@ final class ActionRequestKeyboardContractTests: XCTestCase {
         XCTAssertTrue(decisions.isEmpty)
     }
 
+    /// Contract v7.2.88: the way to the session has no key of its own, so
+    /// a card that offers it decides exactly as before.
+    func testTheWayToTheSessionTakesNoKeyFromTheDecisions() {
+        var decisions: [AgentActionDecision] = []
+        var opened = 0
+        let request = permissionRequest(session: "primary-with-jump")
+        let host = host(
+            ActionRequestSurface(
+                request: request,
+                now: request.createdAt,
+                isKeyboardPrimary: true,
+                onDecision: { decisions.append($0) },
+                onOpenSession: { opened += 1 }
+            )
+        )
+
+        XCTAssertTrue(host.perform(controlY(in: host.window)))
+        XCTAssertTrue(host.perform(controlN(in: host.window)))
+        XCTAssertFalse(host.perform(escape(in: host.window)))
+        XCTAssertEqual(decisions, [.allow, .deny])
+        XCTAssertEqual(opened, 0)
+    }
+
     func testSecondaryPermissionDoesNotOwnPanelShortcuts() {
         var decisions: [AgentActionDecision] = []
         let request = permissionRequest(session: "secondary")

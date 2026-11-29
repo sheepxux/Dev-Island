@@ -1111,7 +1111,10 @@ struct NotchPanelView: View {
                 questionDrafts.save(draft, for: request.id)
             },
             onDenyWithReason: { resolveDenial(request, reason: $0, for: request.taskIdentity) },
-            onDenialDraftChange: { denialDrafts.save($0, for: request.id) }
+            onDenialDraftChange: { denialDrafts.save($0, for: request.id) },
+            onOpenSession: tasks.first { $0.identity == request.taskIdentity }.map { task in
+                { cancelPendingNavigation(); onTaskTap(task) }
+            }
         )
     }
 

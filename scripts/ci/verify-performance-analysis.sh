@@ -857,6 +857,11 @@ rg -Fq 'if glass != nil, drawsGlass {' "$ISLAND_MORPH_SURFACE" \
   || fail "The island's glass must have its own switch"
 rg -Fq 'drawsGlass: !panelContentHidden' "$ISLAND_ROOT" \
   || fail "The island's glass must not be drawn while the panel is closed"
+# What the surface is made of takes the surface's own size. Left to the stack
+# it takes the size of the panel's content, which does not change during the
+# morph: the fade and the edge light then wait where the open panel ends.
+rg -Fq '.frame(width: surface.width, height: surface.height)' "$ISLAND_MORPH_SURFACE" \
+  || fail "The surface's own layers must take the surface's size"
 # The window server computes a window's shadow once, from the shape it has
 # when asked. The island's shape changes on every frame of the morph, so the
 # panel's shadow is cast inside the window by the surface and the window

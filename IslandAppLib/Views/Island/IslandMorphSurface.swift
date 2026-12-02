@@ -55,22 +55,31 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
         // absolute black that blends into a physical notch.
         let tone = Double(IslandBloom.ramp(progress, from: 0, to: 1))
         ZStack(alignment: .top) {
-            if glass != nil, drawsGlass {
-                IslandGlassBackdrop(outline: outline, clear: glass?.fades == true)
+            // What the surface is made of has the surface's own size. Left
+            // to the stack it has the size of the stack's largest child,
+            // the panel's content, which is at its resting size through the
+            // whole morph: the fade and the light on the edge then sat
+            // where the open panel ends, and the surface grew as plain
+            // black until its edge reached them.
+            ZStack {
+                if glass != nil, drawsGlass {
+                    IslandGlassBackdrop(outline: outline, clear: glass?.fades == true)
+                }
+                if let glass, glass.fades {
+                    // Black at the top, thinning towards the bottom edge.
+                    // The black over it is what the morph fades.
+                    IslandGlassFade(style: glass, height: surface.height)
+                }
+                outline.fill(Palette.notchBlack).opacity(glass?.solidBlackOpacity(tone: tone) ?? 1)
+                if glass?.fades == true, drawsGlass {
+                    IslandGlassEdgeLight(outline: outline).opacity(tone)
+                }
+                if glass == nil {
+                    outline.fill(Palette.islandTop).opacity(tone)
+                }
+                outline.stroke(Palette.islandBorder.opacity(tone), lineWidth: borderWidth)
             }
-            if let glass, glass.fades {
-                // Black at the top, thinning towards the bottom edge. It
-                // never changes; the black over it is what the morph fades.
-                IslandGlassFade(style: glass, height: surface.height)
-            }
-            outline.fill(Palette.notchBlack).opacity(glass?.solidBlackOpacity(tone: tone) ?? 1)
-            if glass?.fades == true, drawsGlass {
-                IslandGlassEdgeLight(outline: outline).opacity(tone)
-            }
-            if glass == nil {
-                outline.fill(Palette.islandTop).opacity(tone)
-            }
-            outline.stroke(Palette.islandBorder.opacity(tone), lineWidth: borderWidth)
+            .frame(width: surface.width, height: surface.height)
 
             panel
                 .modifier(IslandPanelBloom(progress: progress, moves: moves, blurs: panelBlurs))

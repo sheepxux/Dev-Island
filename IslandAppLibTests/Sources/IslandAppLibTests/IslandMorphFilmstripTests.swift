@@ -214,6 +214,39 @@ final class IslandMorphFilmstripTests: XCTestCase {
         XCTAssertLessThan(try column(bar, at: stage.compact.height / 2), 0.02, "the bar stays as black as the notch")
     }
 
+    /// Contract v7.2.92: the fade and the light on the edge belong to the
+    /// surface, not to the panel's content. The content is at its resting
+    /// size through the whole morph; laid out against it, the fade sat where
+    /// the open panel ends and the growing surface was plain black until
+    /// its edge reached that place. On the owner's screen that read as two
+    /// or three layers arriving one after another.
+    func testFadingGlassRidesTheSurfacesBottomEdgeWhileItOpens() throws {
+        let stage = try makeStage()
+        let glass = IslandGlassStyle(level: .balanced, readability: .standard, fades: true)
+        func column(_ bitmap: NSBitmapImageRep, at y: CGFloat) throws -> CGFloat {
+            let scale = CGFloat(bitmap.pixelsWide) / canvas.width
+            return try luminance(bitmap, bitmap.pixelsWide / 2, Int(y * scale))
+        }
+        let open = try render(stage, progress: 1, showsPanel: false, showsBar: false, glass: glass, drawsGlass: false)
+        let through = try column(open, at: stage.panel.height - 6)
+
+        for progress in [CGFloat(0.4), 0.6, 0.8] {
+            let surface = stage.compact.interpolated(to: stage.panel, fraction: progress)
+            let plain = try render(stage, progress: progress, showsPanel: false, showsBar: false,
+                                   glass: glass, drawsGlass: false)
+            XCTAssertLessThan(try column(plain, at: 8), 0.02, "the top is black at \(progress)")
+            // As open as the surface is, so much of the fade's see-through.
+            let low = try column(plain, at: surface.height - 6)
+            XCTAssertEqual(low, through * progress, accuracy: through * 0.2,
+                           "the bottom edge is as see-through as the surface is open, at \(progress)")
+
+            let lit = try render(stage, progress: progress, showsPanel: false, showsBar: false, glass: glass)
+            XCTAssertGreaterThan(
+                try column(lit, at: surface.height - 1.5), try column(plain, at: surface.height - 1.5) + 0.08,
+                "the light is on the edge the surface has at \(progress)")
+        }
+    }
+
     /// Fading Glass on screen, where there is something behind the window
     /// for the glass to show. Opt-in: two windows of the test's own appear
     /// for a few seconds, a drawn backdrop and the open panel over it, first

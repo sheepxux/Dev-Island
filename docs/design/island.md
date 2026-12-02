@@ -96,6 +96,9 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
   under the fade and the desktop shows sharp. After a click into the
   island, while it holds the keyboard, the system's clear glass fades in
   under it and macOS bends what is behind. The bar is black in every look.
+  While the island opens, the fade and the edge light ride the surface's
+  own bottom edge on the morph's spring (contract v7.2.92): what the
+  surface is made of has the surface's size, not the panel content's.
 - Header, usage on, no notch: the usage strip stands where the state word
   would (`UsageHeaderStrip`, contract v7.2.78, measured off Vibe Island's):
   per provider a 12pt logo, then per window "5h 5% 3h27m" in SF Mono 11

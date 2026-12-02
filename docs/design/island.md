@@ -99,6 +99,12 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
   While the island opens, the fade and the edge light ride the surface's
   own bottom edge on the morph's spring (contract v7.2.92): what the
   surface is made of has the surface's size, not the panel content's.
+  Fading Glass ends in a fixed line (`IslandPanelFooter`, contract
+  v7.2.93, the owner's own): a 100pt part under the list, as tall as the
+  fade, empty but for one line near the bottom edge: counts by state on
+  the left, attention first, and usage on the right once it is on (it
+  moves down from the header). The list gives up that height, so rows
+  never stand on glass and the tallest panel is no taller.
 - Header, usage on, no notch: the usage strip stands where the state word
   would (`UsageHeaderStrip`, contract v7.2.78, measured off Vibe Island's):
   per provider a 12pt logo, then per window "5h 5% 3h27m" in SF Mono 11

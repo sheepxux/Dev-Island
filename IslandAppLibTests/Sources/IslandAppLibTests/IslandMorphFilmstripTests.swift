@@ -259,7 +259,8 @@ final class IslandMorphFilmstripTests: XCTestCase {
             throw XCTSkip("Set DEV_ISLAND_GLASS_ONSCREEN_PATH to show the panel on screen and capture it.")
         }
         guard let screen = NSScreen.screens.first else { throw XCTSkip("No screen to show it on.") }
-        let stage = try makeStage()
+        // As the app draws the look: with its fixed line (contract v7.2.93).
+        let stage = try makeStage(footer: true)
         let glass = IslandGlassStyle(level: .balanced, readability: .standard, fades: true)
         let size = NSSize(width: canvas.width, height: stage.panel.height + 110)
         let frame = NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.midY - size.height / 2,
@@ -267,7 +268,8 @@ final class IslandMorphFilmstripTests: XCTestCase {
 
         let backdrop = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         backdrop.contentView = NSHostingView(rootView: GlassProofBackdrop().frame(width: size.width, height: size.height))
-        backdrop.level = .floating
+        // Above any floating panel of another app, for the seconds it shows.
+        backdrop.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 20)
         backdrop.orderFrontRegardless()
 
         let panel = GlassProofPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
@@ -275,12 +277,12 @@ final class IslandMorphFilmstripTests: XCTestCase {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 21)
         panel.contentView = NSHostingView(rootView: VStack(spacing: 0) {
             IslandMorphSurface(
                 surface: stage.panel, compact: stage.compact, progress: 1, showsBar: false, glass: glass
             ) {
-                panelView(tasks: stage.tasks, presentation: stage.presentation)
+                panelView(tasks: stage.tasks, presentation: stage.presentation, footer: true)
             } bar: {
                 EmptyView()
             }
@@ -387,7 +389,7 @@ final class IslandMorphFilmstripTests: XCTestCase {
         var presentation: IslandPresentationSnapshot
     }
 
-    private func makeStage() throws -> Stage {
+    private func makeStage(footer: Bool = false) throws -> Stage {
         AgentBrand.resourceDirectoryOverride = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -401,7 +403,7 @@ final class IslandMorphFilmstripTests: XCTestCase {
         final class Measured { var height: CGFloat = 0 }
         let measured = Measured()
         let measuring = NSHostingView(rootView: LocalizedAppRoot(language: .english) {
-            panelView(tasks: tasks, presentation: presentation)
+            panelView(tasks: tasks, presentation: presentation, footer: footer)
                 .onPreferenceChange(PanelContentHeightKey.self) { measured.height = $0 }
         })
         measuring.frame = NSRect(origin: .zero, size: canvas)
@@ -431,7 +433,8 @@ final class IslandMorphFilmstripTests: XCTestCase {
         )
     }
 
-    private func panelView(tasks: [AgentTask], presentation: IslandPresentationSnapshot) -> some View {
+    private func panelView(tasks: [AgentTask], presentation: IslandPresentationSnapshot,
+                           footer: Bool = false) -> some View {
         NotchPanelView(
             tasks: tasks,
             manusConnectionStatus: .disconnected,
@@ -447,7 +450,8 @@ final class IslandMorphFilmstripTests: XCTestCase {
             presentationState: presentation.state,
             presentationSummary: presentation.summary,
             presentationFamilies: presentation.families,
-            isLive: false
+            isLive: false,
+            showsFooter: footer
         )
     }
 

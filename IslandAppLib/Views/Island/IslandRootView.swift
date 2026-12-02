@@ -468,7 +468,10 @@ struct IslandRootView: View {
                 isPanelHidden: panelContentHidden,
                 todaySummary: panelTodaySummary,
                 showsUsageInsights: coordinator.tutorialDemo == nil,
-                reportingNotice: panelReportingNotice
+                reportingNotice: panelReportingNotice,
+                showsFooter: IslandPanelLook.glass(storedLook: panelLook, storedLevel: glassLevel,
+                                                   storedReadability: glassReadability,
+                                                   reduceTransparency: reduceTransparency)?.fades == true
             )
                 .allowsHitTesting(panelContentVisible && visualPhase == .expanded)
                 // The decision keys belong to this panel alone, and not to

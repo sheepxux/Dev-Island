@@ -49,6 +49,7 @@ struct ActionRequestSurface: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var accessibilityContrast
     @Environment(\.islandExpandedTextSize) private var textSize
+    @Environment(\.islandPanelListMaxHeight) private var listMaxHeight
     @Environment(\.devIslandLanguage) private var language
 
     init(
@@ -125,7 +126,7 @@ struct ActionRequestSurface: View {
             }
         }
         .onPreferenceChange(ActionRequestLayoutKey.self) { layout in
-            let cap = ActionRequestReadingMetrics.cap(for: layout)
+            let cap = ActionRequestReadingMetrics.cap(for: layout, listHeight: listMaxHeight)
             if abs(cap - readingCap) > 0.5 { readingCap = cap }
         }
         // The one thing in the panel that asks for something is raised off

@@ -111,6 +111,9 @@ struct NotchPanelView: View {
     var usageStripOverride: [UsageHeaderStrip.Provider]? = nil
     /// "X is running but not reporting" notice for the idle state.
     var reportingNotice: LocalAgentReportingNotice? = nil
+    /// Fading Glass's fixed line under the list (`IslandPanelFooter`). It
+    /// takes its height out of the list's, and usage moves down to it.
+    var showsFooter = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
@@ -198,12 +201,21 @@ struct NotchPanelView: View {
                 topRow
                 // Beside a hardware notch the wings have no room for the
                 // strip, so usage keeps its own row under the header.
-                if showsUsageInsights, layout.hasNotch {
+                if showsUsageInsights, layout.hasNotch, !showsFooter {
                     UsageSummaryView(onOpenUsage: openUsageSettings)
                         .padding(.horizontal, NotchMetrics.panelInset)
                 }
                 panelBody(requestPresentation: requestPresentation)
                     .padding(.top, layout.hasNotch ? 8 : 0)
+                    .environment(\.islandPanelListMaxHeight, listMaxHeight)
+                if showsFooter {
+                    IslandPanelFooter(summary: headerSummary) {
+                        if showsUsageStrip {
+                            UsageHeaderStrip(stateSummary: "", providersOverride: usageStripOverride,
+                                             isLive: isLive && !isPanelHidden, onOpenUsage: openUsageSettings)
+                        }
+                    }
+                }
             }
             // Measured on the content stack rather than the outer frame:
             // the parent sizes the silhouette FROM this value, so reading
@@ -469,7 +481,7 @@ struct NotchPanelView: View {
                 // Where Vibe Island's header has its usage strip, this one
                 // has it too once the user turned usage on; the state word
                 // and the counts stay in the bar, and for VoiceOver here.
-                if usageStripOverride != nil || (showsUsageInsights && UsageHeaderStrip.isEnabled) {
+                if showsUsageStrip, !showsFooter {
                     UsageHeaderStrip(stateSummary: headerAccessibilityLabel,
                                      providersOverride: usageStripOverride, isLive: isLive && !isPanelHidden,
                                      onOpenUsage: openUsageSettings)
@@ -487,6 +499,18 @@ struct NotchPanelView: View {
             .padding(.top, 4)
             .padding(.bottom, 6)
         }
+    }
+
+    /// Usage as one strip: in the header, or in the fixed line when the
+    /// panel has one.
+    private var showsUsageStrip: Bool {
+        usageStripOverride != nil || (showsUsageInsights && UsageHeaderStrip.isEnabled)
+    }
+
+    /// The list's share of the panel. The fixed line's height comes out of
+    /// it, so the tallest panel is as tall as it was.
+    private var listMaxHeight: CGFloat {
+        NotchMetrics.panelTaskListMaxHeight - (showsFooter ? IslandPanelFooterMetrics.height : 0)
     }
 
     private func openUsageSettings() {
@@ -749,7 +773,7 @@ struct NotchPanelView: View {
                 coordinator: nativeQuestions, groupID: entry.id,
                 contextTitle: tasks.first { $0.identity == entry.group.islandTaskIdentity }?.title,
                 isLive: isLive, isKeyboardPrimary: navigation.pendingReveal == nil,
-                height: NotchMetrics.panelTaskListMaxHeight - NotchMetrics.panelInset,
+                height: listMaxHeight - NotchMetrics.panelInset,
                 onSend: {
                     Task {
                         guard navigation.selectedNativeQuestionID == entry.id,
@@ -861,7 +885,7 @@ struct NotchPanelView: View {
             }
             sessionList(requestPresentation: requestPresentation)
         }
-        .frame(maxHeight: NotchMetrics.panelTaskListMaxHeight)
+        .frame(maxHeight: listMaxHeight)
     }
 
     private var receiptTrayHeight: CGFloat {
@@ -1048,7 +1072,7 @@ struct NotchPanelView: View {
                 }
             }
         }
-        .frame(maxHeight: NotchMetrics.panelTaskListMaxHeight)
+        .frame(maxHeight: listMaxHeight)
     }
 
     @MainActor

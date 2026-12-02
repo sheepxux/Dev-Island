@@ -50,6 +50,8 @@ enum Typo {
     static let islandBody = Font.system(size: 12)
     /// Agent · branch · phase lines. The floor.
     static let islandMeta = Font.system(size: 11)
+    /// Fading Glass's fixed line at the bottom of the panel.
+    static let islandFooter = Font.system(size: 12, weight: .medium)
     /// The label that names what a request needs.
     static let islandLabel = Font.system(size: 11, weight: .semibold)
     /// Counts and clocks.

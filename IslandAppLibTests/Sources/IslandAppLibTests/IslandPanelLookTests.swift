@@ -47,6 +47,57 @@ final class IslandPanelLookTests: XCTestCase {
                              IslandGlassStyle(level: .clear, readability: .standard).blackOpacity)
     }
 
+    /// Contract v7.2.91: Fading Glass keeps the top of the open panel black
+    /// and thins the black only along a fade at the bottom edge.
+    func testFadingGlassIsItsOwnLookUnderTheSameLimits() {
+        XCTAssertEqual(IslandPanelLook(storedValue: "fadingGlass"), .fadingGlass)
+        XCTAssertEqual(glass(look: "fadingGlass")?.fades, true)
+        XCTAssertEqual(glass(look: "liquidGlass")?.fades, false, "Liquid Glass is drawn as before")
+        XCTAssertNil(glass(look: "fadingGlass", available: false))
+        XCTAssertNil(glass(look: "fadingGlass", reduceTransparency: true))
+        XCTAssertTrue(IslandPanelLook.fadingGlass.isGlass)
+        XCTAssertFalse(IslandPanelLook.black.isGlass)
+    }
+
+    func testTheFadeIsBlackAtItsTopAndNeverClearAtTheBottom() {
+        for level in IslandGlassLevel.allCases {
+            for readability in IslandGlassReadability.allCases {
+                let style = IslandGlassStyle(level: level, readability: readability, fades: true)
+                let black = style.fadeBlack
+                XCTAssertEqual(black.first?.position, 0)
+                XCTAssertEqual(black.first?.opacity, 1, "the fade starts from the panel's black")
+                XCTAssertEqual(black.last?.position, 1)
+                XCTAssertEqual(black.map(\.opacity), black.map(\.opacity).sorted(by: >), "it only thins downwards")
+                XCTAssertEqual(black.map(\.position), black.map(\.position).sorted())
+                XCTAssertGreaterThanOrEqual(black.last?.opacity ?? 0, 1 - IslandGlassStyle.fadeThroughLimit - 1e-9)
+                XCTAssertLessThan(black.last?.opacity ?? 1, 0.5, "the bottom edge is mostly glass")
+                // The bar is the notch's black; once open, the fade is all the black there is.
+                XCTAssertEqual(style.solidBlackOpacity(tone: 0), 1)
+                XCTAssertEqual(style.solidBlackOpacity(tone: 1), 0)
+                XCTAssertEqual(style.solidBlackOpacity(tone: .nan), 1)
+                XCTAssertEqual(style.solidBlackOpacity(tone: 0.25), 0.75, accuracy: 1e-9)
+            }
+        }
+        func bottom(_ level: IslandGlassLevel, _ readability: IslandGlassReadability = .standard) -> Double {
+            IslandGlassStyle(level: level, readability: readability, fades: true).fadeBlack.last?.opacity ?? 1
+        }
+        XCTAssertGreaterThan(bottom(.subtle), bottom(.balanced))
+        XCTAssertGreaterThanOrEqual(bottom(.balanced), bottom(.clear))
+        XCTAssertGreaterThan(bottom(.balanced, .high), bottom(.balanced), "high readability keeps more black")
+        // Liquid Glass keeps its own even black.
+        let even = IslandGlassStyle(level: .balanced, readability: .standard)
+        XCTAssertEqual(even.solidBlackOpacity(tone: 1), even.blackOpacity, accuracy: 1e-9)
+    }
+
+    func testTheFadeStaysNearTheBottomEdgeOfATallPanel() {
+        let style = IslandGlassStyle(level: .balanced, readability: .standard, fades: true)
+        XCTAssertEqual(style.fadeHeight(panelHeight: 600), IslandGlassStyle.fadeReach)
+        XCTAssertEqual(style.fadeHeight(panelHeight: 120), 120 * IslandGlassStyle.fadeShareOfHeight, accuracy: 1e-9)
+        XCTAssertEqual(style.fadeHeight(panelHeight: 0), 0)
+        XCTAssertEqual(style.fadeHeight(panelHeight: -40), 0)
+        XCTAssertEqual(style.fadeHeight(panelHeight: .nan), 0)
+    }
+
     func testEveryChoiceHasItsOwnTranslatedLabel() {
         let labels = IslandPanelLook.allCases.map(\.labelKey)
             + IslandGlassLevel.allCases.map(\.labelKey)

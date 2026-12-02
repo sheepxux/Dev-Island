@@ -1,7 +1,57 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-11-29 | 版本: v7.2.90（像素灯改回直角方块，撤回 v7.2.89）
+> 最后更新: 2026-12-02 | 版本: v7.2.91（渐透玻璃面板外观：上面黑色，下面透明）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 渐透玻璃面板外观（v7.2.91）
+
+**对照**
+
+- 这是主人自己要的外观，不是 Vibe Island 的。主人 2026-12-02 给出苹果深色玻璃面板的参考图：展开后上面是黑色，
+  下面是透明的玻璃；看过试样后选了较通透的一档，并要求“就是直接系统的那个就行”，即用系统自己的 Liquid Glass。
+  随后在屏幕上看到没有焦点时系统画出的磨砂，说“效果还是不对，我要的是透明的那种”。
+- 透过量的曲线是从参考图逐行量出来的：上面约一半是纯黑，之后黑色先慢后快地变淡，卡片底部透过约一半，最底边约七成。
+- 本机实测（macOS 27.2，透明面板叠在另一个背景窗口上）：系统的 Liquid Glass 只在窗口**真正持有键盘焦点**时画出折射和边缘聚光；
+  其他窗口里同一块玻璃被画成磨砂。以下公开办法都不能让没有焦点的窗口画出完整玻璃：`appearsActive`、`controlActiveState`
+  两个环境值、AppKit 的 `NSGlassEffectView`、只激活应用、覆盖 `isKeyWindow`/`isMainWindow`、改着色量。
+
+**规则**
+
+- **面板外观多一项“渐透玻璃”**（`IslandPanelLook.fadingGlass`，偏好键仍是 `island.appearance.panelLook`）。只在 macOS 26 及以上
+  提供；默认仍是黑色。黑色与液态玻璃两项的绘制与此前完全相同（当前外观另有本地标签 `look/classic-v7.2.90` 留底）。
+- **上面黑，下面透**：黑色自顶部保持纯黑，只在贴着底边的一段里变淡。这一段从底边向上最多 100pt
+  （`IslandGlassStyle.fadeReach`），且不超过面板高度的 45%；按点数而不按比例，所以面板再高，行也仍然落在黑色上。
+- **透过量**：沿这一段自上而下为 0、0.07、0.19、0.32、0.43、0.54、0.70（`fadeCurve`），再乘以“玻璃程度”
+  （淡 1.0、适中 1.3、通透 1.6）；可读性选“高”时再乘 0.75；任何位置最多透过 0.9。“玻璃程度”和“可读性”两项对两种玻璃外观都显示。
+- **平时是透明的，不是磨砂的**：岛没有键盘焦点时（悬停展开、自动弹出）不画系统玻璃，变淡的黑色下面就是透明的窗口，
+  桌面清晰地透上来。系统在没有焦点的窗口里只会把玻璃画成磨砂，主人不要这个效果。
+- **持有键盘焦点时叠上系统玻璃**：点进岛之后（`IslandWindow.sendEvent`）岛拿到焦点，这时才画系统的 `clear` 变体（深色外观），
+  由系统画出折射；用 0.25 秒淡入淡出，依据 `controlActiveState == .key`。上面留下的黑色就是苹果文档要求垫在浅色文字下的压暗层。
+  岛**不会**为了画出折射去拿键盘焦点。液态玻璃一项不受影响，仍然始终画系统玻璃。
+- **边缘光**：沿两侧和底边一圈暖白的光，顶边没有（顶边接着菜单栏），两侧很淡，底边最亮；由一条模糊的描边和一条 1pt 的亮线组成，
+  随展开淡入，只在玻璃层绘制期间（`drawsGlass`）存在。
+- **收起的岛条始终是刘海的纯黑**。展开动画里，变淡的那一层本身不变，盖在它上面的整块黑色从 100% 随动画降到 0%，
+  所以任意时刻任意位置的透过量都是“展开进度 × 该处的透过量”。
+- **“降低透明度”开启时整个岛保持黑色**。不涉及任何数据流。
+
+**测试**
+
+- `IslandPanelLookTests` 新增 3 项：渐透玻璃是独立的一项，同样受系统版本与“降低透明度”限制，液态玻璃不受影响；
+  变淡的一段顶端是纯黑、只向下变淡、底边不会全透，岛条 100% 黑、展开后整块黑色为 0，越通透黑色越少、可读性高更暗；
+  高面板上这一段不超过 100pt，矮面板不超过 45%，无效高度为 0。
+- `IslandMorphFilmstripTests` 新增 1 项：不画玻璃层时，展开的面板顶部与这一段以上都是纯黑，段内越往下越亮但不到桌面的亮度，
+  岛条仍是纯黑；带玻璃层和边缘光也能绘制。另有 1 项按需运行的上屏检查（`DEV_ISLAND_GLASS_ONSCREEN_PATH`）：
+  把真实的展开面板叠在一张画出来的桌面上截图；命令行里的测试进程拿不到键盘焦点，所以它只拍得到没有焦点时的样子。
+
+**未做的验证**
+
+- 已看过：把真实的展开面板叠在一张画出来的桌面上（上屏检查，没有焦点）：顶部和各行所在处是纯黑，
+  贴底边的一段清晰地透出背后的图形和直线，没有磨砂。
+- 没有验证：真实的岛点进去、持有键盘焦点时系统玻璃的样子（命令行测试进程拿不到焦点；同样的叠法只在独立的试样程序里拍到过折射）；
+  在主人自己的桌面上，尤其是很亮或很花的壁纸上，落在这一段里的白字是否清楚；
+  边缘光那一层模糊对展开动画每一帧开销的影响没有测量。
 
 ---
 
@@ -7134,6 +7184,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-02 | v7.2.91 | **渐透玻璃面板外观**：面板外观新增第三项，上面保持黑色、贴底边最多 100pt 的一段按参考图量出的曲线变淡，下面透明；岛持有键盘焦点时再叠上系统的 `clear` 玻璃，由系统画出折射；黑色与液态玻璃不变。 |
 | 2026-11-29 | v7.2.90 | **像素灯改回直角**：撤回 v7.2.89 的外角磨圆，主人觉得方正的更舒服；代码、测试、设计文档恢复到 v7.2.88。 |
 | 2026-11-29 | v7.2.89 | **像素灯外角磨圆**：3×3 方块的四个外角按刘海比例（边长 × 8.4/32）磨圆，四个角格改用 `CAShapeLayer`，光晕同形；转法、颜色不变。`PixelSpriteWaveTests`。 |
 | 2026-11-29 | v7.2.88 | **审批卡去会话**：卡头倒计时后加 ↗（`ActionRequestSurface.onOpenSession`，`IslandQuietActionButtonStyle(compact: true)`），会话在岛上时才有；点了走会话行同一跳转，去 Agent 的 App 或终端标签页；无按键，VoiceOver 为卡头命名操作。`ActionRequestJumpTests`、`ActionRequestKeyboardContractTests`。 |

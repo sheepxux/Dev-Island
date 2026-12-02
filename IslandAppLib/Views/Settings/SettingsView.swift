@@ -4052,11 +4052,11 @@ private struct GeneralSection: View {
                     } label: {
                         SettingsRowLabel(
                             title: "Panel look",
-                            subtitle: "Liquid Glass lets the desktop show through the open island. The bar stays black, and Reduce Transparency keeps the whole island black."
+                            subtitle: "Liquid Glass lets the desktop show through the open island. Fading Glass keeps the top black and turns to clear glass towards the bottom. The bar stays black, and Reduce Transparency keeps the whole island black."
                         )
                     }
 
-                    if IslandPanelLook(storedValue: panelLook) == .liquidGlass {
+                    if IslandPanelLook(storedValue: panelLook).isGlass {
                         Picker(selection: Binding(
                             get: { IslandGlassLevel(storedValue: glassLevel).rawValue },
                             set: { glassLevel = $0 }

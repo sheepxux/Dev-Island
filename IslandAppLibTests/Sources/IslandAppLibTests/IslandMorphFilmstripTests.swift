@@ -186,6 +186,110 @@ final class IslandMorphFilmstripTests: XCTestCase {
         XCTAssertLessThan(bar, 0.02, "the bar stays as black as the notch")
     }
 
+    /// Contract v7.2.91: Fading Glass leaves the top of the open panel as
+    /// black as the black look and lets the desktop through only towards
+    /// the bottom edge; the bar stays black. As above, the glass layer is
+    /// left out: offscreen there is nothing behind the window to show.
+    func testFadingGlassKeepsTheTopBlackAndThinsTowardsTheBottomEdge() throws {
+        let stage = try makeStage()
+        let glass = IslandGlassStyle(level: .balanced, readability: .standard, fades: true)
+        func column(_ bitmap: NSBitmapImageRep, at y: CGFloat) throws -> CGFloat {
+            let scale = CGFloat(bitmap.pixelsWide) / canvas.width
+            return try luminance(bitmap, bitmap.pixelsWide / 2, Int(y * scale))
+        }
+        let open = try render(stage, progress: 1, showsPanel: false, showsBar: false, glass: glass, drawsGlass: false)
+        let height = stage.panel.height
+        let fade = CGFloat(glass.fadeHeight(panelHeight: Double(height)))
+        XCTAssertLessThan(try column(open, at: 12), 0.02, "the top is black")
+        XCTAssertLessThan(try column(open, at: height - fade - 6), 0.02, "black down to where the fade starts")
+        let middle = try column(open, at: height - fade / 2)
+        let low = try column(open, at: height - 6)
+        XCTAssertGreaterThan(middle, 0.03, "the fade has begun")
+        XCTAssertGreaterThan(low, middle + 0.1, "it thins towards the bottom edge")
+        XCTAssertLessThan(low, desktop, "never clear")
+        // With the glass and its edge light it still draws.
+        _ = try render(stage, progress: 1, showsPanel: false, showsBar: false, glass: glass)
+        _ = try render(stage, progress: 0.5, glass: glass)
+        let bar = try render(stage, progress: 0, showsPanel: false, showsBar: false, glass: glass)
+        XCTAssertLessThan(try column(bar, at: stage.compact.height / 2), 0.02, "the bar stays as black as the notch")
+    }
+
+    /// Fading Glass on screen, where there is something behind the window
+    /// for the glass to show. Opt-in: two windows of the test's own appear
+    /// for a few seconds, a drawn backdrop and the open panel over it, first
+    /// without the keyboard and then, if macOS lets the test take it,
+    /// holding it. Only the backdrop's area of the screen is captured.
+    /// Without the keyboard the desktop shows sharp through the fade; with
+    /// it the system's glass is there, and macOS bends what is behind.
+    func testShowFadingGlassOnScreenWhenAsked() throws {
+        guard let path = ProcessInfo.processInfo.environment["DEV_ISLAND_GLASS_ONSCREEN_PATH"], !path.isEmpty else {
+            throw XCTSkip("Set DEV_ISLAND_GLASS_ONSCREEN_PATH to show the panel on screen and capture it.")
+        }
+        guard let screen = NSScreen.screens.first else { throw XCTSkip("No screen to show it on.") }
+        let stage = try makeStage()
+        let glass = IslandGlassStyle(level: .balanced, readability: .standard, fades: true)
+        let size = NSSize(width: canvas.width, height: stage.panel.height + 110)
+        let frame = NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.midY - size.height / 2,
+                           width: size.width, height: size.height)
+
+        let backdrop = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        backdrop.contentView = NSHostingView(rootView: GlassProofBackdrop().frame(width: size.width, height: size.height))
+        backdrop.level = .floating
+        backdrop.orderFrontRegardless()
+
+        let panel = GlassProofPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                                    backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+        panel.contentView = NSHostingView(rootView: VStack(spacing: 0) {
+            IslandMorphSurface(
+                surface: stage.panel, compact: stage.compact, progress: 1, showsBar: false, glass: glass
+            ) {
+                panelView(tasks: stage.tasks, presentation: stage.presentation)
+            } bar: {
+                EmptyView()
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(width: size.width, height: size.height)
+        .transaction { $0.animation = nil })
+        panel.setFrame(frame, display: true)
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil); backdrop.orderOut(nil) }
+
+        func capture(_ name: String) throws {
+            RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            process.arguments = [
+                "-x", "-R",
+                "\(Int(frame.minX)),\(Int(screen.frame.height - frame.maxY)),\(Int(frame.width)),\(Int(frame.height))",
+                "\(path)-\(name).png",
+            ]
+            try process.run()
+            process.waitUntilExit()
+            XCTAssertEqual(process.terminationStatus, 0)
+        }
+        XCTAssertFalse(panel.isKeyWindow)
+        try capture("resting")
+        // Activation is a request macOS grants or refuses. A test run from
+        // the command line is refused, so the second capture is only taken
+        // when the panel did get the keyboard; the island's own window gets
+        // it from the click into it.
+        NSApplication.shared.setActivationPolicy(.accessory)
+        for _ in 0..<10 where !panel.isKeyWindow {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
+        guard panel.isKeyWindow else {
+            throw XCTSkip("Captured without the keyboard only: macOS did not let this process take it.")
+        }
+        try capture("keyboard")
+    }
+
     func testWriteTheFilmstripWhenAsked() throws {
         guard let path = ProcessInfo.processInfo.environment["DEV_ISLAND_MORPH_FILMSTRIP_DIR"], !path.isEmpty else {
             throw XCTSkip("Set DEV_ISLAND_MORPH_FILMSTRIP_DIR to write the frames.")
@@ -574,6 +678,48 @@ private struct IslandClickHarness: View {
                 isHovering = false
             }
             coordinator.expandFromPointer()
+        }
+    }
+}
+
+/// The panel of `testShowFadingGlassOnScreenWhenAsked`: it can hold the
+/// keyboard, as the island does after a click into it.
+private final class GlassProofPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+/// A desktop drawn for `testShowFadingGlassOnScreenWhenAsked`: light and
+/// dark shapes with straight lines across them, so glass that bends what is
+/// behind it can be told from glass that only blurs.
+private struct GlassProofBackdrop: View {
+    var body: some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
+                Gradient(colors: [Color(red: 0.74, green: 0.69, blue: 0.54), Color(red: 0.90, green: 0.86, blue: 0.74)]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+            let tones: [Color] = [
+                Color(red: 0.16, green: 0.14, blue: 0.09), Color(red: 0.70, green: 0.64, blue: 0.47),
+                Color(red: 0.97, green: 0.95, blue: 0.86),
+            ]
+            var x: CGFloat = 14
+            var index = 0
+            while x < size.width {
+                let width: CGFloat = [46, 70, 58, 82][index % 4]
+                let top = size.height * [0.42, 0.62, 0.30, 0.74, 0.52][index % 5]
+                let shape = Path(roundedRect: CGRect(x: x, y: top, width: width, height: size.height),
+                                 cornerRadius: width / 2)
+                context.fill(shape, with: .color(tones[index % 3]))
+                x += width + 12
+                index += 1
+            }
+            var lines = Path()
+            var y: CGFloat = 10
+            while y < size.height {
+                lines.move(to: CGPoint(x: 0, y: y))
+                lines.addLine(to: CGPoint(x: size.width, y: y))
+                y += 24
+            }
+            context.stroke(lines, with: .color(.black.opacity(0.3)), lineWidth: 1)
         }
     }
 }

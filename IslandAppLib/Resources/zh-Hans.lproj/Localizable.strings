@@ -1138,12 +1138,13 @@
 /* Island panel look (Liquid Glass) */
 "Black" = "黑色";
 "Liquid Glass" = "液态玻璃";
+"Fading Glass" = "渐透玻璃";
 "Subtle" = "淡";
 "Balanced" = "适中";
 "See-through" = "通透";
 "High" = "高";
 "Panel look" = "面板外观";
-"Liquid Glass lets the desktop show through the open island. The bar stays black, and Reduce Transparency keeps the whole island black." = "液态玻璃让展开的岛透出桌面。收起的岛条仍是黑色；开启“降低透明度”时整个岛都保持黑色。";
+"Liquid Glass lets the desktop show through the open island. Fading Glass keeps the top black and turns to clear glass towards the bottom. The bar stays black, and Reduce Transparency keeps the whole island black." = "液态玻璃让展开的岛透出桌面；渐透玻璃上面保持黑色，越往下越透成清玻璃。收起的岛条仍是黑色；开启“降低透明度”时整个岛都保持黑色。";
 "Glass level" = "玻璃程度";
 "How much of the desktop shows through the glass." = "透过玻璃能看到多少桌面。";
 "Readability" = "可读性";

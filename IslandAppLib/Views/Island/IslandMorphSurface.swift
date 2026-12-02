@@ -36,8 +36,8 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
     var shoulderRadius: CGFloat = 0
     /// The bar's own flare, in either mode.
     var compactShoulderRadius: CGFloat = 0
-    /// Liquid Glass under the open panel, or nil for the black island. The
-    /// bar is black either way; the glass shows as the black thins out.
+    /// Glass under the open panel, or nil for the black island. The bar is
+    /// black either way; the glass shows as the black thins out.
     var glass: IslandGlassStyle? = nil
     /// Whether the glass is drawn at all. Off while the island rests as the
     /// bar, where the black covers it whole. Its own switch, so turning it
@@ -56,9 +56,17 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
         let tone = Double(IslandBloom.ramp(progress, from: 0, to: 1))
         ZStack(alignment: .top) {
             if glass != nil, drawsGlass {
-                IslandGlassBackdrop(outline: outline)
+                IslandGlassBackdrop(outline: outline, clear: glass?.fades == true)
             }
-            outline.fill(Palette.notchBlack).opacity(glass?.blackOpacity(tone: tone) ?? 1)
+            if let glass, glass.fades {
+                // Black at the top, thinning towards the bottom edge. It
+                // never changes; the black over it is what the morph fades.
+                IslandGlassFade(style: glass, height: surface.height)
+            }
+            outline.fill(Palette.notchBlack).opacity(glass?.solidBlackOpacity(tone: tone) ?? 1)
+            if glass?.fades == true, drawsGlass {
+                IslandGlassEdgeLight(outline: outline).opacity(tone)
+            }
             if glass == nil {
                 outline.fill(Palette.islandTop).opacity(tone)
             }
@@ -165,15 +173,89 @@ extension View {
 
 /// The glass the open panel is laid on. Always the dark variant: the
 /// island's type is light whatever the Mac's appearance.
+///
+/// It is the system's own Liquid Glass. macOS draws its bending of what is
+/// behind only in a window that holds the keyboard, which the island does
+/// after a click into it; in any other window the same glass is frosted.
 private struct IslandGlassBackdrop: View {
     let outline: NotchPanelShape
+    /// Fading Glass uses the system's clear glass: the black over it is
+    /// the dimming Apple asks for under light text.
+    var clear = false
+    @Environment(\.controlActiveState) private var controlActiveState
 
     var body: some View {
-        if #available(macOS 26, *) {
-            Color.clear
-                .glassEffect(.regular.tint(.black.opacity(IslandGlassStyle.tintOpacity)), in: outline)
-                .environment(\.colorScheme, .dark)
+        // Fading Glass is see-through, not frosted. Without the keyboard
+        // the system would frost it, so the glass is left out and the
+        // desktop comes through the window itself, sharp.
+        let holdsKeyboard = controlActiveState == .key
+        ZStack {
+            if #available(macOS 26, *), !clear || holdsKeyboard {
+                Color.clear
+                    .glassEffect(clear ? .clear : .regular.tint(.black.opacity(IslandGlassStyle.tintOpacity)),
+                                 in: outline)
+                    .environment(\.colorScheme, .dark)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.25), value: holdsKeyboard)
+    }
+}
+
+/// Fading Glass's black: solid from the top, thinning along the fade to
+/// the bottom edge. The fade is measured in points from the bottom, so a
+/// taller panel does not turn more of its rows to glass.
+private struct IslandGlassFade: View {
+    let style: IslandGlassStyle
+    let height: CGFloat
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Palette.notchBlack
+            LinearGradient(
+                stops: style.fadeBlack.map {
+                    Gradient.Stop(color: Palette.notchBlack.opacity($0.opacity), location: $0.position)
+                },
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: style.fadeHeight(panelHeight: height))
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// The light a thick pane of glass catches on its edge: faint up the
+/// sides, strongest along the bottom, none on the top edge, which meets
+/// the menu bar. The surface's clip keeps only its inner half.
+private struct IslandGlassEdgeLight: View {
+    let outline: NotchPanelShape
+
+    private static let warm = Color(red: 1, green: 0.97, blue: 0.90)
+
+    var body: some View {
+        ZStack {
+            outline.stroke(Self.warm.opacity(0.5), lineWidth: 8)
+                .blur(radius: 12)
+                .mask(Self.falloff(side: 0.24, low: 0.5))
+            outline.stroke(Self.warm, lineWidth: 2)
+                .mask(Self.falloff(side: 0.08, low: 0.38))
+        }
+        .allowsHitTesting(false)
+    }
+
+    private static func falloff(side: Double, low: Double) -> LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .white.opacity(side), location: 0.15),
+                .init(color: .white.opacity(side), location: 0.45),
+                .init(color: .white.opacity(low), location: 0.75),
+                .init(color: .white, location: 1),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
     }
 }
 

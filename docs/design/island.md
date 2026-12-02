@@ -86,6 +86,16 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
 ## Panel
 
 
+- Looks (Settings › General › Island › Panel look, macOS 26 and later):
+  Black, the default; Liquid Glass, one even black over dark glass; and
+  Fading Glass, the owner's own (contract v7.2.91). Fading Glass stays
+  black from the top and thins only along the last 100pt above the bottom
+  edge (never more than 45% of the panel), on a curve measured off Apple's
+  dark glass panel, with a warm light on the side and bottom edges. It is
+  see-through, not frosted: on hover and automatic opens nothing is drawn
+  under the fade and the desktop shows sharp. After a click into the
+  island, while it holds the keyboard, the system's clear glass fades in
+  under it and macOS bends what is behind. The bar is black in every look.
 - Header, usage on, no notch: the usage strip stands where the state word
   would (`UsageHeaderStrip`, contract v7.2.78, measured off Vibe Island's):
   per provider a 12pt logo, then per window "5h 5% 3h27m" in SF Mono 11

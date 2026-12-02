@@ -364,9 +364,7 @@ struct IslandRootView: View {
             ),
             shoulderRadius: shoulderRadius,
             compactShoulderRadius: baseLayout.hasNotch ? 0 : NotchMetrics.syntheticShoulderRadius,
-            glass: IslandPanelLook.glass(storedLook: panelLook, storedLevel: glassLevel,
-                                         storedReadability: glassReadability,
-                                         reduceTransparency: reduceTransparency),
+            glass: panelGlass,
             // From the moment the panel starts to open until it has closed:
             // the bar's black covers the glass whole at either end.
             drawsGlass: !panelContentHidden,
@@ -469,9 +467,7 @@ struct IslandRootView: View {
                 todaySummary: panelTodaySummary,
                 showsUsageInsights: coordinator.tutorialDemo == nil,
                 reportingNotice: panelReportingNotice,
-                showsFooter: IslandPanelLook.glass(storedLook: panelLook, storedLevel: glassLevel,
-                                                   storedReadability: glassReadability,
-                                                   reduceTransparency: reduceTransparency)?.fades == true
+                showsFooter: panelGlass?.fades == true
             )
                 .allowsHitTesting(panelContentVisible && visualPhase == .expanded)
                 // The decision keys belong to this panel alone, and not to
@@ -1042,6 +1038,20 @@ struct IslandRootView: View {
             isHovering = false
         }
         coordinator.expandFromPointer()
+        // With a glass look the island takes the keyboard as it opens, so
+        // the system's glass arrives with the panel and not at a later
+        // click. Never for an open the island makes by itself.
+        if IslandWindowKeyboardFocusPolicy.pointerOpenWantsKeyboard(
+            drawsSystemGlass: panelGlass != nil, tutorialIsRunning: coordinator.tutorialDemo != nil
+        ) {
+            coordinator.onPointerOpenWantsKeyboard?()
+        }
+    }
+
+    /// The glass under the open panel, or nil for the black island.
+    private var panelGlass: IslandGlassStyle? {
+        IslandPanelLook.glass(storedLook: panelLook, storedLevel: glassLevel,
+                              storedReadability: glassReadability, reduceTransparency: reduceTransparency)
     }
 
     /// Open once the pointer has rested on the bar. Only a fresh entry

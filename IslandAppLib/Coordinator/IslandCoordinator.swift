@@ -174,6 +174,12 @@ public final class IslandCoordinator {
     @ObservationIgnored
     public var onModeChange: ((Mode) -> Void)?
 
+    /// The user's own pointer opened the panel and its look draws the
+    /// system's glass, which macOS draws in full only for a window that
+    /// holds the keyboard. AppKit-side plumbing, as above.
+    @ObservationIgnored
+    public var onPointerOpenWantsKeyboard: (() -> Void)?
+
     public static let expandDelay: TimeInterval = 0.12
     /// How long the panel stays after the pointer leaves it: 0.15 s, the
     /// pause measured on Vibe Island (0.1 to 0.2 s, hands-on notes A5).

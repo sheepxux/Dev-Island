@@ -92,10 +92,14 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
   black from the top and thins only along the last 100pt above the bottom
   edge (never more than 45% of the panel), on a curve measured off Apple's
   dark glass panel, with a warm light on the side and bottom edges. It is
-  see-through, not frosted: on hover and automatic opens nothing is drawn
-  under the fade and the desktop shows sharp. After a click into the
-  island, while it holds the keyboard, the system's clear glass fades in
-  under it and macOS bends what is behind. The bar is black in every look.
+  see-through, not frosted: while the island does not hold the keyboard
+  nothing is drawn under the fade and the desktop shows sharp. While it
+  does, the system's clear glass fades in under it and macOS bends what
+  is behind. With a glass look a panel opened by the user's pointer, on
+  hover or by a click, takes the keyboard as it opens (contract v7.2.94,
+  the owner's choice), so the glass arrives with the panel; an open the
+  island makes by itself stays passive until a click. The bar is black in
+  every look.
   While the island opens, the fade and the edge light ride the surface's
   own bottom edge on the morph's spring (contract v7.2.92): what the
   surface is made of has the surface's size, not the panel content's.

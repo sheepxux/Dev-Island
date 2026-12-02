@@ -43,6 +43,37 @@ final class IslandWindowKeyboardFocusPolicyTests: XCTestCase {
         }
     }
 
+    /// Contract v7.2.94: with a glass look, a panel the user opens with the
+    /// pointer takes the keyboard without a click, so the system's glass is
+    /// there from the start. The owner chose this on 2026-12-02.
+    func testAPointerOpenTakesTheKeyboardOnlyForAGlassLook() {
+        XCTAssertTrue(IslandWindowKeyboardFocusPolicy.pointerOpenWantsKeyboard(
+            drawsSystemGlass: true, tutorialIsRunning: false))
+        XCTAssertFalse(IslandWindowKeyboardFocusPolicy.pointerOpenWantsKeyboard(
+            drawsSystemGlass: false, tutorialIsRunning: false), "the black panel leaves the keyboard alone")
+        XCTAssertFalse(IslandWindowKeyboardFocusPolicy.pointerOpenWantsKeyboard(
+            drawsSystemGlass: true, tutorialIsRunning: true), "the Welcome tour keeps the keyboard")
+    }
+
+    func testAPointerOpenWaitsForTheSameArmingAsAClick() {
+        XCTAssertTrue(IslandWindowKeyboardFocusPolicy.shouldEngageOnPointerOpen(interactionEnabled: true))
+        XCTAssertFalse(IslandWindowKeyboardFocusPolicy.shouldEngageOnPointerOpen(interactionEnabled: false))
+    }
+
+    @MainActor
+    func testOnlyAnOpenFromThePointerAsksForTheKeyboard() {
+        // The request is made by the island's root view after
+        // `expandFromPointer`; the coordinator's own opens never make it.
+        let coordinator = IslandCoordinator()
+        var asked = 0
+        coordinator.onPointerOpenWantsKeyboard = { asked += 1 }
+        coordinator.expand()
+        coordinator.collapse()
+        coordinator.expandFromPointer()
+        coordinator.collapse()
+        XCTAssertEqual(asked, 0, "the coordinator never asks by itself")
+    }
+
     func testCollapseReleasesActivationWheneverTheIslandIsKey() {
         XCTAssertTrue(IslandWindowKeyboardFocusPolicy.shouldReleaseActivation(
             islandIsKey: true,

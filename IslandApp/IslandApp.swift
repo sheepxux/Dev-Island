@@ -193,6 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Bridge coordinator mode → AppKit-side concerns (event monitors).
         // The visual morph is driven entirely inside `IslandRootView` via
         // SwiftUI's withAnimation; AppDelegate no longer touches alpha.
+        IslandCoordinator.shared.onPointerOpenWantsKeyboard = { [weak self] in
+            self?.islandWindow?.engageForPointerOpen()
+        }
         IslandCoordinator.shared.onModeChange = { [weak self] mode in
             guard let self else { return }
             switch mode {

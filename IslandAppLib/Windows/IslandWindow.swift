@@ -443,18 +443,36 @@ public final class IslandWindow: NSWindow {
             // inert until some other surface (Settings, the tour) had made
             // the app active. Activate here, on the same consenting click;
             // collapse hands activation back through releaseKeyboardInteraction.
-            if !NSApp.isActive {
-                let frontmost = NSWorkspace.shared.frontmostApplication
-                applicationToRestoreAfterEngagement =
-                    frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier
-                        ? nil
-                        : frontmost
-                activatedByDirectEngagement = true
-                NSApp.activate()
-            }
-            makeKey()
+            engageKeyboard()
         }
         super.sendEvent(event)
+    }
+
+    /// The panel opened under the user's own pointer and draws the system's
+    /// glass (contract v7.2.94). macOS draws that glass in full only in a
+    /// window that holds the keyboard, and frosts it anywhere else; the
+    /// owner wants the one look whether or not they click. So a pointer
+    /// open engages the island the way a click does, and collapse hands
+    /// the keyboard back the same way (`releaseKeyboardInteraction`).
+    /// An open the island makes by itself never comes here.
+    public func engageForPointerOpen() {
+        guard IslandWindowKeyboardFocusPolicy.shouldEngageOnPointerOpen(
+            interactionEnabled: keyboardInteractionEnabled
+        ) else { return }
+        engageKeyboard()
+    }
+
+    private func engageKeyboard() {
+        if !NSApp.isActive {
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            applicationToRestoreAfterEngagement =
+                frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+                    ? nil
+                    : frontmost
+            activatedByDirectEngagement = true
+            NSApp.activate()
+        }
+        makeKey()
     }
 
     // MARK: - Click-through tracking
@@ -695,6 +713,20 @@ enum IslandWindowKeyboardFocusPolicy {
         interactionEnabled
             && !ignoresMouseEvents
             && eventType == .leftMouseDown
+    }
+
+    /// Whether a panel the user opened with the pointer, without a click,
+    /// takes the keyboard. Only once the launch sequence has armed it, the
+    /// same edge a click waits for.
+    static func shouldEngageOnPointerOpen(interactionEnabled: Bool) -> Bool {
+        interactionEnabled
+    }
+
+    /// Whether the island asks for the keyboard when the user's pointer
+    /// opens it. Only for a look that draws the system's glass: the black
+    /// panel looks the same either way and leaves the keyboard where it is.
+    static func pointerOpenWantsKeyboard(drawsSystemGlass: Bool, tutorialIsRunning: Bool) -> Bool {
+        drawsSystemGlass && !tutorialIsRunning
     }
 
     /// Whether collapsing the panel must give activation back to the user's

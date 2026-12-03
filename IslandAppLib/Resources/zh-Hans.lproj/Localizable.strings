@@ -1190,3 +1190,10 @@
 "Display" = "显示";
 "How the island looks. The preview shows it as it is now." = "岛的样子。预览显示的是它现在的状态。";
 "Live preview of the island" = "岛的实时预览";
+"Limit reached" = "额度用尽";
+"Always notifies" = "始终提醒";
+"Windows" = "窗口";
+"5 hours" = "5 小时";
+"7 days or longer" = "7 天或更长";
+"New Window Alerts" = "新窗口提醒";
+"Tell you when a window that had reached the alert threshold starts over." = "达到过提醒阈值的窗口重新开始时告诉你。";

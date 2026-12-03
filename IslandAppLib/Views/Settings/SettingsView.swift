@@ -489,6 +489,26 @@ private struct SettingsRowLabel: View {
     }
 }
 
+/// Which windows an alert covers: one box for the 5-hour window and one for
+/// windows of 7 days and longer, as Vibe Island's Usage settings have it.
+private struct UsageAlertWindowsRow: View {
+    @Binding var short: Bool
+    @Binding var long: Bool
+    @Environment(\.devIslandLanguage) private var language
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 14) {
+                Toggle(L10n.string("5 hours", language: language), isOn: $short)
+                Toggle(L10n.string("7 days or longer", language: language), isOn: $long)
+            }
+            .toggleStyle(.checkbox)
+        } label: {
+            SettingsRowLabel(title: "Windows")
+        }
+    }
+}
+
 // MARK: - Usage insights
 
 private struct UsageInsightsSection: View {
@@ -498,6 +518,16 @@ private struct UsageInsightsSection: View {
     private var alertsEnabled = false
     @AppStorage(UsagePreferences.alertThresholdKey)
     private var alertThreshold = UsagePreferences.defaultThreshold
+    @AppStorage(UsagePreferences.alertShortWindowsKey)
+    private var alertShortWindows = true
+    @AppStorage(UsagePreferences.alertLongWindowsKey)
+    private var alertLongWindows = true
+    @AppStorage(UsagePreferences.resetAlertsEnabledKey)
+    private var resetAlertsEnabled = true
+    @AppStorage(UsagePreferences.resetAlertShortWindowsKey)
+    private var resetAlertShortWindows = true
+    @AppStorage(UsagePreferences.resetAlertLongWindowsKey)
+    private var resetAlertLongWindows = true
 
     @State private var usage = AgentUsageController.shared
     @State private var claude = ClaudeUsageController.shared
@@ -581,8 +611,30 @@ private struct UsageInsightsSection: View {
                             )
                         }
                         .pickerStyle(.menu)
+                        // The two rows Vibe Island has under its threshold:
+                        // a used-up window is always announced, and the
+                        // threshold alert can be kept to some windows.
+                        LabeledContent {
+                            Text(L10n.string("Always notifies", language: language))
+                                .foregroundStyle(.secondary)
+                        } label: {
+                            SettingsRowLabel(title: "Limit reached")
+                        }
+                        UsageAlertWindowsRow(short: $alertShortWindows, long: $alertLongWindows)
                     }
                     notificationTestControls
+                }
+                if alertsEnabled {
+                    Section {
+                        SettingsToggleRow(
+                            title: "New Window Alerts",
+                            subtitle: "Tell you when a window that had reached the alert threshold starts over.",
+                            isOn: $resetAlertsEnabled
+                        )
+                        if resetAlertsEnabled {
+                            UsageAlertWindowsRow(short: $resetAlertShortWindows, long: $resetAlertLongWindows)
+                        }
+                    }
                 }
             }
         }

@@ -8,6 +8,14 @@ public enum UsagePreferences {
     public static let claudeEnabledKey = "devIsland.usage.claudeStatusLineEnabled"
     public static let alertsEnabledKey = "devIsland.usage.alertsEnabled"
     public static let alertThresholdKey = "devIsland.usage.alertThreshold"
+    /// Which windows the threshold alert covers, and whether a window that
+    /// starts over is announced and for which windows. All on by default:
+    /// what the alerts did before these could be chosen.
+    public static let alertShortWindowsKey = "devIsland.usage.alertWindows.short"
+    public static let alertLongWindowsKey = "devIsland.usage.alertWindows.long"
+    public static let resetAlertsEnabledKey = "devIsland.usage.resetAlertsEnabled"
+    public static let resetAlertShortWindowsKey = "devIsland.usage.resetAlertWindows.short"
+    public static let resetAlertLongWindowsKey = "devIsland.usage.resetAlertWindows.long"
     public static let allowedThresholds = [50, 80, 90]
     public static let defaultThreshold = 80
 
@@ -21,6 +29,11 @@ public enum UsagePreferences {
             claudeEnabledKey: false,
             alertsEnabledKey: false,
             alertThresholdKey: defaultThreshold,
+            alertShortWindowsKey: true,
+            alertLongWindowsKey: true,
+            resetAlertsEnabledKey: true,
+            resetAlertShortWindowsKey: true,
+            resetAlertLongWindowsKey: true,
         ])
     }
 

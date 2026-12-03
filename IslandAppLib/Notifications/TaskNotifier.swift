@@ -804,13 +804,19 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
             UserDefaults.standard.integer(forKey: UsagePreferences.alertThresholdKey))
     }
 
+    /// The provider's opt-in, the threshold the alert was raised for, and
+    /// the windows the user ticked.
+    private func usageAlertWanted(_ alert: UsageAlertPolicy.Alert) -> Bool {
+        usageAlertsEnabled(for: alert.provider) && alert.threshold == usageAlertThreshold
+            && UsageAlertSelection.allows(alert)
+    }
+
     /// Policy owns transition deduplication; this boundary rechecks opt-in,
     /// lifecycle and freshness immediately before asking macOS to show a banner.
     func deliverUsageAlerts(_ alerts: [UsageAlertPolicy.Alert]) {
         let now = Date.now
         let showable = alerts.filter {
-            usageAlertsEnabled(for: $0.provider) && $0.threshold == usageAlertThreshold
-                && UsageNotificationPresentation.isCurrent($0, at: now)
+            usageAlertWanted($0) && UsageNotificationPresentation.isCurrent($0, at: now)
         }
         guard !showable.isEmpty else { return }
         // A banner nobody is there to see is gone by the time they are back;
@@ -835,8 +841,7 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
         guard !UserPresence.current().isAway else { watchForReturn(); return }
         let now = Date.now
         // Preferences may have changed while the alerts waited.
-        for alert in usageAlertHold.release(now: now) where usageAlertsEnabled(for: alert.provider)
-            && alert.threshold == usageAlertThreshold {
+        for alert in usageAlertHold.release(now: now) where usageAlertWanted(alert) {
             postUsageAlert(alert, at: now)
         }
     }
@@ -883,8 +888,7 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard self.usageNotifications.isCurrent(emission),
-                      self.usageAlertsEnabled(for: alert.provider),
-                      alert.threshold == self.usageAlertThreshold,
+                      self.usageAlertWanted(alert),
                       UsageNotificationPresentation.isCurrent(alert, at: .now) else {
                     let currentCenter = UNUserNotificationCenter.current()
                     currentCenter.removePendingNotificationRequests(withIdentifiers: [identifier])

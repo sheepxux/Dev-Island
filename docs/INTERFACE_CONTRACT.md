@@ -1,7 +1,32 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-03 | 版本: v7.2.97（设置里的“显示”页与岛的实时预览）
+> 最后更新: 2026-12-03 | 版本: v7.2.98（用量提醒按窗口勾选）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 用量提醒按窗口勾选（v7.2.98）
+
+**对照**
+
+- 亲手看到（Vibe Island 1.0.57，2026-12-02 和 2026-12-03 两次打开“设置 › 用量”）：“用量预警”一组在预警线下面有
+  “用完：总会提醒”和“窗口：5 小时 / 7 天及更长”两个勾选；另有单独的一组“额度恢复提醒”，有自己的开关和同样的两个勾选。
+- 没有照做的：Vibe 的“额度恢复提醒”是独立开关，并且“用没用过都提醒”；本项目的新窗口提醒仍然只在该窗口上一轮达到过提醒阈值时才有，
+  并且跟在“用量提醒”总开关之下。可添加多条预警线、“预览”按钮、Reset Card 的各项提醒都没有做。
+  “显示数值”“首选服务商”两个下拉里的选项没有看到（后台不能打开下拉），没有做。文案是本项目自己的。
+
+**规则**
+
+- **阈值提醒可以只针对部分窗口**：“用量提醒”打开时，提醒阈值下面多两行。“额度用尽：始终提醒”是说明，不可更改；
+  “窗口”一行有两个勾选：“5 小时”（时长不足 7 天的窗口）和“7 天或更长”。取消勾选后，该组窗口达到阈值时不再提醒。
+- **额度用尽的提醒不受勾选影响**，只跟随总开关。
+- **新窗口提醒有自己的开关和勾选**：“用量提醒”打开时显示“新窗口提醒”一组，开关关掉或某组窗口取消勾选后，
+  对应窗口重新开始时不再提醒。
+- **默认全部打开**，与此前的行为一致。偏好键：`devIsland.usage.alertWindows.short`、`devIsland.usage.alertWindows.long`、
+  `devIsland.usage.resetAlertsEnabled`、`devIsland.usage.resetAlertWindows.short`、`devIsland.usage.resetAlertWindows.long`。
+- **只在显示提醒的环节做选择**（`UsageAlertSelection`）：判断提醒是否发生的规则（`UsageAlertPolicy`）和它的记录都不变，
+  所以之后再勾选回来，不会补发已经过去的提醒。发出前、离开回来后放行前、系统答复后三处都按当时的勾选再判断一次。
+- 不涉及任何数据流：这些偏好只保存在本机。
 
 ---
 
@@ -7415,6 +7440,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-03 | v7.2.98 | **用量提醒按窗口勾选**：阈值提醒和新窗口提醒各有“5 小时 / 7 天或更长”两个勾选，新窗口提醒有自己的开关，额度用尽始终提醒；默认全部打开；对照 Vibe Island 的“设置 › 用量”。 |
 | 2026-12-03 | v7.2.97 | **设置里的“显示”页与岛的实时预览**：侧栏在“通知”之后新增“显示”页，顶部是岛叠在桌面图片上的实时预览（与岛用同一份值画同一个视图），原“通用 › 外观”一组移到这一页；对照 Vibe Island 的“显示”页。 |
 | 2026-12-03 | v7.2.96 | **玻璃外观下岛不拿键盘也保持完整玻璃**：岛的窗口改为不激活面板，启动时持有一次键盘焦点约 0.35 秒后归还，此后不再把失去焦点传给视图，系统玻璃一直是完整折射；鼠标展开不再拿键盘，自动弹出也有玻璃。取代 v7.2.94。 |
 | 2026-12-03 | v7.2.95 | **渐透玻璃底部一行的深色底托**：固定一行的左右两侧各垫一块 62% 的深色胶囊，空的一侧不画；真实屏幕上这行字压在白底黑字的页面上读不清。 |

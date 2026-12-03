@@ -1190,3 +1190,10 @@
 "Display" = "Display";
 "How the island looks. The preview shows it as it is now." = "How the island looks. The preview shows it as it is now.";
 "Live preview of the island" = "Live preview of the island";
+"Limit reached" = "Limit reached";
+"Always notifies" = "Always notifies";
+"Windows" = "Windows";
+"5 hours" = "5 hours";
+"7 days or longer" = "7 days or longer";
+"New Window Alerts" = "New Window Alerts";
+"Tell you when a window that had reached the alert threshold starts over." = "Tell you when a window that had reached the alert threshold starts over.";

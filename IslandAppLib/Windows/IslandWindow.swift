@@ -29,7 +29,7 @@ import IslandCore
 /// Tracking is driven by mouse-move monitors, so a boundary crossing takes
 /// effect on the very event that caused it, with a low-frequency timer
 /// behind them as a safety net.
-public final class IslandWindow: NSWindow {
+public final class IslandWindow: NSPanel {
     private var hostingView: FirstMouseHostingView<LocalizedAppRoot<IslandRootView>>!
     public private(set) var layout: NotchMetrics.Layout = NotchMetrics.current()
 
@@ -52,6 +52,10 @@ public final class IslandWindow: NSWindow {
     /// must leave activation with that app rather than restoring or
     /// deactivating (either hands the front back to the previous app).
     private var activationHandedOff = false
+    /// Whether AppKit's views in this window still take it for the key
+    /// window: set when it becomes key, cleared only when a loss of the
+    /// keyboard is passed on to them (see `resignKey`).
+    private var keyAppearanceIsLive = false
 
     public override var canBecomeKey: Bool {
         keyboardInteractionEnabled
@@ -230,11 +234,20 @@ public final class IslandWindow: NSWindow {
                 origin: .zero,
                 size: NSSize(width: Self.containerWidth, height: Self.containerHeight)
             ),
-            styleMask: [.borderless],
+            // A panel that does not activate its app (contract v7.2.96):
+            // only such a window keeps the look of holding the keyboard,
+            // and with it the system's glass in full, after the keyboard
+            // has gone back to another app (see `resignKey`).
+            styleMask: IslandWindowKeyboardFocusPolicy.styleMask,
             backing: .buffered,
             defer: false
         )
 
+        // A panel hides when its app stops being active unless told not
+        // to; the island is always there.
+        hidesOnDeactivate = false
+        isFloatingPanel = false
+        becomesKeyOnlyIfNeeded = false
         isOpaque = false
         backgroundColor = .clear
         // Borderless windows otherwise expose an empty AX title (just
@@ -379,11 +392,28 @@ public final class IslandWindow: NSWindow {
 
     public override func becomeKey() {
         super.becomeKey()
+        keyAppearanceIsLive = true
         reconcileTextEditingHold()
     }
 
+    /// While a glass look is drawn, losing the keyboard is not passed on
+    /// to AppKit's views (contract v7.2.96). Being told is what makes them
+    /// frost the system's glass: measured on macOS 27.2, glass in a
+    /// non-activating panel that keeps this to itself stays drawn in full,
+    /// bending what is behind it, after another app has taken the
+    /// keyboard, and so does glass added later. `isKeyWindow` still
+    /// reports the truth and the keyboard goes where macOS sends it; only
+    /// the look of being key stays. The price: a text field left focused
+    /// in the panel keeps its caret.
     public override func resignKey() {
+        if IslandWindowKeyboardFocusPolicy.keepsKeyAppearance(
+            drawsSystemGlass: Self.drawsSystemGlass(), keyAppearanceIsLive: keyAppearanceIsLive
+        ) {
+            reconcileTextEditingHold()
+            return
+        }
         super.resignKey()
+        keyAppearanceIsLive = false
         reconcileTextEditingHold()
     }
 
@@ -457,9 +487,66 @@ public final class IslandWindow: NSWindow {
     /// An open the island makes by itself never comes here.
     public func engageForPointerOpen() {
         guard IslandWindowKeyboardFocusPolicy.shouldEngageOnPointerOpen(
-            interactionEnabled: keyboardInteractionEnabled
+            interactionEnabled: keyboardInteractionEnabled, keyAppearanceIsLive: keyAppearanceIsLive
         ) else { return }
         engageKeyboard()
+    }
+
+    /// Whether the open panel's look draws the system's glass now.
+    static func drawsSystemGlass(defaults: UserDefaults = .standard) -> Bool {
+        IslandPanelLook.glass(
+            storedLook: defaults.string(forKey: IslandPanelLook.preferenceKey) ?? IslandPanelLook.defaultValue.rawValue,
+            storedLevel: "", storedReadability: "",
+            reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        ) != nil
+    }
+
+    /// Hold the keyboard once, for about a third of a second, as the app
+    /// starts (contract v7.2.96). macOS draws its glass in full in a window
+    /// that holds the keyboard and frosts it once the window's views are
+    /// told it was lost. This panel keeps that to itself while a glass
+    /// look is drawn (`resignKey`), so having been key once is enough: the
+    /// glass is in full for every later open, however the panel opens,
+    /// and the keyboard is not taken again. If this does not make the
+    /// window key, the first open under the user's pointer does
+    /// (`engageForPointerOpen`).
+    public func primeKeyAppearance() {
+        guard keyboardInteractionEnabled, !keyAppearanceIsLive, Self.drawsSystemGlass() else { return }
+        let me = ProcessInfo.processInfo.processIdentifier
+        var other = NSWorkspace.shared.frontmostApplication
+        if other?.processIdentifier == me { other = Self.applicationBehind() }
+        if !NSApp.isActive { NSApp.activate() }
+        makeKey()
+        DispatchQueue.main.asyncAfter(deadline: .now() + IslandWindowKeyboardFocusPolicy.primingHold) { [weak self] in
+            guard let self else { return }
+            // A window of ours the user is in takes the keyboard instead.
+            if let surface = Self.visibleConventionalSurface() {
+                if NSApp.keyWindow === self { surface.makeKey() }
+                return
+            }
+            // A panel opened meanwhile keeps it; collapse hands it back.
+            guard IslandCoordinator.shared.mode == .collapsed else { return }
+            if let other, !other.isTerminated {
+                NSApp.yieldActivation(to: other)
+                if other.activate(from: NSRunningApplication.current, options: []) { return }
+            }
+            NSApp.deactivate()
+        }
+    }
+
+    /// The app that owns the frontmost ordinary window other than ours:
+    /// who to hand the keyboard back to when this app is already in front
+    /// as it starts. Reads window owners and layers only, never titles.
+    private static func applicationBehind() -> NSRunningApplication? {
+        let me = ProcessInfo.processInfo.processIdentifier
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        for window in windows {
+            guard (window[kCGWindowLayer as String] as? Int) == 0,
+                  let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid != me else { continue }
+            return NSRunningApplication(processIdentifier: pid)
+        }
+        return nil
     }
 
     private func engageKeyboard() {
@@ -718,9 +805,25 @@ enum IslandWindowKeyboardFocusPolicy {
     /// Whether a panel the user opened with the pointer, without a click,
     /// takes the keyboard. Only once the launch sequence has armed it, the
     /// same edge a click waits for.
-    static func shouldEngageOnPointerOpen(interactionEnabled: Bool) -> Bool {
-        interactionEnabled
+    ///
+    /// And only until the window has held the keyboard once (contract
+    /// v7.2.96): after that the glass stays drawn in full without it.
+    static func shouldEngageOnPointerOpen(interactionEnabled: Bool, keyAppearanceIsLive: Bool) -> Bool {
+        interactionEnabled && !keyAppearanceIsLive
     }
+
+    /// Whether a loss of the keyboard is kept from AppKit's views, so the
+    /// system's glass stays drawn in full. Only while a glass look is drawn
+    /// and the views do take the window for key; the black panel is told
+    /// as any window is.
+    static func keepsKeyAppearance(drawsSystemGlass: Bool, keyAppearanceIsLive: Bool) -> Bool {
+        drawsSystemGlass && keyAppearanceIsLive
+    }
+
+    /// The island is a borderless panel that does not activate its app.
+    static let styleMask: NSWindow.StyleMask = [.borderless, .nonactivatingPanel]
+    /// How long the island holds the keyboard as the app starts.
+    static let primingHold: TimeInterval = 0.35
 
     /// Whether the island asks for the keyboard when the user's pointer
     /// opens it. Only for a look that draws the system's glass: the black

@@ -167,6 +167,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // click can enter the approval/question surface, while automatic
         // request expansion never steals focus from the user's editor.
         window.enableKeyboardInteraction()
+        // With a glass look the island holds the keyboard once, briefly,
+        // so macOS draws the glass in full from then on (contract v7.2.96).
+        window.primeKeyAppearance()
 
         dismissInertSettingsScene()
         DispatchQueue.main.async { [weak self] in

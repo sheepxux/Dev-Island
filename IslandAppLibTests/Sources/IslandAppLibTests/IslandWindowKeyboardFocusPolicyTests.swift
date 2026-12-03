@@ -56,8 +56,54 @@ final class IslandWindowKeyboardFocusPolicyTests: XCTestCase {
     }
 
     func testAPointerOpenWaitsForTheSameArmingAsAClick() {
-        XCTAssertTrue(IslandWindowKeyboardFocusPolicy.shouldEngageOnPointerOpen(interactionEnabled: true))
-        XCTAssertFalse(IslandWindowKeyboardFocusPolicy.shouldEngageOnPointerOpen(interactionEnabled: false))
+        XCTAssertTrue(IslandWindowKeyboardFocusPolicy.shouldEngageOnPointerOpen(
+            interactionEnabled: true, keyAppearanceIsLive: false))
+        XCTAssertFalse(IslandWindowKeyboardFocusPolicy.shouldEngageOnPointerOpen(
+            interactionEnabled: false, keyAppearanceIsLive: false))
+    }
+
+    /// Contract v7.2.96: once the window has held the keyboard, the glass
+    /// stays drawn in full without it, so a pointer open leaves the
+    /// keyboard where it is.
+    func testAPointerOpenLeavesTheKeyboardAloneOnceTheGlassStaysInFull() {
+        XCTAssertFalse(IslandWindowKeyboardFocusPolicy.shouldEngageOnPointerOpen(
+            interactionEnabled: true, keyAppearanceIsLive: true))
+    }
+
+    func testLosingTheKeyboardIsKeptFromTheViewsOnlyForAGlassLookThatIsLive() {
+        XCTAssertTrue(IslandWindowKeyboardFocusPolicy.keepsKeyAppearance(
+            drawsSystemGlass: true, keyAppearanceIsLive: true))
+        XCTAssertFalse(IslandWindowKeyboardFocusPolicy.keepsKeyAppearance(
+            drawsSystemGlass: false, keyAppearanceIsLive: true), "the black panel is told as any window is")
+        XCTAssertFalse(IslandWindowKeyboardFocusPolicy.keepsKeyAppearance(
+            drawsSystemGlass: true, keyAppearanceIsLive: false), "nothing to keep before the window was key")
+    }
+
+    /// The glass keeps its full look after the keyboard is gone only in a
+    /// panel that does not activate its app; in a plain window it frosts
+    /// (measured 2026-12-03).
+    func testTheIslandIsAPanelThatDoesNotActivateItsApp() {
+        XCTAssertTrue(IslandWindowKeyboardFocusPolicy.styleMask.contains(.nonactivatingPanel))
+        XCTAssertTrue(IslandWindowKeyboardFocusPolicy.styleMask.contains(.borderless))
+        XCTAssertFalse(IslandWindowKeyboardFocusPolicy.styleMask.contains(.titled))
+        XCTAssertTrue(IslandWindow.self is NSPanel.Type)
+        XCTAssertLessThanOrEqual(IslandWindowKeyboardFocusPolicy.primingHold, 0.5, "the hold at start is brief")
+    }
+
+    @MainActor
+    func testTheLookDecidesWhetherTheSystemsGlassIsDrawn() throws {
+        let suite = "IslandWindowKeyboardFocusPolicyTests.look"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertFalse(IslandWindow.drawsSystemGlass(defaults: defaults), "black is the default")
+        guard IslandPanelLook.isGlassAvailable,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency else { return }
+        for look in [IslandPanelLook.liquidGlass, .fadingGlass] {
+            defaults.set(look.rawValue, forKey: IslandPanelLook.preferenceKey)
+            XCTAssertTrue(IslandWindow.drawsSystemGlass(defaults: defaults))
+        }
+        defaults.set(IslandPanelLook.black.rawValue, forKey: IslandPanelLook.preferenceKey)
+        XCTAssertFalse(IslandWindow.drawsSystemGlass(defaults: defaults))
     }
 
     @MainActor

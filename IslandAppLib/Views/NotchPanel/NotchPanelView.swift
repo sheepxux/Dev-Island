@@ -213,6 +213,7 @@ struct NotchPanelView: View {
                         if showsUsageStrip {
                             UsageHeaderStrip(stateSummary: "", providersOverride: usageStripOverride,
                                              isLive: isLive && !isPanelHidden, onOpenUsage: openUsageSettings)
+                                .islandPanelFooterPlate()
                         }
                     }
                 }

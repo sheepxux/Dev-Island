@@ -1,7 +1,35 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-02 | 版本: v7.2.94（玻璃外观下，鼠标展开即持有键盘焦点）
+> 最后更新: 2026-12-03 | 版本: v7.2.95（渐透玻璃底部一行的深色底托）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 渐透玻璃底部一行的深色底托（v7.2.95）
+
+**对照**
+
+- 主人自己的外观，不是 Vibe Island 的。2026-12-02 夜里在真实屏幕上录测试版的岛时看到：底部固定一行（v7.2.93）
+  压在一张白底黑字的页面上，白字和背后的黑字叠在一起，读不清；v7.2.93 给字加的那圈淡阴影不够。
+- 底托的样子是本项目自己定的，主人还没有看过。
+
+**规则**
+
+- **这一行的每一侧各有一块深色底托**：胶囊形，刘海黑、不透明度 62%（`IslandPanelFooterMetrics.plateOpacity`），
+  比文字左右各宽 10pt、上下各高 5pt。左侧的数量一块，右侧的用量一块；哪一侧没有内容，就不画那一侧的底托。
+- 文字仍然对齐标题栏的那一列，底托向外多出来；底托下沿距面板底边 17pt。字上的阴影去掉了。
+- 其余同 v7.2.93：只在渐透玻璃外观下出现，高度、内容、列表让出的高度都不变。不涉及任何数据流。
+
+**测试**
+
+- `IslandPanelFooterTests` 在原有一项里增加 3 条：画在白底上时，数量所在处有一块深色底托；没有用量时右半边没有任何深色；
+  有用量时右半边有它自己的一块。
+
+**未做的验证**
+
+- 已看过：上屏检查里真实的展开面板，数量落在深色胶囊上，背后的浅色图形不再干扰文字。
+- 没有验证：主人自己的岛上的样子；打开用量后右侧那一块的样子（只在测试里画过）。
+- 同一晚做过又撤回的：让岛不持有键盘焦点也保持完整玻璃的一版，经过和原因见 `docs/vibe-island-handson-20261202.md` 第 7 节。
 
 ---
 
@@ -7299,6 +7327,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-03 | v7.2.95 | **渐透玻璃底部一行的深色底托**：固定一行的左右两侧各垫一块 62% 的深色胶囊，空的一侧不画；真实屏幕上这行字压在白底黑字的页面上读不清。 |
 | 2026-12-02 | v7.2.94 | **玻璃外观下鼠标展开即持有键盘焦点**：液态玻璃与渐透玻璃下，悬停或点击展开时岛立刻激活并成为 key，系统玻璃随展开淡入，点不点是同一个效果；自动弹出与黑色外观不变。主人在说明代价后选定；取代 v7.2.91 的“不为折射拿焦点”。 |
 | 2026-12-02 | v7.2.93 | **渐透玻璃底部的固定一行**：渐透玻璃外观下，会话列表下面固定一段 100pt，贴底一行：左边各状态的数量，右边用量（打开用量后从标题栏移到这里）；高度从列表上限里扣除，面板最高高度不变。主人从三张方案图里选的方案 1。 |
 | 2026-12-02 | v7.2.92 | **渐透玻璃随岛的外形一起展开**：玻璃、变淡的一层、黑色、边缘光和边线改为取外形自己的大小，不再取面板内容的大小；此前岛先长成一整块纯黑，底边扫到最后 100pt 时透明和亮边才露出来，主人看到的是“两三层、有延迟”。 |

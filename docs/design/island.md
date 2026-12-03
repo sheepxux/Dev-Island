@@ -109,6 +109,8 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
   the left, attention first, and usage on the right once it is on (it
   moves down from the header). The list gives up that height, so rows
   never stand on glass and the tallest panel is no taller.
+  Each side of the line stands on a dark capsule plate (contract
+  v7.2.95): the desktop behind it may be a white page with text on it.
 - Header, usage on, no notch: the usage strip stands where the state word
   would (`UsageHeaderStrip`, contract v7.2.78, measured off Vibe Island's):
   per provider a 12pt logo, then per window "5h 5% 3h27m" in SF Mono 11

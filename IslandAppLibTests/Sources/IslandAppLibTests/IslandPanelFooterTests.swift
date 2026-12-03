@@ -63,6 +63,14 @@ final class IslandPanelFooterTests: XCTestCase {
         let withUsage = try render(tasks, footer: true, usageStrip: strip, height: height)
         XCTAssertGreaterThan(try ink(plain, in: line), 60, "the counts are drawn on the line")
         XCTAssertEqual(try ink(plain, in: right), 0, "nothing on the right without usage")
+        // Contract v7.2.95: each side stands on a dark plate, so the line
+        // reads over a white page. An empty side has no plate.
+        XCTAssertGreaterThan(try plate(tasks, usageStrip: nil, height: height, in: line), 1_500,
+                             "the counts stand on a dark plate")
+        XCTAssertEqual(try plate(tasks, usageStrip: nil, height: height, in: right), 0,
+                       "no plate where nothing stands")
+        XCTAssertGreaterThan(try plate(tasks, usageStrip: strip, height: height, in: right), 1_500,
+                             "usage stands on a plate of its own")
         XCTAssertGreaterThan(try ink(withUsage, in: right), 60, "usage stands on the right of the line")
 
         // The header keeps the state word: its left part reads the same
@@ -119,7 +127,7 @@ final class IslandPanelFooterTests: XCTestCase {
 
     /// The panel on black, top-aligned in a canvas of its own height.
     private func render(_ tasks: [AgentTask], footer: Bool, usageStrip: [UsageHeaderStrip.Provider]?,
-                        height: CGFloat) throws -> NSBitmapImageRep {
+                        height: CGFloat, ground: Color = .black) throws -> NSBitmapImageRep {
         let size = NSSize(width: NotchMetrics.panelMaxWidth, height: height)
         let host = NSHostingView(rootView: LocalizedAppRoot(language: .english) {
             VStack(spacing: 0) {
@@ -127,7 +135,7 @@ final class IslandPanelFooterTests: XCTestCase {
                 Spacer(minLength: 0)
             }
             .frame(width: size.width, height: size.height)
-            .background(Color.black)
+            .background(ground)
             .environment(\.colorScheme, .dark)
         })
         host.frame = NSRect(origin: .zero, size: size)
@@ -144,6 +152,24 @@ final class IslandPanelFooterTests: XCTestCase {
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         return bitmap
+    }
+
+    /// Dark pixels in a rect when the panel is drawn on white: the plates
+    /// (and nothing else in the line's band is dark).
+    private func plate(_ tasks: [AgentTask], usageStrip: [UsageHeaderStrip.Provider]?, height: CGFloat,
+                       in rect: CGRect) throws -> Int {
+        let bitmap = try render(tasks, footer: true, usageStrip: usageStrip, height: height, ground: .white)
+        let scale = CGFloat(bitmap.pixelsWide) / NotchMetrics.panelMaxWidth
+        var count = 0
+        for y in Int(rect.minY * scale)..<min(Int(rect.maxY * scale), bitmap.pixelsHigh) {
+            for x in Int(rect.minX * scale)..<min(Int(rect.maxX * scale), bitmap.pixelsWide) {
+                let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                if 0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent < 0.5 {
+                    count += 1
+                }
+            }
+        }
+        return count
     }
 
     /// Pixels clearly lighter than the black ground, in a rect given in

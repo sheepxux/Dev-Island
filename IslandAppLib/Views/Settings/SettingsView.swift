@@ -207,6 +207,8 @@ public struct SettingsView: View {
             GeneralSection()
         case .notifications:
             NotificationsSection()
+        case .display:
+            DisplaySection()
         case .usage:
             UsageInsightsSection()
         case .updates:
@@ -221,6 +223,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case agents
     case general
     case notifications
+    case display
     case usage
     case updates
     case support
@@ -235,6 +238,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .agents:        return "cpu"
         case .general:       return "gearshape"
         case .notifications: return "bell"
+        case .display:       return "rectangle.topthird.inset.filled"
         case .usage:         return "gauge.with.dots.needle.33percent"
         case .updates:       return "arrow.down.circle"
         case .support:       return "hand.raised"
@@ -246,6 +250,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .agents:        return L10n.string("Agents", language: language)
         case .general:       return L10n.string("General", language: language)
         case .notifications: return L10n.string("Notifications", language: language)
+        case .display:       return L10n.string("Display", language: language)
         case .usage:         return L10n.string("Usage & Limits", language: language)
         case .updates:       return L10n.string("Updates", language: language)
         case .support:       return L10n.string("Privacy & Support", language: language)
@@ -267,6 +272,11 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .notifications:
             return L10n.string(
                 "Interrupt only when a session needs you.",
+                language: language
+            )
+        case .display:
+            return L10n.string(
+                "How the island looks. The preview shows it as it is now.",
                 language: language
             )
         case .usage:
@@ -3794,6 +3804,97 @@ private struct GatewayRestartReminder: View {
     }
 }
 
+/// How the island looks: the island itself as it is now, then what the
+/// open panel is drawn with. Where Vibe Island has its Display pane.
+private struct DisplaySection: View {
+    @AppStorage(IslandExpandedTextSize.preferenceKey)
+    private var expandedTextSize = IslandExpandedTextSize.standard.rawValue
+    @AppStorage(IslandPanelLook.preferenceKey)
+    private var panelLook = IslandPanelLook.defaultValue.rawValue
+    @AppStorage(IslandGlassLevel.preferenceKey)
+    private var glassLevel = IslandGlassLevel.defaultValue.rawValue
+    @AppStorage(IslandGlassReadability.preferenceKey)
+    private var glassReadability = IslandGlassReadability.defaultValue.rawValue
+    @AppStorage(IslandOutputSpeed.preferenceKey)
+    private var showsOutputSpeed = IslandOutputSpeed.defaultValue
+    @Environment(\.devIslandLanguage) private var language
+
+    var body: some View {
+        Form {
+            Section {
+                IslandLivePreview()
+                    .listRowInsets(EdgeInsets())
+            } header: {
+                SettingsPaneIntro(pane: .display)
+            }
+
+            Section(L10n.string("Appearance", language: language)) {
+                Picker(selection: $expandedTextSize) {
+                    Text(L10n.string("Standard", language: language)).tag("standard")
+                    Text(L10n.string("Larger", language: language)).tag("larger")
+                } label: {
+                    SettingsRowLabel(
+                        title: "Expanded text size",
+                        subtitle: "Make questions and commands easier to read on the island."
+                    )
+                }
+
+                if IslandPanelLook.isGlassAvailable {
+                    Picker(selection: Binding(
+                        get: { IslandPanelLook(storedValue: panelLook).rawValue },
+                        set: { panelLook = $0 }
+                    )) {
+                        ForEach(IslandPanelLook.allCases) { option in
+                            Text(L10n.string(option.labelKey, language: language)).tag(option.rawValue)
+                        }
+                    } label: {
+                        SettingsRowLabel(
+                            title: "Panel look",
+                            subtitle: "Liquid Glass lets the desktop show through the open island. Fading Glass keeps the top black and turns to clear glass towards the bottom. The bar stays black, and Reduce Transparency keeps the whole island black."
+                        )
+                    }
+
+                    if IslandPanelLook(storedValue: panelLook).isGlass {
+                        Picker(selection: Binding(
+                            get: { IslandGlassLevel(storedValue: glassLevel).rawValue },
+                            set: { glassLevel = $0 }
+                        )) {
+                            ForEach(IslandGlassLevel.allCases) { option in
+                                Text(L10n.string(option.labelKey, language: language)).tag(option.rawValue)
+                            }
+                        } label: {
+                            SettingsRowLabel(
+                                title: "Glass level",
+                                subtitle: "How much of the desktop shows through the glass."
+                            )
+                        }
+
+                        Picker(selection: Binding(
+                            get: { IslandGlassReadability(storedValue: glassReadability).rawValue },
+                            set: { glassReadability = $0 }
+                        )) {
+                            ForEach(IslandGlassReadability.allCases) { option in
+                                Text(L10n.string(option.labelKey, language: language)).tag(option.rawValue)
+                            }
+                        } label: {
+                            SettingsRowLabel(
+                                title: "Readability",
+                                subtitle: "High keeps the glass darker behind text over a bright desktop."
+                            )
+                        }
+                    }
+                }
+
+                SettingsToggleRow(
+                    title: "Show Output Speed",
+                    subtitle: "After the model name on a Codex session, show how fast this turn's replies were written, in tokens per second, waiting for the first token included.",
+                    isOn: $showsOutputSpeed
+                )
+            }
+        }
+    }
+}
+
 private struct GeneralSection: View {
     @State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
     @State private var lastError: String?
@@ -3804,8 +3905,6 @@ private struct GeneralSection: View {
     private var globalDecisionShortcutsEnabled = true
     @AppStorage(SessionSwitcherPreferences.enabledKey)
     private var sessionSwitcherEnabled = true
-    @AppStorage(IslandExpandedTextSize.preferenceKey)
-    private var expandedTextSize = IslandExpandedTextSize.standard.rawValue
     @AppStorage(IslandHoverOpen.preferenceKey)
     private var hoverOpen = IslandHoverOpen.defaultValue.rawValue
     @AppStorage(IslandHoverOpen.lastDelayKey)
@@ -3824,14 +3923,6 @@ private struct GeneralSection: View {
     private var idleCleanupMinutes = IdleSessionCleanup.defaultMinutes
     @AppStorage(IslandVisibility.hideWhenIdleKey)
     private var hideWhenIdle = IslandVisibility.hideWhenIdleDefault
-    @AppStorage(IslandPanelLook.preferenceKey)
-    private var panelLook = IslandPanelLook.defaultValue.rawValue
-    @AppStorage(IslandGlassLevel.preferenceKey)
-    private var glassLevel = IslandGlassLevel.defaultValue.rawValue
-    @AppStorage(IslandGlassReadability.preferenceKey)
-    private var glassReadability = IslandGlassReadability.defaultValue.rawValue
-    @AppStorage(IslandOutputSpeed.preferenceKey)
-    private var showsOutputSpeed = IslandOutputSpeed.defaultValue
     @AppStorage(TerminalAutomation.preferenceKey)
     private var terminalTabAutomationEnabled = false
     @State private var terminalAutomationEntries: [TerminalAutomationPresentation.Entry] = []
@@ -4028,70 +4119,6 @@ private struct GeneralSection: View {
                 if terminalTabAutomationEnabled {
                     terminalAutomationRow
                 }
-            }
-
-            Section(L10n.string("Appearance", language: language)) {
-                Picker(selection: $expandedTextSize) {
-                    Text(L10n.string("Standard", language: language)).tag("standard")
-                    Text(L10n.string("Larger", language: language)).tag("larger")
-                } label: {
-                    SettingsRowLabel(
-                        title: "Expanded text size",
-                        subtitle: "Make questions and commands easier to read on the island."
-                    )
-                }
-
-                if IslandPanelLook.isGlassAvailable {
-                    Picker(selection: Binding(
-                        get: { IslandPanelLook(storedValue: panelLook).rawValue },
-                        set: { panelLook = $0 }
-                    )) {
-                        ForEach(IslandPanelLook.allCases) { option in
-                            Text(L10n.string(option.labelKey, language: language)).tag(option.rawValue)
-                        }
-                    } label: {
-                        SettingsRowLabel(
-                            title: "Panel look",
-                            subtitle: "Liquid Glass lets the desktop show through the open island. Fading Glass keeps the top black and turns to clear glass towards the bottom. The bar stays black, and Reduce Transparency keeps the whole island black."
-                        )
-                    }
-
-                    if IslandPanelLook(storedValue: panelLook).isGlass {
-                        Picker(selection: Binding(
-                            get: { IslandGlassLevel(storedValue: glassLevel).rawValue },
-                            set: { glassLevel = $0 }
-                        )) {
-                            ForEach(IslandGlassLevel.allCases) { option in
-                                Text(L10n.string(option.labelKey, language: language)).tag(option.rawValue)
-                            }
-                        } label: {
-                            SettingsRowLabel(
-                                title: "Glass level",
-                                subtitle: "How much of the desktop shows through the glass."
-                            )
-                        }
-
-                        Picker(selection: Binding(
-                            get: { IslandGlassReadability(storedValue: glassReadability).rawValue },
-                            set: { glassReadability = $0 }
-                        )) {
-                            ForEach(IslandGlassReadability.allCases) { option in
-                                Text(L10n.string(option.labelKey, language: language)).tag(option.rawValue)
-                            }
-                        } label: {
-                            SettingsRowLabel(
-                                title: "Readability",
-                                subtitle: "High keeps the glass darker behind text over a bright desktop."
-                            )
-                        }
-                    }
-                }
-
-                SettingsToggleRow(
-                    title: "Show Output Speed",
-                    subtitle: "After the model name on a Codex session, show how fast this turn's replies were written, in tokens per second, waiting for the first token included.",
-                    isOn: $showsOutputSpeed
-                )
             }
 
             editorTerminalsSection

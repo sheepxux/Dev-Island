@@ -161,6 +161,9 @@ struct IslandRootView: View {
         .onChange(of: presence(presentation), initial: true) { _, new in
             onPresenceChanged?(new)
         }
+        .onChange(of: barSnapshot(presentation, compact), initial: true) { _, new in
+            IslandBarMirror.shared.snapshot = new
+        }
         .onChange(of: hiddenSessions.signature(store.tasks)) { _, _ in
             hiddenSessions.reconcile(store.tasks)
         }
@@ -713,20 +716,29 @@ struct IslandRootView: View {
         _ presentation: IslandPresentationSnapshot,
         _ compact: CompactGeometry
     ) -> some View {
-        NotchBarView(
+        barSnapshot(presentation, compact).bar(
+            drawsBackdrop: false,
+            liveIsAnimated: visualPhase == .collapsed,
+            liveAccessibilityLabel: compact.live?.accessibilityLabel(language: language)
+        )
+    }
+
+    /// What the bar is drawn from now. Settings' live preview draws the
+    /// same bar from the same values (`IslandBarMirror`).
+    private func barSnapshot(
+        _ presentation: IslandPresentationSnapshot,
+        _ compact: CompactGeometry
+    ) -> IslandBarSnapshot {
+        IslandBarSnapshot(
             state: barState(presentation),
             summary: presentation.summary,
             title: barTitle(for: presentation),
             attentionCount: attentionPresentation.count,
             source: barSource(for: presentation),
             layout: barLayoutForContent,
-            showsContent: true,
-            drawsBackdrop: false,
             bandWidth: compact.width,
             liveTint: compact.live?.tint ?? .thinking,
             liveIsCompacting: compact.live?.isCompacting ?? false,
-            liveIsAnimated: visualPhase == .collapsed,
-            liveAccessibilityLabel: compact.live?.accessibilityLabel(language: language),
             centerStatus: centerStatus(compact.live, state: barState(presentation),
                                        source: barSource(for: presentation)),
             resultMark: resultMark(presentation)

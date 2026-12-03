@@ -1187,3 +1187,6 @@
 "The sessions ended before you answered" = "这些会话在你回答前结束了";
 "Go to session" = "前往会话";
 "Opens the session this request came from." = "打开这个请求所在的会话。";
+"Display" = "显示";
+"How the island looks. The preview shows it as it is now." = "岛的样子。预览显示的是它现在的状态。";
+"Live preview of the island" = "岛的实时预览";

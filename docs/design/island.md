@@ -86,7 +86,11 @@ language (`DevIslandLanguage.sessionStatus`): "Thinking", "Compacting ·
 ## Panel
 
 
-- Looks (Settings › General › Island › Panel look, macOS 26 and later):
+- Settings › Display opens with the island as it is now over the desktop
+  picture (`IslandLivePreview`, contract v7.2.97, where Vibe Island has its
+  own): the same bar view, drawn from a copy of the island's own values
+  (`IslandBarMirror`), at its real size, hanging from the top edge.
+- Looks (Settings › Display › Panel look, macOS 26 and later):
   Black, the default; Liquid Glass, one even black over dark glass; and
   Fading Glass, the owner's own (contract v7.2.91). Fading Glass stays
   black from the top and thins only along the last 100pt above the bottom

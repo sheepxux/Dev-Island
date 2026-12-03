@@ -330,8 +330,9 @@ enum IslandBarMetrics {
     /// status (displays without a notch only) keeps equal room either side
     /// so it stays centred.
     static func width(leading: CGFloat, center: CGFloat = 0, trailing: CGFloat,
-                      for layout: NotchMetrics.Layout) -> CGFloat {
-        let maximum = NotchMetrics.panelWidth(for: layout) + layout.widthBoost
+                      for layout: NotchMetrics.Layout,
+                      panelSize: IslandPanelSize = .standard) -> CGFloat {
+        let maximum = panelSize.panelWidth(for: layout) + layout.widthBoost
         if layout.hasNotch {
             let wing = max(leading, trailing) + 2 * earInset
             let minimumWing = (layout.totalWidth - layout.notchWidth) / 2

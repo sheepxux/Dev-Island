@@ -3869,7 +3869,15 @@ private struct DisplaySection: View {
     private var glassReadability = IslandGlassReadability.defaultValue.rawValue
     @AppStorage(IslandOutputSpeed.preferenceKey)
     private var showsOutputSpeed = IslandOutputSpeed.defaultValue
+    @AppStorage(IslandPanelSize.maxHeightKey)
+    private var panelMaxHeight = IslandPanelSize.defaultMaxHeight
+    @AppStorage(IslandPanelSize.maxWidthKey)
+    private var panelMaxWidth = IslandPanelSize.defaultMaxWidth
     @Environment(\.devIslandLanguage) private var language
+
+    private var panelSizeIsStandard: Bool {
+        IslandPanelSize(maxHeight: panelMaxHeight, maxWidth: panelMaxWidth) == .standard
+    }
 
     var body: some View {
         Form {
@@ -3943,6 +3951,66 @@ private struct DisplaySection: View {
                     isOn: $showsOutputSpeed
                 )
             }
+
+            Section(L10n.string("Panel Size", language: language)) {
+                IslandPanelSizeRow(
+                    title: "Maximum height",
+                    subtitle: "The open island grows with its list up to this height, then the list scrolls.",
+                    value: $panelMaxHeight,
+                    range: IslandPanelSize.heightRange,
+                    fallback: IslandPanelSize.defaultMaxHeight
+                )
+                IslandPanelSizeRow(
+                    title: "Maximum width",
+                    subtitle: "How wide the open island is. Beside a camera notch it keeps its own width.",
+                    value: $panelMaxWidth,
+                    range: IslandPanelSize.widthRange,
+                    fallback: IslandPanelSize.defaultMaxWidth
+                )
+                if !panelSizeIsStandard {
+                    Button(L10n.string("Restore Default Size", language: language)) {
+                        panelMaxHeight = IslandPanelSize.defaultMaxHeight
+                        panelMaxWidth = IslandPanelSize.defaultMaxWidth
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One of Display › Panel Size's two sliders, with its value in points
+/// beside it. What is stored is always in range and on a step.
+private struct IslandPanelSizeRow: View {
+    let title: String
+    let subtitle: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let fallback: Double
+    @Environment(\.devIslandLanguage) private var language
+
+    private var shown: Double { IslandPanelSize.sanitized(value, in: range, fallback: fallback) }
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 10) {
+                Slider(
+                    value: Binding(
+                        get: { shown },
+                        set: { value = IslandPanelSize.sanitized($0, in: range, fallback: fallback) }
+                    ),
+                    in: range,
+                    step: IslandPanelSize.step
+                )
+                .frame(width: 180)
+                .accessibilityLabel(L10n.string(title, language: language))
+                .accessibilityValue(Text(verbatim: "\(Int(shown)) pt"))
+                Text(verbatim: "\(Int(shown)) pt")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 50, alignment: .trailing)
+            }
+        } label: {
+            SettingsRowLabel(title: title, subtitle: subtitle)
         }
     }
 }

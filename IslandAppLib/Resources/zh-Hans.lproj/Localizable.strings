@@ -1197,3 +1197,9 @@
 "7 days or longer" = "7 天或更长";
 "New Window Alerts" = "新窗口提醒";
 "Tell you when a window that had reached the alert threshold starts over." = "达到过提醒阈值的窗口重新开始时告诉你。";
+"Panel Size" = "面板大小";
+"Maximum height" = "最大高度";
+"The open island grows with its list up to this height, then the list scrolls." = "展开的岛随列表变高，到这个高度后列表改为滚动。";
+"Maximum width" = "最大宽度";
+"How wide the open island is. Beside a camera notch it keeps its own width." = "展开的岛有多宽。有刘海的屏幕上，岛保持自己的宽度。";
+"Restore Default Size" = "恢复默认大小";

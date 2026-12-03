@@ -29,6 +29,8 @@ struct IslandRootView: View {
     /// centered horizontally inside this width, so we need it to compute
     /// the silhouette's rect for click-through hit-testing.
     let containerWidth: CGFloat
+    /// Display › Panel Size, as the host window fitted it to its screen.
+    var panelSize: IslandPanelSize = .standard
     /// Notifies the host NSWindow when the silhouette's bounding rect
     /// changes (mode flip, hover widen). The window's
     /// `ClickThroughHostingView` uses the rect to pass clicks through
@@ -154,6 +156,7 @@ struct IslandRootView: View {
             shapeWithContent(presentation, compact)
             Spacer(minLength: 0)
         }
+        .environment(\.islandPanelSize, panelSize)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: reportedSilhouetteRect(compact), initial: true) { _, new in
             onSilhouetteRectChanged?(new)
@@ -503,7 +506,7 @@ struct IslandRootView: View {
                 }
             } else {
                 panelContentHeight = height
-                reportedPanelHeight = NotchMetrics.panelHeight(forContentHeight: height)
+                reportedPanelHeight = panelSize.panelHeight(forContentHeight: height)
             }
         }
         .onChange(
@@ -601,7 +604,8 @@ struct IslandRootView: View {
         }
         return CompactGeometry(live: live,
                                width: IslandBarMetrics.width(leading: leading, center: center,
-                                                             trailing: trailing, for: layout),
+                                                             trailing: trailing, for: layout,
+                                                             panelSize: panelSize),
                                height: layout.barHeight, cornerRadius: radius)
     }
 
@@ -686,7 +690,7 @@ struct IslandRootView: View {
     }
 
     private var panelWidth: CGFloat {
-        NotchMetrics.panelWidth(for: baseLayout)
+        panelSize.panelWidth(for: baseLayout)
     }
 
     /// Height of the expanded panel, driven by what the content actually
@@ -694,7 +698,7 @@ struct IslandRootView: View {
     /// measurement from collapsing the silhouette mid-morph, the ceiling
     /// keeps the panel inside the host window's container.
     private var expandedHeight: CGFloat {
-        NotchMetrics.panelHeight(forContentHeight: panelContentHeight)
+        panelSize.panelHeight(forContentHeight: panelContentHeight)
     }
 
     // MARK: - Sub-layouts
@@ -948,7 +952,7 @@ struct IslandRootView: View {
     /// animation settles. This prevents the visible tail of a shrinking list
     /// from becoming click-through before the silhouette reaches its target.
     private func synchronizePanelHitRegion(toContentHeight height: CGFloat) {
-        let target = NotchMetrics.panelHeight(forContentHeight: height)
+        let target = panelSize.panelHeight(forContentHeight: height)
         let regionID = UUID()
         panelHitRegionID = regionID
         reportedPanelHeight = max(reportedPanelHeight, target)

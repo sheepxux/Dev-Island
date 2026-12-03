@@ -117,6 +117,7 @@ struct NotchPanelView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
+    @Environment(\.islandPanelSize) private var panelSize
     @State private var responseReceipts: [UUID: ActionResponseReceipt] = [:]
     // Internal initial state also lets hidden hosts mount an already-open
     // editor; production starts at the list and exposes no selection setter.
@@ -511,7 +512,7 @@ struct NotchPanelView: View {
     /// The list's share of the panel. The fixed line's height comes out of
     /// it, so the tallest panel is as tall as it was.
     private var listMaxHeight: CGFloat {
-        NotchMetrics.panelTaskListMaxHeight - (showsFooter ? IslandPanelFooterMetrics.height : 0)
+        panelSize.listMaxHeight - (showsFooter ? IslandPanelFooterMetrics.height : 0)
     }
 
     private func openUsageSettings() {
@@ -1637,7 +1638,7 @@ struct NotchPanelView: View {
     // MARK: - Geometry
 
     private var panelWidth: CGFloat {
-        NotchMetrics.panelWidth(for: layout)
+        panelSize.panelWidth(for: layout)
     }
 
 }

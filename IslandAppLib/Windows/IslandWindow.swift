@@ -61,11 +61,22 @@ public final class IslandWindow: NSPanel {
         keyboardInteractionEnabled
     }
 
-    /// Outer container size: panel max width + shadow padding on each side,
-    /// panel max height + shadow padding at bottom. Constants chosen so the
-    /// inside SwiftUI shape never touches the window's edges.
-    private static let containerWidth: CGFloat  = NotchMetrics.panelMaxWidth + 2 * NotchMetrics.shadowPadding
-    private static let containerHeight: CGFloat = NotchMetrics.panelMaxHeight + NotchMetrics.shadowPadding
+    /// Display › Panel Size as it applies on this window's screen. The
+    /// window is as large as the largest panel that allows, plus room for
+    /// the shadow, so the SwiftUI shape inside never touches its edges.
+    private var panelSize = IslandPanelSize.standard
+    private var containerWidth: CGFloat { panelSize.containerSize.width }
+    private var containerHeight: CGFloat { panelSize.containerSize.height }
+
+    /// The stored panel size, kept on the screen: the tallest panel ends
+    /// at least this far above the screen's bottom edge.
+    private static let panelBottomMargin: CGFloat = 24
+
+    private static func panelSize(on screen: NSScreen?, layout: NotchMetrics.Layout) -> IslandPanelSize {
+        let stored = IslandPanelSize.stored()
+        guard let screen else { return stored }
+        return stored.fitted(toAvailableHeight: screen.frame.height - layout.topMargin - panelBottomMargin)
+    }
 
     /// Cached silhouette rect in absolute screen coordinates. Updated
     /// whenever the SwiftUI side reports a new silhouette (mode flip /
@@ -120,7 +131,8 @@ public final class IslandWindow: NSPanel {
         LocalizedAppRoot {
             IslandRootView(
                 baseLayout: layout,
-                containerWidth: Self.containerWidth,
+                containerWidth: containerWidth,
+                panelSize: panelSize,
                 onSilhouetteRectChanged: { [weak self] rect in
                     self?.cacheSilhouetteScreenRect(localRect: rect)
                 },
@@ -228,12 +240,11 @@ public final class IslandWindow: NSPanel {
 
     public init() {
         let initialLayout = NotchMetrics.current()
+        let initialSize = Self.panelSize(on: NSScreen.main, layout: initialLayout)
+        panelSize = initialSize
 
         super.init(
-            contentRect: NSRect(
-                origin: .zero,
-                size: NSSize(width: Self.containerWidth, height: Self.containerHeight)
-            ),
+            contentRect: NSRect(origin: .zero, size: initialSize.containerSize),
             // A panel that does not activate its app (contract v7.2.96):
             // only such a window keeps the look of holding the keyboard,
             // and with it the system's glass in full, after the keyboard
@@ -293,10 +304,18 @@ public final class IslandWindow: NSPanel {
             MainActor.assumeIsolated {
                 self?.applyVisibility()
                 self?.applyCaptureExclusion()
+                self?.applyPanelSize()
             }
         }
         applyVisibility()
         applyCaptureExclusion()
+    }
+
+    /// Display › Panel Size takes effect as soon as it changes: the window
+    /// is resized around the same top-centre point.
+    private func applyPanelSize() {
+        guard Self.panelSize(on: NSScreen.main, layout: layout) != panelSize else { return }
+        reposition()
     }
 
     /// Quiet scenes › When Recording or Sharing the Screen (contract v7.2.87).
@@ -569,7 +588,7 @@ public final class IslandWindow: NSPanel {
     /// origin) and cache it for the mouse tracker.
     private func cacheSilhouetteScreenRect(localRect: CGRect) {
         // Top-left → window-local (bottom-left) Y flip.
-        let contentH = Self.containerHeight
+        let contentH = containerHeight
         let windowLocalY = contentH - localRect.origin.y - localRect.height
 
         // Window-local → screen by adding the window's frame origin
@@ -733,25 +752,27 @@ public final class IslandWindow: NSPanel {
     // MARK: - Window plumbing
 
     /// Re-measure the active screen and pin the window. The window itself
-    /// stays at `containerWidth × containerHeight`; only its position
-    /// changes here. The morph happens inside SwiftUI.
+    /// stays at `containerWidth × containerHeight`, which change only with
+    /// Display › Panel Size; otherwise only its position changes here. The
+    /// morph happens inside SwiftUI.
     public func reposition() {
         guard let screen = NSScreen.main else { return }
         let newLayout = NotchMetrics.layout(for: screen)
         layout = newLayout
+        panelSize = Self.panelSize(on: screen, layout: newLayout)
         hostingView.rootView = makeRootView(layout: newLayout)
 
         let frame = screen.frame
         let origin = NSPoint(
-            x: frame.midX - Self.containerWidth / 2,
+            x: frame.midX - containerWidth / 2,
             // Window's TOP edge sits `topMargin` below the screen's top.
             // Notched: 0 → bar wraps the hardware notch at screen top.
             // Synthetic: menu-bar-height → bar floats just below the
             //   menu bar, in normal drawable area (macOS 26's menu bar
             //   refuses to host arbitrary windows on top of itself).
-            y: frame.maxY - Self.containerHeight - newLayout.topMargin
+            y: frame.maxY - containerHeight - newLayout.topMargin
         )
-        setFrame(NSRect(origin: origin, size: NSSize(width: Self.containerWidth, height: Self.containerHeight)),
+        setFrame(NSRect(origin: origin, size: NSSize(width: containerWidth, height: containerHeight)),
                  display: true)
 
         // Re-compute the cached silhouette in screen coords now that the
@@ -769,7 +790,7 @@ public final class IslandWindow: NSPanel {
         let w = layout.totalWidth
         let h = layout.barHeight
         return CGRect(
-            x: (Self.containerWidth - w) / 2,
+            x: (containerWidth - w) / 2,
             y: 0,
             width: w,
             height: h

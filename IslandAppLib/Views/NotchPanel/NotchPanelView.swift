@@ -118,6 +118,7 @@ struct NotchPanelView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.devIslandLanguage) private var language
     @Environment(\.islandPanelSize) private var panelSize
+    @Environment(\.islandSessionCardDetails) private var cardDetails
     @State private var responseReceipts: [UUID: ActionResponseReceipt] = [:]
     // Internal initial state also lets hidden hosts mount an already-open
     // editor; production starts at the list and exposes no selection setter.
@@ -1206,7 +1207,8 @@ struct NotchPanelView: View {
                         task, isUnread: CompletionReadMarks.shared.isUnread(task),
                         carriesDetail: codexTaskChecklists[task.identity] != nil
                             || codexCompletionRecaps[task.identity] != nil
-                            || !familyPresentation.children(of: task.identity, excluding: excludingChildren).isEmpty),
+                            || (cardDetails.showsSubagents && !familyPresentation
+                                .children(of: task.identity, excluding: excludingChildren).isEmpty)),
                      onHide: onHideSession.flatMap { hide in
                          HiddenSessionPolicy.canHide(task.status) && task.parentIdentity == nil
                              ? { cancelPendingNavigation(); hide(task) } : nil
@@ -1231,7 +1233,7 @@ struct NotchPanelView: View {
     @ViewBuilder
     private func subagentActivity(for identity: TaskIdentity, excluding: Set<TaskIdentity>) -> some View {
         let children = familyPresentation.children(of: identity, excluding: excluding)
-        if !children.isEmpty {
+        if cardDetails.showsSubagents, !children.isEmpty {
             SubagentActivityView(children: children, isLive: isLive)
         }
     }

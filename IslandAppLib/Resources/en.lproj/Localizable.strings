@@ -1203,3 +1203,16 @@
 "Maximum width" = "Maximum width";
 "How wide the open island is. Beside a camera notch it keeps its own width." = "How wide the open island is. Beside a camera notch it keeps its own width.";
 "Restore Default Size" = "Restore Default Size";
+"Session Cards" = "Session Cards";
+"Show Project Name" = "Show Project Name";
+"Before a session's own title. A session without a title keeps its project's name." = "Before a session's own title. A session without a title keeps its project's name.";
+"Show Branch" = "Show Branch";
+"The branch of the checkout a session runs in, on its first line." = "The branch of the checkout a session runs in, on its first line.";
+"Show Model" = "Show Model";
+"The model a session runs with, when its Agent reports it." = "The model a session runs with, when its Agent reports it.";
+"Show Reasoning Effort" = "Show Reasoning Effort";
+"Beside the model, when the Agent reports one." = "Beside the model, when the Agent reports one.";
+"Show Subagents" = "Show Subagents";
+"Under a session, the subagents it started and what each is doing." = "Under a session, the subagents it started and what each is doing.";
+"Show Activity Details" = "Show Activity Details";
+"While a session works, the tool call in flight on its last line." = "While a session works, the tool call in flight on its last line.";

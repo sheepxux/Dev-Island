@@ -54,6 +54,11 @@ struct TaskCard: View {
     @State private var branchCache = ProjectBranchCache.shared
     @Environment(\.devIslandLanguage) private var language
     @Environment(\.islandExpandedTextSize) private var textSize
+    /// Display › Session Cards: what the owner chose to see on a card.
+    @Environment(\.islandSessionCardDetails) private var details
+
+    /// The model and effort, as far as they are shown.
+    private var modelText: String? { details.modelText(model) }
 
     @ViewBuilder
     var body: some View {
@@ -129,8 +134,9 @@ struct TaskCard: View {
         .onHover { pointerIsOver = $0 }
         .pointingHandCursor()
         // The first line is cut when it is long; the tooltip keeps it whole.
-        .help([titleParts.session == task.title ? nil : titleParts.session, task.title, projectBranch,
-               model?.displayText, outputSpeed.map { IslandOutputSpeed.text($0, language: language) }]
+        .help([titleParts.session == task.title ? nil : titleParts.session,
+               details.showsProjectName || titleParts.session == task.title ? task.title : nil, projectBranch,
+               modelText, outputSpeed.map { IslandOutputSpeed.text($0, language: language) }]
             .compactMap { $0 }.joined(separator: "\n"))
         .animation(Motion.colorTransition, value: isHighlighted)
         .accessibilityElement(children: .ignore)
@@ -255,7 +261,7 @@ struct TaskCard: View {
     /// title. A session without a title of its own is named by its project
     /// or a short reference alone.
     private var titleParts: (project: String?, session: String?) {
-        TaskCardPresentation.titleParts(for: task, namesProject: namesProject,
+        TaskCardPresentation.titleParts(for: task, namesProject: namesProject && details.showsProjectName,
                                         projectContextTitle: projectContextTitle, language: language)
     }
 
@@ -270,7 +276,7 @@ struct TaskCard: View {
     /// speed follow quietly when there is room.
     @ViewBuilder
     private func statusLine(at referenceDate: Date) -> some View {
-        let extras = [model?.displayText,
+        let extras = [modelText,
                       outputSpeed.map { IslandOutputSpeed.text($0, language: language) }].compactMap { $0 }
         if let compacting = CompactionPresentation.line(for: task, at: referenceDate, language: .sessionStatus) {
             // In place of the tool call and the phase while it lasts.
@@ -355,7 +361,7 @@ struct TaskCard: View {
     /// The tool call in flight while the session works: its third line, as
     /// Vibe Island's cards carry one.
     private var liveActivity: AgentToolActivity? {
-        task.status == .running ? task.currentActivity : nil
+        details.showsActivity && task.status == .running ? task.currentActivity : nil
     }
 
     /// "Read  sidebar.tsx · 741 lines": the tool in blue, what it acts on in
@@ -415,11 +421,11 @@ struct TaskCard: View {
     /// non-git sessions have none; the cache refreshes it off the main
     /// thread so a checkout switch shows up within half a minute.
     private var projectBranch: String? {
-        branchCache.branch(forTaskURL: task.taskURL)
+        details.showsBranch ? branchCache.branch(forTaskURL: task.taskURL) : nil
     }
 
     private var visibleTitle: String {
-        namesProject
+        namesProject && details.showsProjectName
             ? TaskCardPresentation.sessionContext(for: task, language: language)
             : TaskCardPresentation.title(for: task, projectContextTitle: projectContextTitle, language: language)
     }
@@ -427,14 +433,15 @@ struct TaskCard: View {
     private func accessibilitySummary(at referenceDate: Date) -> String {
         let visibleTitle = visibleTitle
         // A title that already names the project is not followed by it again.
-        let accessibleTitle = visibleTitle == task.title || namesProject ? visibleTitle
+        let accessibleTitle = visibleTitle == task.title || namesProject || !details.showsProjectName
+            ? visibleTitle
             : [visibleTitle, task.title].joined(separator: L10n.string(", ", language: language))
         let details = [isUnread ? L10n.string("Unread", language: language) : nil,
                        promptLine,
                        // The word only: the running seconds would be read out again and again.
                        task.isCompacting(at: referenceDate) ? CompactionPresentation.word(language: .sessionStatus) : nil,
                        liveActivity.map { ToolActivityPresentation.summary($0, language: .sessionStatus) },
-                       model?.displayText,
+                       modelText,
                        outputSpeed.map { IslandOutputSpeed.spokenText($0, language: language) },
                        projectBranch, displayedPhase == statusLabel ? nil : displayedPhase]
             .compactMap { $0 }

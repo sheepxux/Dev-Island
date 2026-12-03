@@ -3869,6 +3869,12 @@ private struct DisplaySection: View {
     private var glassReadability = IslandGlassReadability.defaultValue.rawValue
     @AppStorage(IslandOutputSpeed.preferenceKey)
     private var showsOutputSpeed = IslandOutputSpeed.defaultValue
+    @AppStorage(IslandSessionCardDetails.projectNameKey) private var cardShowsProjectName = true
+    @AppStorage(IslandSessionCardDetails.branchKey) private var cardShowsBranch = true
+    @AppStorage(IslandSessionCardDetails.modelKey) private var cardShowsModel = true
+    @AppStorage(IslandSessionCardDetails.effortKey) private var cardShowsEffort = true
+    @AppStorage(IslandSessionCardDetails.subagentsKey) private var cardShowsSubagents = true
+    @AppStorage(IslandSessionCardDetails.activityKey) private var cardShowsActivity = true
     @AppStorage(IslandPanelSize.maxHeightKey)
     private var panelMaxHeight = IslandPanelSize.defaultMaxHeight
     @AppStorage(IslandPanelSize.maxWidthKey)
@@ -3944,12 +3950,6 @@ private struct DisplaySection: View {
                         }
                     }
                 }
-
-                SettingsToggleRow(
-                    title: "Show Output Speed",
-                    subtitle: "After the model name on a Codex session, show how fast this turn's replies were written, in tokens per second, waiting for the first token included.",
-                    isOn: $showsOutputSpeed
-                )
             }
 
             Section(L10n.string("Panel Size", language: language)) {
@@ -3973,6 +3973,44 @@ private struct DisplaySection: View {
                         panelMaxWidth = IslandPanelSize.defaultMaxWidth
                     }
                 }
+            }
+
+            Section(L10n.string("Session Cards", language: language)) {
+                SettingsToggleRow(
+                    title: "Show Project Name",
+                    subtitle: "Before a session's own title. A session without a title keeps its project's name.",
+                    isOn: $cardShowsProjectName
+                )
+                SettingsToggleRow(
+                    title: "Show Branch",
+                    subtitle: "The branch of the checkout a session runs in, on its first line.",
+                    isOn: $cardShowsBranch
+                )
+                SettingsToggleRow(
+                    title: "Show Model",
+                    subtitle: "The model a session runs with, when its Agent reports it.",
+                    isOn: $cardShowsModel
+                )
+                SettingsToggleRow(
+                    title: "Show Reasoning Effort",
+                    subtitle: "Beside the model, when the Agent reports one.",
+                    isOn: $cardShowsEffort
+                )
+                SettingsToggleRow(
+                    title: "Show Output Speed",
+                    subtitle: "After the model name on a Codex session, show how fast this turn's replies were written, in tokens per second, waiting for the first token included.",
+                    isOn: $showsOutputSpeed
+                )
+                SettingsToggleRow(
+                    title: "Show Subagents",
+                    subtitle: "Under a session, the subagents it started and what each is doing.",
+                    isOn: $cardShowsSubagents
+                )
+                SettingsToggleRow(
+                    title: "Show Activity Details",
+                    subtitle: "While a session works, the tool call in flight on its last line.",
+                    isOn: $cardShowsActivity
+                )
             }
         }
     }

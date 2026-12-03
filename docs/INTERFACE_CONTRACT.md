@@ -1,7 +1,40 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-03 | 版本: v7.2.99（面板大小可调）
+> 最后更新: 2026-12-03 | 版本: v7.2.100（会话卡片的显示项可以分别开关）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 会话卡片的显示项可以分别开关（v7.2.100）
+
+**对照**
+
+- 亲手看到（Vibe Island 1.0.56，2026-11-21；1.0.57，2026-12-03 又看到这一组的前几行）：“设置 › 显示”里有“会话卡片”一组开关。
+  默认开：显示项目名称、显示工作树、显示任务清单、显示子 Agent、显示 Agent 活动详情；
+  默认关：用图标显示 Agent、用图标显示终端、显示 AI 模型、显示推理强度、显示输出速度、显示后台任务。下面附一张实时预览卡。
+- 没有看到的：每个开关关掉以后 Vibe 的卡片是什么样子。本项目关掉后的样子是自己定的（见规则）。
+- 没有照做的：
+  - 默认值不照 Vibe：模型和推理强度在本项目里一直显示，所以这两项默认开，保持原样。
+  - “用图标显示 Agent”“用图标显示终端”“显示后台任务”没有做：本项目的卡片没有终端和后台任务这两项，Agent 改成图标是外观改动，要先给主人看图。
+  - “显示任务清单”已有开关，在 Agent 页的 Codex 部分（“Task checklists”），没有搬过来。
+  - 预览卡没有做。文案是本项目自己的。
+
+**规则**
+
+- **“显示”页新增“会话卡片”一组**，在“面板大小”之后，七个开关：
+  - **显示项目名**（默认开）：关掉后，第一行只有会话自己的标题。没有标题的会话仍以项目名显示，不会变成空行。
+  - **显示分支**（默认开）：关掉后，第一行不再有分支。
+  - **显示模型**、**显示推理强度**（默认开）：各管各的；只开推理强度时只显示强度。Agent 没有报告的不显示。
+  - **显示输出速度**（默认关）：原来在“外观”一组，原样搬到这里，偏好键和行为不变。
+  - **显示子 Agent**（默认开）：关掉后，会话下面不再列出它启动的子 Agent；只因为带着子 Agent 才保持三行的已完成会话，照常收成一行。
+    子 Agent 自己需要你处理的请求照常出现。
+  - **显示活动详情**（默认开）：关掉后，工作中的会话最后一行不再显示正在进行的工具调用，改为显示阶段文字（没有阶段文字时这一行省去）。
+- **关掉就是整张卡片都不显示**：卡片上、悬停提示里、旁白读出的内容都不再包含这一项。
+- **只影响展开面板里的会话卡片**：收起的岛、请求卡、通知都不变。
+- **默认值下卡片与此前完全相同**。偏好键：`island.sessionCard.showProjectName`、`island.sessionCard.showBranch`、
+  `island.sessionCard.showModel`、`island.sessionCard.showEffort`、`island.sessionCard.showSubagents`、
+  `island.sessionCard.showActivity`；输出速度仍是 `island.appearance.showOutputSpeed`。
+- 不涉及任何数据流：这些偏好只保存在本机，只决定已有信息画不画。
 
 ---
 
@@ -7474,6 +7507,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-03 | v7.2.100 | **会话卡片的显示项可以分别开关**：“显示”页新增“会话卡片”，项目名、分支、模型、推理强度、子 Agent、活动详情各一个开关（默认开），输出速度的开关搬到这里；关掉的项在卡片、悬停提示和旁白里都不出现；默认值下卡片不变；关掉后的样子是本项目自己定的，Vibe Island 的没有看到。 |
 | 2026-12-03 | v7.2.99 | **面板大小可调**：“显示”页新增“面板大小”，最大高度 400–800（默认 560）、最大宽度 440–800（默认 640），每格 20；岛的窗口随设置变化，屏幕不够高时自动收小；有刘海的屏幕宽度不变；范围是本项目自己定的，Vibe Island 滑块两端没有看到。 |
 | 2026-12-03 | v7.2.98 | **用量提醒按窗口勾选**：阈值提醒和新窗口提醒各有“5 小时 / 7 天或更长”两个勾选，新窗口提醒有自己的开关，额度用尽始终提醒；默认全部打开；对照 Vibe Island 的“设置 › 用量”。 |
 | 2026-12-03 | v7.2.97 | **设置里的“显示”页与岛的实时预览**：侧栏在“通知”之后新增“显示”页，顶部是岛叠在桌面图片上的实时预览（与岛用同一份值画同一个视图），原“通用 › 外观”一组移到这一页；对照 Vibe Island 的“显示”页。 |

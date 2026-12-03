@@ -1203,3 +1203,16 @@
 "Maximum width" = "最大宽度";
 "How wide the open island is. Beside a camera notch it keeps its own width." = "展开的岛有多宽。有刘海的屏幕上，岛保持自己的宽度。";
 "Restore Default Size" = "恢复默认大小";
+"Session Cards" = "会话卡片";
+"Show Project Name" = "显示项目名";
+"Before a session's own title. A session without a title keeps its project's name." = "排在会话自己的标题前面。没有标题的会话仍以项目名显示。";
+"Show Branch" = "显示分支";
+"The branch of the checkout a session runs in, on its first line." = "会话所在检出的分支，显示在第一行。";
+"Show Model" = "显示模型";
+"The model a session runs with, when its Agent reports it." = "会话使用的模型，Agent 有报告时显示。";
+"Show Reasoning Effort" = "显示推理强度";
+"Beside the model, when the Agent reports one." = "排在模型旁边，Agent 有报告时显示。";
+"Show Subagents" = "显示子 Agent";
+"Under a session, the subagents it started and what each is doing." = "在会话下面列出它启动的子 Agent 和各自在做的事。";
+"Show Activity Details" = "显示活动详情";
+"While a session works, the tool call in flight on its last line." = "会话工作时，在最后一行显示正在进行的工具调用。";

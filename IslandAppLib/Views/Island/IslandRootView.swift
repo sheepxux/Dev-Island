@@ -123,6 +123,17 @@ struct IslandRootView: View {
     /// The pending open of a pointer that came to rest on the bar. A new
     /// entry, a departure or any open supersedes it.
     @State private var hoverOpenID: UUID?
+    @AppStorage(IslandSessionCardDetails.projectNameKey) private var cardShowsProjectName = true
+    @AppStorage(IslandSessionCardDetails.branchKey) private var cardShowsBranch = true
+    @AppStorage(IslandSessionCardDetails.modelKey) private var cardShowsModel = true
+    @AppStorage(IslandSessionCardDetails.effortKey) private var cardShowsEffort = true
+    @AppStorage(IslandSessionCardDetails.subagentsKey) private var cardShowsSubagents = true
+    @AppStorage(IslandSessionCardDetails.activityKey) private var cardShowsActivity = true
+    private var cardDetails: IslandSessionCardDetails {
+        IslandSessionCardDetails(
+            showsProjectName: cardShowsProjectName, showsBranch: cardShowsBranch, showsModel: cardShowsModel,
+            showsEffort: cardShowsEffort, showsSubagents: cardShowsSubagents, showsActivity: cardShowsActivity)
+    }
     @AppStorage(IslandPanelLook.preferenceKey)
     private var panelLook = IslandPanelLook.defaultValue.rawValue
     @AppStorage(IslandGlassLevel.preferenceKey)
@@ -157,6 +168,7 @@ struct IslandRootView: View {
             Spacer(minLength: 0)
         }
         .environment(\.islandPanelSize, panelSize)
+        .environment(\.islandSessionCardDetails, cardDetails)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: reportedSilhouetteRect(compact), initial: true) { _, new in
             onSilhouetteRectChanged?(new)

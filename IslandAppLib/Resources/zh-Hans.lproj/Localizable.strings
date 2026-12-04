@@ -1212,6 +1212,13 @@
 "The layout applies on a display without a notch." = "布局只在没有刘海的显示器上生效。";
 "Show Usage on the Collapsed Island" = "收起的岛上显示用量";
 "The window nearest its limit, in place of the light and the status line. A request that waits for you still comes first. Needs a provider turned on in Usage & Limits." = "显示离限额最近的那个窗口，代替状态灯和状态文字。有请求等你处理时，请求仍然优先。需要先在“用量与限额”里打开一个服务商。";
+"Show Usage in the Menu Bar" = "在菜单栏显示用量";
+"One item for each provider, its windows one above the other. Click it to open the island. Needs a provider turned on in Usage & Limits." = "每个服务商一个图标，两个额度上下叠放。点它打开灵动岛。需要先在“用量与限额”里打开一个服务商。";
+"Off in Usage & Limits" = "在“用量与限额”里没有打开";
+"No reading yet" = "还没有读数";
+"Usage & Limits…" = "用量与限额…";
+"%@ usage" = "%@ 用量";
+"Opens the island" = "打开灵动岛";
 "Session Cards" = "会话卡片";
 "Show Project Name" = "显示项目名";
 "Before a session's own title. A session without a title keeps its project's name." = "排在会话自己的标题前面。没有标题的会话仍以项目名显示。";

@@ -117,6 +117,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// app — and therefore the local hook backend — is running. Menu
     /// carries live status lines plus panel/settings/quit shortcuts.
     private var statusItemController: StatusItemController?
+    /// Usage in the menu bar, one item for each provider; none unless the
+    /// user turned it on in Settings › Display.
+    private var menuBarUsageController: MenuBarUsageController?
 
     /// NSEvent monitors that are alive only while the panel is expanded.
     /// Global monitors fire for events going to OTHER apps (so clicks on
@@ -283,6 +286,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Conventional status-bar presence: icon visible = backend running.
         statusItemController = StatusItemController()
+        // After it, so the usage items sit to the left of the logo.
+        menuBarUsageController = MenuBarUsageController()
 
         #if DEV_ISLAND_PERFORMANCE_QA
         // Emit one low-cardinality readiness timestamp only in the hermetic,

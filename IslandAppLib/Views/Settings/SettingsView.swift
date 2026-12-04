@@ -3907,6 +3907,7 @@ private struct DisplaySection: View {
                     subtitle: "The window nearest its limit, in place of the light and the status line. A request that waits for you still comes first. Needs a provider turned on in Usage & Limits.",
                     isOn: $showsBarUsage
                 )
+                MenuBarUsageSettings()
             }
 
             Section(L10n.string("Appearance", language: language)) {

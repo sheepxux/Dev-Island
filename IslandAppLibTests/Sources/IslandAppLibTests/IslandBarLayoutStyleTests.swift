@@ -78,6 +78,22 @@ final class IslandBarLayoutStyleTests: XCTestCase {
                                                         layout: detailed), 1, "never 0 beside the bell")
     }
 
+    func testTheDetailedIslandSaysWhatItCounts() {
+        let detailed = plain(detailed: true)
+        XCTAssertEqual(NotchBarView.countLabel(total: 4, state: .running, layout: detailed, language: .english), "sessions")
+        XCTAssertEqual(NotchBarView.countLabel(total: 1, state: .running, layout: detailed, language: .english), "session")
+        XCTAssertEqual(NotchBarView.countLabel(total: 4, state: .running, layout: detailed, language: .simplifiedChinese), "个会话")
+        XCTAssertEqual(NotchBarView.countLabel(total: 2, state: .completed, layout: detailed, language: .english), "sessions")
+        XCTAssertNil(NotchBarView.countLabel(total: 4, state: .waiting, layout: detailed, language: .english),
+                     "the capsule has the room while something waits")
+        XCTAssertNil(NotchBarView.countLabel(total: 0, state: .idle, layout: detailed, language: .english))
+        XCTAssertNil(NotchBarView.countLabel(total: 4, state: .running, layout: plain(detailed: false), language: .english),
+                     "Clean shows the count alone")
+        XCTAssertNil(NotchBarView.countLabel(total: 4, state: .running, layout: notched(detailed: true), language: .english))
+        XCTAssertGreaterThan(IslandBarMetrics.trailingWidth(total: 4, countLabel: "sessions"),
+                             IslandBarMetrics.trailingWidth(total: 4))
+    }
+
     func testTheCapsuleIsVibeIslandsSize() {
         XCTAssertEqual(BarAttentionCapsule.width(count: 1), 35, "35 pt with one digit, as measured")
         XCTAssertEqual(BarAttentionCapsule.height, 19)
@@ -93,11 +109,15 @@ final class IslandBarLayoutStyleTests: XCTestCase {
         let maximum = IslandBarMetrics.maxCenterWidth(for: layout)
         let call = "Bash: npm run build -- --verbose --watch --all"
 
-        let running = IslandBarMetrics.width(
-            leading: IslandBarMetrics.leadingWidth(showsIdentity: false, source: "codex", state: .running),
-            center: IslandBarMetrics.centerWidth(call, reservesToolCallWidth: true, maximum: maximum),
-            trailing: IslandBarMetrics.trailingWidth(total: 4), for: layout)
-        XCTAssertEqual(running, 328)
+        for language in [DevIslandLanguage.english, .simplifiedChinese] {
+            let label = NotchBarView.countLabel(total: 4, state: .running, layout: layout, language: language)
+            XCTAssertNotNil(label)
+            let running = IslandBarMetrics.width(
+                leading: IslandBarMetrics.leadingWidth(showsIdentity: false, source: "codex", state: .running),
+                center: IslandBarMetrics.centerWidth(call, reservesToolCallWidth: true, maximum: maximum),
+                trailing: IslandBarMetrics.trailingWidth(total: 4, countLabel: label), for: layout)
+            XCTAssertEqual(running, 328, "with the word after the count, in \(language)")
+        }
 
         let waiting = IslandBarMetrics.width(
             leading: IslandBarMetrics.leadingWidth(showsIdentity: false, source: "codex", state: .waiting),
@@ -108,7 +128,7 @@ final class IslandBarLayoutStyleTests: XCTestCase {
         let short = IslandBarMetrics.width(
             leading: IslandBarMetrics.leadingWidth(showsIdentity: false, source: "codex", state: .running),
             center: IslandBarMetrics.centerWidth("Thinking", maximum: maximum),
-            trailing: IslandBarMetrics.trailingWidth(total: 4), for: layout)
+            trailing: IslandBarMetrics.trailingWidth(total: 4, countLabel: "sessions"), for: layout)
         XCTAssertEqual(short, 328, "a short status does not shrink it")
     }
 
@@ -233,9 +253,11 @@ final class IslandBarLayoutStyleTests: XCTestCase {
                         leading: IslandBarMetrics.leadingWidth(showsIdentity: false, source: "codex", state: item.state),
                         center: IslandBarMetrics.centerWidth(item.status, reservesToolCallWidth: item.tool,
                                                              maximum: IslandBarMetrics.maxCenterWidth(for: item.layout)),
-                        trailing: IslandBarMetrics.trailingWidth(total: item.summary.total,
-                                                                 showsBell: NotchBarView.showsBell(state: item.state),
-                                                                 waitingCapsuleCount: capsule),
+                        trailing: IslandBarMetrics.trailingWidth(
+                            total: item.summary.total, showsBell: NotchBarView.showsBell(state: item.state),
+                            waitingCapsuleCount: capsule,
+                            countLabel: NotchBarView.countLabel(total: item.summary.total, state: item.state,
+                                                                layout: item.layout, language: .simplifiedChinese)),
                         for: item.layout)
                     NotchBarView(state: item.state, summary: item.summary, attentionCount: item.attention,
                                  source: "codex", layout: item.layout, drawsBackdrop: true, bandWidth: width,

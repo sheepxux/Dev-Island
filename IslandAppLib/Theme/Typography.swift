@@ -111,5 +111,9 @@ enum Typo {
     static let compactLabel = Font.system(size: compactSize, weight: .bold, design: .monospaced)
     /// AppKit twins, for measuring the compact island before layout.
     static let compactCountNSFont = NSFont.monospacedSystemFont(ofSize: compactSize, weight: .bold)
+    /// The detailed island's small word after the count ("sessions"): 9 pt,
+    /// the size Vibe Island's reads at beside its 11 pt count.
+    static let compactCountLabel = Font.system(size: 9, weight: .medium)
+    static let compactCountLabelNSFont = NSFont.systemFont(ofSize: 9, weight: .medium)
     static let compactLabelNSFont = NSFont.monospacedSystemFont(ofSize: compactSize, weight: .bold)
 }

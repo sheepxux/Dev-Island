@@ -1203,6 +1203,8 @@
 "Maximum width" = "最大宽度";
 "How wide the open island is. Beside a camera notch it keeps its own width." = "展开的岛有多宽。有刘海的屏幕上，岛保持自己的宽度。";
 "Restore Default Size" = "恢复默认大小";
+"session" = "个会话";
+"sessions" = "个会话";
 "Clean" = "简洁";
 "Detailed" = "详细";
 "Narrow, clear of the menu bar's icons" = "窄，不挡菜单栏图标";

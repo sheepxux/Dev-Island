@@ -608,7 +608,9 @@ struct IslandRootView: View {
             showsResultDot: NotchBarView.shownResultMark(resultMark(presentation), state: state) != nil,
             waitingCapsuleCount: NotchBarView.waitingCapsuleCount(
                 state: state, attentionCount: attentionPresentation.count,
-                waitingSessions: presentation.summary.waiting, layout: layout))
+                waitingSessions: presentation.summary.waiting, layout: layout),
+            countLabel: NotchBarView.countLabel(total: presentation.summary.total, state: state,
+                                                layout: layout, language: language))
         let center = IslandBarMetrics.centerWidth(centerStatus(live, state: state, source: source),
             reservesToolCallWidth: live?.centerIsToolCall == true || waitingLine != nil,
             maximum: IslandBarMetrics.maxCenterWidth(for: layout))

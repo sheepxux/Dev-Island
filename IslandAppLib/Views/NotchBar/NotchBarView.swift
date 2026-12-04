@@ -216,7 +216,15 @@ struct NotchBarView: View {
                     .contentTransition(.numericText(value: Double(summary.total)))
                     .animation(Motion.symbolSwap, value: summary.total)
                     .fixedSize()
+                if let countLabel {
+                    Text(verbatim: countLabel)
+                        .font(Typo.compactCountLabel)
+                        .foregroundStyle(Palette.textPrimary.opacity(0.55))
+                        .fixedSize()
+                        .transition(.opacity)
+                }
             }
+            .animation(Motion.colorTransition, value: countLabel)
             .animation(Motion.colorTransition, value: Self.showsBell(state: state))
             .animation(Motion.colorTransition, value: Self.shownResultMark(resultMark, state: state))
         }
@@ -243,6 +251,20 @@ struct NotchBarView: View {
                                     layout: NotchMetrics.Layout) -> Int? {
         guard layout.showsDetail, showsBell(state: state) else { return nil }
         return max(attentionCount > 0 ? attentionCount : waitingSessions, 1)
+    }
+
+    /// The detailed layout says what the count counts, in small grey
+    /// letters after it ("4 sessions"), as Vibe Island's detailed island
+    /// does. While something waits the capsule has that room, and the word
+    /// is left out, as it is there.
+    static func countLabel(total: Int, state: BarState, layout: NotchMetrics.Layout,
+                           language: DevIslandLanguage) -> String? {
+        guard layout.showsDetail, total > 0, !showsBell(state: state) else { return nil }
+        return L10n.string(total == 1 ? "session" : "sessions", language: language)
+    }
+
+    private var countLabel: String? {
+        Self.countLabel(total: summary.total, state: state, layout: layout, language: language)
     }
 
     private var waitingCapsuleCount: Int? {
@@ -320,7 +342,7 @@ enum IslandBarMetrics {
     }
 
     static func trailingWidth(total: Int, showsBell: Bool = false, showsResultDot: Bool = false,
-                              waitingCapsuleCount: Int? = nil) -> CGFloat {
+                              waitingCapsuleCount: Int? = nil, countLabel: String? = nil) -> CGFloat {
         guard total > 0 else { return 0 }
         let bell: CGFloat
         if showsBell, let waitingCapsuleCount {
@@ -329,7 +351,8 @@ enum IslandBarMetrics {
             bell = showsBell ? BarAttentionBell.diameter + BarAttentionBell.spacing : 0
         }
         let dot = !showsBell && showsResultDot ? BarResultDot.diameter + BarAttentionBell.spacing : 0
-        return ceil(bell + dot + width(of: "\(total)", font: Typo.compactCountNSFont)) + measurementSlack
+        let label = countLabel.map { BarAttentionBell.spacing + width(of: $0, font: Typo.compactCountLabelNSFont) } ?? 0
+        return ceil(bell + dot + width(of: "\(total)", font: Typo.compactCountNSFont) + label) + measurementSlack
     }
 
     /// The centre's widest, as Vibe Island's simple layout keeps a fixed

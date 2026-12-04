@@ -6,7 +6,9 @@ import IslandCore
 /// Agent tile with status badge, then three lines: "project ⎇ branch ·
 /// title" in bold; "You: …", the first line of the latest prompt; and the
 /// step in flight or the turn's phase. At the right, level with the first
-/// line: the Agent's name as a label and a short time capsule ("<1m"),
+/// line: the icon of the terminal or app the session runs in
+/// (`SessionHostApp`; the Agent's name as a label only where the row has no
+/// mark of the Agent) and a short time capsule ("<1m"),
 /// which gives way to a green dot on a finished turn the user has not
 /// opened and, under the pointer, to a button that puts the session away
 /// (`HiddenSessions`), as Vibe Island's cards have one; a row that cannot
@@ -136,7 +138,7 @@ struct TaskCard: View {
         // The first line is cut when it is long; the tooltip keeps it whole.
         .help([titleParts.session == task.title ? nil : titleParts.session,
                details.showsProjectName || titleParts.session == task.title ? task.title : nil, projectBranch,
-               modelText, outputSpeed.map { IslandOutputSpeed.text($0, language: language) }]
+               modelText, outputSpeed.map { IslandOutputSpeed.text($0, language: language) }, host?.name]
             .compactMap { $0 }.joined(separator: "\n"))
         .animation(Motion.colorTransition, value: isHighlighted)
         .accessibilityElement(children: .ignore)
@@ -310,18 +312,29 @@ struct TaskCard: View {
         }
     }
 
-    /// The Agent's name as a label, then the time capsule; a green dot in
-    /// the capsule's place on an unread finish, a chevron under the pointer.
+    /// Where the session runs, then the time capsule; a green dot in the
+    /// capsule's place on an unread finish, a chevron under the pointer.
+    ///
+    /// The Agent's name is not repeated beside its own mark (the owner's
+    /// choice, contract v7.2.107). It is written where the row has no such
+    /// mark: a row at rest has a dot for a tile, and an Agent without a
+    /// logo has a monogram (Vibe Island's changelog, 1.0.56, says a custom
+    /// Agent with no icon keeps its name).
     private func trailingMarks(at referenceDate: Date) -> some View {
         HStack(spacing: TaskCardMetrics.labelGap) {
-            Text(verbatim: agentDisplayName)
-                .font(Typo.islandRowLabel)
-                .foregroundStyle(Palette.textSecondary)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, TaskCardMetrics.labelPadding)
-                .padding(.vertical, 1.5)
-                .background(labelShape.fill(Palette.islandTile))
+            if namesAgent {
+                Text(verbatim: agentDisplayName)
+                    .font(Typo.islandRowLabel)
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, TaskCardMetrics.labelPadding)
+                    .padding(.vertical, 1.5)
+                    .background(labelShape.fill(Palette.islandTile))
+            }
+            if let host {
+                SessionHostMark(app: host)
+            }
 
             ZStack {
                 Text(verbatim: PanelClockPresentation.compactElapsed(for: task, at: referenceDate))
@@ -351,6 +364,18 @@ struct TaskCard: View {
             .animation(Motion.colorTransition, value: isUnread)
         }
         .accessibilityHidden(true)
+    }
+
+    /// Whether the row writes the Agent's name: only where nothing else
+    /// on it is the Agent's mark.
+    private var namesAgent: Bool {
+        TaskCardPresentation.namesAgent(restsOnOneLine: restsOnOneLine,
+                                        hasLogo: AgentBrand.logo(for: task.source) != nil)
+    }
+
+    /// The app the session runs in, when it is known and shown.
+    private var host: SessionHostApp? {
+        details.showsTerminal ? SessionHostApps.host(source: task.source, jumpContext: task.jumpContext) : nil
     }
 
     /// The Agent label and the time: rounded rectangles, as Vibe Island's.
@@ -443,7 +468,7 @@ struct TaskCard: View {
                        liveActivity.map { ToolActivityPresentation.summary($0, language: .sessionStatus) },
                        modelText,
                        outputSpeed.map { IslandOutputSpeed.spokenText($0, language: language) },
-                       projectBranch, displayedPhase == statusLabel ? nil : displayedPhase]
+                       projectBranch, displayedPhase == statusLabel ? nil : displayedPhase, host?.name]
             .compactMap { $0 }
             .map { L10n.format(", %@", language: language, $0) }
             .joined()
@@ -482,6 +507,14 @@ struct TaskCard: View {
 }
 
 enum TaskCardPresentation {
+    /// Whether a row writes its Agent's name as a label (contract
+    /// v7.2.107). A full card does not: its tile is the Agent's mark. A row
+    /// at rest has no tile, and an Agent that ships no logo has a monogram
+    /// for one; there the name stays.
+    static func namesAgent(restsOnOneLine: Bool, hasLogo: Bool) -> Bool {
+        restsOnOneLine || !hasLogo
+    }
+
     /// Whether a row takes one line: the session finished, the user has seen
     /// the result, and nothing hangs under the row (a recap, a checklist).
     /// A session that works, waits, failed or compacts keeps its three lines.
@@ -687,6 +720,32 @@ enum TaskCardMetrics {
     static let labelGap: CGFloat = 7
     /// The green dot on a finished turn the user has not opened.
     static let unreadDotSize: CGFloat = 7
+}
+
+/// The app a session runs in, at a card's right end: its own icon, with a
+/// thin light rim. The rim follows the icon's own outline and is what makes
+/// a dark icon (Terminal's is black) show on the black card; a plate behind
+/// it did the same and read as a button.
+struct SessionHostMark: View {
+    let app: SessionHostApp
+
+    /// The icon's canvas. macOS leaves a margin around the artwork, so the
+    /// shape drawn is about 14 pt: the time capsule's height.
+    static let iconSize: CGFloat = 17
+    /// What the mark takes in the row: no taller than the time capsule, so
+    /// the first line keeps its height.
+    static let layoutSize: CGFloat = 15
+
+    var body: some View {
+        Image(nsImage: app.icon)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: Self.iconSize, height: Self.iconSize)
+            .shadow(color: .white.opacity(0.8), radius: 0.4)
+            .shadow(color: .white.opacity(0.3), radius: 1.2)
+            .frame(width: Self.layoutSize, height: Self.layoutSize)
+            .accessibilityHidden(true)
+    }
 }
 
 /// A session's state as a bare SF Symbol, for nested rows too small for an

@@ -1,7 +1,47 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-04 | 版本: v7.2.106（菜单栏上不再有 Dev Island 的 logo）
+> 最后更新: 2026-12-04 | 版本: v7.2.107（会话卡片右边只留终端图标）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 会话卡片右边只留终端图标（v7.2.107）
+
+**对照**
+
+- 亲手看到（Vibe Island 1.0.56，2026-11-21）：卡片右边是 Agent 标签（文字）、所在应用的标签（文字）、时间胶囊；
+  “会话卡片”一组里有“用图标显示 Agent”“用图标显示终端”两个开关，默认关。
+- 没有看到的：这两个开关打开后的样子。更新日志（1.0.45、1.0.56，不是亲手看到）说图标可以代替这两个标签，没有图标的自定义 Agent 显示名字。
+- **本项目的排法是主人选的，不是 Vibe 的**：2026-12-04 给主人看了 5 个方案的图（现在的样子；Agent 用图标；Vibe 默认的两个文字标签；两个都用图标；只留终端图标），
+  主人选了第 5 个。理由写在图上：卡片左边的大图标已经是 Agent 的标志，右边不再重复，只说它在哪个终端里。
+
+**规则**
+
+- **三行的会话卡片右边不再写 Agent 的名字**，改成会话所在终端或应用的图标（`SessionHostMark`），后面仍是时间胶囊（未读时的绿点、悬停时的隐藏按钮照旧）。
+- **Agent 的名字只写在这一行没有 Agent 标志的地方**（`TaskCardPresentation.namesAgent`）：
+  - 收成一行的休息中会话：左边是一个灰点，没有图标，所以名字标签留着，图标排在它后面。
+  - 没有自带标志的 Agent（左边是字母缩写）：名字标签留着。
+- **图标是哪一个**（`SessionHostApp.bundleIdentifier`）：
+  1. 会话的 Hook 上报的终端或编辑器（`SessionJumpContext.terminalBundleIdentifier`，就是点卡片跳回去用的那个），而且这个应用装在本机上；
+  2. 没有上报时，只有**从不在终端里运行的 Agent**（Cursor、OpenClaw）用它自己的应用。
+  - 有命令行的 Agent（Codex、Claude Code 等）没有上报终端时**不显示图标**，Codex 也一样：它既有桌面应用又有命令行，分不清就不猜。
+  - 上报的应用不在本机上时也不显示，不会换成别的应用。
+- **图标的画法**（本项目自己定的）：macOS 给这个应用的图标，画布 17pt（图形约 14pt，和时间胶囊一样高），占位 15pt，第一行的高度不变；
+  沿图标自己的轮廓有一圈很细的浅色描边，黑色的图标（系统“终端”）在黑色卡片上才看得出形状。试过在图标后面垫一块灰色底板，看上去像按钮，没有用。
+- **悬停提示的最后一行和旁白的最后一项是这个应用的名字**（访达里显示的名字，不带 `.app`）。
+- **“显示”页“会话卡片”一组新增“显示终端”**（默认开，偏好键 `island.sessionCard.showTerminal`）：关掉后卡片上、悬停提示里、旁白里都没有它；
+  Agent 的名字不会因此回到三行卡片上。这一组现在是八个开关。
+- **查找只做一次**（`SessionHostApps`）：每个应用的图标和名字向 Launch Services 问一次后记住；没找到的 60 秒后才再问。
+- 不新增任何读取：用的是会话已经上报、只在内存里的宿主应用标识，和 macOS 自带的应用图标；不落盘，不联网。
+
+**验证**
+
+- `SessionHostAppTests`（新增 11 项，1 项只在要图时写图）：上报的终端就是宿主；不在本机的终端不显示、也不换成 Agent 自己的应用；
+  没有上报时只有不进终端的 Agent 有宿主，Codex 和 Claude Code 没有；查找一次、缺失的一分钟后再查；名字不带扩展名；
+  三行卡片上原来写名字的地方是空的，休息行和没有标志的 Agent 仍写名字；图标画在时间旁边，关掉开关后的卡片与没有上报终端的卡片逐像素相同；开关的偏好键和默认值。
+- `IslandSessionCardDetailsTests`：开关从六个键改成七个键（输出速度另有自己的键）。
+- 用本机真实的应用图标离屏画过卡片（终端、Ghostty、Warp、Claude），看过图。
+- 没有验证的：主人屏幕上真实会话的卡片（没有去打开主人的岛）；主人的会话各自上报了哪个终端；“显示”页里新开关的实际样子；休息行“名字 + 图标 + 时间”这个排法主人还没有看过。
 
 ---
 
@@ -269,6 +309,7 @@
 - 没有照做的：
   - 默认值不照 Vibe：模型和推理强度在本项目里一直显示，所以这两项默认开，保持原样。
   - “用图标显示 Agent”“用图标显示终端”“显示后台任务”没有做：本项目的卡片没有终端和后台任务这两项，Agent 改成图标是外观改动，要先给主人看图。
+    （v7.2.107 起卡片右边是终端的图标，见上文；那是主人选的排法。）
   - “显示任务清单”已有开关，在 Agent 页的 Codex 部分（“Task checklists”），没有搬过来。
   - 预览卡没有做。文案是本项目自己的。
 
@@ -7760,6 +7801,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-04 | v7.2.107 | **会话卡片右边只留终端图标**（主人从 5 个方案里选的方案 5，不是 Vibe 的排法）：三行卡片不再写 Agent 的名字，改画会话上报的终端或应用的图标（细浅色描边）；休息行和没有标志的 Agent 仍写名字；有命令行的 Agent 没有上报终端时不显示图标；“会话卡片”新增“显示终端”开关（`island.sessionCard.showTerminal`，默认开）；只用已上报的宿主标识和系统图标，不新增读取。 |
 | 2026-12-04 | v7.2.106 | **菜单栏上不再有 Dev Island 的 logo**（主人的决定）：状态菜单留着、没有自己的状态项，从用量项的右键打开；设置、引导、更新、退出仍可从面板的齿轮进；欢迎引导去掉“菜单栏”一步（演示 3 步）；两个门禁里状态菜单的文件名和不变量跟着改；品牌素材和 `AGENTS.md` 没有动。 |
 | 2026-12-04 | v7.2.105 | **菜单栏可以显示用量**：设置 › 显示里的开关（`island.appearance.menuBarUsage`，默认关）和每个服务商一行的勾选；每个服务商一个状态项，标志加窗口和百分比，两个额度上下叠放、一个额度一行（主人截图里 Vibe Island 的做法，主人从 4 个方案里选的方案 1）；点它打开岛；颜色跟菜单栏、到提醒线变红、旧读数变淡、右键菜单的内容、尺寸是本项目自己定的；只画已有的用量读数，不新增读取。 |
 | 2026-12-04 | v7.2.104 | **收起的岛上可以显示用量**：设置 › 显示里的开关（`island.appearance.barUsage`，默认关）；左边显示服务商标志、窗口和百分比，状态灯和状态文字不显示（主人截图里 Vibe Island 的样子，主人从 4 个方案里选的方案 1）；显示哪个窗口、到提醒线变红、旧读数变灰、有请求时让位、未读结果保留圆点是本项目自己定的；只画已有的用量读数，不新增读取。 |

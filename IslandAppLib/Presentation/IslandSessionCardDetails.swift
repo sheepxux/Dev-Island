@@ -11,6 +11,7 @@ struct IslandSessionCardDetails: Equatable, Sendable {
     static let effortKey = "island.sessionCard.showEffort"
     static let subagentsKey = "island.sessionCard.showSubagents"
     static let activityKey = "island.sessionCard.showActivity"
+    static let terminalKey = "island.sessionCard.showTerminal"
 
     /// The project before the session's own title on the first line.
     var showsProjectName = true
@@ -24,6 +25,9 @@ struct IslandSessionCardDetails: Equatable, Sendable {
     var showsSubagents = true
     /// The tool call in flight on a working session's third line.
     var showsActivity = true
+    /// The app the session runs in, as its icon at the card's right end
+    /// (contract v7.2.107, `SessionHostApp`).
+    var showsTerminal = true
 
     static let standard = IslandSessionCardDetails()
 
@@ -32,7 +36,8 @@ struct IslandSessionCardDetails: Equatable, Sendable {
         return IslandSessionCardDetails(
             showsProjectName: value(projectNameKey), showsBranch: value(branchKey),
             showsModel: value(modelKey), showsEffort: value(effortKey),
-            showsSubagents: value(subagentsKey), showsActivity: value(activityKey))
+            showsSubagents: value(subagentsKey), showsActivity: value(activityKey),
+            showsTerminal: value(terminalKey))
     }
 
     /// The model and the effort as the card writes them: both, either, or

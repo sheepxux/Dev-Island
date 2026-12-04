@@ -39,8 +39,9 @@ final class IslandSessionCardDetailsTests: XCTestCase {
             (IslandSessionCardDetails.effortKey, \.showsEffort),
             (IslandSessionCardDetails.subagentsKey, \.showsSubagents),
             (IslandSessionCardDetails.activityKey, \.showsActivity),
+            (IslandSessionCardDetails.terminalKey, \.showsTerminal),
         ]
-        XCTAssertEqual(Set(all.map(\.0)).count, 6, "six switches, six keys")
+        XCTAssertEqual(Set(all.map(\.0)).count, 7, "seven switches, seven keys")
         for (key, path) in all {
             XCTAssertTrue(IslandSessionCardDetails.standard[keyPath: path])
             defaults.set(false, forKey: key)

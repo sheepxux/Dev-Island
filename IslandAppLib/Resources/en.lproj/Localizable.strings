@@ -1227,3 +1227,5 @@
 "Under a session, the subagents it started and what each is doing." = "Under a session, the subagents it started and what each is doing.";
 "Show Activity Details" = "Show Activity Details";
 "While a session works, the tool call in flight on its last line." = "While a session works, the tool call in flight on its last line.";
+"Show Terminal" = "Show Terminal";
+"At a card's right end, the icon of the terminal or app a session runs in, when the session reports it." = "At a card's right end, the icon of the terminal or app a session runs in, when the session reports it.";

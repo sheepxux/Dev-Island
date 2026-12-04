@@ -129,10 +129,12 @@ struct IslandRootView: View {
     @AppStorage(IslandSessionCardDetails.effortKey) private var cardShowsEffort = true
     @AppStorage(IslandSessionCardDetails.subagentsKey) private var cardShowsSubagents = true
     @AppStorage(IslandSessionCardDetails.activityKey) private var cardShowsActivity = true
+    @AppStorage(IslandSessionCardDetails.terminalKey) private var cardShowsTerminal = true
     private var cardDetails: IslandSessionCardDetails {
         IslandSessionCardDetails(
             showsProjectName: cardShowsProjectName, showsBranch: cardShowsBranch, showsModel: cardShowsModel,
-            showsEffort: cardShowsEffort, showsSubagents: cardShowsSubagents, showsActivity: cardShowsActivity)
+            showsEffort: cardShowsEffort, showsSubagents: cardShowsSubagents, showsActivity: cardShowsActivity,
+            showsTerminal: cardShowsTerminal)
     }
     /// Display › Show Usage on the Collapsed Island, and what it draws
     /// from: the two opt-in usage controllers, read, never driven.

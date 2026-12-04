@@ -3879,6 +3879,7 @@ private struct DisplaySection: View {
     @AppStorage(IslandSessionCardDetails.effortKey) private var cardShowsEffort = true
     @AppStorage(IslandSessionCardDetails.subagentsKey) private var cardShowsSubagents = true
     @AppStorage(IslandSessionCardDetails.activityKey) private var cardShowsActivity = true
+    @AppStorage(IslandSessionCardDetails.terminalKey) private var cardShowsTerminal = true
     @AppStorage(IslandPanelSize.maxHeightKey)
     private var panelMaxHeight = IslandPanelSize.defaultMaxHeight
     @AppStorage(IslandPanelSize.maxWidthKey)
@@ -4026,6 +4027,11 @@ private struct DisplaySection: View {
                     title: "Show Activity Details",
                     subtitle: "While a session works, the tool call in flight on its last line.",
                     isOn: $cardShowsActivity
+                )
+                SettingsToggleRow(
+                    title: "Show Terminal",
+                    subtitle: "At a card's right end, the icon of the terminal or app a session runs in, when the session reports it.",
+                    isOn: $cardShowsTerminal
                 )
             }
         }

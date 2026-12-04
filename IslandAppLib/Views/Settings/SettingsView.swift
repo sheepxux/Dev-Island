@@ -3859,6 +3859,8 @@ private struct GatewayRestartReminder: View {
 /// How the island looks: the island itself as it is now, then what the
 /// open panel is drawn with. Where Vibe Island has its Display pane.
 private struct DisplaySection: View {
+    @AppStorage(IslandBarLayoutStyle.preferenceKey)
+    private var barLayout = IslandBarLayoutStyle.clean.rawValue
     @AppStorage(IslandExpandedTextSize.preferenceKey)
     private var expandedTextSize = IslandExpandedTextSize.standard.rawValue
     @AppStorage(IslandPanelLook.preferenceKey)
@@ -3890,8 +3892,11 @@ private struct DisplaySection: View {
             Section {
                 IslandLivePreview()
                     .listRowInsets(EdgeInsets())
+                IslandBarLayoutPicker(selection: $barLayout)
             } header: {
                 SettingsPaneIntro(pane: .display)
+            } footer: {
+                Text(L10n.string("The layout applies on a display without a notch.", language: language))
             }
 
             Section(L10n.string("Appearance", language: language)) {

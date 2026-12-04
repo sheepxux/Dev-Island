@@ -105,6 +105,10 @@ public enum NotchMetrics {
     /// the owner's request that the two islands coincide). It was 260. A
     /// long status truncates rather than widening the island.
     public static let fallbackWidth: CGFloat = 194
+    /// The same island in the detailed layout: 328, as Vibe Island's is on
+    /// this display (measured 2026-12-03 in ten captures, running and
+    /// waiting; it did not change with what the centre said).
+    public static let detailedFallbackWidth: CGFloat = 328
     public static let fallbackBarHeight: CGFloat = 28
 
     // MARK: - Compact island
@@ -140,11 +144,18 @@ public enum NotchMetrics {
         /// Extra width applied on top of the base extensions / fallback
         /// pill. Non-zero on hover.
         public var widthBoost: CGFloat = 0
+        /// Display › Layout is set to Detailed. Read `showsDetail`: beside
+        /// a hardware notch the setting changes nothing.
+        public var isDetailed = false
+
+        /// The wider island with the longer centre line: the detailed
+        /// layout, on a display without a notch.
+        public var showsDetail: Bool { isDetailed && !hasNotch }
 
         public var totalWidth: CGFloat {
             let base: CGFloat = hasNotch
                 ? notchWidth + 2 * NotchMetrics.sideExtension
-                : NotchMetrics.fallbackWidth
+                : (isDetailed ? NotchMetrics.detailedFallbackWidth : NotchMetrics.fallbackWidth)
             return base + widthBoost
         }
 
@@ -168,7 +179,8 @@ public enum NotchMetrics {
                     menuBarHeight: menuBarHeight,
                     notchWidth: notchWidth,
                     topMargin: topMargin,
-                    widthBoost: NotchMetrics.hoverWidthBoostNotched
+                    widthBoost: NotchMetrics.hoverWidthBoostNotched,
+                    isDetailed: isDetailed
                 )
             } else {
                 // Drop slightly past the menu bar bottom on hover for a
@@ -180,7 +192,8 @@ public enum NotchMetrics {
                     menuBarHeight: menuBarHeight,
                     notchWidth: notchWidth,
                     topMargin: topMargin,
-                    widthBoost: NotchMetrics.hoverWidthBoostCapsule
+                    widthBoost: NotchMetrics.hoverWidthBoostCapsule,
+                    isDetailed: isDetailed
                 )
             }
         }
@@ -199,13 +212,21 @@ public enum NotchMetrics {
                 notchHeight: 0,
                 menuBarHeight: thickness,
                 notchWidth: defaultNotchWidth,
-                topMargin: 0
+                topMargin: 0,
+                isDetailed: IslandBarLayoutStyle.stored() == .detailed
             )
         }
         return layout(for: screen)
     }
 
+    /// The screen's layout with Display › Layout applied.
     public static func layout(for screen: NSScreen) -> Layout {
+        var layout = measuredLayout(for: screen)
+        layout.isDetailed = IslandBarLayoutStyle.stored() == .detailed
+        return layout
+    }
+
+    private static func measuredLayout(for screen: NSScreen) -> Layout {
         let safeTop = screen.safeAreaInsets.top
         let hasNotch = safeTop > 20
 

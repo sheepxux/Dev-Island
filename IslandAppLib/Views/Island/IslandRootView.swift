@@ -605,9 +605,13 @@ struct IslandRootView: View {
             source: source, state: state)
         let trailing = IslandBarMetrics.trailingWidth(total: presentation.summary.total,
             showsBell: NotchBarView.showsBell(state: state),
-            showsResultDot: NotchBarView.shownResultMark(resultMark(presentation), state: state) != nil)
+            showsResultDot: NotchBarView.shownResultMark(resultMark(presentation), state: state) != nil,
+            waitingCapsuleCount: NotchBarView.waitingCapsuleCount(
+                state: state, attentionCount: attentionPresentation.count,
+                waitingSessions: presentation.summary.waiting, layout: layout))
         let center = IslandBarMetrics.centerWidth(centerStatus(live, state: state, source: source),
-            reservesToolCallWidth: live?.centerIsToolCall == true || waitingLine != nil)
+            reservesToolCallWidth: live?.centerIsToolCall == true || waitingLine != nil,
+            maximum: IslandBarMetrics.maxCenterWidth(for: layout))
         // Nothing to show: the bar, or on a notched display the notch alone.
         guard leading > 0 || trailing > 0 else {
             return CompactGeometry(live: live,

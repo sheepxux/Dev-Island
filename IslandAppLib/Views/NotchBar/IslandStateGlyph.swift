@@ -245,3 +245,41 @@ struct BarAttentionBell: View {
             .accessibilityHidden(true)
     }
 }
+
+/// The detailed layout's bell: in a capsule, with how many wait on the
+/// user. Vibe Island's is about 35 × 19 pt with one digit, 7 pt before the
+/// count of all sessions (measured 2026-12-03).
+struct BarAttentionCapsule: View {
+    static let height: CGFloat = 19
+    /// Room between the capsule and the count after it.
+    static let spacing: CGFloat = 7
+    static let horizontalPadding: CGFloat = 7
+    static let bellWidth: CGFloat = 10
+    static let bellSpacing: CGFloat = 4
+
+    let count: Int
+
+    /// The capsule's width, known before SwiftUI lays it out: the island's
+    /// silhouette is sized from it.
+    static func width(count: Int) -> CGFloat {
+        ceil(2 * horizontalPadding + bellWidth + bellSpacing + IslandBarMetrics.countWidth(count))
+    }
+
+    var body: some View {
+        HStack(spacing: Self.bellSpacing) {
+            Image(systemName: "bell.fill")
+                .font(.system(size: 9, weight: .bold))
+                .frame(width: Self.bellWidth)
+            Text(verbatim: "\(count)")
+                .font(Typo.compactCount)
+                .monospacedDigit()
+                .contentTransition(.numericText(value: Double(count)))
+                .fixedSize()
+        }
+        .foregroundStyle(Palette.stateWaiting)
+        .frame(width: Self.width(count: count), height: Self.height)
+        .background(Capsule().fill(Palette.stateWaiting.opacity(0.22)))
+        .animation(Motion.symbolSwap, value: count)
+        .accessibilityHidden(true)
+    }
+}

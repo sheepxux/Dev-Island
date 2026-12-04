@@ -305,6 +305,7 @@ public final class IslandWindow: NSPanel {
                 self?.applyVisibility()
                 self?.applyCaptureExclusion()
                 self?.applyPanelSize()
+                self?.applyBarLayout()
             }
         }
         applyVisibility()
@@ -315,6 +316,13 @@ public final class IslandWindow: NSPanel {
     /// is resized around the same top-centre point.
     private func applyPanelSize() {
         guard Self.panelSize(on: NSScreen.main, layout: layout) != panelSize else { return }
+        reposition()
+    }
+
+    /// Display › Layout takes effect as soon as it changes: the collapsed
+    /// island is redrawn at the other width.
+    private func applyBarLayout() {
+        guard (IslandBarLayoutStyle.stored() == .detailed) != layout.isDetailed else { return }
         reposition()
     }
 

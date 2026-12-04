@@ -154,7 +154,7 @@ struct NotchBarView: View {
                             .foregroundStyle(Palette.textPrimary)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .frame(maxWidth: IslandBarMetrics.maxCenterWidth)
+                            .frame(maxWidth: IslandBarMetrics.maxCenterWidth(for: layout))
                             .contentTransition(.opacity)
                             .animation(Motion.colorTransition, value: status)
                     }
@@ -197,8 +197,11 @@ struct NotchBarView: View {
     @ViewBuilder
     private var trailingSlot: some View {
         if summary.total > 0 {
-            HStack(spacing: BarAttentionBell.spacing) {
-                if Self.showsBell(state: state) {
+            HStack(spacing: waitingCapsuleCount == nil ? BarAttentionBell.spacing : BarAttentionCapsule.spacing) {
+                if let waitingCapsuleCount {
+                    BarAttentionCapsule(count: waitingCapsuleCount)
+                        .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                } else if Self.showsBell(state: state) {
                     BarAttentionBell()
                         .transition(.opacity.combined(with: .scale(scale: 0.6)))
                 } else if let mark = Self.shownResultMark(resultMark, state: state) {
@@ -230,6 +233,22 @@ struct NotchBarView: View {
     /// The bell before the count says something waits on the user; the bar
     /// is in the waiting state whenever a request is pending.
     static func showsBell(state: BarState) -> Bool { state == .waiting }
+
+    /// The detailed layout has room to say how many wait: the bell stands
+    /// in a capsule with that number, before the count of all sessions, as
+    /// Vibe Island's detailed island shows. The number is the pending
+    /// requests', or the waiting sessions' when none is listed; never 0
+    /// while the bell is up.
+    static func waitingCapsuleCount(state: BarState, attentionCount: Int, waitingSessions: Int,
+                                    layout: NotchMetrics.Layout) -> Int? {
+        guard layout.showsDetail, showsBell(state: state) else { return nil }
+        return max(attentionCount > 0 ? attentionCount : waitingSessions, 1)
+    }
+
+    private var waitingCapsuleCount: Int? {
+        Self.waitingCapsuleCount(state: state, attentionCount: attentionCount,
+                                 waitingSessions: summary.waiting, layout: layout)
+    }
 
     private var accessibilitySummary: String {
         var parts: [String] = []
@@ -300,9 +319,15 @@ enum IslandBarMetrics {
         return markSize + glyphSpacing + IslandStateGlyph.width(forHeight: markSize)
     }
 
-    static func trailingWidth(total: Int, showsBell: Bool = false, showsResultDot: Bool = false) -> CGFloat {
+    static func trailingWidth(total: Int, showsBell: Bool = false, showsResultDot: Bool = false,
+                              waitingCapsuleCount: Int? = nil) -> CGFloat {
         guard total > 0 else { return 0 }
-        let bell = showsBell ? BarAttentionBell.diameter + BarAttentionBell.spacing : 0
+        let bell: CGFloat
+        if showsBell, let waitingCapsuleCount {
+            bell = BarAttentionCapsule.width(count: waitingCapsuleCount) + BarAttentionCapsule.spacing
+        } else {
+            bell = showsBell ? BarAttentionBell.diameter + BarAttentionBell.spacing : 0
+        }
         let dot = !showsBell && showsResultDot ? BarResultDot.diameter + BarAttentionBell.spacing : 0
         return ceil(bell + dot + width(of: "\(total)", font: Typo.compactCountNSFont)) + measurementSlack
     }
@@ -314,15 +339,27 @@ enum IslandBarMetrics {
     /// bell and a one-digit count sit at its trailing end: about twelve
     /// characters and an ellipsis at 11 pt, as Vibe Island shows.
     static let maxCenterWidth: CGFloat = 86
+    /// The detailed layout's: 168 pt, the widest centre line measured on
+    /// Vibe Island's 328 pt island (79.5 to 247.5 pt from its left edge).
+    static let detailedMaxCenterWidth: CGFloat = 168
+
+    static func maxCenterWidth(for layout: NotchMetrics.Layout) -> CGFloat {
+        layout.showsDetail ? detailedMaxCenterWidth : maxCenterWidth
+    }
 
     /// The centre's width: the text's own, up to `maxCenterWidth`. A tool
     /// call changes with every call, so it takes the whole of it, and the
     /// island keeps one width while the session works instead of breathing
     /// with each call.
-    static func centerWidth(_ status: String?, reservesToolCallWidth: Bool = false) -> CGFloat {
+    static func centerWidth(_ status: String?, reservesToolCallWidth: Bool = false,
+                            maximum: CGFloat = maxCenterWidth) -> CGFloat {
         guard let status, !status.isEmpty else { return 0 }
-        if reservesToolCallWidth { return maxCenterWidth }
-        return min(ceil(width(of: status, font: Typo.compactLabelNSFont)) + measurementSlack, maxCenterWidth)
+        if reservesToolCallWidth { return maximum }
+        return min(ceil(width(of: status, font: Typo.compactLabelNSFont)) + measurementSlack, maximum)
+    }
+
+    static func countWidth(_ count: Int) -> CGFloat {
+        width(of: "\(count)", font: Typo.compactCountNSFont)
     }
 
     /// The compact island around its slots: never narrower than the

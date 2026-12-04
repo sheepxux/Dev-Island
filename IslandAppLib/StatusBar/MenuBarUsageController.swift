@@ -10,8 +10,9 @@ import SwiftUI
 /// usage controllers through observation and the preferences through the
 /// defaults notification. No timer of their own.
 ///
-/// A click opens the island. A secondary click offers the island and
-/// Usage & Limits.
+/// A click opens the island. A secondary click opens Dev Island's status
+/// menu (`StatusMenuController`): since v7.2.106 there is no Dev Island
+/// logo in the menu bar for it to hang from.
 @MainActor
 public final class MenuBarUsageController: NSObject {
     private struct Entry {
@@ -22,8 +23,10 @@ public final class MenuBarUsageController: NSObject {
     private var entries: [String: Entry] = [:]
     private var shown: [MenuBarUsage] = []
     private var defaultsObserver: NSObjectProtocol?
+    private let statusMenu: NSMenu
 
-    public override init() {
+    public init(statusMenu: NSMenu) {
+        self.statusMenu = statusMenu
         super.init()
         observeUsage()
         defaultsObserver = NotificationCenter.default.addObserver(
@@ -121,37 +124,14 @@ public final class MenuBarUsageController: NSObject {
         let secondary = event?.type == .rightMouseUp
             || (event?.modifierFlags.contains(.control) ?? false)
         guard secondary, let source = sender.identifier?.rawValue, let item = entries[source]?.item else {
-            openIsland()
+            IslandCoordinator.shared.expand()
             return
         }
         // A status item with a menu opens it on every click; this one has
         // a menu only for as long as the secondary click shows it.
-        item.menu = contextMenu()
+        item.menu = statusMenu
         sender.performClick(nil)
         item.menu = nil
-    }
-
-    private func contextMenu() -> NSMenu {
-        let language = DevIslandLanguage.current
-        let menu = NSMenu()
-        let open = NSMenuItem(title: L10n.string("Open Island", language: language),
-                              action: #selector(openIsland), keyEquivalent: "")
-        let usage = NSMenuItem(title: L10n.string("Usage & Limits…", language: language),
-                               action: #selector(openUsageSettings), keyEquivalent: "")
-        for item in [open, usage] {
-            item.target = self
-            menu.addItem(item)
-        }
-        return menu
-    }
-
-    @objc private func openIsland() {
-        IslandCoordinator.shared.expand()
-    }
-
-    @objc private func openUsageSettings() {
-        NotificationCenter.default.post(name: .islandOpenSettingsRequested,
-                                        object: nil, userInfo: ["showUsage": true])
     }
 }
 

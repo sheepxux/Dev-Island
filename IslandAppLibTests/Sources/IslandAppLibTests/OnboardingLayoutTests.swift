@@ -8,7 +8,10 @@ final class OnboardingLayoutTests: XCTestCase {
         XCTAssertEqual(WelcomeTutorialCanvas.Step.allCases.last, .connect)
         XCTAssertFalse(WelcomeTutorialCanvas.Step.connect.showsExample)
         XCTAssertEqual(WelcomeTutorialCanvas.initialStep, .connect)
-        XCTAssertEqual(WelcomeTutorialCanvas.tutorialStepCount, 4)
+        XCTAssertEqual(WelcomeTutorialCanvas.tutorialStepCount, 3)
+        // No step points at the menu bar: Dev Island has no logo there
+        // (v7.2.106).
+        XCTAssertEqual(WelcomeTutorialCanvas.Step.allCases, [.island, .panel, .request, .connect])
     }
 
     /// Every step lays out on one central axis: the column plus the chrome

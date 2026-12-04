@@ -8,8 +8,8 @@ public extension Notification.Name {
 /// The Welcome tour's window: since 2026-09-23 a borderless sheet over the
 /// screen the island lives on, stopping at the menu bar's lower edge. It
 /// floats above ordinary windows but below the menu bar and the island, so
-/// the tutorial can hang its plate under the real island and the real
-/// menu-bar item while the desktop ghosts through a light wash. The
+/// the tutorial can hang its plate under the real island while the
+/// desktop ghosts through a light wash. The
 /// menu-bar band is left alone: macOS 26 draws the menu bar transparently
 /// over whatever sits beneath it, and a light window there washed the
 /// menu-bar icons away (2026-09-24).

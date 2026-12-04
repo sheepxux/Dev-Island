@@ -142,9 +142,7 @@ final class MenuBarUsageTests: XCTestCase {
 
     func testTheAppSettingsAndTheItemsAreWired() throws {
         let app = try source("IslandApp/IslandApp.swift")
-        let logo = try XCTUnwrap(app.range(of: "statusItemController = StatusItemController()"))
-        let usage = try XCTUnwrap(app.range(of: "menuBarUsageController = MenuBarUsageController()"))
-        XCTAssertLessThan(logo.lowerBound, usage.lowerBound)
+        XCTAssertTrue(app.contains("menuBarUsageController = MenuBarUsageController(statusMenu: statusMenuController.menu)"))
 
         let settings = try source("IslandAppLib/Views/Settings/SettingsView.swift")
         let island = try XCTUnwrap(settings.range(of: "title: \"Show Usage on the Collapsed Island\""))
@@ -159,12 +157,12 @@ final class MenuBarUsageTests: XCTestCase {
         XCTAssertTrue(controller.contains("guard usages != shown else { return }"))
         XCTAssertTrue(controller.contains("item.autosaveName = \"DevIslandUsage-\\(usage.source)\""))
         XCTAssertFalse(controller.contains("Timer"), "no clock of its own")
-        XCTAssertTrue(controller.contains("userInfo: [\"showUsage\": true]"))
+        XCTAssertTrue(controller.contains("item.menu = statusMenu"), "a secondary click opens the status menu")
 
         for language in ["en", "zh-Hans"] {
             let strings = try source("IslandAppLib/Resources/\(language).lproj/Localizable.strings")
             for key in ["Show Usage in the Menu Bar", "Off in Usage & Limits", "No reading yet",
-                        "Usage & Limits…", "%@ usage", "Opens the island"] {
+                        "%@ usage", "Opens the island"] {
                 XCTAssertTrue(strings.contains("\"\(key)\" = "), "\(key) in \(language)")
             }
         }

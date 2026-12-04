@@ -476,9 +476,10 @@ echo "==> Bundled $(find "${LICENSE_DIR}" -type f | wc -l | tr -d ' ') license n
 # Icon — optional. We don't fail the build if it's missing so the
 # script is usable before the icon is finalized; a missing icon just
 # means macOS shows the generic "?"-in-document silhouette.
-# Optional designer-supplied menu-bar icon (see StatusItemController).
-# Both densities are copied when present; absence falls back to the
-# built-in SF Symbol at runtime, so this is never an error.
+# The menu-bar exports of the logo. Nothing draws them since v7.2.106
+# (the owner took the logo out of the menu bar); they stay in the bundle
+# with the rest of the brand exports. Both densities are copied when
+# present; absence is never an error.
 for MB_ICON in "MenuBarIcon.png" "MenuBarIcon@2x.png"; do
     if [[ -f "${ROOT}/IslandApp/Resources/${MB_ICON}" ]]; then
         cp "${ROOT}/IslandApp/Resources/${MB_ICON}" "${APP}/Contents/Resources/${MB_ICON}"

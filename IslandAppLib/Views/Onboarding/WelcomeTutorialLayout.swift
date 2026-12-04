@@ -20,7 +20,7 @@ enum WelcomeTutorialLayout {
         NotchMetrics.hoverHeightBoostCapsule
     )
     /// The shelf hanging from the band under a target that sits inside the
-    /// menu bar (the collapsed island, the menu-bar item).
+    /// menu bar (the collapsed island).
     static let shelfInset: CGFloat = 14
     static let shelfHeight: CGFloat = 40
     static let shelfCornerRadius: CGFloat = shelfHeight / 2
@@ -85,9 +85,8 @@ enum WelcomeTutorialLayout {
     }
 
     /// A target the tour can point at: present, not empty, and at least
-    /// partly inside `frame` (the screen for the island; the menu-bar band
-    /// for the menu-bar item, which the system may have moved off screen or
-    /// into the overflow). Anything else falls back to the no-target layout.
+    /// partly inside `frame` (the screen, for the island). Anything else
+    /// falls back to the no-target layout.
     static func usableTarget(_ rect: CGRect?, within frame: CGRect) -> CGRect? {
         guard let rect, !rect.isEmpty, rect.intersects(frame) else { return nil }
         return rect

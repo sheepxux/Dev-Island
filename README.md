@@ -62,7 +62,7 @@ click.
 
 The panel adapts to the number of sessions instead of reserving a large fixed
 window. On Macs without a notch—or while using an external display—the
-menu-bar item keeps the same controls within reach.
+island sits at the top of the screen and works the same way.
 
 ### Supported agents
 
@@ -265,7 +265,7 @@ The interface follows the Mac language by default. Choose **Settings → General
 → Language** to switch Dev Island itself between English and Simplified Chinese
 without changing the system language or restarting the app.
 
-Dev Island normally behaves like a lightweight menu-bar utility. Its Dock icon
+Dev Island normally stays out of the Dock. Its Dock icon
 appears only while a conventional window such as Welcome or Settings is open.
 
 ### Privacy by design
@@ -380,7 +380,7 @@ Dev Island 把这些会话集中到 MacBook 顶部的一块小界面中。任务
 | **保持专注** | 平时收起为安静的状态条，并完整支持 macOS「减弱动态效果」。 |
 
 展开面板会根据任务数量自动调整高度，不会长期占据一大块屏幕。在没有刘海的 Mac
-或外接显示器上，也可以通过菜单栏图标使用相同功能。
+或外接显示器上，岛同样停在屏幕顶部，用法相同。
 
 ### 已支持的 Agent
 
@@ -528,7 +528,7 @@ Developer ID 签名和 Apple 公证。
 界面默认跟随 Mac 的语言。可以在 **设置 → 通用 → 语言** 中单独切换 English / 简体中文，
 无需修改系统语言，也无需重启应用。
 
-Dev Island 平时是一款轻量的菜单栏工具。只有打开欢迎引导或设置等常规窗口时，
+Dev Island 平时不占用 Dock。只有打开欢迎引导或设置等常规窗口时，
 Dock 中才会显示应用图标。
 
 ### 隐私设计

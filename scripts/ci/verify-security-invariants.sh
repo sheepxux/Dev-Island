@@ -293,7 +293,7 @@ SUPPORT_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/SupportDiagnosticsTes
 LEGAL_DOCUMENT_VIEW="IslandAppLib/Support/LegalDocument.swift"
 LEGAL_DOCUMENT_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/LegalDocumentPresentationTests.swift"
 LEGAL_DOCUMENT_VERIFIER="scripts/release/verify-legal-documents.rb"
-STATUS_MENU="IslandAppLib/StatusBar/StatusItemController.swift"
+STATUS_MENU="IslandAppLib/StatusBar/StatusMenuController.swift"
 STATUS_MENU_PRESENTATION="IslandAppLib/StatusBar/StatusMenuPresentation.swift"
 STATUS_MENU_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/StatusMenuPresentationTests.swift"
 DOCK_VISIBILITY="IslandAppLib/Coordinator/DockVisibilityCoordinator.swift"
@@ -1432,14 +1432,20 @@ fi
 for file in "$STATUS_MENU" "$STATUS_MENU_PRESENTATION" "$STATUS_MENU_TESTS"; do
   test -s "$file" || fail "Privacy-minimal status-menu artifact missing: $file"
 done
+# The menu has had no menu-bar item of its own since v7.2.106 (the owner
+# took the Dev Island logo out of the menu bar), so there is no status
+# button whose accessibility value must follow the store. The menu is
+# still built from the low-cardinality snapshot each time it opens.
 for invariant in \
   'StatusMenuPresentation.snapshot' \
-  'setAccessibilityValue' \
-  'withObservationTracking' \
+  'func menuNeedsUpdate' \
   'Check for Updates…'; do
   rg -Fq "$invariant" "$STATUS_MENU" \
     || fail "Live status-menu invariant missing: $invariant"
 done
+if rg -n 'NSStatusBar\.system\.statusItem|MenuBarIcon' "$STATUS_MENU"; then
+  fail "The status menu must not put a Dev Island logo in the menu bar"
+fi
 for invariant in \
   'struct StatusMenuSnapshot' \
   'static func snapshot' \

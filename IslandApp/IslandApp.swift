@@ -113,10 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingAuthorizationInFlight = false
     private var reopenOnboardingAfterCurrentFlow = false
 
-    /// Conventional menu-bar icon (`NSStatusItem`): visible whenever the
-    /// app — and therefore the local hook backend — is running. Menu
-    /// carries live status lines plus panel/settings/quit shortcuts.
-    private var statusItemController: StatusItemController?
+    /// The status menu: live status lines plus panel/settings/quit
+    /// shortcuts. It has no menu-bar item of its own (v7.2.106); a usage
+    /// item's secondary click opens it.
+    private var statusMenuController: StatusMenuController?
     /// Usage in the menu bar, one item for each provider; none unless the
     /// user turned it on in Settings › Display.
     private var menuBarUsageController: MenuBarUsageController?
@@ -284,10 +284,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
 
-        // Conventional status-bar presence: icon visible = backend running.
-        statusItemController = StatusItemController()
-        // After it, so the usage items sit to the left of the logo.
-        menuBarUsageController = MenuBarUsageController()
+        // No Dev Island logo in the menu bar (the owner's decision,
+        // v7.2.106): the status menu opens from the usage items.
+        statusMenuController = StatusMenuController()
+        if let statusMenuController {
+            menuBarUsageController = MenuBarUsageController(statusMenu: statusMenuController.menu)
+        }
 
         #if DEV_ISLAND_PERFORMANCE_QA
         // Emit one low-cardinality readiness timestamp only in the hermetic,
@@ -479,14 +481,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         afterLayingOut window: IslandWindow
     ) {
         // One main-runloop turn proves the real Production App constructed and
-        // laid out both the island and status item. Marker I/O stays off the
+        // laid out the island and built the status menu. Marker I/O stays off the
         // main actor; the verifier continuously drains its private App log.
         DispatchQueue.main.async { [weak self, weak window] in
             guard let self,
                   let window,
                   self.islandWindow === window,
                   window.isVisible,
-                  self.statusItemController != nil else { return }
+                  self.statusMenuController != nil else { return }
             window.contentView?.layoutSubtreeIfNeeded()
             window.contentView?.displayIfNeeded()
             let uptime = ProcessInfo.processInfo.systemUptime
@@ -506,7 +508,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   let window,
                   self.islandWindow === window,
                   window.isVisible,
-                  self.statusItemController != nil else { return }
+                  self.statusMenuController != nil else { return }
 
             // Flush the first AppKit/SwiftUI layout before recording ready.
             // If construction, rendering, or the first main-runloop work
@@ -669,8 +671,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func beginOnboarding(
         returningTo destination: OnboardingExitDestination? = nil
     ) {
-        // Keep only one visual focal point. When the tour is reopened from
-        // the menu-bar item, collapse the island before raising the window.
+        // Keep only one visual focal point. When the tour is reopened,
+        // collapse the island before raising the window.
         IslandCoordinator.shared.collapse()
         ensureOnboardingDockLease()
 
@@ -684,13 +686,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindow?.orderOut(nil)
         }
 
-        // The tour covers the island's screen and points at the real island
-        // and menu-bar item, following the island as it opens and closes.
+        // The tour covers the island's screen and points at the real
+        // island, following it as it opens and closes.
         guard let screen = islandWindow?.screen ?? NSScreen.main else { return }
         let anchors = WelcomeTutorialAnchors(
             screen: screen,
-            islandRect: islandWindow?.silhouetteScreenRect,
-            statusItemRect: statusItemController?.buttonScreenFrame
+            islandRect: islandWindow?.silhouetteScreenRect
         )
         islandWindow?.onSilhouetteScreenRectChanged = { [weak anchors] rect in
             anchors?.islandRect = rect
@@ -722,12 +723,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         onboardingWindow = window
         window.bringToFront()
-        // The menu bar lays its items out on its own schedule; read the
-        // button's frame once more now that the tour is up so the menu-bar
-        // step points at the item's settled position.
-        DispatchQueue.main.async { [weak self, weak anchors] in
-            anchors?.statusItemRect = self?.statusItemController?.buttonScreenFrame
-        }
     }
 
     /// Finish one Welcome flow with an atomic Dock handoff. The old lease is

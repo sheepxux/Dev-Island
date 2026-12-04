@@ -1,7 +1,44 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-04 | 版本: v7.2.105（菜单栏可以显示用量）
+> 最后更新: 2026-12-04 | 版本: v7.2.106（菜单栏上不再有 Dev Island 的 logo）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 菜单栏上不再有 Dev Island 的 logo（v7.2.106）
+
+**来由**
+
+- 主人在 2026-12-04 看过 v7.2.105 的菜单栏（Codex 用量项旁边是 Dev Island 的 logo）后说：“我们这个产品，状态栏不要那个了，状态栏的 logo 不要了。”
+  这是主人的产品决定，不是照 Vibe Island 做的（Vibe 的菜单栏上有没有它自己的图标，没有看过）。
+
+**规则**
+
+- **Dev Island 不在菜单栏放自己的 logo**。应用里创建 `NSStatusItem` 的只有用量项（`MenuBarUsageController`）；
+  “在菜单栏显示用量”关着时（默认），Dev Island 在菜单栏上什么都没有。
+- **状态菜单留着，没有自己的状态项**（`StatusMenuController`，原来的 `StatusItemController`）：内容不变——概况、今日活动、本地 Agent、Manus 几行状态，
+  然后是“打开灵动岛”“设置…”“欢迎引导…”“检查更新…”“退出 Dev Island”，每次打开时重建。
+  它现在从**用量项的右键（或按住 Control 点）**打开；v7.2.105 里那个两项的小菜单（“打开灵动岛”“用量与限额…”）不再有。
+- **菜单里的每一项都还能从岛上到**：面板右上的齿轮打开设置；设置里有欢迎引导、检查更新和退出。
+- **欢迎引导去掉“菜单栏”这一步**：演示部分是三步（认识你的岛 → 面板 → 轮到你），然后进入接入；进度点是三个。
+  “轮到你”的最后一拍（会话已继续工作）主动作仍是“继续”，直接进入接入，这一拍不再显示“跳过演示，直接接入”（两个按钮去同一个地方）。
+  `WelcomeTutorialAnchors` 不再带状态栏按钮的位置。下文旧章节里关于“菜单栏”一步、状态栏按钮搁板的描述到此为止不再适用。
+- **状态栏按钮上的悬停提示和 VoiceOver 概况随 logo 一起没有了**；同样的概况是状态菜单的第一行。
+- **品牌素材不动**：`MenuBarIcon.png`、`MenuBarIcon@2x.png` 仍由 `scripts/sync-brand-assets.sh` 生成并打进应用包，只是没有地方画它。
+  `AGENTS.md` 里“菜单栏 logo 用全彩”那一条没有改（那是主人的文件），现在没有对象。
+- **门禁跟着改了两处**：`verify-localizations.sh` 和 `verify-security-invariants.sh` 里状态菜单的文件名；
+  后者原来要求状态栏按钮的 `setAccessibilityValue` 和 `withObservationTracking`，按钮没有了，换成要求菜单在打开时重建（`func menuNeedsUpdate`），
+  并新增一条：状态菜单的文件里不得再创建状态项或引用 `MenuBarIcon`。
+- 不涉及任何数据流。
+
+**验证**
+
+- `StatusMenuControllerTests`（新增 4 项）：全应用创建状态项的只有用量项、没有地方再画 `MenuBarIcon`；状态菜单没有自己的状态项、打开时才填充、五个动作都在；
+  面板的齿轮和设置里的引导、更新、退出都在；引导是岛、面板、请求、接入四步，文案里没有菜单栏那一步的字。
+- `OnboardingLayoutTests`：演示步数从 4 改成 3。`MenuBarUsageTests`：用量项的右键打开状态菜单。
+- 在主人的菜单栏上看过（辅助功能读 Dev Island 自己的状态项）：只剩“Codex 用量”一项，Dev Island 的 logo 不在了。
+- 安全门禁整份跑不到这一段（它停在三张旧回执上），改过的那一段是单独照着跑的。
+- 没有验证的：右键用量项弹出状态菜单（没有去点主人的菜单栏）；欢迎引导三步实际走一遍。
 
 ---
 
@@ -28,7 +65,7 @@
   勾选的偏好键是 `island.appearance.menuBarUsage.codex`、`island.appearance.menuBarUsage.claude-code`，默认勾上。
   服务商的用量没有在“用量与限额”里打开时这一行是灰的，右边写“在‘用量与限额’里没有打开”；打开了但没有可显示的读数时写“还没有读数”。
   没勾的行预览变淡。“显示”下拉没有做：只有上下叠放这一种。
-- **每个服务商一个状态项**（`MenuBarUsageController`，每个是一个 `NSStatusItem`），在 Dev Island 自己的图标之外；
+- **每个服务商一个状态项**（`MenuBarUsageController`，每个是一个 `NSStatusItem`），在 Dev Island 自己的图标之外（v7.2.106 起菜单栏上没有 Dev Island 的图标了，右键菜单也换成了状态菜单，见上一节）；
   顺序按面板用量条里的顺序创建（Codex、Claude Code）。位置可以按住 ⌘ 拖，系统按 `DevIslandUsage-<服务商>` 记住。
 - **画什么**（`MenuBarUsageLabel`）：服务商的标志（18pt 的格子、不带底板），右边是它的窗口。
   两个窗口上下叠放（SF Mono 8.5，短窗口在上），只有一个窗口时是一行（SF Mono 12）。窗口名是次要色，百分比是粗体。
@@ -1497,7 +1534,7 @@ v7.2.58 到 v7.2.66 的改动大多没能在屏幕上验证，所以在 2026-11-
   - 两种情况都算：App 进入自己的全屏空间；一个窗口直接铺满屏幕（比如浏览器里的全屏视频）。最大化的窗口停在菜单栏下面，不算。
   - **仍然出现**的情况：
     - 有请求、提问或等你输入的会话：岛照常出现并弹开，请求不会被藏起来。
-    - 你自己打开面板（⌃G、菜单栏图标）：面板出现。
+    - 你自己打开面板（⌃G、菜单栏上的用量项）：面板出现。
   - **不出现**的情况：任务完成或失败的短暂展开，不会盖到全屏 App 上（声音、通知、绿点照旧）。
   - 怎么知道被铺满：读系统公开的在屏窗口列表（`CGWindowListCopyWindowInfo`），每个窗口只看层级、所属进程和位置大小；不要窗口标题和内容（那需要“屏幕录制”权限），不截屏，不保存。开关关着时不读。
   - 什么时候读：当前空间变了、最前面的 App 变了（各再补读一次，0.8 秒后）、以及每 4 秒一次（窗口直接铺满屏幕时前两种信号都不会有）。
@@ -6674,7 +6711,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
   Production 启动处理；该模式不授予能力，只让 `TaskStore.shared` 选择
   `TaskStore(bootstrap: false)`，并跳过 LaunchHealth、TaskNotifier、Sparkle 与 Welcome。普通
   Finder、LaunchServices 与用户命令行启动行为不得改变。
-- 真实 Production 路径仍必须构造可见岛、`StatusItemController` 和 shipping SwiftUI/AppKit
+- 真实 Production 路径仍必须构造可见岛、`StatusMenuController`（v7.2.106 起它只有状态菜单，没有状态项）和 shipping SwiftUI/AppKit
   surface。两者布局完成后才可从非主线程输出一次
   `DEV_ISLAND_PRODUCTION_READY uptime=<monotonic>`；readiness 缺失、重复、格式错误、反向/超窗、
   提前退出或状态栏未构造都失败关闭。
@@ -7723,6 +7760,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-04 | v7.2.106 | **菜单栏上不再有 Dev Island 的 logo**（主人的决定）：状态菜单留着、没有自己的状态项，从用量项的右键打开；设置、引导、更新、退出仍可从面板的齿轮进；欢迎引导去掉“菜单栏”一步（演示 3 步）；两个门禁里状态菜单的文件名和不变量跟着改；品牌素材和 `AGENTS.md` 没有动。 |
 | 2026-12-04 | v7.2.105 | **菜单栏可以显示用量**：设置 › 显示里的开关（`island.appearance.menuBarUsage`，默认关）和每个服务商一行的勾选；每个服务商一个状态项，标志加窗口和百分比，两个额度上下叠放、一个额度一行（主人截图里 Vibe Island 的做法，主人从 4 个方案里选的方案 1）；点它打开岛；颜色跟菜单栏、到提醒线变红、旧读数变淡、右键菜单的内容、尺寸是本项目自己定的；只画已有的用量读数，不新增读取。 |
 | 2026-12-04 | v7.2.104 | **收起的岛上可以显示用量**：设置 › 显示里的开关（`island.appearance.barUsage`，默认关）；左边显示服务商标志、窗口和百分比，状态灯和状态文字不显示（主人截图里 Vibe Island 的样子，主人从 4 个方案里选的方案 1）；显示哪个窗口、到提醒线变红、旧读数变灰、有请求时让位、未读结果保留圆点是本项目自己定的；只画已有的用量读数，不新增读取。 |
 | 2026-12-04 | v7.2.103 | **渐透玻璃改成烟色**：变淡的一段从最多 100pt 缩到 41pt，透过量改成直线，适中一档底边透 42%（淡 30%、通透 60%），边缘光减到四成；数是从 Vibe Island 的截图上量的，主人从 5 个方案里选的方案 3；仍是清透的系统玻璃，底部固定一行仍留 100pt。 |

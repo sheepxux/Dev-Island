@@ -17,8 +17,8 @@ import SwiftUI
 /// The tour window stops at the menu bar's lower edge (macOS 26 shows what
 /// a window paints under its transparent menu bar, and a light wash there
 /// erased the menu-bar icons), so nothing is ever painted inside the band:
-/// the collapsed island and the menu-bar item are pointed at from below by
-/// a shelf, and the plate wraps the panel only once it reaches below.
+/// the collapsed island is pointed at from below by a shelf, and the plate
+/// wraps the panel only once it reaches below.
 struct WelcomeTutorialCanvas: View {
     let anchors: WelcomeTutorialAnchors
     let onFinish: (_ requestsNotificationAuthorization: Bool) -> Void
@@ -27,13 +27,12 @@ struct WelcomeTutorialCanvas: View {
         case island
         case panel
         case request
-        case menuBar
         case connect
 
         var setupStep: OnboardingView.Step? {
             switch self {
             case .connect: return .connect
-            case .island, .panel, .request, .menuBar: return nil
+            case .island, .panel, .request: return nil
             }
         }
 
@@ -41,14 +40,14 @@ struct WelcomeTutorialCanvas: View {
         var showsExample: Bool {
             switch self {
             case .island, .panel, .request: return true
-            case .menuBar, .connect: return false
+            case .connect: return false
             }
         }
 
         /// The steps that point at something on screen.
         var hasTarget: Bool {
             switch self {
-            case .island, .panel, .request, .menuBar: return true
+            case .island, .panel, .request: return true
             case .connect: return false
             }
         }
@@ -174,21 +173,12 @@ struct WelcomeTutorialCanvas: View {
         switch step {
         case .island, .panel, .request:
             screenRect = WelcomeTutorialLayout.usableTarget(anchors.islandRect, within: anchors.screenFrame)
-        case .menuBar:
-            // An item the menu bar moved into its overflow is not pointed at.
-            let band = CGRect(
-                x: anchors.screenFrame.minX,
-                y: anchors.screenFrame.maxY - anchors.menuBarHeight,
-                width: anchors.screenFrame.width,
-                height: anchors.menuBarHeight
-            )
-            screenRect = WelcomeTutorialLayout.usableTarget(anchors.statusItemRect, within: band)
         case .connect:
             screenRect = nil
         }
         guard let screenRect else { return nil }
         // The canvas starts at the menu bar's lower edge; a target that sits
-        // inside the band (the collapsed island, the menu-bar item) becomes a
+        // inside the band (the collapsed island) becomes a
         // zero-height mark on the top edge that the shelf hangs from. The
         // collapsed island peeks a hover boost below the band while the
         // pointer is on it; that is still the band.
@@ -478,8 +468,6 @@ struct WelcomeTutorialCanvas: View {
                     primaryAction("Open it for me") { openIsland() }
                 }
             }
-        case .menuBar:
-            primaryAction("Start setup") { advance() }
         case .connect:
             EmptyView()
         }
@@ -516,7 +504,8 @@ struct WelcomeTutorialCanvas: View {
 
             Spacer()
 
-            if step.showsExample {
+            // Not beside the tour's last "Continue", which goes to setup too.
+            if step.showsExample, !(step == .request && demoBeat == .resumed) {
                 Button(L10n.string("Skip to setup", language: language)) {
                     move(to: .connect)
                 }
@@ -567,7 +556,6 @@ struct WelcomeTutorialCanvas: View {
         case .island: return "Your island"
         case .panel: return "The panel"
         case .request: return "Your turn"
-        case .menuBar: return "The menu bar"
         case .connect: return "Quick setup"
         }
     }
@@ -582,7 +570,6 @@ struct WelcomeTutorialCanvas: View {
             case .resumed: return "One answer, and it keeps going."
             case .askingPermission, .working, nil: return "When it needs you, it asks."
             }
-        case .menuBar: return "Always one click away."
         case .connect: return ""
         }
     }
@@ -599,8 +586,6 @@ struct WelcomeTutorialCanvas: View {
             case .resumed: return "The island folds back and stays quiet until the next time you are needed."
             case .askingPermission, .working, nil: return "Answer it right on the island. No hunting through terminal windows."
             }
-        case .menuBar:
-            return "The menu-bar item opens the island, Settings and this tour, and quits Dev Island."
         case .connect:
             return ""
         }
@@ -669,8 +654,6 @@ struct WelcomeTutorialCanvas: View {
         case .request:
             coordinator.updateTutorialDemo(WelcomeDemoContent.demo(beat: .askingPermission, language: language))
             openIsland()
-        case .menuBar:
-            coordinator.collapse()
         case .connect:
             // From here on the island shows only real sessions.
             coordinator.endTutorialDemo()

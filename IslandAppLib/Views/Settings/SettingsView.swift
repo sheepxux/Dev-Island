@@ -3861,6 +3861,8 @@ private struct GatewayRestartReminder: View {
 private struct DisplaySection: View {
     @AppStorage(IslandBarLayoutStyle.preferenceKey)
     private var barLayout = IslandBarLayoutStyle.clean.rawValue
+    @AppStorage(IslandBarUsage.preferenceKey)
+    private var showsBarUsage = IslandBarUsage.defaultValue
     @AppStorage(IslandExpandedTextSize.preferenceKey)
     private var expandedTextSize = IslandExpandedTextSize.standard.rawValue
     @AppStorage(IslandPanelLook.preferenceKey)
@@ -3897,6 +3899,14 @@ private struct DisplaySection: View {
                 SettingsPaneIntro(pane: .display)
             } footer: {
                 Text(L10n.string("The layout applies on a display without a notch.", language: language))
+            }
+
+            Section {
+                SettingsToggleRow(
+                    title: "Show Usage on the Collapsed Island",
+                    subtitle: "The window nearest its limit, in place of the light and the status line. A request that waits for you still comes first. Needs a provider turned on in Usage & Limits.",
+                    isOn: $showsBarUsage
+                )
             }
 
             Section(L10n.string("Appearance", language: language)) {

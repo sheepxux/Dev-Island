@@ -61,6 +61,7 @@ enum Typo {
     static let islandUsageNSFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
     static let islandUsage = Font.system(size: 11, design: .monospaced)
     static let islandUsageStrong = Font.system(size: 11, weight: .bold, design: .monospaced)
+    static let islandUsageStrongNSFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .bold)
     /// Commands and plan code.
     static let islandCode = Font.system(size: 11.5, design: .monospaced)
     static let islandControl = Font.system(size: 12, weight: .semibold)

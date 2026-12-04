@@ -134,6 +134,14 @@ struct IslandRootView: View {
             showsProjectName: cardShowsProjectName, showsBranch: cardShowsBranch, showsModel: cardShowsModel,
             showsEffort: cardShowsEffort, showsSubagents: cardShowsSubagents, showsActivity: cardShowsActivity)
     }
+    /// Display › Show Usage on the Collapsed Island, and what it draws
+    /// from: the two opt-in usage controllers, read, never driven.
+    @AppStorage(IslandBarUsage.preferenceKey)
+    private var showsBarUsage = IslandBarUsage.defaultValue
+    @AppStorage(UsagePreferences.alertThresholdKey)
+    private var usageAlertThreshold = UsagePreferences.defaultThreshold
+    @State private var codexUsage = AgentUsageController.shared
+    @State private var claudeUsage = ClaudeUsageController.shared
     @AppStorage(IslandPanelLook.preferenceKey)
     private var panelLook = IslandPanelLook.defaultValue.rawValue
     @AppStorage(IslandGlassLevel.preferenceKey)
@@ -599,13 +607,15 @@ struct IslandRootView: View {
         let radius = baseLayout.hasNotch ? NotchMetrics.cornerRadius : NotchMetrics.syntheticCornerRadius
         let state = barState(presentation)
         let source = barSource(for: presentation)
+        let usage = barUsage(state: state, source: source)
         let leading = IslandBarMetrics.leadingWidth(
             showsIdentity: NotchBarView.showsAgentIdentity(state: state,
                 attentionCount: attentionPresentation.count, source: source, hasNotch: baseLayout.hasNotch),
-            source: source, state: state)
+            source: source, state: state, usage: usage)
         let trailing = IslandBarMetrics.trailingWidth(total: presentation.summary.total,
             showsBell: NotchBarView.showsBell(state: state),
-            showsResultDot: NotchBarView.shownResultMark(resultMark(presentation), state: state) != nil,
+            showsResultDot: NotchBarView.shownResultMark(resultMark(presentation), state: state,
+                                                         usageLeads: usage != nil) != nil,
             waitingCapsuleCount: NotchBarView.waitingCapsuleCount(
                 state: state, attentionCount: attentionPresentation.count,
                 waitingSessions: presentation.summary.waiting, layout: layout),
@@ -627,10 +637,22 @@ struct IslandRootView: View {
                                height: layout.barHeight, cornerRadius: radius)
     }
 
+    /// The usage window the collapsed island shows in place of the light
+    /// and the status line; none while something waits, or in the tour.
+    private func barUsage(state: BarState, source: String?) -> IslandBarUsage? {
+        guard showsBarUsage, coordinator.tutorialDemo == nil else { return nil }
+        return IslandBarUsage.shown(
+            isOn: true, state: state,
+            showsIdentity: NotchBarView.showsAgentIdentity(state: state,
+                attentionCount: attentionPresentation.count, source: source, hasNotch: baseLayout.hasNotch),
+            readings: IslandBarUsage.readings(codex: codexUsage, claude: claudeUsage),
+            threshold: usageAlertThreshold, activeSource: source)
+    }
+
     /// The short status centred in a capsule without a notch; none beside
-    /// a notch, beside the waiting Agent's name, or while idle.
+    /// a notch, beside the waiting Agent's name, beside usage, or while idle.
     private func centerStatus(_ live: IslandLiveActivityPresentation?, state: BarState, source: String?) -> String? {
-        guard !baseLayout.hasNotch, state != .idle,
+        guard !baseLayout.hasNotch, state != .idle, barUsage(state: state, source: source) == nil,
               !NotchBarView.showsAgentIdentity(state: state, attentionCount: attentionPresentation.count,
                                                source: source, hasNotch: baseLayout.hasNotch) else { return nil }
         // While something waits, the centre says what: the command to
@@ -763,7 +785,8 @@ struct IslandRootView: View {
             liveIsCompacting: compact.live?.isCompacting ?? false,
             centerStatus: centerStatus(compact.live, state: barState(presentation),
                                        source: barSource(for: presentation)),
-            resultMark: resultMark(presentation)
+            resultMark: resultMark(presentation),
+            usage: barUsage(state: barState(presentation), source: barSource(for: presentation))
         )
     }
 

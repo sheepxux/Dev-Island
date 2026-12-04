@@ -19,6 +19,7 @@ struct IslandBarSnapshot: Equatable {
     var liveIsCompacting: Bool
     var centerStatus: String?
     var resultMark: ResultMark?
+    var usage: IslandBarUsage? = nil
 
     /// The island with nothing going on: what the preview shows before the
     /// island itself has drawn.
@@ -47,7 +48,8 @@ struct IslandBarSnapshot: Equatable {
             liveIsAnimated: liveIsAnimated,
             liveAccessibilityLabel: liveAccessibilityLabel,
             centerStatus: centerStatus,
-            resultMark: resultMark
+            resultMark: resultMark,
+            usage: usage
         )
     }
 }

@@ -55,6 +55,10 @@ struct NotchBarView: View {
     /// A result nobody has looked at yet: a dot before the count once that
     /// result no longer leads the island.
     var resultMark: ResultMark? = nil
+    /// One usage window in the leading slot, in place of the light and the
+    /// centred status (Display › Show Usage on the Collapsed Island). The
+    /// island decides when: never while something waits.
+    var usage: IslandBarUsage? = nil
     @Environment(\.devIslandLanguage) private var language
 
     /// Gap between the Agent's icon and its name.
@@ -120,9 +124,12 @@ struct NotchBarView: View {
                                 hasNotch: layout.hasNotch)
     }
 
+    /// The Agent that waits has the leading slot before usage does.
+    private var shownUsage: IslandBarUsage? { showsIdentity ? nil : usage }
+
     /// The centre stays empty beside the Agent's name and while idle.
     private var shownCenterStatus: String? {
-        guard !layout.hasNotch, !showsIdentity, state != .idle else { return nil }
+        guard !layout.hasNotch, !showsIdentity, shownUsage == nil, state != .idle else { return nil }
         return centerStatus.flatMap { $0.isEmpty ? nil : $0 }
     }
 
@@ -177,6 +184,9 @@ struct NotchBarView: View {
             if showsIdentity, let source {
                 BarAgentIdentity(source: source)
                     .transition(.opacity)
+            } else if let shownUsage {
+                BarUsageToken(usage: shownUsage)
+                    .transition(.opacity)
             } else if state != .idle {
                 HStack(spacing: IslandBarMetrics.glyphSpacing) {
                     IslandLiveMark(state: state, tint: liveTint, isLive: liveIsAnimated,
@@ -192,6 +202,7 @@ struct NotchBarView: View {
             }
         }
         .animation(Motion.colorTransition, value: state)
+        .animation(Motion.colorTransition, value: shownUsage)
     }
 
     @ViewBuilder
@@ -204,7 +215,7 @@ struct NotchBarView: View {
                 } else if Self.showsBell(state: state) {
                     BarAttentionBell()
                         .transition(.opacity.combined(with: .scale(scale: 0.6)))
-                } else if let mark = Self.shownResultMark(resultMark, state: state) {
+                } else if let mark = shownResultMark {
                     BarResultDot(mark: mark)
                         .transition(.opacity.combined(with: .scale(scale: 0.6)))
                 }
@@ -226,16 +237,23 @@ struct NotchBarView: View {
             }
             .animation(Motion.colorTransition, value: countLabel)
             .animation(Motion.colorTransition, value: Self.showsBell(state: state))
-            .animation(Motion.colorTransition, value: Self.shownResultMark(resultMark, state: state))
+            .animation(Motion.colorTransition, value: shownResultMark)
         }
     }
 
     /// The dot is for a result that no longer leads: while the island
     /// itself is in that result's state the light already says it, and
     /// while something waits the bell has the place.
-    static func shownResultMark(_ mark: ResultMark?, state: BarState) -> ResultMark? {
-        guard let mark, state != .waiting, state != mark.state else { return nil }
+    ///
+    /// With usage in the leading slot there is no light to say it, so the
+    /// dot stands for the result even while that result leads.
+    static func shownResultMark(_ mark: ResultMark?, state: BarState, usageLeads: Bool = false) -> ResultMark? {
+        guard let mark, state != .waiting, usageLeads || state != mark.state else { return nil }
         return mark
+    }
+
+    private var shownResultMark: ResultMark? {
+        Self.shownResultMark(resultMark, state: state, usageLeads: shownUsage != nil)
     }
 
     /// The bell before the count says something waits on the user; the bar
@@ -275,12 +293,13 @@ struct NotchBarView: View {
     private var accessibilitySummary: String {
         var parts: [String] = []
         if let liveAccessibilityLabel { parts.append(liveAccessibilityLabel) } else if state != .idle { parts.append(title) }
+        if let shownUsage { parts.append(shownUsage.accessibilityLabel) }
         if attentionCount > 0 {
             parts.append(L10n.format("%lld pending items", language: language, Int64(attentionCount)))
         } else {
             parts.append(summary.accessibilityLabel(language: language))
         }
-        if let mark = Self.shownResultMark(resultMark, state: state) {
+        if let mark = shownResultMark {
             parts.append(L10n.string(mark == .failed ? "A session failed" : "Unread", language: language))
         }
         return parts.joined(separator: L10n.string(", ", language: language))
@@ -331,11 +350,13 @@ enum IslandBarMetrics {
             ?? source.replacingOccurrences(of: "-", with: " ").capitalized
     }
 
-    static func leadingWidth(showsIdentity: Bool, source: String?, state: BarState) -> CGFloat {
+    static func leadingWidth(showsIdentity: Bool, source: String?, state: BarState,
+                             usage: IslandBarUsage? = nil) -> CGFloat {
         if showsIdentity, let source {
             return ceil(iconSize + NotchBarView.identitySpacing
                 + width(of: agentName(source), font: Typo.compactLabelNSFont)) + measurementSlack
         }
+        if let usage { return ceil(BarUsageToken.width(usage)) + measurementSlack }
         guard state != .idle else { return 0 }
         guard IslandStateGlyphKind.glyph(for: state) != nil else { return markSize }
         return markSize + glyphSpacing + IslandStateGlyph.width(forHeight: markSize)

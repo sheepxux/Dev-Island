@@ -1210,6 +1210,8 @@
 "Narrow, clear of the menu bar's icons" = "Narrow, clear of the menu bar's icons";
 "Wider, with a longer status line" = "Wider, with a longer status line";
 "The layout applies on a display without a notch." = "The layout applies on a display without a notch.";
+"Show Usage on the Collapsed Island" = "Show Usage on the Collapsed Island";
+"The window nearest its limit, in place of the light and the status line. A request that waits for you still comes first. Needs a provider turned on in Usage & Limits." = "The window nearest its limit, in place of the light and the status line. A request that waits for you still comes first. Needs a provider turned on in Usage & Limits.";
 "Session Cards" = "Session Cards";
 "Show Project Name" = "Show Project Name";
 "Before a session's own title. A session without a title keeps its project's name." = "Before a session's own title. A session without a title keeps its project's name.";

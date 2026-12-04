@@ -1,7 +1,45 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-04 | 版本: v7.2.102（详细布局的数字后面写“个会话”）
+> 最后更新: 2026-12-04 | 版本: v7.2.103（渐透玻璃改成烟色：只在最下面一小段变淡）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 渐透玻璃改成烟色（v7.2.103）
+
+**来由**
+
+- 主人在 2026-12-04 打开 Vibe Island 的 Liquid Glass 给我看，说“做的很高级……一种黑色的磨砂感觉的玻璃”。
+  看过对比图（Vibe 的截图加 5 个方案，同一块白底文字背景，真窗口、真系统玻璃）后选了“用 3”：烟色玻璃，亮边减到四成。
+
+**对照**（Vibe Island 1.0.57，玻璃程度 50%，在主人发来的截图上量的）
+
+- 量到：面板上面是纯黑，只在最下面约 41pt 变淡，接近线性，底边处透过约 42%，最后约 4pt 持平；边角的亮边很淡。
+- 此前的渐透玻璃（v7.2.91）：最下面最多 100pt 变淡，适中一档底边透过约 90%，暖色亮边明显。
+- 借用的只是量到的两个数（41pt、42%）；怎么画是本项目自己的。Vibe 的玻璃是清透还是磨砂、它的滑块两端是什么样，没有查。
+
+**规则**
+
+- **变淡的一段缩短到 41pt**（`IslandGlassStyle.fadeReach`，原来 100），仍然不超过面板高度的 45%。
+- **透过量改成直线**：从这一段的顶端 0 均匀增加，到 90% 处达到底边的透过量，之后持平（`fadeHoldsFrom`）。v7.2.91 的七点曲线不再使用。
+- **底边透过量按“玻璃程度”**（`IslandGlassLevel.fadeThrough`）：淡 30%、适中 42%、通透 60%；可读性选“高”时再乘 0.75；
+  任何情况下不超过 70%。适中是量到的数，淡和通透两档是本项目自己定的。
+- **边缘光减到四成**（`IslandGlassStyle.edgeLightStrength` = 0.4）：形状和位置不变，只是整体不透明度乘 0.4。
+- **仍然是清透的系统玻璃，不是磨砂**：系统玻璃的种类（`clear`）、什么时候画、启动时持有一次键盘焦点（v7.2.96）都不变。
+  主人 12 月 2 日说过要“透明的那种”；方案 4（磨砂）没有选。
+- **底部固定一行留的高度不变，仍是 100pt**（`IslandPanelFooterMetrics.height`，v7.2.93）：它不再等于变淡一段的长度，而是比它长，
+  所以会话行照旧落在纯黑上；那一行字和它的深色底托的位置也不变。主人看的方案图就是这样画的。
+- 黑色与液态玻璃两项、收起的岛条、展开动画、“降低透明度”时保持黑色，都不变。不涉及任何数据流。
+
+**验证**
+
+- `IslandPanelLookTests`（改 2 项）：适中一档的变淡是 0 → 90% 处 58% 黑 → 底边 58% 黑；底边黑色在 40% 到 80% 之间；
+  三档由暗到亮严格递减，可读性高更暗；这一段最长 41pt，矮面板不超过 45%；边缘光强度是 0.4。
+- `IslandPanelFooterTests`（改 1 项）：底部一行留 100pt，不短于变淡的一段。
+- 上屏检查（`DEV_ISLAND_GLASS_ONSCREEN_PATH`）改为先像岛那样不激活应用就请求键盘，这次拿到了：在真系统玻璃下看过，
+  变淡从底边向上约 40pt 开始，直线变亮，底边亮度约为背景的四成，底边有折射，亮边比原来淡。
+- 没有验证的：主人自己的岛上的样子；很花或很暗的壁纸上的样子；打开用量后底部一行右边的用量条在这段玻璃上的样子。
+- 留给主人定的：变淡只剩 41pt 以后，底部一行上面留的那段纯黑（约 60pt）要不要收短。
 
 ---
 
@@ -7580,6 +7618,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-04 | v7.2.103 | **渐透玻璃改成烟色**：变淡的一段从最多 100pt 缩到 41pt，透过量改成直线，适中一档底边透 42%（淡 30%、通透 60%），边缘光减到四成；数是从 Vibe Island 的截图上量的，主人从 5 个方案里选的方案 3；仍是清透的系统玻璃，底部固定一行仍留 100pt。 |
 | 2026-12-04 | v7.2.102 | **详细布局的数字后面写“个会话”**：主人看过 v7.2.101 后定的；跟界面语言（英文 `sessions` / `session`），等待时不写（那里是胶囊）；岛仍是 328pt；简洁布局和刘海屏不变。 |
 | 2026-12-04 | v7.2.101 | **收起的岛可以选“简洁”或“详细”布局**：设置 › 显示的预览下面加两张卡片（默认简洁，和此前相同）；详细布局在无刘海屏上宽 328pt、中间文字最宽 168pt，等待时铃铛换成带等待数的橙色胶囊；宽度和胶囊按 Vibe Island 1.0.57 实测，数字后面的小字按主人的决定不加；刘海屏不变。 |
 | 2026-12-03 | v7.2.100 | **会话卡片的显示项可以分别开关**：“显示”页新增“会话卡片”，项目名、分支、模型、推理强度、子 Agent、活动详情各一个开关（默认开），输出速度的开关搬到这里；关掉的项在卡片、悬停提示和旁白里都不出现；默认值下卡片不变；关掉后的样子是本项目自己定的，Vibe Island 的没有看到。 |

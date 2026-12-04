@@ -27,7 +27,8 @@ final class IslandPanelFooterTests: XCTestCase {
     }
 
     func testTheLineHasTheFadesHeightSoNoRowStandsOnGlass() throws {
-        XCTAssertEqual(IslandPanelFooterMetrics.height, CGFloat(IslandGlassStyle.fadeReach))
+        XCTAssertEqual(IslandPanelFooterMetrics.height, 100)
+        XCTAssertGreaterThanOrEqual(IslandPanelFooterMetrics.height, CGFloat(IslandGlassStyle.fadeReach))
         let few = sessions(3)
         XCTAssertEqual(try measuredHeight(few, footer: true) - (try measuredHeight(few, footer: false)),
                        IslandPanelFooterMetrics.height, accuracy: 0.5,

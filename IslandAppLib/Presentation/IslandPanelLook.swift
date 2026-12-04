@@ -4,8 +4,8 @@ import Foundation
 /// as Apple's Dynamic Island is. Liquid Glass, on macOS 26 and later, lets
 /// the desktop show through the open panel, as Vibe Island 1.0.56 offers.
 /// Fading Glass is the owner's own: the panel stays black at the top and
-/// turns see-through towards its bottom edge, with the system's clear glass
-/// under it while the island holds the keyboard.
+/// turns to smoked glass in a short stretch at its bottom edge, with the
+/// system's clear glass under it while the island holds the keyboard.
 /// The compact bar stays black either way: it is part of the menu bar.
 enum IslandPanelLook: String, CaseIterable, Identifiable {
     case black
@@ -78,13 +78,14 @@ enum IslandGlassLevel: String, CaseIterable, Identifiable {
         }
     }
 
-    /// How much stronger than the measured reference the fading glass
-    /// lets the desktop through.
-    var fadeStrength: Double {
+    /// How much of the desktop the fading glass lets through at its bottom
+    /// edge. Balanced is what was measured on Vibe Island 1.0.57's panel at
+    /// its middle setting; the steps either side are this project's own.
+    var fadeThrough: Double {
         switch self {
-        case .subtle: 1
-        case .balanced: 1.3
-        case .clear: 1.6
+        case .subtle: 0.30
+        case .balanced: 0.42
+        case .clear: 0.60
         }
     }
 }
@@ -145,18 +146,20 @@ struct IslandGlassStyle: Equatable {
     // MARK: Fading Glass
 
     /// The fade never reaches further up from the bottom edge than this,
-    /// so a tall panel keeps its rows on black.
-    static let fadeReach: Double = 100
+    /// so the panel stays black but for a short stretch of smoked glass.
+    /// Measured on Vibe Island 1.0.57's Liquid Glass panel (contract
+    /// v7.2.103); until then it was 100.
+    static let fadeReach: Double = 41
     /// Nor further than this share of the panel's height.
     static let fadeShareOfHeight = 0.45
-    /// How much of the desktop comes through along the fade, from where it
-    /// starts (0) to the bottom edge (1). Measured on the owner's reference
-    /// picture of Apple's dark glass panel.
-    static let fadeCurve: [(position: Double, through: Double)] = [
-        (0, 0), (0.16, 0.07), (0.38, 0.19), (0.60, 0.32), (0.78, 0.43), (0.89, 0.54), (1, 0.70),
-    ]
+    /// The black thins evenly from where the fade starts to this far along
+    /// it, and holds from there to the bottom edge.
+    static let fadeHoldsFrom = 0.9
     /// The bottom edge never loses more black than this.
-    static let fadeThroughLimit = 0.9
+    static let fadeThroughLimit = 0.7
+    /// How much of the light on the glass's edge is kept. The owner picked
+    /// the smoked glass with the light at four tenths.
+    static let edgeLightStrength = 0.4
 
     /// The black over the whole outline `tone` of the way from the bar to
     /// the open panel. A fading panel drops it altogether once open: the
@@ -174,9 +177,7 @@ struct IslandGlassStyle: Equatable {
 
     /// The black left along the fade, top to bottom.
     var fadeBlack: [(position: Double, opacity: Double)] {
-        let strength = level.fadeStrength * readability.fadeShare
-        return Self.fadeCurve.map { stop in
-            (stop.position, 1 - min(Self.fadeThroughLimit, stop.through * strength))
-        }
+        let through = min(Self.fadeThroughLimit, level.fadeThrough * readability.fadeShare)
+        return [(0, 1), (Self.fadeHoldsFrom, 1 - through), (1, 1 - through)]
     }
 }

@@ -309,11 +309,16 @@ final class IslandMorphFilmstripTests: XCTestCase {
         }
         XCTAssertFalse(panel.isKeyWindow)
         try capture("resting")
-        // Activation is a request macOS grants or refuses. A test run from
-        // the command line is refused, so the second capture is only taken
-        // when the panel did get the keyboard; the island's own window gets
-        // it from the click into it.
+        // A non-activating panel can hold the keyboard while its app is
+        // not in front, which is how the island holds it: ask for that
+        // first. Activation is a request macOS grants or refuses, and a
+        // test run from the command line is often refused, so the second
+        // capture is only taken when the panel did get the keyboard.
         NSApplication.shared.setActivationPolicy(.accessory)
+        for _ in 0..<6 where !panel.isKeyWindow {
+            panel.makeKeyAndOrderFront(nil)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        }
         for _ in 0..<10 where !panel.isKeyWindow {
             NSApplication.shared.activate(ignoringOtherApps: true)
             panel.makeKeyAndOrderFront(nil)

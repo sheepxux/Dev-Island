@@ -72,7 +72,7 @@ struct IslandMorphSurface<Panel: View, Bar: View>: View {
                 }
                 outline.fill(Palette.notchBlack).opacity(glass?.solidBlackOpacity(tone: tone) ?? 1)
                 if glass?.fades == true, drawsGlass {
-                    IslandGlassEdgeLight(outline: outline).opacity(tone)
+                    IslandGlassEdgeLight(outline: outline).opacity(tone * IslandGlassStyle.edgeLightStrength)
                 }
                 if glass == nil {
                     outline.fill(Palette.islandTop).opacity(tone)

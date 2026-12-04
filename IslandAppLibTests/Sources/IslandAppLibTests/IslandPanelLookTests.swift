@@ -70,7 +70,8 @@ final class IslandPanelLookTests: XCTestCase {
                 XCTAssertEqual(black.map(\.opacity), black.map(\.opacity).sorted(by: >), "it only thins downwards")
                 XCTAssertEqual(black.map(\.position), black.map(\.position).sorted())
                 XCTAssertGreaterThanOrEqual(black.last?.opacity ?? 0, 1 - IslandGlassStyle.fadeThroughLimit - 1e-9)
-                XCTAssertLessThan(black.last?.opacity ?? 1, 0.5, "the bottom edge is mostly glass")
+                XCTAssertLessThan(black.last?.opacity ?? 1, 0.8, "the bottom edge is glass")
+                XCTAssertGreaterThanOrEqual(black.last?.opacity ?? 0, 0.4, "smoked: more black than glass")
                 // The bar is the notch's black; once open, the fade is all the black there is.
                 XCTAssertEqual(style.solidBlackOpacity(tone: 0), 1)
                 XCTAssertEqual(style.solidBlackOpacity(tone: 1), 0)
@@ -82,7 +83,15 @@ final class IslandPanelLookTests: XCTestCase {
             IslandGlassStyle(level: level, readability: readability, fades: true).fadeBlack.last?.opacity ?? 1
         }
         XCTAssertGreaterThan(bottom(.subtle), bottom(.balanced))
-        XCTAssertGreaterThanOrEqual(bottom(.balanced), bottom(.clear))
+        XCTAssertGreaterThan(bottom(.balanced), bottom(.clear))
+        // Contract v7.2.103: the balanced level is what was measured on
+        // Vibe Island's panel, 42% through at the bottom edge, reached
+        // evenly and held over the last tenth of the fade.
+        let balanced = IslandGlassStyle(level: .balanced, readability: .standard, fades: true).fadeBlack
+        XCTAssertEqual(balanced.map(\.position), [0, 0.9, 1])
+        XCTAssertEqual(balanced.last?.opacity ?? 0, 0.58, accuracy: 1e-9)
+        XCTAssertEqual(balanced[1].opacity, 0.58, accuracy: 1e-9)
+        XCTAssertEqual(IslandGlassStyle.edgeLightStrength, 0.4)
         XCTAssertGreaterThan(bottom(.balanced, .high), bottom(.balanced), "high readability keeps more black")
         // Liquid Glass keeps its own even black.
         let even = IslandGlassStyle(level: .balanced, readability: .standard)
@@ -91,8 +100,10 @@ final class IslandPanelLookTests: XCTestCase {
 
     func testTheFadeStaysNearTheBottomEdgeOfATallPanel() {
         let style = IslandGlassStyle(level: .balanced, readability: .standard, fades: true)
+        XCTAssertEqual(IslandGlassStyle.fadeReach, 41)
         XCTAssertEqual(style.fadeHeight(panelHeight: 600), IslandGlassStyle.fadeReach)
-        XCTAssertEqual(style.fadeHeight(panelHeight: 120), 120 * IslandGlassStyle.fadeShareOfHeight, accuracy: 1e-9)
+        XCTAssertEqual(style.fadeHeight(panelHeight: 120), IslandGlassStyle.fadeReach)
+        XCTAssertEqual(style.fadeHeight(panelHeight: 60), 60 * IslandGlassStyle.fadeShareOfHeight, accuracy: 1e-9)
         XCTAssertEqual(style.fadeHeight(panelHeight: 0), 0)
         XCTAssertEqual(style.fadeHeight(panelHeight: -40), 0)
         XCTAssertEqual(style.fadeHeight(panelHeight: .nan), 0)

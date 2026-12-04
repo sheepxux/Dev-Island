@@ -25,9 +25,10 @@ enum IslandPanelFooterPresentation {
 }
 
 enum IslandPanelFooterMetrics {
-    /// As tall as the fade is long: the list ends where the black starts to
-    /// thin, so no row stands on glass.
-    static let height = CGFloat(IslandGlassStyle.fadeReach)
+    /// The room kept under the list. Taller than the fade is long (it was
+    /// the fade's own length until contract v7.2.103 shortened the fade),
+    /// so the list ends on black and no row stands on glass.
+    static let height: CGFloat = 100
     /// From the bottom edge to the bottom of the line's plate. The room
     /// above it is left empty.
     static let lineBottom: CGFloat = 17

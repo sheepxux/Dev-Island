@@ -1210,6 +1210,11 @@
 "The layout applies on a display without a notch." = "The layout applies on a display without a notch.";
 "Show Usage on the Collapsed Island" = "Show Usage on the Collapsed Island";
 "The window nearest its limit, in place of the light and the status line. A request that waits for you still comes first. Needs a provider turned on in Usage & Limits." = "The window nearest its limit, in place of the light and the status line. A request that waits for you still comes first. Needs a provider turned on in Usage & Limits.";
+"Show on Display" = "Show on Display";
+"Which display the island sits on. While the chosen display is disconnected, the island stays on the main display." = "Which display the island sits on. While the chosen display is disconnected, the island stays on the main display.";
+"Main Display" = "Main Display";
+"%@ (not connected)" = "%@ (not connected)";
+"Chosen display" = "Chosen display";
 "Show Usage in the Menu Bar" = "Show Usage in the Menu Bar";
 "One item for each provider, its windows one above the other. Click it to open the island. Needs a provider turned on in Usage & Limits." = "One item for each provider, its windows one above the other. Click it to open the island. Needs a provider turned on in Usage & Limits.";
 "Off in Usage & Limits" = "Off in Usage & Limits";

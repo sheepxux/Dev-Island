@@ -1210,6 +1210,11 @@
 "The layout applies on a display without a notch." = "布局只在没有刘海的显示器上生效。";
 "Show Usage on the Collapsed Island" = "收起的岛上显示用量";
 "The window nearest its limit, in place of the light and the status line. A request that waits for you still comes first. Needs a provider turned on in Usage & Limits." = "显示离限额最近的那个窗口，代替状态灯和状态文字。有请求等你处理时，请求仍然优先。需要先在“用量与限额”里打开一个服务商。";
+"Show on Display" = "显示器";
+"Which display the island sits on. While the chosen display is disconnected, the island stays on the main display." = "岛待在哪块显示器上。选的显示器没接着的时候，岛待在主显示器上。";
+"Main Display" = "主显示器";
+"%@ (not connected)" = "%@（未连接）";
+"Chosen display" = "选定的显示器";
 "Show Usage in the Menu Bar" = "在菜单栏显示用量";
 "One item for each provider, its windows one above the other. Click it to open the island. Needs a provider turned on in Usage & Limits." = "每个服务商一个图标，两个额度上下叠放。点它打开灵动岛。需要先在“用量与限额”里打开一个服务商。";
 "Off in Usage & Limits" = "在“用量与限额”里没有打开";

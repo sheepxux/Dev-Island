@@ -201,10 +201,11 @@ public enum NotchMetrics {
 
     // MARK: - Live measurement
 
-    /// Current layout for the main display. Falls back to sensible defaults
-    /// if `NSScreen.main` is unavailable (e.g. headless test).
+    /// Current layout for the island's display (Display › Display). Falls
+    /// back to sensible defaults if no screen is available (e.g. headless
+    /// test).
     public static func current() -> Layout {
-        guard let screen = NSScreen.main else {
+        guard let screen = IslandDisplays.screen() ?? NSScreen.main else {
             let thickness = NSStatusBar.system.thickness
             return Layout(
                 hasNotch: false,

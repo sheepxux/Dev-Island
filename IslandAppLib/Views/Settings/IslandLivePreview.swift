@@ -14,6 +14,7 @@ struct IslandLivePreview: View {
 
     @State private var mirror = IslandBarMirror.shared
     @State private var wallpaper: CGImage?
+    @AppStorage(IslandDisplayChoice.key) private var displayChoice = IslandDisplayChoice.mainValue
     @Environment(\.devIslandLanguage) private var language
 
     static let height: CGFloat = 104
@@ -48,7 +49,9 @@ struct IslandLivePreview: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.string("Live preview of the island", language: language))
         .accessibilityValue(L10n.string(snapshot.title, language: language))
-        .task {
+        // The picture is the one on the island's display, and follows
+        // Display › Display.
+        .task(id: displayChoice) {
             guard wallpaperOverride == nil else { return }
             let url = IslandWallpaper.url()
             wallpaper = await Task.detached(priority: .utility) {
@@ -71,7 +74,7 @@ enum IslandWallpaper {
     static let maxPixelSize = 1_600
 
     @MainActor
-    static func url(screen: NSScreen? = NSScreen.main ?? NSScreen.screens.first) -> URL? {
+    static func url(screen: NSScreen? = IslandDisplays.screen() ?? NSScreen.main) -> URL? {
         guard let screen else { return nil }
         return NSWorkspace.shared.desktopImageURL(for: screen)
     }

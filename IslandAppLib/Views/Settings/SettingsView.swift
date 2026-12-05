@@ -3911,6 +3911,7 @@ private struct DisplaySection: View {
                     subtitle: "The window nearest its limit, in place of the light and the status line. A request that waits for you still comes first. Needs a provider turned on in Usage & Limits.",
                     isOn: $showsBarUsage
                 )
+                IslandDisplayPicker()
                 MenuBarUsageSettings()
             }
 
@@ -4053,6 +4054,67 @@ private struct DisplaySection: View {
                         showsTerminal: cardShowsTerminal),
                     showsOutputSpeed: showsOutputSpeed)
             }
+        }
+    }
+}
+
+/// Display › Display (contract v7.2.110): which display the island sits
+/// on. The menu lists the displays connected now and is read again when
+/// one is plugged in or out.
+struct IslandDisplayPicker: View {
+    /// Deterministic displays for tests and snapshots.
+    var connectedOverride: [IslandDisplay]? = nil
+
+    @AppStorage(IslandDisplayChoice.key) private var stored = IslandDisplayChoice.mainValue
+    @AppStorage(IslandDisplayChoice.nameKey) private var storedName = ""
+    @State private var connected: [IslandDisplay] = []
+    @Environment(\.devIslandLanguage) private var language
+
+    private var choice: IslandDisplayChoice { IslandDisplayChoice(storedValue: stored) }
+    private var displays: [IslandDisplay] { connectedOverride ?? connected }
+    private var options: [IslandDisplayOption] {
+        IslandDisplayOption.all(connected: displays, choice: choice, storedName: storedName)
+    }
+
+    var body: some View {
+        Picker(selection: Binding(
+            get: { choice.storedValue },
+            set: { value in
+                // Keep the name for when the display is unplugged. Choosing
+                // the unplugged display's own row again changes nothing.
+                if let display = displays.first(where: { $0.uuid == value }) {
+                    storedName = display.name
+                } else if value != choice.storedValue {
+                    storedName = ""
+                }
+                stored = IslandDisplayChoice(storedValue: value).storedValue
+            }
+        )) {
+            ForEach(options) { option in
+                Text(verbatim: Self.title(option.title, language: language)).tag(option.value)
+            }
+        } label: {
+            SettingsRowLabel(
+                title: "Show on Display",
+                subtitle: "Which display the island sits on. While the chosen display is disconnected, the island stays on the main display."
+            )
+        }
+        .onAppear { connected = IslandDisplays.connected() }
+        .onReceive(NotificationCenter.default.publisher(
+            for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            connected = IslandDisplays.connected()
+        }
+    }
+
+    static func title(_ title: IslandDisplayOption.Title, language: DevIslandLanguage) -> String {
+        switch title {
+        case .main:
+            L10n.string("Main Display", language: language)
+        case .named(let name):
+            name
+        case .notConnected(let name):
+            L10n.format("%@ (not connected)", language: language,
+                        name ?? L10n.string("Chosen display", language: language))
         }
     }
 }

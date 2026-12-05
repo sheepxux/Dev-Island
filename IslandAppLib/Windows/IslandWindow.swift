@@ -72,6 +72,15 @@ public final class IslandWindow: NSPanel {
     /// at least this far above the screen's bottom edge.
     private static let panelBottomMargin: CGFloat = 24
 
+    /// The screen the island belongs on: Display › Display's choice, or
+    /// the main display while the chosen one is not connected.
+    private static func targetScreen() -> NSScreen? {
+        IslandDisplays.screen() ?? NSScreen.main
+    }
+
+    /// The display the window was last placed on.
+    private var placedDisplay: String?
+
     private static func panelSize(on screen: NSScreen?, layout: NotchMetrics.Layout) -> IslandPanelSize {
         let stored = IslandPanelSize.stored()
         guard let screen else { return stored }
@@ -240,7 +249,7 @@ public final class IslandWindow: NSPanel {
 
     public init() {
         let initialLayout = NotchMetrics.current()
-        let initialSize = Self.panelSize(on: NSScreen.main, layout: initialLayout)
+        let initialSize = Self.panelSize(on: Self.targetScreen(), layout: initialLayout)
         panelSize = initialSize
 
         super.init(
@@ -304,6 +313,7 @@ public final class IslandWindow: NSPanel {
             MainActor.assumeIsolated {
                 self?.applyVisibility()
                 self?.applyCaptureExclusion()
+                self?.applyDisplayChoice()
                 self?.applyPanelSize()
                 self?.applyBarLayout()
             }
@@ -315,7 +325,14 @@ public final class IslandWindow: NSPanel {
     /// Display › Panel Size takes effect as soon as it changes: the window
     /// is resized around the same top-centre point.
     private func applyPanelSize() {
-        guard Self.panelSize(on: NSScreen.main, layout: layout) != panelSize else { return }
+        guard Self.panelSize(on: Self.targetScreen(), layout: layout) != panelSize else { return }
+        reposition()
+    }
+
+    /// Display › Display takes effect as soon as it changes: the island
+    /// moves to the top of the chosen display.
+    private func applyDisplayChoice() {
+        guard let target = Self.targetScreen(), IslandDisplays.uuid(of: target) != placedDisplay else { return }
         reposition()
     }
 
@@ -759,12 +776,13 @@ public final class IslandWindow: NSPanel {
 
     // MARK: - Window plumbing
 
-    /// Re-measure the active screen and pin the window. The window itself
+    /// Re-measure the island's screen and pin the window. The window itself
     /// stays at `containerWidth × containerHeight`, which change only with
     /// Display › Panel Size; otherwise only its position changes here. The
     /// morph happens inside SwiftUI.
     public func reposition() {
-        guard let screen = NSScreen.main else { return }
+        guard let screen = Self.targetScreen() else { return }
+        placedDisplay = IslandDisplays.uuid(of: screen)
         let newLayout = NotchMetrics.layout(for: screen)
         layout = newLayout
         panelSize = Self.panelSize(on: screen, layout: newLayout)

@@ -1,7 +1,38 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-04 | 版本: v7.2.107（会话卡片右边只留终端图标）
+> 最后更新: 2026-12-05 | 版本: v7.2.108（“会话卡片”开关下面的预览卡）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## “会话卡片”开关下面的预览卡（v7.2.108）
+
+**对照**
+
+- 亲手看到（Vibe Island 1.0.56，2026-11-21）：“设置 › 显示”的“会话卡片”一组开关下面附一张实时预览卡，
+  上面有任务清单（“1 已完成，1 进行中，1 待处理”）、带状态和用时的子 Agent、缩进显示的当前工具。
+- 没有看到的：这张预览卡的具体样子没有截下来；更新日志里也没有它的条目。所以**样子和内容是本项目自己的**，照做的只是“开关下面有一张跟着开关变的预览卡”。
+
+**规则**
+
+- **“会话卡片”一组的最后是一块预览**（`SessionCardPreview`）：黑底圆角，里面是面板自己的会话卡片视图画的两张样例卡，开关一动立刻跟着变。
+  - 第一张是工作中的会话：项目名、分支、标题、“你：…”、正在进行的工具调用、右边的终端图标和时间；下面是它的两个子 Agent（一个进行中，一个已结束）。
+  - 第二张是刚结束、还没看过的会话：阶段文字后面是模型和推理强度，打开“显示输出速度”时再跟上速度；右边是终端图标和未读的绿点。
+  - 用两张是因为工作中的卡片最后一行是工具调用，模型只在不工作的卡片上显示；只有一张的话，有的开关看不出效果。
+- **预览只是一张图**：点不了，不动（没有每秒走的时间和动画），对旁白是一个元素“会话卡片预览”。
+- **内容全是样例**（`SessionCardPreview.Example`）：会话的编号以 `preview-` 开头，只存在于这个视图里，不进入会话列表、历史或任何存储；
+  没有一个字来自用户自己的会话。标题和提示跟随界面语言。分支固定写“main”（样例没有真实的检出可问，`TaskCard.branchOverride` 只为此而设）。
+  终端图标用系统“终端”的（每台 Mac 都有）。
+- **没有做的**：任务清单不在预览里（它的开关在 Agent 页的 Codex 部分）。
+- 不涉及任何数据流。
+
+**验证**
+
+- `SessionCardPreviewTests`（新增 4 项）：七个开关各关掉一个、以及打开输出速度，预览的画面两两不同；关掉子 Agent 后预览变矮；
+  样例带着每个开关能藏的内容、编号和地址是样例的、标题跟随语言；预览在最后一个开关之后、只出现一次、不接受点击、不动。
+- `IslandSessionCardDetailsTests`：分支那一处源码约束跟着改（`branchOverride ?? …`），仍然只有一处读分支。
+- 离屏画过“显示”页（简体中文），看过图。
+- 没有验证的：主人屏幕上的设置窗口里实际拨开关时的样子和过渡动画。
 
 ---
 
@@ -312,7 +343,7 @@
   - “用图标显示 Agent”“用图标显示终端”“显示后台任务”没有做：本项目的卡片没有终端和后台任务这两项，Agent 改成图标是外观改动，要先给主人看图。
     （v7.2.107 起卡片右边是终端的图标，见上文；那是主人选的排法。）
   - “显示任务清单”已有开关，在 Agent 页的 Codex 部分（“Task checklists”），没有搬过来。
-  - 预览卡没有做。文案是本项目自己的。
+  - 预览卡没有做（v7.2.108 做了，见上文）。文案是本项目自己的。
 
 **规则**
 
@@ -7802,6 +7833,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-05 | v7.2.108 | **“会话卡片”开关下面的预览卡**：设置 › 显示里这一组的最后是两张样例卡（工作中带子 Agent 的、刚结束带模型的），用面板自己的卡片视图画，开关一动就变；Vibe Island 有这样一张预览卡（亲手看到），样子没有截下来，所以样子和内容是本项目自己的；全是样例内容，不涉及数据流。 |
 | 2026-12-04 | v7.2.107 | **会话卡片右边只留终端图标**（主人从 5 个方案里选的方案 5，不是 Vibe 的排法）：三行卡片不再写 Agent 的名字，改画会话上报的终端或应用的图标（细浅色描边）；休息行和没有标志的 Agent 仍写名字；有命令行的 Agent 没有上报终端时不显示图标；“会话卡片”新增“显示终端”开关（`island.sessionCard.showTerminal`，默认开）；只用已上报的宿主标识和系统图标，不新增读取。 |
 | 2026-12-04 | v7.2.106 | **菜单栏上不再有 Dev Island 的 logo**（主人的决定）：状态菜单留着、没有自己的状态项，从用量项的右键打开；设置、引导、更新、退出仍可从面板的齿轮进；欢迎引导去掉“菜单栏”一步（演示 3 步）；两个门禁里状态菜单的文件名和不变量跟着改；品牌素材和 `AGENTS.md` 没有动。 |
 | 2026-12-04 | v7.2.105 | **菜单栏可以显示用量**：设置 › 显示里的开关（`island.appearance.menuBarUsage`，默认关）和每个服务商一行的勾选；每个服务商一个状态项，标志加窗口和百分比，两个额度上下叠放、一个额度一行（主人截图里 Vibe Island 的做法，主人从 4 个方案里选的方案 1）；点它打开岛；颜色跟菜单栏、到提醒线变红、旧读数变淡、右键菜单的内容、尺寸是本项目自己定的；只画已有的用量读数，不新增读取。 |

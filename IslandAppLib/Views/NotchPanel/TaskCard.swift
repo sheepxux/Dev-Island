@@ -49,6 +49,9 @@ struct TaskCard: View {
     /// Deterministic override for previews/tests: draw the row as it is
     /// under the pointer.
     var showsHoverState = false
+    /// For example content, which has no checkout to ask: the branch to
+    /// show. The switch that hides the branch hides this one too.
+    var branchOverride: String? = nil
     let onTap: () -> Void
 
     @State private var pointerIsOver = false
@@ -446,7 +449,7 @@ struct TaskCard: View {
     /// non-git sessions have none; the cache refreshes it off the main
     /// thread so a checkout switch shows up within half a minute.
     private var projectBranch: String? {
-        details.showsBranch ? branchCache.branch(forTaskURL: task.taskURL) : nil
+        details.showsBranch ? (branchOverride ?? branchCache.branch(forTaskURL: task.taskURL)) : nil
     }
 
     private var visibleTitle: String {

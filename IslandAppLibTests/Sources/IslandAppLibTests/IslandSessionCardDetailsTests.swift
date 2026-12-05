@@ -148,13 +148,15 @@ final class IslandSessionCardDetailsTests: XCTestCase {
     func testTheIslandReadsTheSwitchesAndTheBranchFollowsItsOwn() throws {
         let root = try source("IslandAppLib/Views/Island/IslandRootView.swift")
         XCTAssertTrue(root.contains(".environment(\\.islandSessionCardDetails, cardDetails)"))
-        for key in ["projectNameKey", "branchKey", "modelKey", "effortKey", "subagentsKey", "activityKey"] {
+        for key in ["projectNameKey", "branchKey", "modelKey", "effortKey", "subagentsKey", "activityKey",
+                    "terminalKey"] {
             XCTAssertTrue(root.contains("@AppStorage(IslandSessionCardDetails.\(key))"), key)
         }
         // The branch is read from a real checkout, so it is held here by
         // its source: one place decides whether a card has a branch.
         let card = try source("IslandAppLib/Views/NotchPanel/TaskCard.swift")
-        XCTAssertTrue(card.contains("details.showsBranch ? branchCache.branch(forTaskURL: task.taskURL) : nil"))
+        XCTAssertTrue(card.contains(
+            "details.showsBranch ? (branchOverride ?? branchCache.branch(forTaskURL: task.taskURL)) : nil"))
         XCTAssertEqual(card.components(separatedBy: "branchCache.branch(").count - 1, 1)
         XCTAssertFalse(card.contains("model?.displayText"), "every place asks the switches")
     }
@@ -165,7 +167,14 @@ final class IslandSessionCardDetailsTests: XCTestCase {
         guard let path = ProcessInfo.processInfo.environment["DEV_ISLAND_SESSION_CARDS_PANE_PATH"], !path.isEmpty else {
             throw XCTSkip("Set DEV_ISLAND_SESSION_CARDS_PANE_PATH to write the pane.")
         }
-        let size = NSSize(width: 720, height: 1_500)
+        // The preview cards under the switches draw the Agents' own logos.
+        let previousLogos = AgentBrand.resourceDirectoryOverride
+        AgentBrand.resourceDirectoryOverride = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("IslandApp/Resources")
+        defer { AgentBrand.resourceDirectoryOverride = previousLogos }
+        let size = NSSize(width: 720, height: 1_700)
         let host = NSHostingView(rootView: LocalizedAppRoot(language: .simplifiedChinese) {
             SettingsView(previewStore: TaskStore.presentationFixture(), initialPane: .display)
                 .frame(width: size.width, height: size.height)

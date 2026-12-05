@@ -1229,3 +1229,6 @@
 "While a session works, the tool call in flight on its last line." = "会话工作时，在最后一行显示正在进行的工具调用。";
 "Show Terminal" = "显示终端";
 "At a card's right end, the icon of the terminal or app a session runs in, when the session reports it." = "在卡片右端显示会话所在终端或应用的图标（会话上报了才有）。";
+"Preview of session cards" = "会话卡片预览";
+"Fix the login page" = "修复登录页";
+"Make the sign-in button blue" = "把登录按钮改成蓝色";

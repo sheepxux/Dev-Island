@@ -4033,6 +4033,13 @@ private struct DisplaySection: View {
                     subtitle: "At a card's right end, the icon of the terminal or app a session runs in, when the session reports it.",
                     isOn: $cardShowsTerminal
                 )
+                SessionCardPreview(
+                    details: IslandSessionCardDetails(
+                        showsProjectName: cardShowsProjectName, showsBranch: cardShowsBranch,
+                        showsModel: cardShowsModel, showsEffort: cardShowsEffort,
+                        showsSubagents: cardShowsSubagents, showsActivity: cardShowsActivity,
+                        showsTerminal: cardShowsTerminal),
+                    showsOutputSpeed: showsOutputSpeed)
             }
         }
     }

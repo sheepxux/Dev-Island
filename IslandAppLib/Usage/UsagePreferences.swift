@@ -1,6 +1,49 @@
 import Foundation
 import IslandCore
 
+/// Which number a usage window shows (contract v7.2.112): how much of it
+/// is used, or how much is left.
+///
+/// Vibe Island's Usage settings have a "show value" menu that reads "used"
+/// (hands-on, 2026-12-02; the menu could not be opened), and its changelog
+/// for 1.0.18 names the two modes, "used" and "remaining". What the island
+/// looks like in the second was not seen: the rules below are Dev Island's.
+///
+/// Only the number changes. When a window counts as tight, which window
+/// the collapsed island picks and when an alert is sent all stay on the
+/// used percent, so the same moments turn red and notify in either mode.
+public enum UsageValueMode: String, CaseIterable, Sendable {
+    case used
+    case remaining
+
+    public static let preferenceKey = "devIsland.usage.valueMode"
+    public static let defaultValue: UsageValueMode = .used
+
+    /// An unknown stored value reads as the default.
+    public static func stored(_ rawValue: String?) -> UsageValueMode {
+        rawValue.flatMap(UsageValueMode.init(rawValue:)) ?? defaultValue
+    }
+
+    public static func current(in defaults: UserDefaults = .standard) -> UsageValueMode {
+        stored(defaults.string(forKey: preferenceKey))
+    }
+
+    /// The whole percent the short strips show: the used percent rounded
+    /// down, or what that leaves of 100. The two always add up, and a
+    /// window is never shown as empty before it is: 99.6 used reads "99%"
+    /// or "1%", not "100%" or "0%".
+    public func wholePercent(used usedPercent: Double) -> Int {
+        let used = Int(min(max(usedPercent, 0), 100).rounded(.down))
+        return self == .used ? used : 100 - used
+    }
+
+    /// The same for the bar in Settings: how full it is drawn.
+    public func fraction(used usedPercent: Double) -> Double {
+        let used = min(max(usedPercent, 0), 100)
+        return self == .used ? used : 100 - used
+    }
+}
+
 public enum UsagePreferences {
     public static let localInsightsEnabledKey = "devIsland.usage.localInsightsEnabled"
     /// Claude Code's limits, received as its status line command. Its own
@@ -34,6 +77,7 @@ public enum UsagePreferences {
             resetAlertsEnabledKey: true,
             resetAlertShortWindowsKey: true,
             resetAlertLongWindowsKey: true,
+            UsageValueMode.preferenceKey: UsageValueMode.defaultValue.rawValue,
         ])
     }
 

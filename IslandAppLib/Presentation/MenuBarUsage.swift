@@ -27,6 +27,8 @@ struct MenuBarUsage: Equatable {
     /// False for a reading older than the usage strip treats as current:
     /// it stays, drawn quiet.
     var isFresh: Bool
+    /// True when the percents are what is left of each window.
+    var showsRemaining = false
 
     struct Quota: Equatable {
         /// The window: "5h", "7d".
@@ -55,19 +57,22 @@ struct MenuBarUsage: Equatable {
     /// no reading, or when none of its windows can be shown as a number
     /// (each has reset since, or the reading is from the future).
     static func items(isOn: Bool, readings: [IslandBarUsage.Reading], threshold: Int,
+                      mode: UsageValueMode = .used,
                       showsProvider: (String) -> Bool = { _ in true }) -> [MenuBarUsage] {
         guard isOn else { return [] }
         return readings.compactMap { reading in
             guard showsProvider(reading.source) else { return nil }
-            return item(reading, threshold: threshold)
+            return item(reading, threshold: threshold, mode: mode)
         }
     }
 
     /// One provider's item, whatever the switch and the tick say: Settings
     /// previews it beside the tick.
-    static func item(_ reading: IslandBarUsage.Reading, threshold: Int) -> MenuBarUsage? {
+    static func item(_ reading: IslandBarUsage.Reading, threshold: Int,
+                     mode: UsageValueMode = .used) -> MenuBarUsage? {
         guard let snapshot = reading.snapshot else { return nil }
-        let quotas = UsageStripPresentation.segments(snapshot, at: reading.referenceDate, threshold: threshold)
+        let quotas = UsageStripPresentation.segments(snapshot, at: reading.referenceDate, threshold: threshold,
+                                                     mode: mode)
             .compactMap { segment in
                 segment.percent.map { Quota(label: segment.label, percent: $0, level: segment.level) }
             }
@@ -75,11 +80,14 @@ struct MenuBarUsage: Equatable {
         guard !quotas.isEmpty else { return nil }
         return MenuBarUsage(
             source: reading.source, name: reading.name, quotas: Array(quotas),
-            isFresh: UsageSnapshotPresentation.freshness(snapshot, at: reading.referenceDate) == .fresh)
+            isFresh: UsageSnapshotPresentation.freshness(snapshot, at: reading.referenceDate) == .fresh,
+            showsRemaining: mode == .remaining)
     }
 
-    /// "5h 61%, 7d 43%", for VoiceOver and the tooltip.
+    /// "5h 61%, 7d 43%", for VoiceOver and the tooltip; "5h 39% left,
+    /// 7d 57% left" when the numbers are what is left.
     var summary: String {
-        quotas.map { "\($0.label) \($0.percent)" }.joined(separator: ", ")
+        quotas.map { showsRemaining ? "\($0.label) \($0.percent) left" : "\($0.label) \($0.percent)" }
+            .joined(separator: ", ")
     }
 }

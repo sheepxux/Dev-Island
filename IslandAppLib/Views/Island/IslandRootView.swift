@@ -144,6 +144,8 @@ struct IslandRootView: View {
     private var showsBarUsage = IslandBarUsage.defaultValue
     @AppStorage(UsagePreferences.alertThresholdKey)
     private var usageAlertThreshold = UsagePreferences.defaultThreshold
+    @AppStorage(UsageValueMode.preferenceKey)
+    private var usageValueModeRaw = UsageValueMode.defaultValue.rawValue
     @State private var codexUsage = AgentUsageController.shared
     @State private var claudeUsage = ClaudeUsageController.shared
     @AppStorage(IslandPanelLook.preferenceKey)
@@ -652,7 +654,8 @@ struct IslandRootView: View {
             showsIdentity: NotchBarView.showsAgentIdentity(state: state,
                 attentionCount: attentionPresentation.count, source: source, hasNotch: baseLayout.hasNotch),
             readings: IslandBarUsage.readings(codex: codexUsage, claude: claudeUsage),
-            threshold: usageAlertThreshold, activeSource: source)
+            threshold: usageAlertThreshold, activeSource: source,
+            mode: UsageValueMode.stored(usageValueModeRaw))
     }
 
     /// The short status centred in a capsule without a notch; none beside

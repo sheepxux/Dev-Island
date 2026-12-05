@@ -1041,6 +1041,11 @@
 "%@, %@, %@" = "%@，%@，%@";
 "Snapshot time is ahead of this Mac. Values cannot be confirmed and will not trigger alerts." = "快照时间晚于此 Mac 的当前时间。无法确认用量，且不会触发提醒。";
 "%@%% used" = "已使用 %@%%";
+"%@%% left" = "剩余 %@%%";
+"Show Percent As" = "百分比显示为";
+"On the island, in the menu bar and here. Alerts and the red warning still follow how much is used." = "岛上、菜单栏和这里都按此显示。提醒和变红的时机仍然按已使用的比例。";
+"Used" = "已使用";
+"Left" = "剩余";
 "%@ · Time unavailable" = "%@ · 时间不可用";
 "%@ · Awaiting fresh data" = "%@ · 等待最新数据";
 "Open Usage & Limits" = "打开用量与限额";

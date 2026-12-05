@@ -23,6 +23,17 @@ enum UsageSnapshotPresentation {
         return L10n.format("%@%% used", language: language, number)
     }
 
+    /// "35.5% used" or "64.5% left", as the user chose in Usage & Limits.
+    /// What is left is what the used label leaves of 100, so the two never
+    /// disagree, and "0% left" is only said of a window that is used up.
+    static func valueLabel(_ usedPercent: Double, mode: UsageValueMode, language: DevIslandLanguage) -> String {
+        guard mode == .remaining else { return usedLabel(usedPercent, language: language) }
+        // To one decimal place without the noise of binary subtraction.
+        let left = (1000 - (displayedPercent(usedPercent) * 10).rounded()) / 10
+        let number = left.formatted(.number.precision(.fractionLength(0...1)).locale(language.locale))
+        return L10n.format("%@%% left", language: language, number)
+    }
+
     static func windowLabel(_ window: AgentUsageWindow, language: DevIslandLanguage) -> String {
         switch window.durationMinutes {
         case 300: return L10n.string("5-hour window", language: language)
@@ -39,7 +50,8 @@ enum UsageSnapshotPresentation {
     }
 
     static func windowSummary(_ window: AgentUsageWindow, snapshot: AgentUsageSnapshot,
-                              at now: Date, language: DevIslandLanguage) -> String {
+                              at now: Date, mode: UsageValueMode = .used,
+                              language: DevIslandLanguage) -> String {
         let label = windowLabel(window, language: language)
         if freshness(snapshot, at: now) == .future {
             return L10n.format("%@ · Time unavailable", language: language, label)
@@ -47,7 +59,7 @@ enum UsageSnapshotPresentation {
         if let reset = window.resetsAt, reset <= now {
             return L10n.format("%@ · Awaiting fresh data", language: language, label)
         }
-        let used = usedLabel(window.usedPercent, language: language)
+        let used = valueLabel(window.usedPercent, mode: mode, language: language)
         // When the window resets, as Vibe Island's panel says it: the reset
         // time is the provider's own, never inferred.
         if let reset = window.resetsAt {
@@ -140,8 +152,9 @@ enum UsageStripPresentation {
     }
 
     /// Whole percent, rounded down: 99.6 never reads as an exhausted window.
-    static func percentLabel(_ usedPercent: Double) -> String {
-        "\(Int(min(max(usedPercent, 0), 100).rounded(.down)))%"
+    /// With `.remaining`, what that leaves of 100.
+    static func percentLabel(_ usedPercent: Double, mode: UsageValueMode = .used) -> String {
+        "\(mode.wholePercent(used: usedPercent))%"
     }
 
     /// "15d4h", "3h27m", "12m", "<1m": never rounded up past the reset.
@@ -157,7 +170,11 @@ enum UsageStripPresentation {
     /// One segment per window. A reading from the future, or one whose
     /// window has already reset, names the window and shows no number: the
     /// old percent is not current and zero would be invented.
-    static func segments(_ snapshot: AgentUsageSnapshot, at now: Date, threshold: Int) -> [Segment] {
+    ///
+    /// `mode` chooses the number only. The level is the used percent
+    /// against the threshold either way.
+    static func segments(_ snapshot: AgentUsageSnapshot, at now: Date, threshold: Int,
+                         mode: UsageValueMode = .used) -> [Segment] {
         let future = UsageSnapshotPresentation.freshness(snapshot, at: now) == .future
         return snapshot.windows.map { window in
             let label = windowLabel(durationMinutes: window.durationMinutes)
@@ -166,7 +183,7 @@ enum UsageStripPresentation {
             }
             return Segment(
                 label: label,
-                percent: percentLabel(window.usedPercent),
+                percent: percentLabel(window.usedPercent, mode: mode),
                 level: window.usedPercent >= Double(UsagePreferences.normalizedThreshold(threshold)) ? .high : .normal,
                 reset: window.resetsAt.map { resetLabel(until: $0, at: now) }
             )
@@ -192,7 +209,12 @@ struct UsageHeaderStrip: View {
     @State private var usage = AgentUsageController.shared
     @State private var claude = ClaudeUsageController.shared
     @AppStorage(UsagePreferences.alertThresholdKey) private var alertThreshold = UsagePreferences.defaultThreshold
+    @AppStorage(UsageValueMode.preferenceKey) private var valueModeRaw = UsageValueMode.defaultValue.rawValue
+    /// Deterministic override for previews/tests; production reads the preference.
+    var valueModeOverride: UsageValueMode? = nil
     @Environment(\.devIslandLanguage) private var language
+
+    private var valueMode: UsageValueMode { valueModeOverride ?? UsageValueMode.stored(valueModeRaw) }
 
     /// Whether any provider is on, read where the header decides its layout.
     @MainActor static var isEnabled: Bool {
@@ -284,7 +306,8 @@ struct UsageHeaderStrip: View {
 
     private func windows(_ snapshot: AgentUsageSnapshot, at now: Date) -> some View {
         let fresh = UsageSnapshotPresentation.freshness(snapshot, at: now) == .fresh
-        let segments = UsageStripPresentation.segments(snapshot, at: now, threshold: alertThreshold)
+        let segments = UsageStripPresentation.segments(snapshot, at: now, threshold: alertThreshold,
+                                                       mode: valueMode)
         return HStack(spacing: UsageHeaderStripMetrics.separatorGap) {
             ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                 if index > 0 {
@@ -335,7 +358,7 @@ struct UsageHeaderStrip: View {
                                                                refreshing: provider.refreshing, language: language)
             let lines = snapshot.windows.map {
                 UsageSnapshotPresentation.windowSummary($0, snapshot: snapshot, at: provider.referenceDate,
-                                                        language: language)
+                                                        mode: valueMode, language: language)
             }
             return ([status.map { "\(provider.name) · \($0)" } ?? provider.name] + lines).joined(separator: "\n")
         }
@@ -362,6 +385,7 @@ struct UsageSummaryView: View {
     var onOpenUsage: () -> Void
     @State private var usage = AgentUsageController.shared
     @State private var claude = ClaudeUsageController.shared
+    @AppStorage(UsageValueMode.preferenceKey) private var valueModeRaw = UsageValueMode.defaultValue.rawValue
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
@@ -452,7 +476,7 @@ struct UsageSummaryView: View {
     private func windowLabels(_ snapshot: AgentUsageSnapshot, at referenceDate: Date) -> some View {
         ForEach(snapshot.windows) { window in
             Text(UsageSnapshotPresentation.windowSummary(window, snapshot: snapshot,
-                at: referenceDate, language: language))
+                at: referenceDate, mode: UsageValueMode.stored(valueModeRaw), language: language))
                 .font(Typo.islandMeta)
                 .foregroundStyle(UsageSnapshotPresentation.freshness(snapshot, at: referenceDate) == .fresh
                     ? Palette.textSecondary : Palette.textTertiary)

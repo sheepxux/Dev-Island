@@ -10,6 +10,7 @@ struct MenuBarUsageSettings: View {
     @AppStorage(MenuBarUsage.providerKey("codex")) private var showsCodex = true
     @AppStorage(MenuBarUsage.providerKey("claude-code")) private var showsClaude = true
     @AppStorage(UsagePreferences.alertThresholdKey) private var threshold = UsagePreferences.defaultThreshold
+    @AppStorage(UsageValueMode.preferenceKey) private var valueModeRaw = UsageValueMode.defaultValue.rawValue
     @State private var codex = AgentUsageController.shared
     @State private var claude = ClaudeUsageController.shared
     @Environment(\.devIslandLanguage) private var language
@@ -36,7 +37,8 @@ struct MenuBarUsageSettings: View {
     private func row(source: String, name: String, isEnabled: Bool, isShown: Binding<Bool>,
                      readings: [IslandBarUsage.Reading]) -> some View {
         let state = rowStatesOverride?[source]
-            ?? Self.rowState(source: source, isEnabled: isEnabled, readings: readings, threshold: threshold)
+            ?? Self.rowState(source: source, isEnabled: isEnabled, readings: readings, threshold: threshold,
+                             mode: UsageValueMode.stored(valueModeRaw))
         let isOff = state == .providerOff
         // The tick first, then the mark and the name, as Vibe Island's
         // rows have them; centred, so a two-row preview sits level.
@@ -78,10 +80,10 @@ struct MenuBarUsageSettings: View {
     }
 
     static func rowState(source: String, isEnabled: Bool, readings: [IslandBarUsage.Reading],
-                         threshold: Int) -> RowState {
+                         threshold: Int, mode: UsageValueMode = .used) -> RowState {
         guard isEnabled else { return .providerOff }
         guard let reading = readings.first(where: { $0.source == source }),
-              let usage = MenuBarUsage.item(reading, threshold: threshold) else { return .noReading }
+              let usage = MenuBarUsage.item(reading, threshold: threshold, mode: mode) else { return .noReading }
         return .item(usage)
     }
 }

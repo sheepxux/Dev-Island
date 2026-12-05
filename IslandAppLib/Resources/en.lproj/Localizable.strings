@@ -1041,6 +1041,11 @@
 "%@, %@, %@" = "%@, %@, %@";
 "Snapshot time is ahead of this Mac. Values cannot be confirmed and will not trigger alerts." = "Snapshot time is ahead of this Mac. Values cannot be confirmed and will not trigger alerts.";
 "%@%% used" = "%@%% used";
+"%@%% left" = "%@%% left";
+"Show Percent As" = "Show Percent As";
+"On the island, in the menu bar and here. Alerts and the red warning still follow how much is used." = "On the island, in the menu bar and here. Alerts and the red warning still follow how much is used.";
+"Used" = "Used";
+"Left" = "Left";
 "%@ · Time unavailable" = "%@ · Time unavailable";
 "%@ · Awaiting fresh data" = "%@ · Awaiting fresh data";
 "Open Usage & Limits" = "Open Usage & Limits";

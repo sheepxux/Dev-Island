@@ -528,6 +528,8 @@ private struct UsageInsightsSection: View {
     private var resetAlertShortWindows = true
     @AppStorage(UsagePreferences.resetAlertLongWindowsKey)
     private var resetAlertLongWindows = true
+    @AppStorage(UsageValueMode.preferenceKey)
+    private var valueModeRaw = UsageValueMode.defaultValue.rawValue
 
     @State private var usage = AgentUsageController.shared
     @State private var claude = ClaudeUsageController.shared
@@ -537,6 +539,7 @@ private struct UsageInsightsSection: View {
     @Environment(\.devIslandLanguage) private var language
 
     private var anyUsageEnabled: Bool { isEnabled || claude.isEnabled }
+    private var valueMode: UsageValueMode { UsageValueMode.stored(valueModeRaw) }
 
     private var showsAuthorizationIssue: Bool {
         anyUsageEnabled && alertsEnabled && authorizationIssue != nil
@@ -589,6 +592,24 @@ private struct UsageInsightsSection: View {
             }
 
             if anyUsageEnabled {
+                // Used or left: the two modes Vibe Island's changelog
+                // names for its own menu here (contract v7.2.112).
+                Section {
+                    Picker(selection: Binding(
+                        get: { valueMode },
+                        set: { valueModeRaw = $0.rawValue }
+                    )) {
+                        Text(L10n.string("Used", language: language)).tag(UsageValueMode.used)
+                        Text(L10n.string("Left", language: language)).tag(UsageValueMode.remaining)
+                    } label: {
+                        SettingsRowLabel(
+                            title: "Show Percent As",
+                            subtitle: "On the island, in the menu bar and here. Alerts and the red warning still follow how much is used."
+                        )
+                    }
+                    .pickerStyle(.menu)
+                }
+
                 Section {
                     SettingsToggleRow(
                         title: "Usage Alerts",
@@ -856,12 +877,13 @@ private struct UsageInsightsSection: View {
                 Text(windowLabel(window))
                     .font(Typo.caption.weight(.medium))
                 Spacer()
-                Text(UsageSnapshotPresentation.usedLabel(window.usedPercent, language: language))
+                Text(UsageSnapshotPresentation.valueLabel(window.usedPercent, mode: valueMode, language: language))
                     .font(Typo.numeric)
                     .foregroundStyle(Palette.Window.ink.opacity(0.86))
             }
 
-            ProgressView(value: window.usedPercent, total: 100)
+            // The bar is as full as the number beside it says.
+            ProgressView(value: valueMode.fraction(used: window.usedPercent), total: 100)
                 .progressViewStyle(.linear)
                 .tint(usageTint(window, in: snapshot, at: referenceDate))
 
@@ -875,7 +897,7 @@ private struct UsageInsightsSection: View {
                 "%@, %@, %@",
                 language: language,
                 windowLabel(window),
-                UsageSnapshotPresentation.usedLabel(window.usedPercent, language: language),
+                UsageSnapshotPresentation.valueLabel(window.usedPercent, mode: valueMode, language: language),
                 reset
             )
         )

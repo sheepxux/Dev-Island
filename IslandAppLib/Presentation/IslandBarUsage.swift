@@ -32,6 +32,9 @@ struct IslandBarUsage: Equatable {
     /// it stays, drawn quiet, so the island does not change shape every
     /// time an Agent has been still for a while.
     var isFresh: Bool
+    /// True when the percent is what is left of the window, not what is
+    /// used. The island draws the same either way; VoiceOver says which.
+    var showsRemaining = false
 
     static let preferenceKey = "island.appearance.barUsage"
     static let defaultValue = false
@@ -60,18 +63,24 @@ struct IslandBarUsage: Equatable {
     ///
     /// A request that waits for the user comes first: while the island is
     /// waiting, or names the waiting Agent beside a notch, there is none.
+    ///
+    /// `mode` chooses the number shown, used or left (contract v7.2.112).
+    /// Which window is picked does not depend on it.
     static func shown(isOn: Bool, state: BarState, showsIdentity: Bool = false,
-                      readings: [Reading], threshold: Int, activeSource: String? = nil) -> IslandBarUsage? {
+                      readings: [Reading], threshold: Int, activeSource: String? = nil,
+                      mode: UsageValueMode = .used) -> IslandBarUsage? {
         guard isOn, state != .waiting, !showsIdentity else { return nil }
         var candidates: [(usage: IslandBarUsage, used: Double)] = []
         for reading in readings {
             guard let snapshot = reading.snapshot else { continue }
             let fresh = UsageSnapshotPresentation.freshness(snapshot, at: reading.referenceDate) == .fresh
-            let segments = UsageStripPresentation.segments(snapshot, at: reading.referenceDate, threshold: threshold)
+            let segments = UsageStripPresentation.segments(snapshot, at: reading.referenceDate, threshold: threshold,
+                                                           mode: mode)
             for (window, segment) in zip(snapshot.windows, segments) {
                 guard let percent = segment.percent else { continue }
                 candidates.append((IslandBarUsage(source: reading.source, name: reading.name, label: segment.label,
-                                                  percent: percent, level: segment.level, isFresh: fresh),
+                                                  percent: percent, level: segment.level, isFresh: fresh,
+                                                  showsRemaining: mode == .remaining),
                                    window.usedPercent))
             }
         }
@@ -105,6 +114,10 @@ struct IslandBarUsage: Equatable {
         return result
     }
 
-    /// "Claude Code 7d 14%", for VoiceOver.
-    var accessibilityLabel: String { "\(name) \(label) \(percent)" }
+    /// "Claude Code 7d 14%", for VoiceOver; "Claude Code 7d 86% left" when
+    /// the number is what is left. The tokens are the same in every
+    /// interface language, as they are on the island.
+    var accessibilityLabel: String {
+        showsRemaining ? "\(name) \(label) \(percent) left" : "\(name) \(label) \(percent)"
+    }
 }

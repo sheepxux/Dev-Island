@@ -62,6 +62,7 @@ public final class MenuBarUsageController: NSObject {
             readings: IslandBarUsage.readings(),
             threshold: defaults.object(forKey: UsagePreferences.alertThresholdKey) as? Int
                 ?? UsagePreferences.defaultThreshold,
+            mode: UsageValueMode.current(in: defaults),
             showsProvider: { MenuBarUsage.showsProvider($0, in: defaults) })
     }
 

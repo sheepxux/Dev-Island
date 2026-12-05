@@ -203,7 +203,8 @@ public final class IslandCoordinator {
         modeAnimation(expanding: true)
     }
 
-    /// Collapse runs on the shorter exit curve; see `Motion.islandCollapse`.
+    /// Collapse runs on its own curve, quick away and slow to rest; see
+    /// `Motion.islandCollapse`.
     public static func modeAnimation(expanding: Bool) -> Animation {
         Motion.respectingReducedMotion(
             Motion.systemPrefersReducedMotion,

@@ -18,6 +18,8 @@ import IslandCore
 /// - A click, in real time. The surface must actually move through the
 ///   sizes between bar and panel. From 2026-11-01 to 2026-11-17 it did not:
 ///   a click snapped the bar to the panel with no frames between.
+///   The close is watched the same way, to its last point: its tail is
+///   what v7.2.111 changed.
 @MainActor
 final class IslandMorphFilmstripTests: XCTestCase {
     private let layout = NotchMetrics.Layout(
@@ -385,6 +387,72 @@ final class IslandMorphFilmstripTests: XCTestCase {
         XCTAssertGreaterThan(click.peak, 1.005, "and it is on the island's spring, which runs past the panel's edge")
     }
 
+    // MARK: - A close, in real time
+
+    /// The close's tail (contract v7.2.111) is the part a curve's numbers
+    /// cannot vouch for: whether the surface is still being stepped towards
+    /// the bar after the bar answers, or was cut off there.
+    func testTheCloseRunsItsWholeTailToTheBar() throws {
+        guard !Motion.systemPrefersReducedMotion else {
+            throw XCTSkip("Reduce Motion is on: the island is meant to change without moving.")
+        }
+        let frames = try recordClose()
+        // 0 at the panel, 1 at the bar.
+        let closed = frames.map { (time: $0.time, value: 1 - Double($0.progress)) }
+        let between = Set(closed.filter { $0.value > 0.05 && $0.value < 0.95 }.map { Int($0.value * 200) }).count
+        guard between >= 3 else {
+            throw XCTSkip("Animations are not being stepped in this session (\(between) in-between frames).")
+        }
+        if let path = ProcessInfo.processInfo.environment["DEV_ISLAND_MORPH_FILMSTRIP_DIR"], !path.isEmpty {
+            let directory = URL(fileURLWithPath: path, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            var report = "ms after the close began,closed,the collapse spring at that time\n"
+            for frame in closed {
+                let spring = Motion.islandCollapseSpring.value(target: 1.0, initialVelocity: 0.0, time: frame.time)
+                report += String(format: "%.1f,%.4f,%.4f\n", frame.time * 1000, frame.value, spring)
+            }
+            try report.write(to: directory.appendingPathComponent("close-realtime.csv"), atomically: true, encoding: .utf8)
+        }
+
+        // It never runs past the bar, and never turns back towards the panel.
+        XCTAssertLessThanOrEqual(try XCTUnwrap(closed.map(\.value).max()), 1.0005)
+        for (earlier, later) in zip(closed, closed.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(later.value, earlier.value - 0.0005, "at \(later.time)")
+        }
+
+        // The tail runs: the surface is still on its way after the bar has
+        // begun to answer, and it does get there.
+        let answers = Motion.islandCollapseInteractiveDelay
+        let stillClosing = closed.filter { $0.time > answers + 0.02 && $0.value < 0.999 }
+        XCTAssertGreaterThanOrEqual(stillClosing.count, 2, "the surface was at the bar as soon as the bar answered: no tail")
+        XCTAssertEqual(try XCTUnwrap(closed.last).value, 1, accuracy: 0.0035)
+
+        // And it is the collapse's own spring. Measured from half-way, so
+        // that a frame's delay before the first step does not count: how
+        // long until it is 90, 95 and 98 % closed. The critically damped
+        // spring this replaced is 34 ms sooner at the last of them.
+        func reached(_ level: Double, in samples: [(time: Double, value: Double)]) throws -> Double {
+            let index = try XCTUnwrap(samples.firstIndex { $0.value >= level }, "\(level) was never reached")
+            guard index > 0 else { return samples[index].time }
+            let before = samples[index - 1], after = samples[index]
+            guard after.value > before.value else { return after.time }
+            return before.time + (level - before.value) / (after.value - before.value) * (after.time - before.time)
+        }
+        let spring = stride(from: 0.0, through: 1.5, by: 1.0 / 2000).map {
+            (time: $0, value: Motion.islandCollapseSpring.value(target: 1.0, initialVelocity: 0.0, time: $0))
+        }
+        let half = try reached(0.5, in: closed)
+        let springHalf = try reached(0.5, in: spring)
+        for level in [0.9, 0.95, 0.98] {
+            XCTAssertEqual(
+                try reached(level, in: closed) - half,
+                try reached(level, in: spring) - springHalf,
+                accuracy: 0.02,
+                "\(level) of the way, after half-way"
+            )
+        }
+    }
+
     // MARK: - Stage
 
     private struct Stage {
@@ -641,11 +709,49 @@ final class IslandMorphFilmstripTests: XCTestCase {
             window.close()
         }
         spin(0.25)
-        recorder.values.removeAll()
+        recorder.reset()
         click.send()
         spin(Motion.islandMorphDuration + 0.3)
         let between = Set(recorder.values.filter { $0 > 0.05 && $0 < 0.95 }.map { Int($0 * 200) }).count
         return (between, recorder.values.max() ?? 0)
+    }
+
+    /// Opens the island as a click does, lets it rest, closes it as the
+    /// coordinator does, and returns every step the surface was given:
+    /// seconds since the close began, and the morph's progress (1 is the
+    /// panel, 0 is the bar).
+    private func recordClose() throws -> [(time: TimeInterval, progress: CGFloat)] {
+        _ = NSApplication.shared
+        let coordinator = IslandCoordinator()
+        let recorder = MorphRecorder()
+        let click = PassthroughSubject<Void, Never>()
+        let host = NSHostingView(rootView: IslandClickHarness(
+            coordinator: coordinator,
+            recorder: recorder,
+            click: click,
+            isHovering: false
+        ))
+        host.frame = NSRect(origin: .zero, size: canvas)
+        let window = NSWindow(
+            contentRect: NSRect(x: -10_000, y: -10_000, width: canvas.width, height: canvas.height),
+            styleMask: .borderless, backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
+        spin(0.25)
+        click.send()
+        spin(Motion.islandMorphDuration + 0.4)
+        recorder.reset()
+        let began = CACurrentMediaTime()
+        coordinator.collapse()
+        spin(Motion.islandCollapseDuration + 0.5)
+        return zip(recorder.times, recorder.values).map { (time: $0 - began, progress: $1) }
     }
 
     private func spin(_ seconds: TimeInterval) {
@@ -658,6 +764,13 @@ final class IslandMorphFilmstripTests: XCTestCase {
 
 private final class MorphRecorder {
     var values: [CGFloat] = []
+    /// When each value was handed over, on the animation clock's time base.
+    var times: [CFTimeInterval] = []
+
+    func reset() {
+        values.removeAll()
+        times.removeAll()
+    }
 }
 
 /// Sits where the panel's content sits, so it is given whatever
@@ -672,6 +785,7 @@ private struct MorphWitness: ViewModifier, Animatable {
         set {
             progress = newValue
             recorder.values.append(newValue)
+            recorder.times.append(CACurrentMediaTime())
         }
     }
 

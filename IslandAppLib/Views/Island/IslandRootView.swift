@@ -900,7 +900,8 @@ struct IslandRootView: View {
     /// `mode` on the animation that changed it.
     ///
     /// Collapse stops clocks and loops at once and lets the panel go once
-    /// the surface has closed over it. Expand starts point loops and
+    /// the surface has closed over it and come to rest
+    /// (`Motion.islandCollapseDuration`). Expand starts point loops and
     /// duration updates only after the silhouette has come to rest
     /// (`IslandPanelActivityTiming`). The shared token makes rapid
     /// collapse/re-expand sequences interruptible instead of letting an old
@@ -966,7 +967,8 @@ struct IslandRootView: View {
     /// its overshoot, not once its spring has stopped: the content is sharp
     /// and what is left is the small return. The change is made there, and
     /// not while the surface is moving, because it re-evaluates the panel.
-    /// The bar answers when the collapse is over.
+    /// The bar answers when the surface is nearly its size again, before the
+    /// collapse's tail is over (`Motion.islandCollapseInteractiveDelay`).
     /// The UUID makes rapid open/close/open sequences interruptible so an
     /// earlier delayed completion can never publish the wrong hit region.
     private func synchronizeVisualPhase(with newMode: IslandCoordinator.Mode) {

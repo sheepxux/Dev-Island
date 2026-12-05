@@ -79,7 +79,7 @@ final class IslandMorphMotionTests: XCTestCase {
         }
         XCTAssertGreaterThan(Motion.islandMorphInteractiveDelay, try time(reaching: Double(IslandBloom.panelSharpAt)))
         XCTAssertEqual(Motion.islandMorphInteractiveDelay(expanding: true), Motion.islandMorphInteractiveDelay)
-        XCTAssertEqual(Motion.islandMorphInteractiveDelay(expanding: false), Motion.islandCollapseDuration)
+        XCTAssertEqual(Motion.islandMorphInteractiveDelay(expanding: false), Motion.islandCollapseInteractiveDelay)
     }
 
     func testThePanelsShadowStaysInsideTheWindow() {
@@ -98,14 +98,121 @@ final class IslandMorphMotionTests: XCTestCase {
         XCTAssertLessThan(Surface.shadowOpacity, 0.6, "and is not a second outline")
     }
 
-    func testTheCollapseIsShorterThanTheExpandAndHasNoBounce() {
-        XCTAssertLessThan(Motion.islandCollapseDuration, Motion.islandMorphResponse)
+    // MARK: - The collapse
+
+    /// How far the surface has closed: 0 is the panel, 1 is the bar.
+    private func closed(at time: TimeInterval) -> Double {
+        Motion.islandCollapseSpring.value(target: 1.0, initialVelocity: 0.0, time: time)
+    }
+
+    private func timeClosed(to level: Double, on spring: Spring = Motion.islandCollapseSpring) throws -> TimeInterval {
+        try XCTUnwrap(stride(from: 0.0, through: 1.5, by: 1.0 / 2000).first {
+            spring.value(target: 1.0, initialVelocity: 0.0, time: $0) >= level
+        })
+    }
+
+    func testTheCollapseNeverRunsPastTheBar() {
         // A bar narrower than the notch it returns to would show the notch.
-        let collapse = Spring(duration: Motion.islandCollapseDuration, bounce: 0)
-        let lowest = stride(from: 0.0, through: 1.5, by: 1.0 / 240)
-            .map { collapse.value(target: 0.0, initialVelocity: 0.0, time: $0) + 1 }
-            .min() ?? 0
-        XCTAssertGreaterThanOrEqual(lowest, 0.9999)
+        XCTAssertLessThanOrEqual(Motion.islandCollapseBounce, 0)
+        XCTAssertGreaterThanOrEqual(Motion.islandCollapseSpring.dampingRatio, 1)
+        let furthest = stride(from: 0.0, through: 2.0, by: 1.0 / 240).map(closed(at:)).max() ?? 2
+        XCTAssertLessThanOrEqual(furthest, 1.0001)
+        // And it only ever closes: no frame is wider than the one before.
+        var last = -1.0
+        for time in stride(from: 0.0, through: 2.0, by: 1.0 / 240) {
+            XCTAssertGreaterThanOrEqual(closed(at: time), last - 1e-9, "at \(time)")
+            last = closed(at: time)
+        }
+    }
+
+    func testTheCollapseLeavesAsFastAsItAlwaysDid() throws {
+        // Half the way in about a tenth of a second, as the critically
+        // damped 0.4 s spring before it (107 ms) and as measured on Vibe
+        // Island (about 107 ms).
+        XCTAssertEqual(Motion.islandCollapseResponse, 0.4)
+        XCTAssertLessThan(Motion.islandCollapseResponse, Motion.islandMorphResponse,
+                          "an exit is quicker away than the entrance: the user has moved on")
+        XCTAssertEqual(try timeClosed(to: 0.5), 0.110, accuracy: 0.006)
+        let before = Spring(duration: 0.4, bounce: 0)
+        XCTAssertEqual(try timeClosed(to: 0.5), try timeClosed(to: 0.5, on: before), accuracy: 0.006)
+    }
+
+    func testTheCollapseKeepsTheTailMeasuredOnVibeIsland() throws {
+        // Vibe Island 1.0.57, 2026-12-02, one recording at about 48 frames
+        // a second, island 660 pt wide closing to 198 pt
+        // (docs/vibe-island-handson-20261202.md, section 1). A frame of
+        // that recording is 21 ms.
+        let measured: [(ms: Double, width: Double)] = [
+            (100, 442), (150, 351), (200, 293), (250, 255), (300, 228), (400, 207), (500, 198),
+        ]
+        for sample in measured {
+            let theirs = (660 - sample.width) / (660 - 198)
+            XCTAssertEqual(closed(at: sample.ms / 1000), theirs, accuracy: 0.025,
+                           "at \(sample.ms) ms, within twelve points of their \(sample.width)")
+        }
+        // The tail on its own, which does not depend on which frame of the
+        // recording is called the start: how long after half-way it is 80,
+        // 90, 95 and 98 % closed. Theirs, read between the rows above.
+        let theirTail: [(level: Double, ms: Double)] = [(0.8, 96), (0.9, 163), (0.95, 226), (0.98, 292)]
+        let half = try timeClosed(to: 0.5)
+        for point in theirTail {
+            XCTAssertEqual((try timeClosed(to: point.level) - half) * 1000, point.ms, accuracy: 10,
+                           "\(point.level) of the way")
+        }
+    }
+
+    func testTheTailIsLongerThanTheCloseItReplaces() throws {
+        // v7.2.110 and before: the same 0.4 s, critically damped. Recorded
+        // on the real screen on 2026-12-05 it passed 80, 90, 95 and 98 % at
+        // 82, 141, 197 and 276 ms after half-way, which is that spring.
+        let before = Spring(duration: 0.4, bounce: 0)
+        let halfBefore = try timeClosed(to: 0.5, on: before)
+        let recorded: [(level: Double, ms: Double)] = [(0.8, 82), (0.9, 141), (0.95, 197), (0.98, 276)]
+        for point in recorded {
+            XCTAssertEqual((try timeClosed(to: point.level, on: before) - halfBefore) * 1000, point.ms, accuracy: 12,
+                           "the recording is of that spring, \(point.level) of the way")
+        }
+        // The new close passes each of them later, and later still the
+        // nearer the bar it is.
+        let half = try timeClosed(to: 0.5)
+        var lastGain = 0.0
+        for level in [0.8, 0.9, 0.95, 0.98] {
+            let gain = (try timeClosed(to: level) - half) - (try timeClosed(to: level, on: before) - halfBefore)
+            XCTAssertGreaterThan(gain, 0.005, "\(level) of the way")
+            XCTAssertGreaterThan(gain, lastGain, "\(level) of the way")
+            lastGain = gain
+        }
+    }
+
+    func testTheCollapseAtRestMeansAtRest() throws {
+        // The panel is let go after `islandCollapseDuration`: by then the
+        // surface is within a third of a percent of the bar, about a point
+        // and a half on the widest panel. The same measure as the expand.
+        for time in stride(from: Motion.islandCollapseDuration, through: 2.0, by: 1.0 / 240) {
+            XCTAssertEqual(closed(at: time), 1, accuracy: 0.0035, "at \(time)")
+        }
+        // Not rounded up further than a frame or two: it is the rest, not a
+        // wait after it.
+        XCTAssertGreaterThan(abs(closed(at: Motion.islandCollapseDuration - 0.03) - 1), 0.0035)
+        // About half a second, as on Vibe Island, and no later than the
+        // expand's own rest.
+        XCTAssertEqual(Motion.islandCollapseDuration, 0.55, accuracy: 0.05)
+        XCTAssertLessThanOrEqual(Motion.islandCollapseDuration, Motion.islandMorphDuration)
+    }
+
+    func testTheBarAnswersBeforeTheTailIsOver() throws {
+        let answers = Motion.islandCollapseInteractiveDelay
+        XCTAssertLessThan(answers, Motion.islandCollapseDuration, "not held back until the spring has stopped")
+        // By then the surface is a few points from the bar: within a
+        // fortieth of the way, five points a side on the widest panel.
+        XCTAssertEqual(closed(at: answers), 1, accuracy: 0.025)
+        let widest = Double(NotchMetrics.panelMaxWidth - NotchMetrics.defaultNotchWidth)
+        XCTAssertLessThan((1 - closed(at: answers)) * widest / 2, 6)
+        // And the panel's content has long been out of sight, so the bar's
+        // words are the only thing there to point at.
+        let contentGone = try timeClosed(to: 1 - Double(IslandBloom.panelFadeStart))
+        XCTAssertLessThan(contentGone, answers - 0.15)
+        XCTAssertEqual(IslandBloom.panelOpacity(progress: CGFloat(1 - closed(at: answers))), 0)
     }
 
     // MARK: - What rides the surface

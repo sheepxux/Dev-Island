@@ -45,28 +45,51 @@ enum Motion {
     /// change re-evaluates the panel, and a late frame there lands while
     /// the surface is moving fastest. At the turn the surface is still.
     static let islandMorphInteractiveDelay: TimeInterval = 0.38
-    /// The panel shrinking back into the bar, along the path it came by. No
-    /// bounce: running past the bar would pull it narrower than the notch.
-    /// Shorter than the expand, since the user has already moved on.
-    static let islandCollapseDuration: TimeInterval = 0.4
-    static let islandCollapse = Animation.spring(
-        duration: islandCollapseDuration, bounce: 0, blendDuration: islandMorphBlend
-    )
+    /// The panel shrinking back into the bar, along the path it came by
+    /// (contract v7.2.111). It leaves as fast as it always did and then
+    /// takes its time over the last few points: half the way in about
+    /// 110 ms, nine tenths in about 265 ms, and at rest a little after
+    /// half a second.
+    ///
+    /// That is the tempo measured on Vibe Island 1.0.57 (2026-12-02, one
+    /// recording at about 48 frames a second): half the way at about
+    /// 107 ms, then 80, 90, 95 and 98 % at 96, 163, 226 and 292 ms after
+    /// that. Until v7.2.110 this was a critically damped spring of the same
+    /// 0.4 s, which got there 14, 22, 29 and 16 ms sooner (measured on the
+    /// real screen the same way, 2026-12-05).
+    ///
+    /// The tail comes from damping the spring slightly past critical, a
+    /// bounce below zero. It can therefore never run past the bar, which
+    /// would pull it narrower than the notch.
+    static let islandCollapseResponse: TimeInterval = 0.4
+    static let islandCollapseBounce: Double = -0.05
+    static let islandCollapseSpring = Spring(duration: islandCollapseResponse, bounce: islandCollapseBounce)
+    static let islandCollapse = Animation.spring(islandCollapseSpring, blendDuration: islandMorphBlend)
+    /// When the collapse is at rest: within a third of a percent of the
+    /// bar, the same measure as `islandMorphDuration`. The panel is let go
+    /// then, and not before: until here the surface is still closing.
+    static let islandCollapseDuration: TimeInterval = 0.57
+    /// When the bar answers to the pointer again. Not held back until the
+    /// tail is over, as the panel is not held back until its spring has
+    /// stopped: the surface is within a fortieth of the way by now, a few
+    /// points from where the bar rests.
+    static let islandCollapseInteractiveDelay: TimeInterval = 0.4
 
     /// The morph for a transition toward `expanded`.
     static func islandMorph(expanding: Bool) -> Animation {
         expanding ? islandMorph : islandCollapse
     }
 
+    /// When the surface is at rest after a change of mode.
     static func islandMorphDuration(expanding: Bool) -> TimeInterval {
         expanding ? islandMorphDuration : islandCollapseDuration
     }
 
     /// How long after a mode change the island answers to the pointer in
-    /// its new mode: the panel's controls once it is at full size, the bar
-    /// once the collapse is over.
+    /// its new mode: the panel's controls at the turn of its overshoot, the
+    /// bar once the surface is nearly its size again.
     static func islandMorphInteractiveDelay(expanding: Bool) -> TimeInterval {
-        expanding ? islandMorphInteractiveDelay : islandCollapseDuration
+        expanding ? islandMorphInteractiveDelay : islandCollapseInteractiveDelay
     }
     /// The collapsed bar growing out of the notch when a session appears and
     /// returning to it when the last one ends. A Dynamic Island resize: a

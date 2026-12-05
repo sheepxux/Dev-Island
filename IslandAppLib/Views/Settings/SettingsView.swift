@@ -3884,10 +3884,13 @@ private struct DisplaySection: View {
     private var panelMaxHeight = IslandPanelSize.defaultMaxHeight
     @AppStorage(IslandPanelSize.maxWidthKey)
     private var panelMaxWidth = IslandPanelSize.defaultMaxWidth
+    @AppStorage(IslandCompletionCardHeight.key)
+    private var completionCardHeight = IslandCompletionCardHeight.defaultHeight
     @Environment(\.devIslandLanguage) private var language
 
     private var panelSizeIsStandard: Bool {
         IslandPanelSize(maxHeight: panelMaxHeight, maxWidth: panelMaxWidth) == .standard
+            && IslandCompletionCardHeight.sanitized(completionCardHeight) == IslandCompletionCardHeight.defaultHeight
     }
 
     var body: some View {
@@ -3984,10 +3987,19 @@ private struct DisplaySection: View {
                     range: IslandPanelSize.widthRange,
                     fallback: IslandPanelSize.defaultMaxWidth
                 )
+                IslandPanelSizeRow(
+                    title: "Completion card height",
+                    subtitle: "How tall the final reply under a finished session opens. A longer reply scrolls inside it.",
+                    value: $completionCardHeight,
+                    range: IslandCompletionCardHeight.range,
+                    fallback: IslandCompletionCardHeight.defaultHeight,
+                    step: IslandCompletionCardHeight.step
+                )
                 if !panelSizeIsStandard {
                     Button(L10n.string("Restore Default Size", language: language)) {
                         panelMaxHeight = IslandPanelSize.defaultMaxHeight
                         panelMaxWidth = IslandPanelSize.defaultMaxWidth
+                        completionCardHeight = IslandCompletionCardHeight.defaultHeight
                     }
                 }
             }
@@ -4045,7 +4057,7 @@ private struct DisplaySection: View {
     }
 }
 
-/// One of Display › Panel Size's two sliders, with its value in points
+/// One of Display › Panel Size's sliders, with its value in points
 /// beside it. What is stored is always in range and on a step.
 private struct IslandPanelSizeRow: View {
     let title: String
@@ -4053,9 +4065,10 @@ private struct IslandPanelSizeRow: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let fallback: Double
+    var step: Double = IslandPanelSize.step
     @Environment(\.devIslandLanguage) private var language
 
-    private var shown: Double { IslandPanelSize.sanitized(value, in: range, fallback: fallback) }
+    private var shown: Double { IslandPanelSize.sanitized(value, in: range, fallback: fallback, step: step) }
 
     var body: some View {
         LabeledContent {
@@ -4063,10 +4076,10 @@ private struct IslandPanelSizeRow: View {
                 Slider(
                     value: Binding(
                         get: { shown },
-                        set: { value = IslandPanelSize.sanitized($0, in: range, fallback: fallback) }
+                        set: { value = IslandPanelSize.sanitized($0, in: range, fallback: fallback, step: step) }
                     ),
                     in: range,
-                    step: IslandPanelSize.step
+                    step: step
                 )
                 .frame(width: 180)
                 .accessibilityLabel(L10n.string(title, language: language))

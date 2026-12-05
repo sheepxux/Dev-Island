@@ -130,6 +130,8 @@ struct IslandRootView: View {
     @AppStorage(IslandSessionCardDetails.subagentsKey) private var cardShowsSubagents = true
     @AppStorage(IslandSessionCardDetails.activityKey) private var cardShowsActivity = true
     @AppStorage(IslandSessionCardDetails.terminalKey) private var cardShowsTerminal = true
+    @AppStorage(IslandCompletionCardHeight.key)
+    private var completionCardHeight = IslandCompletionCardHeight.defaultHeight
     private var cardDetails: IslandSessionCardDetails {
         IslandSessionCardDetails(
             showsProjectName: cardShowsProjectName, showsBranch: cardShowsBranch, showsModel: cardShowsModel,
@@ -179,6 +181,8 @@ struct IslandRootView: View {
         }
         .environment(\.islandPanelSize, panelSize)
         .environment(\.islandSessionCardDetails, cardDetails)
+        .environment(\.islandCompletionCardHeight,
+                     CGFloat(IslandCompletionCardHeight.sanitized(completionCardHeight)))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: reportedSilhouetteRect(compact), initial: true) { _, new in
             onSilhouetteRectChanged?(new)

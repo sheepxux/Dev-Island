@@ -44,7 +44,8 @@ struct IslandPanelSize: Equatable, Sendable {
         )
     }
 
-    static func sanitized(_ value: Double, in range: ClosedRange<Double>, fallback: Double) -> Double {
+    static func sanitized(_ value: Double, in range: ClosedRange<Double>, fallback: Double,
+                          step: Double = IslandPanelSize.step) -> Double {
         guard value.isFinite else { return fallback }
         let snapped = (value / step).rounded() * step
         return min(max(snapped, range.lowerBound), range.upperBound)

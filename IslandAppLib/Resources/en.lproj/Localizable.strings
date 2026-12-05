@@ -1198,6 +1198,8 @@
 "The open island grows with its list up to this height, then the list scrolls." = "The open island grows with its list up to this height, then the list scrolls.";
 "Maximum width" = "Maximum width";
 "How wide the open island is. Beside a camera notch it keeps its own width." = "How wide the open island is. Beside a camera notch it keeps its own width.";
+"Completion card height" = "Completion card height";
+"How tall the final reply under a finished session opens. A longer reply scrolls inside it." = "How tall the final reply under a finished session opens. A longer reply scrolls inside it.";
 "Restore Default Size" = "Restore Default Size";
 "session" = "session";
 "sessions" = "sessions";

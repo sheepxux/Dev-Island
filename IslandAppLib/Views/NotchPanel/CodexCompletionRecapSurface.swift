@@ -30,6 +30,8 @@ struct CodexCompletionRecapSurface: View {
     @State private var contentHeight: CGFloat = 0
     @Environment(\.devIslandLanguage) private var language
     @Environment(\.islandExpandedTextSize) private var textSize
+    @Environment(\.islandCompletionCardHeight) private var heightSetting
+    @Environment(\.islandPanelListMaxHeight) private var listMaxHeight
 
     init(task: AgentTask, recap: CodexCompletionRecap, isLive: Bool = true,
          viewport: AnyHashable? = nil, onOpen: @escaping () -> Void,
@@ -126,7 +128,8 @@ struct CodexCompletionRecapSurface: View {
                                 }
                             }
                         }
-                        .frame(height: min(220, max(44, contentHeight)))
+                        .frame(height: IslandCompletionCardHeight.readerHeight(
+                            content: contentHeight, setting: heightSetting, listHeight: listMaxHeight))
                         .onPreferenceChange(CodexRecapContentHeightKey.self) { height in
                             if abs(contentHeight - height) > 0.5 { contentHeight = height }
                         }

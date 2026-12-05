@@ -1198,6 +1198,8 @@
 "The open island grows with its list up to this height, then the list scrolls." = "展开的岛随列表变高，到这个高度后列表改为滚动。";
 "Maximum width" = "最大宽度";
 "How wide the open island is. Beside a camera notch it keeps its own width." = "展开的岛有多宽。有刘海的屏幕上，岛保持自己的宽度。";
+"Completion card height" = "完成卡片高度";
+"How tall the final reply under a finished session opens. A longer reply scrolls inside it." = "已完成会话下面的“最终回复”展开后最高多少。更长的回复在里面滚动。";
 "Restore Default Size" = "恢复默认大小";
 "session" = "个会话";
 "sessions" = "个会话";

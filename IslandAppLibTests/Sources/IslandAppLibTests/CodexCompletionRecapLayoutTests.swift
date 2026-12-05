@@ -92,12 +92,74 @@ final class CodexCompletionRecapLayoutTests: XCTestCase {
         }
     }
 
-    private func host(markdown: String, size: IslandExpandedTextSize) throws -> Host {
+    // MARK: - Completion card height (contract v7.2.109)
+
+    private var longReply: String {
+        (1...30).map { "合成段落 \($0)：检查阅读区按设置的高度打开，更长的内容在里面滚动。" }.joined(separator: "\n\n")
+            + "\n\nFINAL_REPLY_END"
+    }
+
+    func testTheReaderOpensToTheHeightTheOwnerSet() throws {
+        for setting in [40, 90, 220, 300] as [CGFloat] {
+            let fixture = try host(markdown: longReply, size: .standard, heightSetting: setting)
+            defer { fixture.close() }
+            let reader = try XCTUnwrap(fixture.verticalReader)
+            XCTAssertEqual(fixture.frame(reader).height, setting, accuracy: 1, "at \(setting)")
+            XCTAssertEqual(fixture.surfaceHeight - fixture.frame(reader).height,
+                           IslandCompletionCardHeight.rest, accuracy: 1,
+                           "the rows around the reader are what the limit counts with")
+            fixture.scrollToBottom(reader)
+            let tail = try fixture.nativeText("FINAL_REPLY_END")
+            XCTAssertTrue(fixture.frame(reader).insetBy(dx: -1, dy: -1).contains(fixture.frame(tail)),
+                          "at \(setting) the end of the reply is still reached by scrolling")
+            XCTAssertEqual(fixture.openCount, 0)
+            XCTAssertFalse(fixture.window.isVisible)
+        }
+    }
+
+    func testAShortReplyKeepsItsOwnHeightWhateverTheSetting() throws {
+        for setting in [40, 220, 300] as [CGFloat] {
+            let fixture = try host(markdown: "完整的合成短回复。", size: .standard, heightSetting: setting)
+            defer { fixture.close() }
+            let reader = try XCTUnwrap(fixture.verticalReader)
+            XCTAssertLessThanOrEqual(fixture.frame(reader).height, 44 + 1, "at \(setting)")
+            XCTAssertGreaterThanOrEqual(fixture.frame(reader).height, min(setting, 44) - 1, "at \(setting)")
+        }
+    }
+
+    func testInALowListTheOpenReplyStillFitsWhole() throws {
+        let listHeight: CGFloat = 228
+        let fixture = try host(markdown: longReply, size: .standard, heightSetting: 300, listHeight: listHeight)
+        defer { fixture.close() }
+        let reader = try XCTUnwrap(fixture.verticalReader)
+        XCTAssertEqual(fixture.frame(reader).height,
+                       IslandCompletionCardHeight.limit(setting: 300, listHeight: listHeight), accuracy: 1)
+        XCTAssertLessThanOrEqual(fixture.surfaceHeight, listHeight - 4 + 1)
+    }
+
+    func testWriteTheReaderAtEachHeightWhenAsked() throws {
+        guard let path = ProcessInfo.processInfo.environment["DEV_ISLAND_COMPLETION_CARD_HEIGHT_PATH"],
+              !path.isEmpty else {
+            throw XCTSkip("Set DEV_ISLAND_COMPLETION_CARD_HEIGHT_PATH to write the pictures.")
+        }
+        for setting in [40, 90, 220, 300] as [CGFloat] {
+            let fixture = try host(markdown: longReply, size: .standard, heightSetting: setting)
+            defer { fixture.close() }
+            let bitmap = try XCTUnwrap(fixture.view.bitmapImageRepForCachingDisplay(in: fixture.view.bounds))
+            fixture.view.cacheDisplay(in: fixture.view.bounds, to: bitmap)
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                .write(to: URL(fileURLWithPath: path + "-\(Int(setting)).png"))
+        }
+    }
+
+    private func host(markdown: String, size: IslandExpandedTextSize,
+                      heightSetting: CGFloat? = nil, listHeight: CGFloat? = nil) throws -> Host {
         let task = AgentTask(id: "synthetic-recap", source: "codex", title: "合成回复布局验证",
             status: .completed, createdAt: now.addingTimeInterval(-60), updatedAt: now, taskURL: "")
         let recap = try XCTUnwrap(CodexCompletionRecap(taskIdentity: task.identity, turnID: "synthetic-turn",
             markdown: markdown, completedAt: now))
-        return Host(task: task, recap: recap, now: now, textSize: size)
+        return Host(task: task, recap: recap, now: now, textSize: size,
+                    heightSetting: heightSetting, listHeight: listHeight)
     }
 
     private final class Model: ObservableObject { @Published var isLive = true }
@@ -109,6 +171,10 @@ final class CodexCompletionRecapLayoutTests: XCTestCase {
         let recap: CodexCompletionRecap
         let now: Date
         let textSize: IslandExpandedTextSize
+        /// Nil leaves the setting unset, as on a Mac where it was never moved.
+        let heightSetting: CGFloat?
+        let listHeight: CGFloat?
+        let hostHeight: CGFloat
         let document: PlanMarkdownDocument
         let measurement: Measurement
         let onOpen: () -> Void
@@ -119,6 +185,12 @@ final class CodexCompletionRecapLayoutTests: XCTestCase {
                     CodexCompletionRecapSurface(task: task, recap: recap, isLive: model.isLive,
                         onOpen: onOpen, referenceDate: now, initialDocument: document)
                         .environment(\.islandExpandedTextSize, textSize)
+                        .transformEnvironment(\.islandCompletionCardHeight) { value in
+                            if let heightSetting { value = heightSetting }
+                        }
+                        .transformEnvironment(\.islandPanelListMaxHeight) { value in
+                            if let listHeight { value = listHeight }
+                        }
                         .frame(width: 396)
                         .fixedSize(horizontal: false, vertical: true)
                         .background {
@@ -130,7 +202,7 @@ final class CodexCompletionRecapLayoutTests: XCTestCase {
                         }
                 }
                 .padding(12)
-                .frame(width: 420, height: 365, alignment: .top)
+                .frame(width: 420, height: hostHeight, alignment: .top)
                 .background(Palette.notchBlack)
             }
         }
@@ -145,15 +217,20 @@ final class CodexCompletionRecapLayoutTests: XCTestCase {
         let recap: CodexCompletionRecap
         var openCount = 0
 
-        init(task: AgentTask, recap: CodexCompletionRecap, now: Date, textSize: IslandExpandedTextSize) {
+        init(task: AgentTask, recap: CodexCompletionRecap, now: Date, textSize: IslandExpandedTextSize,
+             heightSetting: CGFloat? = nil, listHeight: CGFloat? = nil) {
             _ = NSApplication.shared
             self.recap = recap
+            // The fixture as it always was, taller only for a setting over
+            // the 220 pt it was drawn for.
+            let hostHeight = max(365, (heightSetting ?? 0) + 145)
             view = NSHostingView(rootView: AnyView(EmptyView()))
-            view.frame = NSRect(x: 0, y: 0, width: 420, height: 365)
-            window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 420, height: 365),
+            view.frame = NSRect(x: 0, y: 0, width: 420, height: hostHeight)
+            window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 420, height: hostHeight),
                               styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             view.rootView = AnyView(Fixture(model: model, task: task, recap: recap, now: now, textSize: textSize,
+                heightSetting: heightSetting, listHeight: listHeight, hostHeight: hostHeight,
                 document: CodexCompletionRecapPresentation.removingLinks(from: .render(recap.markdown)),
                 measurement: measurement,
                 onOpen: { [weak self] in self?.openCount += 1 }))

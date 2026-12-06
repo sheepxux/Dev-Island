@@ -162,3 +162,28 @@
   比 Vibe 透得多、亮得多。据此画了 5 个方案给主人挑（1 现状；2 烟色：41pt、42%；3 烟色加亮边减到四成；4 烟色磨砂；5 中间：60pt、62%），等主人定。
   2–5 是我自己的方案，只借用了量到的数。
 - 这一天 Vibe 的“面板外观”是主人自己切到 Liquid Glass 的，我没有改回去。
+
+## 12. 其他服务商的用量从哪里来（2026-12-06，查的是公开文档和本机文件名，没有读任何登录信息）
+
+起因：主人指出 Vibe Island 多家服务商的用量都有，Dev Island 只有 Claude Code 和 Codex。主人选的是“先查不读登录的办法”。
+
+- **Vibe 支持哪些**：官网用量页（`https://vibeisland.app/usage/`，2026-12-06 读）写的是 Claude、Codex、Kimi、GLM、DeepSeek，每家一条额度条、悬停有每家的用量卡（公开文字，样子没见过）。
+  第 11 节主人的截图里还有 Antigravity 一行。它的做法是读各家工具保存的登录信息再向服务商查询（第 4 节，亲手看到的说明）。
+- **Dev Island 的规矩**：不读任何 Agent 的登录信息。现有两家都是工具自己交出来的（Codex 的本地会话日志，Claude Code 的状态行）。
+- **逐家结果**。标 [查] 的是两个子代理读公开资料后的转述，我没有逐条复核；标 [核] 的是我自己读过或在本机看过的。
+
+| 服务商 | 不读登录能不能拿到 | 依据 |
+|---|---|---|
+| Antigravity | 只有终端里的 `agy` 可以：它的状态行脚本会收到带 `quota` 的 JSON（`remaining_fraction`、`reset_time`）。桌面应用自己不交出额度 | [核] 官方文档 `https://antigravity.google/docs/cli/statusline` 有这一页，写了 `~/.gemini/antigravity-cli/settings.json` 的 `statusLine.command`，页面里有这几个字段名（额度桶的清单没有细读）。[核] 本机 `~/.gemini/antigravity*` 下没有额度数字；`daemon/hub_*.json` 里有本机端口和一个令牌（只看了键名，没有读值）。[查] 别的监视工具是拿这个令牌问本机语言服务，这算读令牌 |
+| Kimi Code | 不能 | [查] 官方文档：本地文件、状态行、钩子都只有 token 用量；`/usage` 只在交互界面里。[核] 本机 `~/.kimi-code` 里只有配置 |
+| GLM Coding Plan | 不能 | [查] 经 Claude Code 使用时状态行的 `rate_limits` 只给 claude.ai 订阅；官方查询插件用的是 API key |
+| DeepSeek | 不能，而且没有额度窗口 | [查] 按量计费，只有余额，要用 API key 查 |
+| Qwen Code | 不能 | [查] 状态行只有上下文和请求数；另有百炼的 `bl usage … --output json`，是另一个要单独安装登录的工具 |
+| Gemini CLI | 不能 | [查] `/stats` 只在交互界面；据称 2026-06-18 起个人套餐已转到 Antigravity CLI |
+| Cursor | 不能 | [查] 状态行没有额度字段；别的工具用浏览器 cookie |
+| Copilot CLI | 被动拿不到 | [查] SDK 有 `account.getQuota`，由 CLI 用它自己的登录去查：Dev Island 不读令牌，但会触发一次带登录的请求，算不算守规矩要主人定 |
+| OpenCode | 不能 | [查] `opencode stats` 只有本地 token 和费用 |
+| Windsurf | 有一处没写进文档的本地缓存，同一个库里还存着它的 API key | [查] 不建议用 |
+
+- **结论**：规矩不变的话，能加的只有“终端里的 Antigravity（agy）”。要像 Vibe 那样多家都有，只能按服务商放开读登录，这要主人定。
+- 本机情况 [核]：`claude`、`codex` 在 PATH 里；`agy` 不在 PATH 里，`~/.gemini/antigravity-cli` 不存在；装了 Antigravity、Kimi Code、Cursor、Windsurf、TRAE SOLO、Gemini 这几个应用。Dev Island 目前不支持 Antigravity 的会话。

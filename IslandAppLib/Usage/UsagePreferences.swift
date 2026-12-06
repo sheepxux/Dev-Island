@@ -49,6 +49,9 @@ public enum UsagePreferences {
     /// Claude Code's limits, received as its status line command. Its own
     /// opt-in: turning it on changes a setting in Claude Code.
     public static let claudeEnabledKey = "devIsland.usage.claudeStatusLineEnabled"
+    /// Antigravity's limits, received as the status line command of its
+    /// terminal CLI. Its own opt-in: turning it on changes a setting there.
+    public static let antigravityEnabledKey = "devIsland.usage.antigravityStatusLineEnabled"
     public static let alertsEnabledKey = "devIsland.usage.alertsEnabled"
     public static let alertThresholdKey = "devIsland.usage.alertThreshold"
     /// Which windows the threshold alert covers, and whether a window that
@@ -70,6 +73,7 @@ public enum UsagePreferences {
         defaults.register(defaults: [
             localInsightsEnabledKey: false,
             claudeEnabledKey: false,
+            antigravityEnabledKey: false,
             alertsEnabledKey: false,
             alertThresholdKey: defaultThreshold,
             alertShortWindowsKey: true,
@@ -86,6 +90,7 @@ public enum UsagePreferences {
         switch provider {
         case .codex: return localInsightsEnabledKey
         case .claudeCode: return claudeEnabledKey
+        case .antigravity: return antigravityEnabledKey
         }
     }
 
@@ -102,5 +107,6 @@ public enum UsagePreferences {
     /// be asked for permission to notify.
     public static func anyAlertsEnabled(in defaults: UserDefaults = .standard) -> Bool {
         alertsEnabled(for: .codex, in: defaults) || alertsEnabled(for: .claudeCode, in: defaults)
+            || alertsEnabled(for: .antigravity, in: defaults)
     }
 }

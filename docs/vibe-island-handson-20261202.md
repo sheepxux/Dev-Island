@@ -187,3 +187,10 @@
 
 - **结论**：规矩不变的话，能加的只有“终端里的 Antigravity（agy）”。要像 Vibe 那样多家都有，只能按服务商放开读登录，这要主人定。
 - 本机情况 [核]：`claude`、`codex` 在 PATH 里；`agy` 不在 PATH 里，`~/.gemini/antigravity-cli` 不存在；装了 Antigravity、Kimi Code、Cursor、Windsurf、TRAE SOLO、Gemini 这几个应用。Dev Island 目前不支持 Antigravity 的会话。
+- **后续（2026-12-06）**：主人在“终端 agy 状态栏”和“读本机端口令牌”里选了前一条，v7.2.113 做了（接口契约文首一节）。做之前我把官方两页自己读了一遍 [核]：
+  - 状态栏页：`statusLine` 的键是 `command`、`type`（可省）、`padding`、`enabled`、`stack_with_default`；`quota` 把桶 ID 映射到
+    `remaining_fraction` 或 `remaining_amount`、`reset_time`、`reset_in_seconds`、可省的 `disabled`；页面上的桶 ID 只有 `gemini-weekly`。
+    JSON 里还有登录账号的邮箱（上面表里没写到这一点）；Dev Island 不解码它。
+  - `/usage` 页：模型分两组（Gemini；Claude 和 GPT），同组共用一个每周限额和一个 5 小时限额。
+  - 公开仓库只有更新日志、说明和示例，没有别的桶 ID；更新日志里有 `agy usage --json`（CLI 用自己的登录去查），这次没有用，要用得主人定。
+  - **仍然没有见过真实的状态栏 JSON**（本机没装 `agy`）。“哪个桶是 5 小时”“两组取用得最满的”是我自己的推断，不是 Vibe 的做法，也不是 Google 写明的。

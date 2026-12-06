@@ -17,6 +17,7 @@ enum UsageNotificationPresentation {
         switch provider {
         case .codex: return "Codex"
         case .claudeCode: return "Claude Code"
+        case .antigravity: return "Antigravity"
         }
     }
 
@@ -30,6 +31,11 @@ enum UsageNotificationPresentation {
         case (.claudeCode, .exhausted): return L10n.string("Claude Code usage limit reached", language: language)
         case (.claudeCode, .resetConfirmed):
             return L10n.string("New Claude Code usage window detected", language: language)
+        case (.antigravity, .approachingLimit):
+            return L10n.string("Antigravity usage is nearing its limit", language: language)
+        case (.antigravity, .exhausted): return L10n.string("Antigravity usage limit reached", language: language)
+        case (.antigravity, .resetConfirmed):
+            return L10n.string("New Antigravity usage window detected", language: language)
         }
     }
 

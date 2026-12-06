@@ -770,7 +770,9 @@ public final class TaskNotifier: NSObject, UNUserNotificationCenterDelegate {
             && ((UserDefaults.standard.bool(forKey: UsagePreferences.localInsightsEnabledKey)
                     && AgentUsageController.shared.isEnabled)
                 || (UserDefaults.standard.bool(forKey: UsagePreferences.claudeEnabledKey)
-                    && ClaudeUsageController.shared.isEnabled))
+                    && ClaudeUsageController.shared.isEnabled)
+                || (UserDefaults.standard.bool(forKey: UsagePreferences.antigravityEnabledKey)
+                    && StatusLineUsageController.antigravity.isEnabled))
     }
 
     private func postUsageTestNotification(_ identifier: String) async throws {

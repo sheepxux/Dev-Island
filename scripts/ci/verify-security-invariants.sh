@@ -4040,35 +4040,52 @@ done
 # Claude Code usage arrives through Claude Code's own status line command.
 # It must stay opt-in, in memory, credential-free and unlogged, and must
 # never take a status line it was not asked to take.
+#
+# Since contract v7.2.113 the merging, the in-memory store, the settings
+# edit and the controller are shared with Antigravity usage (below), so the
+# same rules are held on the shared files too.
 CLAUDE_USAGE="IslandCore/Sources/IslandCore/Usage/ClaudeStatusLineUsage.swift"
 CLAUDE_STATUS_LINE="IslandCore/Sources/IslandCore/Connectors/ClaudeCode/ClaudeStatusLineInstaller.swift"
-CLAUDE_USAGE_CONTROLLER="IslandAppLib/Usage/ClaudeUsageController.swift"
+STATUS_LINE_USAGE="IslandCore/Sources/IslandCore/Usage/StatusLineUsage.swift"
+STATUS_LINE_INSTALLER="IslandCore/Sources/IslandCore/Connectors/Framework/StatusLineCommandInstaller.swift"
+STATUS_LINE_USAGE_CONTROLLER="IslandAppLib/Usage/StatusLineUsageController.swift"
 CLAUDE_USAGE_TESTS="IslandCoreTests/Sources/IslandCoreTests/ClaudeStatusLineUsageTests.swift"
 CLAUDE_USAGE_CONTROLLER_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/ClaudeUsageControllerTests.swift"
 for file in \
   "$CLAUDE_USAGE" \
   "$CLAUDE_STATUS_LINE" \
-  "$CLAUDE_USAGE_CONTROLLER" \
+  "$STATUS_LINE_USAGE" \
+  "$STATUS_LINE_INSTALLER" \
+  "$STATUS_LINE_USAGE_CONTROLLER" \
   "$CLAUDE_USAGE_TESTS" \
   "$CLAUDE_USAGE_CONTROLLER_TESTS"; do
   test -s "$file" || fail "Claude Code usage privacy artifact missing: $file"
 done
 if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger|FileManager|FileHandle|contentsOf|write\(to' \
-  "$CLAUDE_USAGE"; then
+  "$CLAUDE_USAGE" "$STATUS_LINE_USAGE"; then
   fail "Claude Code usage must remain in memory, credential-free, and unlogged"
 fi
-if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger|AppLogger' "$CLAUDE_USAGE_CONTROLLER"; then
-  fail "Claude Code usage controller must not log, persist or reach the network"
+if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger|AppLogger' "$STATUS_LINE_USAGE_CONTROLLER"; then
+  fail "Status line usage controller must not log, persist or reach the network"
 fi
-if rg -n 'URLSession|KeychainStore|\.credentials|oauth' -i "$CLAUDE_STATUS_LINE" "$CLAUDE_USAGE"; then
+if rg -n 'URLSession|KeychainStore|\.credentials|oauth' -i \
+  "$CLAUDE_STATUS_LINE" "$STATUS_LINE_INSTALLER" "$CLAUDE_USAGE" "$STATUS_LINE_USAGE"; then
   fail "Claude Code usage must never touch Claude Code credentials or an account API"
 fi
 for invariant in \
   'Non-usage content fields are never modeled' \
+  'maximumBytes = 256 \* 1_024'; do
+  rg -q -- "$invariant" "$CLAUDE_USAGE" \
+    || fail "Claude Code usage invariant missing: $invariant"
+done
+for invariant in \
   'guard enabled else \{ return \("", nil\) \}' \
-  'if !enabled \{ accumulator\.reset\(\) \}' \
-  'maximumBytes = 256 \* 1_024' \
-  'guard claudeUsage\.isEnabled' \
+  'if !enabled \{ accumulator\.reset\(\) \}'; do
+  rg -q -- "$invariant" "$STATUS_LINE_USAGE" \
+    || fail "Status line usage store invariant missing: $invariant"
+done
+for invariant in \
+  'guard usage\.isEnabled' \
   'devIsland\.usage\.claudeStatusLineEnabled' \
   'claudeEnabledKey: false' \
   "LC_ALL=C /usr/bin/tr -cd ' -~'"; do
@@ -4100,6 +4117,94 @@ for regression in \
   'testAStatusLineThatWasTakenBackIsReportedAndNeverRetakenUnasked'; do
   rg -q "$regression" "$CLAUDE_USAGE_CONTROLLER_TESTS" \
     || fail "Claude Code usage controller regression missing: $regression"
+done
+
+# Antigravity usage arrives the same way, through the status line command of
+# the Antigravity CLI (agy), under the same rules: opt-in, in memory,
+# credential-free and unlogged. Its payload also names the signed-in
+# account's email address, so the decoder must never grow a field for it or
+# for anything else that is not a quota number. The local port and token of
+# the Antigravity desktop app are not a source: nothing here may read them.
+ANTIGRAVITY_USAGE="IslandCore/Sources/IslandCore/Usage/AntigravityStatusLineUsage.swift"
+ANTIGRAVITY_USAGE_TESTS="IslandCoreTests/Sources/IslandCoreTests/AntigravityStatusLineUsageTests.swift"
+ANTIGRAVITY_USAGE_CONTROLLER_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/AntigravityUsageControllerTests.swift"
+for file in \
+  "$ANTIGRAVITY_USAGE" \
+  "$ANTIGRAVITY_USAGE_TESTS" \
+  "$ANTIGRAVITY_USAGE_CONTROLLER_TESTS"; do
+  test -s "$file" || fail "Antigravity usage privacy artifact missing: $file"
+done
+if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger|FileManager|FileHandle|contentsOf|write\(to' \
+  "$ANTIGRAVITY_USAGE"; then
+  fail "Antigravity usage must remain in memory, credential-free, and unlogged"
+fi
+if rg -n 'URLSession|KeychainStore|\.credentials|oauth|csrf|hub_' -i "$ANTIGRAVITY_USAGE"; then
+  fail "Antigravity usage must never touch Antigravity credentials, tokens or an account API"
+fi
+if rg -n 'antigravity/daemon|hub_.*\.json|language_server|agy usage' -i \
+  "$ANTIGRAVITY_USAGE" "$STATUS_LINE_USAGE" "$STATUS_LINE_INSTALLER" "$STATUS_LINE_USAGE_CONTROLLER"; then
+  fail "Antigravity usage has one source, the CLI's status line: no local port, token or usage subcommand"
+fi
+# The decoder names every payload key it reads. None may be a content or
+# identity field.
+if rg -n '"(email|cwd|conversation_title|transcript_path|model|plan_tier|cost|workspace)"' \
+  "$ANTIGRAVITY_USAGE"; then
+  fail "Antigravity usage must not decode content or identity fields"
+fi
+for invariant in \
+  'Non-usage content fields are never modeled' \
+  'maximumBytes = 256 \* 1_024' \
+  'maximumBuckets = 16' \
+  'case remainingFraction = "remaining_fraction"'; do
+  rg -q -- "$invariant" "$ANTIGRAVITY_USAGE" \
+    || fail "Antigravity usage invariant missing: $invariant"
+done
+for invariant in \
+  'devIsland\.usage\.antigravityStatusLineEnabled' \
+  'antigravityEnabledKey: false'; do
+  rg -q -- "$invariant" "$USAGE_PREFERENCES" \
+    || fail "Antigravity usage must stay off by default: $invariant"
+done
+# The CLI's settings folder is never made by Dev Island, and each tool's
+# installer answers only for its own route.
+for invariant in \
+  'case toolMissing' \
+  'throw EditError\.toolMissing' \
+  'case \.antigravity: "/usage/antigravity"' \
+  '"stack_with_default": true'; do
+  rg -q -- "$invariant" "$STATUS_LINE_INSTALLER" \
+    || fail "Antigravity status line installer invariant missing: $invariant"
+done
+# The launcher's status line branch is written from the installer's list of
+# routes, and that list is exactly the two tools.
+rg -q -F -- 'case "$ROUTE" in \(StatusLineCommandInstaller.routes.joined(separator: "|"))) STATUS_LINE=1 ;; esac' \
+    "$LOCAL_HOOKS_INSTALLER" \
+  || fail "The launcher must take a status line only on the installer's usage routes"
+rg -q -F -- 'static let routes = [Tool.claudeCode, .antigravity].map' "$STATUS_LINE_INSTALLER" \
+  || fail "The status line routes must be exactly Claude Code's and Antigravity's"
+for regression in \
+  'testReadsOnlyTheQuotaBucketsAndWhatTellsANewResponseFromARepeat' \
+  'testOneUnusableBucketDoesNotCostTheRest' \
+  'testABucketNamedWeeklyIsTheWeekAndAnyOtherIsFiveHoursOnlyWhileItResetsWithinFive' \
+  'testOfTwoGroupsTheSnapshotShowsForEachLengthTheOneReachedFirst' \
+  'testOnlyABoundedNumberOfBucketsIsHeld' \
+  'testWhileItIsOffTheStoreKeepsNothingAndAnswersNothing' \
+  'testWhereTheCLIWasNeverSetUpNothingIsMade' \
+  'testWithNoStatusLineDevIslandsGoesBelowTheBuiltInOneAndRemovalLeavesNoTrace' \
+  'testAnExistingStatusLineIsWrappedWithEveryOtherKeyKeptAndComesBackExactly' \
+  'testAStatusLineDevIslandShouldNotTouchIsLeftByteForByte' \
+  'testEachToolsInstallerKnowsOnlyItsOwnLine' \
+  'testTheCLIsStatusLineReachesTheIslandThroughTheRealLauncher' \
+  'testTheLauncherRefusesACallOnTheCLIsRouteItWasNotBuiltFor'; do
+  rg -q "$regression" "$ANTIGRAVITY_USAGE_TESTS" \
+    || fail "Antigravity usage regression missing: $regression"
+done
+for regression in \
+  'testItHasItsOwnSwitchAndLeavesClaudeCodesAlone' \
+  'testWhereTheCLIIsNotSetUpTheSwitchStaysOffAndSettingsSaysWhy' \
+  'testItsAlertsFollowItsOwnSwitch'; do
+  rg -q "$regression" "$ANTIGRAVITY_USAGE_CONTROLLER_TESTS" \
+    || fail "Antigravity usage controller regression missing: $regression"
 done
 
 # The editor extension answers two questions over a socket only this user

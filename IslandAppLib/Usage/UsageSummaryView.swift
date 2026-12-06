@@ -199,7 +199,7 @@ struct UsageHeaderStrip: View {
     /// What the header said before the strip took its place, for VoiceOver.
     var stateSummary: String
     /// Deterministic override for previews/tests. Production leaves this nil
-    /// and reads the two opt-in controllers.
+    /// and reads the opt-in controllers.
     var providersOverride: [Provider]? = nil
     /// While the panel is on screen the time to each reset counts down, as
     /// Vibe Island's does: this strip owns a once-a-minute clock of its own
@@ -208,6 +208,7 @@ struct UsageHeaderStrip: View {
     var onOpenUsage: () -> Void
     @State private var usage = AgentUsageController.shared
     @State private var claude = ClaudeUsageController.shared
+    @State private var antigravity = StatusLineUsageController.antigravity
     @AppStorage(UsagePreferences.alertThresholdKey) private var alertThreshold = UsagePreferences.defaultThreshold
     @AppStorage(UsageValueMode.preferenceKey) private var valueModeRaw = UsageValueMode.defaultValue.rawValue
     /// Deterministic override for previews/tests; production reads the preference.
@@ -219,6 +220,7 @@ struct UsageHeaderStrip: View {
     /// Whether any provider is on, read where the header decides its layout.
     @MainActor static var isEnabled: Bool {
         AgentUsageController.shared.isEnabled || ClaudeUsageController.shared.isEnabled
+            || StatusLineUsageController.antigravity.isEnabled
     }
 
     struct Provider: Identifiable {
@@ -248,6 +250,14 @@ struct UsageHeaderStrip: View {
                 emptyLabel: L10n.string(ClaudeUsagePresentation.emptyTitle(state: claude.connection),
                                         language: language)))
         }
+        if antigravity.isEnabled {
+            result.append(.init(
+                id: "antigravity", name: "Antigravity", snapshot: antigravity.snapshot,
+                referenceDate: antigravity.referenceDate, refreshing: false,
+                emptyLabel: L10n.string(
+                    StatusLineUsagePresentation.emptyTitle(tool: .antigravity, state: antigravity.connection),
+                    language: language)))
+        }
         return result
     }
 
@@ -268,10 +278,11 @@ struct UsageHeaderStrip: View {
             return timed
         }
         return Button(action: onOpenUsage) {
-            // Both providers when they fit; else the first alone. Never a
-            // strip cut off in the middle of a number.
+            // Every provider when they fit; else the first two, else the
+            // first alone. Never a strip cut off in the middle of a number.
             ViewThatFits(in: .horizontal) {
                 row(providers)
+                if providers.count > 2 { row(Array(providers.prefix(2))) }
                 row(Array(providers.prefix(1)))
             }
             .contentShape(Rectangle())
@@ -385,11 +396,12 @@ struct UsageSummaryView: View {
     var onOpenUsage: () -> Void
     @State private var usage = AgentUsageController.shared
     @State private var claude = ClaudeUsageController.shared
+    @State private var antigravity = StatusLineUsageController.antigravity
     @AppStorage(UsageValueMode.preferenceKey) private var valueModeRaw = UsageValueMode.defaultValue.rawValue
     @Environment(\.devIslandLanguage) private var language
 
     var body: some View {
-        if usage.isEnabled || claude.isEnabled {
+        if usage.isEnabled || claude.isEnabled || antigravity.isEnabled {
             Button(action: onOpenUsage) {
                 VStack(alignment: .leading, spacing: 8) {
                     if usage.isEnabled {
@@ -401,6 +413,12 @@ struct UsageSummaryView: View {
                         providerSummary(name: "Claude Code", snapshot: claude.snapshot, at: claude.referenceDate,
                                         refreshing: false, emptyLabel: claudeEmptyLabel,
                                         showsChevron: !usage.isEnabled)
+                    }
+                    if antigravity.isEnabled {
+                        providerSummary(name: "Antigravity", snapshot: antigravity.snapshot,
+                                        at: antigravity.referenceDate, refreshing: false,
+                                        emptyLabel: antigravityEmptyLabel,
+                                        showsChevron: !usage.isEnabled && !claude.isEnabled)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -470,6 +488,11 @@ struct UsageSummaryView: View {
 
     private var claudeEmptyLabel: String {
         L10n.string(ClaudeUsagePresentation.emptyTitle(state: claude.connection), language: language)
+    }
+
+    private var antigravityEmptyLabel: String {
+        L10n.string(StatusLineUsagePresentation.emptyTitle(tool: .antigravity, state: antigravity.connection),
+                    language: language)
     }
 
     @ViewBuilder

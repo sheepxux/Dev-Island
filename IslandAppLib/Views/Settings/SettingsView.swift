@@ -533,12 +533,13 @@ private struct UsageInsightsSection: View {
 
     @State private var usage = AgentUsageController.shared
     @State private var claude = ClaudeUsageController.shared
+    @State private var antigravity = StatusLineUsageController.antigravity
     @State private var notificationTest = TaskNotifier.shared.usageNotificationTest
     @State private var requestingTestPermission = false
     @State private var authorizationIssue: String?
     @Environment(\.devIslandLanguage) private var language
 
-    private var anyUsageEnabled: Bool { isEnabled || claude.isEnabled }
+    private var anyUsageEnabled: Bool { isEnabled || claude.isEnabled || antigravity.isEnabled }
     private var valueMode: UsageValueMode { UsageValueMode.stored(valueModeRaw) }
 
     private var showsAuthorizationIssue: Bool {
@@ -591,6 +592,18 @@ private struct UsageInsightsSection: View {
                 }
             }
 
+            Section {
+                SettingsToggleRow(
+                    title: "Antigravity Usage",
+                    subtitle: "Makes Dev Island the status line command of the Antigravity CLI (agy), the one place Antigravity hands over its 5-hour and weekly limits. A status line you already have keeps running. Only sessions in a terminal report; the desktop app does not. Off by default and never uploaded.",
+                    isOn: Binding(get: { antigravity.isEnabled }, set: { antigravity.setEnabled($0) })
+                )
+                statusLineConnectionRow(antigravity, tool: .antigravity)
+                if antigravity.isEnabled {
+                    antigravityContent
+                }
+            }
+
             if anyUsageEnabled {
                 // Used or left: the two modes Vibe Island's changelog
                 // names for its own menu here (contract v7.2.112).
@@ -628,7 +641,7 @@ private struct UsageInsightsSection: View {
                         } label: {
                             SettingsRowLabel(
                                 title: "Alert threshold",
-                                subtitle: "Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code usage updates with each response. Sounds follow your notification preferences."
+                                subtitle: "Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code and Antigravity usage update with each response. Sounds follow your notification preferences."
                             )
                         }
                         .pickerStyle(.menu)
@@ -662,6 +675,7 @@ private struct UsageInsightsSection: View {
         .onAppear {
             if isEnabled { usage.refresh() }
             claude.refreshConnection(forgettingFailure: true)
+            antigravity.refreshConnection(forgettingFailure: true)
             authorizationIssue = TaskNotifier.shared.authorizationIssue
             TaskNotifier.shared.refreshAuthorizationState()
         }
@@ -671,10 +685,11 @@ private struct UsageInsightsSection: View {
         .onChange(of: alertsEnabled) { _, enabled in
             if enabled, anyUsageEnabled { TaskNotifier.shared.refreshAuthorizationIfNeeded() }
         }
-        // Claude Code's settings can change while Settings is in the
+        // A tool's settings can change while Settings is in the
         // background; what is shown is what the file says now.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             claude.refreshConnection()
+            antigravity.refreshConnection()
         }
         .onReceive(NotificationCenter.default.publisher(for: .islandNotificationAuthorizationChanged)) { _ in
             authorizationIssue = TaskNotifier.shared.authorizationIssue
@@ -828,10 +843,16 @@ private struct UsageInsightsSection: View {
 
     /// Says what Claude Code's settings hold whenever that differs from, or
     /// explains, the switch above.
-    @ViewBuilder
     private var claudeConnectionRow: some View {
-        if let connection = ClaudeUsagePresentation.connection(
-            isEnabled: claude.isEnabled, state: claude.connection, editFailed: claude.editFailed
+        statusLineConnectionRow(claude, tool: .claudeCode)
+    }
+
+    @ViewBuilder
+    private func statusLineConnectionRow(_ controller: StatusLineUsageController,
+                                         tool: StatusLineCommandInstaller.Tool) -> some View {
+        if let connection = StatusLineUsagePresentation.connection(
+            tool: tool, isEnabled: controller.isEnabled, state: controller.connection,
+            editFailed: controller.editFailed
         ) {
             HStack(spacing: 12) {
                 Text(L10n.string(connection.message, language: language))
@@ -841,14 +862,32 @@ private struct UsageInsightsSection: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 if let action = connection.action {
-                    Button(L10n.string(ClaudeUsagePresentation.actionTitle(action), language: language)) {
+                    Button(L10n.string(StatusLineUsagePresentation.actionTitle(action), language: language)) {
                         switch action {
-                        case .reconnect: claude.reconnect()
-                        case .remove: claude.removeLeftover()
+                        case .reconnect: controller.reconnect()
+                        case .remove: controller.removeLeftover()
                         }
                     }
                     .buttonStyle(.bordered)
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var antigravityContent: some View {
+        if let snapshot = antigravity.snapshot {
+            providerSnapshot(snapshot, name: "Antigravity", at: antigravity.referenceDate) { EmptyView() }
+        } else {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(L10n.string(
+                    StatusLineUsagePresentation.emptyTitle(tool: .antigravity, state: antigravity.connection),
+                    language: language))
+                    .font(Typo.bodyStrong)
+                Text(L10n.string(StatusLineUsagePresentation.emptyDetail(tool: .antigravity), language: language))
+                    .font(Typo.caption)
+                    .foregroundStyle(Palette.Window.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

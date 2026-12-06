@@ -99,7 +99,8 @@ struct IslandBarUsage: Equatable {
     /// panel's usage strip lists them.
     @MainActor
     static func readings(codex: AgentUsageController = .shared,
-                         claude: ClaudeUsageController = .shared) -> [Reading] {
+                         claude: ClaudeUsageController = .shared,
+                         antigravity: StatusLineUsageController = .antigravity) -> [Reading] {
         var result: [Reading] = []
         if codex.isEnabled {
             result.append(Reading(
@@ -110,6 +111,10 @@ struct IslandBarUsage: Equatable {
         if claude.isEnabled {
             result.append(Reading(source: "claude-code", name: "Claude Code", snapshot: claude.snapshot,
                                   referenceDate: claude.referenceDate))
+        }
+        if antigravity.isEnabled {
+            result.append(Reading(source: "antigravity", name: "Antigravity", snapshot: antigravity.snapshot,
+                                  referenceDate: antigravity.referenceDate))
         }
         return result
     }

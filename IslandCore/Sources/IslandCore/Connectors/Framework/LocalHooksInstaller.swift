@@ -821,11 +821,14 @@ extension LocalHooksInstaller {
           esac
         done
         DECIDE=""
-        # Claude Code's status line: its JSON goes to the island, which
-        # answers with one short line of the limits. Only printable ASCII
-        # and at most \(statusLineMaximumOutputBytes) bytes of the answer are printed, whoever answered.
-        if [ "$ROUTE" = \(ClaudeStatusLineInstaller.route) ]; then
-          case "$EVENT" in \(ClaudeStatusLineInstaller.event)) ;; *) exit 0 ;; esac
+        # A status line (Claude Code's, the Antigravity CLI's): its JSON
+        # goes to the island, which answers with one short line of the
+        # limits. Only printable ASCII and at most \(statusLineMaximumOutputBytes) bytes of the
+        # answer are printed, whoever answered.
+        STATUS_LINE=0
+        case "$ROUTE" in \(StatusLineCommandInstaller.routes.joined(separator: "|"))) STATUS_LINE=1 ;; esac
+        if [ "$STATUS_LINE" = 1 ]; then
+          case "$EVENT" in \(StatusLineCommandInstaller.event)) ;; *) exit 0 ;; esac
           case "$PORT" in ""|*[!0-9]*) exit 0 ;; esac
           MODE=\(passiveRequestModeValue)
           /usr/bin/curl --noproxy 127.0.0.1 -sf -m \(statusLineTimeoutSeconds) -X POST "http://127.0.0.1:${PORT}${ROUTE}" \(commonHeaders)--data-binary @- 2>/dev/null | LC_ALL=C /usr/bin/tr -cd ' -~' | /usr/bin/head -c \(statusLineMaximumOutputBytes)

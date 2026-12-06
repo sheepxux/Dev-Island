@@ -148,6 +148,7 @@ struct IslandRootView: View {
     private var usageValueModeRaw = UsageValueMode.defaultValue.rawValue
     @State private var codexUsage = AgentUsageController.shared
     @State private var claudeUsage = ClaudeUsageController.shared
+    @State private var antigravityUsage = StatusLineUsageController.antigravity
     @AppStorage(IslandPanelLook.preferenceKey)
     private var panelLook = IslandPanelLook.defaultValue.rawValue
     @AppStorage(IslandGlassLevel.preferenceKey)
@@ -653,7 +654,8 @@ struct IslandRootView: View {
             isOn: true, state: state,
             showsIdentity: NotchBarView.showsAgentIdentity(state: state,
                 attentionCount: attentionPresentation.count, source: source, hasNotch: baseLayout.hasNotch),
-            readings: IslandBarUsage.readings(codex: codexUsage, claude: claudeUsage),
+            readings: IslandBarUsage.readings(codex: codexUsage, claude: claudeUsage,
+                                              antigravity: antigravityUsage),
             threshold: usageAlertThreshold, activeSource: source,
             mode: UsageValueMode.stored(usageValueModeRaw))
     }

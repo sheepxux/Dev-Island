@@ -274,6 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             TaskNotifier.shared.start()
             AgentUsageController.shared.start()
             ClaudeUsageController.shared.start()
+            StatusLineUsageController.antigravity.start()
             // ⌃Y / ⌃N for the front permission request, from any app, while
             // its buttons are on screen. Carbon hot keys reach a background
             // app without Accessibility access.
@@ -402,6 +403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             LaunchHealthTracker.shared.markStartupReady()
             AgentUsageController.shared.stop()
             ClaudeUsageController.shared.stop()
+            StatusLineUsageController.antigravity.stop()
             GlobalDecisionShortcutService.shared.stop()
             SessionSwitcherService.shared.stop()
         }

@@ -330,6 +330,7 @@ struct NotchPanelView: View {
                 if showsUsageInsights {
                     AgentUsageController.shared.refreshPresentationClock()
                     ClaudeUsageController.shared.refreshPresentationClock()
+                    StatusLineUsageController.antigravity.refreshPresentationClock()
                 }
                 responseReceipts = responseReceipts.filter { !$0.value.isCompleting }
                 dismissCompletingHermesReceipts()

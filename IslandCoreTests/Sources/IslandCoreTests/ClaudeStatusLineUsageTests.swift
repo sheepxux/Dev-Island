@@ -813,7 +813,8 @@ final class ClaudeStatusLineUsageTests: XCTestCase {
             if process.isRunning { process.terminate() } else { XCTAssertEqual(process.terminationStatus, 0, arguments) }
         }
         let script = LocalHooksInstaller.launcherScript()
-        XCTAssertTrue(script.contains(#"if [ "$ROUTE" = /usage/claude-code ]; then"#))
+        XCTAssertTrue(script.contains(#"case "$ROUTE" in /usage/claude-code|/usage/antigravity) STATUS_LINE=1 ;; esac"#))
+        XCTAssertTrue(script.contains(#"if [ "$STATUS_LINE" = 1 ]; then"#))
         XCTAssertTrue(script.contains("-sf -m 1 -X POST"))
         XCTAssertTrue(script.contains("| LC_ALL=C /usr/bin/tr -cd ' -~' | /usr/bin/head -c 120"))
     }

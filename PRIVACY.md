@@ -27,6 +27,8 @@ Dev Island may process:
   provider event timestamp when you enable **Local Usage Insights**;
 - optional Claude Code rate-limit percentages and reset times, received as
   Claude Code's status line command, when you enable **Claude Code Usage**;
+- optional Antigravity quota percentages and reset times, received as the
+  Antigravity CLI's status line command, when you enable **Antigravity Usage**;
 - transient Codex Hook metadata returned by the on-device official App Server
   while Dev Island checks whether its exact Hooks are enabled and trusted;
 - when you explicitly run the engineering readiness command, bounded local
@@ -664,8 +666,40 @@ only in terminal sessions, and only after a session's first response. They are
 as recent as that session's last response, carry no account identity, and are
 never estimated when absent.
 
+**Antigravity Usage is off by default** and separate from Claude Code Usage
+and Local Usage Insights. The Antigravity CLI (`agy`) hands over its quota
+only in the JSON it gives its status line command. When you turn the switch
+on, Dev Island becomes that command in your own
+`~/.gemini/antigravity-cli/settings.json`. With no status line configured, it
+adds one that prints a line of the limits below the CLI's own status line. A
+status line you already have is wrapped exactly as described for Claude Code
+above: your command runs unchanged on the same JSON, and a copy goes to Dev
+Island in the background. Dev Island changes this file only when you use the
+switch or the Reconnect and Remove buttons, never puts itself back, and
+changes nothing where the CLI's settings folder does not exist: the switch
+then stays off and Settings says the CLI is not set up. Only sessions in a
+terminal report; Dev Island does not ask the Antigravity desktop app.
+
+That JSON also names the working folder, the conversation's title, the path
+of its transcript, the model, your plan, the email address of the signed-in
+account and the cost. The status line command sends it only to the loopback
+address `127.0.0.1` on this Mac, under the same private authorization as
+hooks. Dev Island decodes each quota bucket's remaining share and reset time,
+plus the session identifier and the session's token totals, which it uses
+only to tell a new response from a repeat. It keeps the resulting percentages
+and reset times, and those two values for at most 64 sessions, in memory
+only, and discards the rest, the email address included, without decoding,
+logging or storing it. Dev Island does not read Antigravity's credentials,
+tokens or Keychain items and makes no network request for this feature.
+Google publishes the field names but only one bucket's name, so which bucket
+is the five-hour window and which the weekly one is worked out from the
+bucket's name and reset time; a bucket Dev Island cannot place is left out,
+and when several groups of models report, the one closest to its limit is
+shown. This was built from the published description and has not been checked
+against a live session.
+
 **Usage alerts are independently off by default.** If enabled with Local Usage
-Insights or Claude Code Usage, a threshold of 50%, 80% or 90% can notify when a fresh observed window
+Insights, Claude Code Usage or Antigravity Usage, a threshold of 50%, 80% or 90% can notify when a fresh observed window
 crosses that level, reaches 100%, or provides evidence of a new lower-used cycle.
 The default threshold is 80%. Deduplication is memory-only and scoped to the
 window kind, duration and provider reset time. A threshold alert can escalate to
@@ -709,8 +743,8 @@ A successful submission means only **handed to macOS**, not delivered or seen;
 only an actual notification click marks it opened and opens Usage settings.
 The app keeps at most one current test UUID in memory, uses a separate
 `usage-test-` notification identifier and Boolean test marker, and clears the
-test notification and state on sleep, stop or once neither Local Usage Insights
-nor Claude Code Usage is on.
+test notification and state on sleep, stop or once none of Local Usage Insights,
+Claude Code Usage and Antigravity Usage is on.
 A late completion may remove only its own notification, never a newer test;
 foreground presentation rechecks the current identity and lifecycle. macOS
 controls notification presentation and retention. These are implementation
@@ -1629,7 +1663,25 @@ Dev Island 只解码两个限额窗口，以及会话标识与会话的 API 累�
 Pro、Max 和 Ultra 订阅提供这些限额，只在终端会话中、且在会话第一次响应之后提供；
 数字以该会话最近一次响应为准，不含账号身份，缺失时绝不估算。
 
-**用量提醒是独立且默认关闭的选项。** 本地用量洞察或 Claude Code 用量开启后，可另行启用提醒并选择
+**Antigravity 用量默认关闭**，与 Claude Code 用量、本地用量洞察相互独立。Antigravity CLI
+（`agy`）只在一处交出额度：交给状态栏命令的那份 JSON。打开开关后，Dev Island 会成为你自己的
+`~/.gemini/antigravity-cli/settings.json` 里的状态栏命令。原先没有状态栏时，它加上一条，
+在 CLI 自带状态栏的下面打印一行限额。你已有的状态栏会像上面 Claude Code 那样被包装起来：
+你的命令原样运行，拿到同一份 JSON，输入的一份副本在后台交给 Dev Island。Dev Island 只在你使用
+开关或“重新连接”“移除”按钮时改动这个文件，不会自行把自己加回去；CLI 的设置文件夹不存在时
+什么都不改动：开关保持关闭，设置里会说明没有装好 CLI。只有终端里的会话会报告；Dev Island
+不向 Antigravity 桌面应用查询。
+
+这份 JSON 还包含工作目录、会话标题、记录文件路径、模型、套餐、登录账号的邮箱地址与费用。
+状态栏命令只把它发到本机的回环地址 `127.0.0.1`，使用与 Hook 相同的私有授权。Dev Island 只解码
+每个额度桶的剩余比例与重置时间，以及会话标识与会话的 token 总数（仅用于区分新响应与重复上报）；
+只在内存中保留得到的百分比与重置时间，以及至多 64 个会话的上述两个值，其余内容（包括邮箱地址）
+不解码、不记录、不保存。本功能不读取 Antigravity 的登录凭据、令牌或钥匙串条目，也不发起任何
+网络请求。Google 公布了字段名，但只公布了一个额度桶的名字，所以哪个桶是 5 小时窗口、哪个是
+每周窗口，是按桶的名字和重置时间判断的；判断不了的桶不显示，多组模型同时报告时显示离上限最近的
+那一个。这是照公开说明做的，没有用真实会话核对过。
+
+**用量提醒是独立且默认关闭的选项。** 本地用量洞察、Claude Code 用量或 Antigravity 用量开启后，可另行启用提醒并选择
 50%、80% 或 90% 阈值，默认 80%。只有新鲜观测跨过阈值、达到 100%，或新供应商
 快照证明进入用量更低的新周期时才会提醒。按窗口种类、时长和供应商重置时间在内存
 去重；同周期接近上限后可再升级一次耗尽提醒，百分比下降不清除去重历史。首次开启、
@@ -1657,7 +1709,7 @@ Pro、Max 和 Ultra 订阅提供这些限额，只在终端会话中、且在会
 
 提交成功只表示**已交给 macOS**，不代表已送达或已看到；只有实际点击通知才标记为
 已打开，并打开用量设置。App 内存中最多保留一个当前测试 UUID，使用独立的
-`usage-test-` 通知标识前缀与布尔测试标记；休眠、停止，或本地用量洞察与 Claude Code 用量都已关闭时清除测试
+`usage-test-` 通知标识前缀与布尔测试标记；休眠、停止，或本地用量洞察、Claude Code 用量与 Antigravity 用量都已关闭时清除测试
 通知与状态。迟到的提交回调只能移除自己的通知，不能移除新测试；前台展示会再次检查
 当前身份与生命周期。通知展示和保留由 macOS 控制。以上是实现边界，不代表真实系统
 送达或用户验收已经通过。

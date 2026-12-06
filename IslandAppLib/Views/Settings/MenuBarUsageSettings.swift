@@ -9,13 +9,15 @@ struct MenuBarUsageSettings: View {
     @AppStorage(MenuBarUsage.preferenceKey) private var isOn = MenuBarUsage.defaultValue
     @AppStorage(MenuBarUsage.providerKey("codex")) private var showsCodex = true
     @AppStorage(MenuBarUsage.providerKey("claude-code")) private var showsClaude = true
+    @AppStorage(MenuBarUsage.providerKey("antigravity")) private var showsAntigravity = true
     @AppStorage(UsagePreferences.alertThresholdKey) private var threshold = UsagePreferences.defaultThreshold
     @AppStorage(UsageValueMode.preferenceKey) private var valueModeRaw = UsageValueMode.defaultValue.rawValue
     @State private var codex = AgentUsageController.shared
     @State private var claude = ClaudeUsageController.shared
+    @State private var antigravity = StatusLineUsageController.antigravity
     @Environment(\.devIslandLanguage) private var language
     /// Deterministic override for previews/tests, by provider. Production
-    /// leaves this nil and reads the two opt-in controllers.
+    /// leaves this nil and reads the opt-in controllers.
     var rowStatesOverride: [String: RowState]? = nil
 
     var body: some View {
@@ -27,10 +29,12 @@ struct MenuBarUsageSettings: View {
         }
         .toggleStyle(.switch)
         if isOn {
-            let readings = IslandBarUsage.readings(codex: codex, claude: claude)
+            let readings = IslandBarUsage.readings(codex: codex, claude: claude, antigravity: antigravity)
             row(source: "codex", name: "Codex", isEnabled: codex.isEnabled, isShown: $showsCodex, readings: readings)
             row(source: "claude-code", name: "Claude Code", isEnabled: claude.isEnabled, isShown: $showsClaude,
                 readings: readings)
+            row(source: "antigravity", name: "Antigravity", isEnabled: antigravity.isEnabled,
+                isShown: $showsAntigravity, readings: readings)
         }
     }
 

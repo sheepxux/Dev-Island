@@ -40,6 +40,8 @@ public struct AgentUsageSnapshot: Equatable, Sendable {
     public enum Provider: String, Codable, Hashable, Sendable {
         case codex
         case claudeCode = "claude-code"
+        /// Google's Antigravity, as its terminal CLI (`agy`) reports it.
+        case antigravity
     }
 
     public let provider: Provider

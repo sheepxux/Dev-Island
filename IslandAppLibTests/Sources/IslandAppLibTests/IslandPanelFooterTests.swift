@@ -82,6 +82,55 @@ final class IslandPanelFooterTests: XCTestCase {
         XCTAssertNotEqual(try ink(stripInHeader, in: headerLeft), try ink(plain, in: headerLeft))
     }
 
+    /// Contract v7.2.113: with a third provider (Antigravity) on, the strip
+    /// still draws only whole providers. At the panel's full width three
+    /// providers with two windows and their countdowns do not fit, so the
+    /// first two stand as they did and the third is left out whole.
+    func testAThirdProviderThatDoesNotFitIsLeftOutWholeAndCostsTheOthersNothing() throws {
+        let tasks = sessions(2)
+        let now = Date.now
+        func provider(_ id: String, _ name: String, _ kind: AgentUsageSnapshot.Provider,
+                      _ used: Double, windows: Int = 2) throws -> UsageHeaderStrip.Provider {
+            let all = [
+                try XCTUnwrap(AgentUsageWindow(kind: .primary, usedPercent: used, durationMinutes: 300,
+                                               resetsAt: now.addingTimeInterval(3_600))),
+                try XCTUnwrap(AgentUsageWindow(kind: .secondary, usedPercent: used + 10, durationMinutes: 10_080,
+                                               resetsAt: now.addingTimeInterval(86_400))),
+            ]
+            let snapshot = try XCTUnwrap(AgentUsageSnapshot(provider: kind, observedAt: now,
+                                                            windows: Array(all.suffix(windows))))
+            return UsageHeaderStrip.Provider(id: id, name: name, snapshot: snapshot, referenceDate: now)
+        }
+        let three = [
+            try provider("codex", "Codex", .codex, 31),
+            try provider("claude-code", "Claude Code", .claudeCode, 14),
+            try provider("antigravity", "Antigravity", .antigravity, 3),
+        ]
+        let height = try measuredHeight(tasks, footer: true)
+        let line = CGRect(x: 0, y: height - 44, width: NotchMetrics.panelMaxWidth, height: 44)
+        let header = CGRect(x: 0, y: 0, width: NotchMetrics.panelMaxWidth, height: 34)
+        for (footer, band) in [(true, line), (false, header)] {
+            let one = try ink(render(tasks, footer: footer, usageStrip: Array(three.prefix(1)), height: height),
+                              in: band)
+            let two = try ink(render(tasks, footer: footer, usageStrip: Array(three.prefix(2)), height: height),
+                              in: band)
+            let all = try ink(render(tasks, footer: footer, usageStrip: three, height: height), in: band)
+            XCTAssertGreaterThan(two, one, "a second provider stands beside the first")
+            XCTAssertEqual(all, two, "the third does not fit: the two that do are drawn exactly as before")
+        }
+
+        // Three that are short enough do fit, and then all three stand.
+        let short = [
+            try provider("codex", "Codex", .codex, 31, windows: 1),
+            try provider("claude-code", "Claude Code", .claudeCode, 14, windows: 1),
+            try provider("antigravity", "Antigravity", .antigravity, 3, windows: 1),
+        ]
+        let twoShort = try ink(render(tasks, footer: true, usageStrip: Array(short.prefix(2)), height: height),
+                               in: line)
+        let allShort = try ink(render(tasks, footer: true, usageStrip: short, height: height), in: line)
+        XCTAssertGreaterThan(allShort, twoShort, "three providers with one window each stand side by side")
+    }
+
     // MARK: - Helpers
 
     private let plainLayout = NotchMetrics.Layout(

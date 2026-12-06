@@ -1,7 +1,127 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-05 | 版本: v7.2.112（用量显示已用或剩余）
+> 最后更新: 2026-12-06 | 版本: v7.2.113（Antigravity 用量：经终端 agy 的状态栏命令）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## Antigravity 用量：经终端 agy 的状态栏命令（v7.2.113）
+
+**对照**
+
+- 主人的截图（Vibe Island 的“在菜单栏显示用量”，`docs/vibe-island-handson-20261202.md` 第 11 节）：服务一栏里有 Antigravity 一行，预览胶囊是两行叠放
+  “5h 3% / 7d 1%”。所以 Vibe 有 Antigravity 的用量，窗口是 5 小时和 7 天两个。它怎么拿到的没有看到；它对各家的说明是读工具保存的登录信息（第 4 节）。
+- Dev Island 不读任何 Agent 的登录信息，这条规矩没有放开。2026-12-06 主人在“终端 agy 状态栏”和“读本机端口令牌”两条路里选了前一条。
+  **所以这一项照做的只有“有 Antigravity 这一家、5 小时和 7 天两个窗口”；数据怎么来、设置里怎么写、没装时怎么说，都是本项目自己的。**
+- 官方文档（我自己读的，2026-12-06）：
+  - `https://antigravity.google/docs/cli/statusline`：设置文件是 `~/.gemini/antigravity-cli/settings.json`，`statusLine` 是一个对象，键有 `command`（字符串）、
+    `type`（可省，唯一的值是 `command`）、`padding`、`enabled`（`false` 时不运行命令）、`stack_with_default`（`true` 时自定义的一行显示在自带状态栏下面）。
+    CLI 用 `sh -c` 运行命令，把会话的 JSON 交给 stdin，显示 stdout；至多每 300 毫秒一次，超过 5 秒的运行被杀掉，连续失败 30 次后不再运行。
+  - 同一页：JSON 里的 `quota` 把“额度桶的 ID”映射到它的状态：`remaining_fraction` 或 `remaining_amount`、`reset_time`、`reset_in_seconds`，以及可省的 `disabled`。
+    页面上出现的桶 ID 只有 `gemini-weekly` 一个。JSON 里还有工作目录、会话标题、记录文件路径、模型、套餐、**登录账号的邮箱**和费用。
+  - `https://antigravity.google/docs/cli/commands/usage/`：模型分成两组（Gemini；Claude 和 GPT），同组共用一个每周限额和一个 5 小时限额。
+  - 公开仓库 `google-antigravity/antigravity-cli` 只有更新日志、说明和示例，没有别的桶 ID。更新日志提到 `agy usage --json` 这个子命令（CLI 用它自己的登录去查）；
+    **这次没有用它**，要不要用得主人定。
+- **没有看到的**：一份真实的 `agy` 状态栏 JSON。这台 Mac 上没有装好 `agy`（不在 PATH 里，`~/.gemini/antigravity-cli` 不存在）。
+  除 `gemini-weekly` 以外的桶 ID 没有公开，所以下面“哪个桶是 5 小时”“两组取哪一个”两条是**我自己的推断**，等见到真实数据要核对。
+
+**规则**
+
+- **默认关闭**。设置 › 用量与限额 多一组“Antigravity 用量”，排在“Claude Code 用量”下面；偏好键 `devIsland.usage.antigravityStatusLineEnabled`（缺省 `false`）。
+  它和 Claude Code 用量、Codex 的本地用量洞察互不相干：打开一个不会开始接收另一个。关着时监听端不保留、也不应答 Antigravity 的任何请求。
+- **只接终端里的 `agy`**。Antigravity 桌面应用自己不交出额度，Dev Island 也不去问它；设置里的说明写明了这一点。
+- **对 CLI 设置的改动**（`StatusLineCommandInstaller(.antigravity)`，与 Claude Code 的同一份实现）：只在主人用开关、“重新连接”、“移除”时改
+  `~/.gemini/antigravity-cli/settings.json`，改动的值只有 `statusLine.command`（原先没有状态栏时是整个 `statusLine` 条目）。
+  - 原先没有状态栏：写入 `{"type":"command","command":"<启动器> --route /usage/antigravity --event StatusLine --port 7824 2>/dev/null || true","stack_with_default":true}`。
+    带 `stack_with_default` 是为了让 CLI 自带的状态栏照旧，Dev Island 的一行（如 `5h 24% | 7d 41%`）显示在它下面；关掉开关时整个条目移除，文件回到原样。
+  - 原先已有状态栏：命令换成和 Claude Code 相同的包装行（原命令原样由同一个 shell 运行，拿到同一份 JSON，输出和退出码不变；给岛的那一份在后台、输出丢弃）。
+    `padding`、`enabled`、`stack_with_default` 等其余键不动。关掉开关即恢复原命令。
+  - `type` 省略也认（文档说它可省）；其余形状、空命令、超过 8 KiB 或含 NUL 的命令是 `unsupported`；提到本功能路由但不是 Dev Island 写出的行是 `modified`，不动。
+  - **没装 CLI 时什么都不建**：`~/.gemini/antigravity-cli` 这个文件夹不存在时状态是 `toolMissing`，开关打不开，不创建文件夹也不创建文件，
+    设置里直接写“这台 Mac 上没有装好 Antigravity CLI（agy）”。文件夹在而设置文件不在时，会新建只含 `statusLine` 的设置文件。
+    （Claude Code 那边仍和以前一样：`~/.claude` 不在时会创建。）
+  - 两个工具各认各的行：Claude Code 的安装器不认、也不动写着 `/usage/antigravity` 的行，反过来也一样。
+  - 状态栏被别的工具或主人改走后只报告“未连接”，绝不自动加回。写入是读后比对的原子替换，与连接 Hook 时一样整体重新写出（键序、数字写法被规范化）。
+- **启动器**多认一条路由 `/usage/antigravity`：和 `/usage/claude-code` 同一个分支（事件名必须是 `StatusLine`，端口必须是数字；1 秒超时；
+  应答只保留可打印 ASCII、至多 120 字节）。启动器文件的内容因此变了：和以往改启动器时一样，新版 App 的监听端启动时会把磁盘上的启动器更新成当前版本（`LocalHookLauncher.selfHeal`），各工具设置里的命令行不变。
+- **监听端**多一条 `POST /usage/antigravity`：来源校验同 Hook；请求体上限 256 KiB；`AntigravityStatusLineUsageStore` 关着时直接应答空。
+- **解码**（`AntigravityStatusLineReport`，纯内存、不写盘、不记日志）：
+  - 只解码 `quota` 里每个桶的 `remaining_fraction`、`reset_time`、`reset_in_seconds`、`disabled`，以及 `session_id`（没有时用 `conversation_id`）和
+    `context_window.total_input_tokens` / `total_output_tokens`。**工作目录、会话标题、记录文件路径、模型、套餐、邮箱、费用都不建模**，不解码、不返回、不记录。
+  - 字段类型不符按缺失处理，不连累别的桶。被 `disabled` 的桶、只给 `remaining_amount` 的桶（一个数量换不成百分比）、没有重置时间的桶都不要。
+    剩余比例夹在 0 到 1 之间；已用百分比是 `(1 − remaining_fraction) × 100`，四舍五入到百万分之一（否则 `1 − 0.9` 会差一点点，10% 会显示成 9%）。
+  - 桶的 ID 只用来区分各个桶和判断是不是每周的，不显示、不保存、不记日志；至多 16 个桶，ID 至多 64 字节，会话标识至多 128 字节。
+  - **哪个桶是哪个窗口（我自己的规则）**：ID 里含“week”的是每周窗口（10,080 分钟，`secondary`）；别的桶只有在重置时间离现在不超过 5 小时 15 分钟时
+    才当作 5 小时窗口（300 分钟，`primary`），更晚重置的桶不认识，丢掉而不是猜。
+- **合并**（`StatusLineUsageAccumulator`，从 `ClaudeUsageAccumulator` 里抽出来两家共用；Claude Code 的行为不变）：
+  - 每个桶（Claude Code 是每个字段）各自合并，规则和 v7.2.19 写的一样：同一会话的进度变大了才算新响应，数值按原样采用；别的上报只能抬高、不能降低；
+    窗口按重置时间识别（相差 60 秒以内是同一个）；没有被新响应证实的变化计入 `unconfirmedChanges`，不得据此提醒。
+    Antigravity 的“进度”是该会话输入加输出的 token 总数，Claude Code 的仍是 API 累计用时。
+  - **两组各有一对窗口时，快照里每种长度只显示用得最满的那一个**（最先撞上的那个限额；一样满时取先重置的，再按桶 ID，结果不随字典顺序变）。这是我自己的规则。
+  - 至多记 16 个桶、64 个会话。
+- **显示与提醒**：`AgentUsageSnapshot.Provider` 多一个 `antigravity`。面板里的用量摘要、设置页、收起的岛、菜单栏用量项（多一行勾选，
+  偏好键 `MenuBarUsage.providerKey("antigravity")`）、用量提醒（自己的一份策略和通知槽位，副标题“Antigravity”）都和 Claude Code 那一家走同一条路。
+  面板里的用量条（标题栏，或底部那一行的右边）原来是“放得下就两家，否则只放第一家”，现在是“放得下就全放，否则前两家，再否则第一家”，仍然只画完整的一家。
+  **实际渲染的结果**：面板最宽时，三家各带两个窗口和倒计时是放不下的，所以三家都开时用量条上只有前两家（Codex、Claude Code），
+  Antigravity 整家不画；它仍在悬停提示、面板里的用量摘要、设置页、菜单栏用量项里，收起的岛照旧挑用得最满的那个窗口。
+  只开两家（比如 Claude Code 和 Antigravity）时两家都在。三家怎么排是外观上的事，等主人看图定，这次没有改排法。
+  “百分比显示为”（v7.2.112）对它同样生效。
+- **Antigravity 的标志没有加**：第三方标志要先有商标审查记录（`scripts/assets/agent-logos/`）。现在显示的是字母“A”的占位。
+- Antigravity 只是一家用量来源，**不是会话 Agent**：没有进 `LocalAgentRegistry`，岛上不会出现 Antigravity 的会话。
+- **公开 API**：
+
+  ```swift
+  // IslandCore
+  public struct AgentUsageSnapshot {
+      public enum Provider { case codex; case claudeCode = "claude-code"; case antigravity }
+  }
+  public class StatusLineUsageStore: @unchecked Sendable {            // 每个工具一个，各有自己的开关
+      public struct Reading: Equatable, Sendable { public let snapshot: AgentUsageSnapshot?; public let unconfirmedChanges: Int }
+      public var snapshot: AgentUsageSnapshot? { get }
+      public var reading: Reading { get }
+      public var isEnabled: Bool { get }
+      public func setEnabled(_ enabled: Bool)                          // 关闭即清空
+      public func setChangeHandler(_ handler: (@Sendable () -> Void)?)
+  }
+  public final class ClaudeStatusLineUsageStore: StatusLineUsageStore { public static let shared: ClaudeStatusLineUsageStore }
+  public final class AntigravityStatusLineUsageStore: StatusLineUsageStore { public static let shared: AntigravityStatusLineUsageStore }
+  public struct StatusLineCommandInstaller: Sendable {
+      public enum Tool { case claudeCode, antigravity }
+      public enum State { case absent, foreign, installed(wrapsExisting: Bool), modified, unsupported, unreadable, toolMissing }
+      public enum EditError: LocalizedError { case unreadableSettings, unsupportedStatusLine, modifiedStatusLine, toolMissing }
+      public init(_ tool: Tool)
+      public var defaultSettingsURL: URL { get }
+      public func state(settingsURL: URL? = nil) -> State
+      public func install(settingsURL: URL? = nil) throws              // 幂等
+      public func uninstall(settingsURL: URL? = nil) throws            // 幂等，只动 Dev Island 自己写的行
+  }
+  public enum ClaudeStatusLineInstaller { /* 原有静态成员不变；State 与 EditError 现在是上面两个类型的别名 */ }
+  // IslandAppLib
+  @MainActor public final class StatusLineUsageController {            // 原 ClaudeUsageController，成员不变
+      public static let shared: StatusLineUsageController              // Claude Code 的
+      public static let antigravity: StatusLineUsageController
+  }
+  public typealias ClaudeUsageController = StatusLineUsageController
+  ```
+
+  文件 `IslandAppLib/Usage/ClaudeUsageController.swift` 改名为 `StatusLineUsageController.swift`。`LocalHookServer` 的初始化多一个可省的 `antigravityUsage:` 参数。
+
+**验证**
+
+- `AntigravityStatusLineUsageTests`（19 项）：只读额度桶和区分新响应的两个值（邮箱、目录、标题等不在结果里）；没有 `quota` 的 JSON；一个坏桶不连累别的；
+  不是 JSON 对象或过大的不算；每周桶和 5 小时桶的判定；两组取用得最满的；每个桶各自合并；桶的数量有上限；关着时不保留不应答；
+  设置文件路径和键与文档一致；没装 CLI 时什么都不建；没有状态栏时写入带 `stack_with_default` 的条目、移除后不留痕迹；已有状态栏被包装、其余键保留、原样恢复；
+  不该动的行逐字节不变；两个工具各认各的行；经真实启动器到测试监听端的全程；启动器拒绝不是它该接的调用。
+- `AntigravityUsageControllerTests`（5 项）：有自己的开关、不碰 Claude Code 的；没装 CLI 时开关保持关闭并说明原因；提醒跟自己的开关；
+  每句文案两种语言都有、说的是对的工具；菜单栏一行和岛读第三家的方式与另两家相同。
+- `ClaudeStatusLineUsageTests`（36 项）、`ClaudeUsageControllerTests`（15 项）在抽出共用部分后照旧通过。
+- `IslandPanelFooterTests.testAThirdProviderThatDoesNotFitIsLeftOutWholeAndCostsTheOthersNothing`（离屏渲染）：三家各两个窗口时，底部那一行和标题栏画出来的
+  和只有前两家时逐像素相同（第三家整家省掉，前两家没有被挤掉或截断）；三家各一个窗口时三家并排。
+- 离屏渲染看过“设置 › 用量”页（中文）：“Antigravity 用量”一组排在“Claude Code 用量”下面，开关是关的，下面一行写着这台 Mac 上没有装好 Antigravity CLI。
+- 完整测试 1303 项通过（14 项按条件跳过）；安全门禁跑到旧回执那一步之前都通过，其后的五个门禁单独跑通过。
+- **没有验证的**：没有用真实的 `agy` 会话试过，也没有见过真实的状态栏 JSON；测试里的 JSON 是照官方文档的字段名和例子写的。
+  “哪个桶是 5 小时”“两组取哪一个”是推断。这台 Mac 上没有装好 `agy`，所以新开关在这里打不开、不会有数字。
+  `stack_with_default` 在真实 CLI 里的样子没有看到。
 
 ---
 
@@ -3401,6 +3521,8 @@ v7.2.58 到 v7.2.66 的改动大多没能在屏幕上验证，所以在 2026-11-
   - 测试用真实 `NSTextView` 的 marked text 驱动，不代替真实系统输入法的验收。
 
 ## Claude Code 用量：经状态栏命令接收限额（v7.2.19 新增）
+
+> v7.2.113 起，这一节写的安装、合并和控制器实现由 Claude Code 与 Antigravity 两家共用（`StatusLineCommandInstaller`、`StatusLineUsageAccumulator`、`StatusLineUsageController`）；这里的类型名都保留，Claude Code 的行为不变。Antigravity 的那一家见文首 v7.2.113 一节。
 
 - **数据来源**：Claude Code 公开文档的状态栏输入（<https://code.claude.com/docs/en/statusline>）。Claude Code 每次响应后
   把一份 JSON 经 stdin 交给 `statusLine.command`，其中 `rate_limits.five_hour` 与 `rate_limits.seven_day` 各含
@@ -8000,6 +8122,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-06 | v7.2.113 | **Antigravity 用量：经终端 agy 的状态栏命令**（主人 2026-12-06 选的路；不读登录的规矩不变）：设置 › 用量与限额多一组“Antigravity 用量”（`devIsland.usage.antigravityStatusLineEnabled`，默认关）；打开后 Dev Island 成为 `~/.gemini/antigravity-cli/settings.json` 里的 `statusLine.command`（原先没有时写入带 `stack_with_default` 的条目，已有的被包装、原样运行），启动器与监听端多一条 `/usage/antigravity`；只解码 `quota` 各桶的剩余比例与重置时间、会话标识和 token 总数，邮箱、目录、标题、模型、套餐、费用不建模；没装 CLI 时什么都不建（`toolMissing`）。`ClaudeUsageAccumulator` / `ClaudeStatusLineInstaller` / `ClaudeUsageController` 的实现抽成两家共用的 `StatusLineUsageAccumulator` / `StatusLineCommandInstaller` / `StatusLineUsageController`，原名保留、Claude Code 行为不变。`AgentUsageSnapshot.Provider` 多 `antigravity`；面板里的用量条放不下三家时退到前两家、再退到第一家（实测：三家各带两个窗口和倒计时放不下，三家都开时条上没有 Antigravity，怎么排等主人定）。**我自己的推断、未对真实数据核对**：ID 含“week”的桶是每周，别的桶只在 5 小时 15 分钟内重置时当 5 小时；两组各有一对窗口时每种长度显示用得最满的。没有见过真实的 agy 状态栏 JSON；这台 Mac 没装 agy。没有加 Antigravity 的标志（字母占位）；不是会话 Agent。 |
 | 2026-12-05 | v7.2.112 | **用量显示已用或剩余**：设置 › 用量与限额多一行“百分比显示为”（`UsageValueMode`，`devIsland.usage.valueMode`，默认已用）；选“剩余”后面板标题栏的用量条、收起的岛、菜单栏项的整数百分比变成 100 − 已用的整数，设置里的窗口行、悬停提示和面板摘要写“剩余 x%”，设置里的进度条跟着数字走；变红的时机、收起的岛挑哪个窗口、提醒和通知的文字都仍按已用；Vibe Island 有“显示数值”这一行（亲手看到，值是“已用量”），两个选项来自它 1.0.18 的更新日志（公开文字），选“剩余”后的样子没有见过，所以规则是本项目自己的；只多一个本机偏好，不涉及数据流。 |
 | 2026-12-05 | v7.2.111 | **收起的长尾巴**：收起的弹簧从“0.4 秒、无回弹”改为“0.4 秒、回弹 −0.05”（阻尼比 1.05，`Motion.islandCollapseSpring`）：出发一样快（约 110 毫秒到一半），尾巴更长（约 0.57 秒静止，以前约 0.5 秒），永不越过 bar；bar 重新响应指针仍在 0.4 秒（`islandCollapseInteractiveDelay`），面板内容改到静止时才放掉（`islandCollapseDuration` = 0.57 秒）；节奏照 Vibe Island 1.0.57 的实测（过半之后到 80/90/95/98% 为 +96/+163/+226/+292 毫秒；改之前真屏量到 +82/+141/+197/+276，改之后 +91/+157/+223/+309），曲线本身是按这些数字拟合的、是本项目自己的；同时纠正了之前“Vibe 多一条约 0.5 秒的尾巴”的说法（实际是过半之后慢一成多）；手感待主人判断；不涉及设置和数据流。 |
 | 2026-12-05 | v7.2.110 | **显示器选择**：设置 › 显示里两个用量开关之间多一行“显示器”（`island.appearance.display`，默认主显示器；也可选现在接着的任意一块，按系统给的 UUID 记住，名字另存一份）；选定的显示器没接着时岛待在主显示器、接回来自己回去；改动和插拔立刻生效，预览的桌面图片跟着走；默认从“有键盘焦点的屏幕”改为固定的主显示器（单显示器无区别）；Vibe Island 有这一行（亲手看到，值是“主显示器”），别的选项没有见过，所以选项和规则是本项目自己的；多显示器没有条件验证；只多两个本机偏好，不涉及数据流。 |

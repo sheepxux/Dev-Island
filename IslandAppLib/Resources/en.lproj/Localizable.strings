@@ -1035,6 +1035,23 @@
 "Claude Code usage is nearing its limit" = "Claude Code usage is nearing its limit";
 "Claude Code usage limit reached" = "Claude Code usage limit reached";
 "New Claude Code usage window detected" = "New Claude Code usage window detected";
+"Antigravity Usage" = "Antigravity Usage";
+"Makes Dev Island the status line command of the Antigravity CLI (agy), the one place Antigravity hands over its 5-hour and weekly limits. A status line you already have keeps running. Only sessions in a terminal report; the desktop app does not. Off by default and never uploaded." = "Makes Dev Island the status line command of the Antigravity CLI (agy), the one place Antigravity hands over its 5-hour and weekly limits. A status line you already have keeps running. Only sessions in a terminal report; the desktop app does not. Off by default and never uploaded.";
+"Connected. Your own Antigravity CLI status line keeps running as before." = "Connected. Your own Antigravity CLI status line keeps running as before.";
+"Connected. The Antigravity CLI shows these limits in a line below its own status line." = "Connected. The Antigravity CLI shows these limits in a line below its own status line.";
+"Not connected. The Antigravity CLI's status line no longer points to Dev Island." = "Not connected. The Antigravity CLI's status line no longer points to Dev Island.";
+"Dev Island is still set as the Antigravity CLI's status line." = "Dev Island is still set as the Antigravity CLI's status line.";
+"The Antigravity CLI's status line mentions Dev Island but was edited by hand. Dev Island will not change it." = "The Antigravity CLI's status line mentions Dev Island but was edited by hand. Dev Island will not change it.";
+"The Antigravity CLI's settings file could not be read. Nothing was changed." = "The Antigravity CLI's settings file could not be read. Nothing was changed.";
+"The Antigravity CLI's status line is set in a way Dev Island cannot wrap. Nothing was changed." = "The Antigravity CLI's status line is set in a way Dev Island cannot wrap. Nothing was changed.";
+"The Antigravity CLI's settings could not be changed. Try again." = "The Antigravity CLI's settings could not be changed. Try again.";
+"The Antigravity CLI (agy) is not set up on this Mac: its settings folder was not found. The Antigravity desktop app alone does not report limits." = "The Antigravity CLI (agy) is not set up on this Mac: its settings folder was not found. The Antigravity desktop app alone does not report limits.";
+"Waiting for Antigravity" = "Waiting for Antigravity";
+"Antigravity is not connected" = "Antigravity is not connected";
+"Limits arrive with the next response in an Antigravity CLI (agy) terminal session. The Antigravity desktop app does not report them. Dev Island does not estimate missing limits." = "Limits arrive with the next response in an Antigravity CLI (agy) terminal session. The Antigravity desktop app does not report them. Dev Island does not estimate missing limits.";
+"Antigravity usage is nearing its limit" = "Antigravity usage is nearing its limit";
+"Antigravity usage limit reached" = "Antigravity usage limit reached";
+"New Antigravity usage window detected" = "New Antigravity usage window detected";
 "Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts, and alerts that come while you're away wait until you're back." = "Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts, and alerts that come while you're away wait until you're back.";
 "Alert threshold" = "Alert threshold";
 "Alerts are checked when local usage data updates. Sounds follow your notification preferences." = "Alerts are checked when local usage data updates. Sounds follow your notification preferences.";
@@ -1053,7 +1070,7 @@
 "Old snapshot" = "Old snapshot";
 "Snapshot time unavailable" = "Snapshot time unavailable";
 "Refreshing…" = "Refreshing…";
-"Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code usage updates with each response. Sounds follow your notification preferences." = "Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code usage updates with each response. Sounds follow your notification preferences.";
+"Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code and Antigravity usage update with each response. Sounds follow your notification preferences." = "Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code and Antigravity usage update with each response. Sounds follow your notification preferences.";
 
 /* Explicit notification diagnostics */
 "Dev Island test notification" = "Dev Island test notification";

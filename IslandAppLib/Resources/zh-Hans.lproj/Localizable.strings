@@ -1035,6 +1035,23 @@
 "Claude Code usage is nearing its limit" = "Claude Code 用量即将达到上限";
 "Claude Code usage limit reached" = "Claude Code 用量已达上限";
 "New Claude Code usage window detected" = "检测到新的 Claude Code 额度周期";
+"Antigravity Usage" = "Antigravity 用量";
+"Makes Dev Island the status line command of the Antigravity CLI (agy), the one place Antigravity hands over its 5-hour and weekly limits. A status line you already have keeps running. Only sessions in a terminal report; the desktop app does not. Off by default and never uploaded." = "让 Dev Island 成为 Antigravity CLI（agy）的状态栏命令，这是 Antigravity 交出 5 小时和每周限额的唯一途径。你已有的状态栏会继续运行。只有终端里的会话会报告，桌面应用不会。默认关闭，数据永不上传。";
+"Connected. Your own Antigravity CLI status line keeps running as before." = "已连接。你自己的 Antigravity CLI 状态栏照常运行。";
+"Connected. The Antigravity CLI shows these limits in a line below its own status line." = "已连接。Antigravity CLI 会在自带状态栏下方用一行显示这些限额。";
+"Not connected. The Antigravity CLI's status line no longer points to Dev Island." = "未连接。Antigravity CLI 的状态栏已不再指向 Dev Island。";
+"Dev Island is still set as the Antigravity CLI's status line." = "Dev Island 仍被设为 Antigravity CLI 的状态栏。";
+"The Antigravity CLI's status line mentions Dev Island but was edited by hand. Dev Island will not change it." = "Antigravity CLI 的状态栏设置提到了 Dev Island，但被手动修改过。Dev Island 不会改动它。";
+"The Antigravity CLI's settings file could not be read. Nothing was changed." = "无法读取 Antigravity CLI 的设置文件。未做任何更改。";
+"The Antigravity CLI's status line is set in a way Dev Island cannot wrap. Nothing was changed." = "Antigravity CLI 的状态栏设置方式 Dev Island 无法接入。未做任何更改。";
+"The Antigravity CLI's settings could not be changed. Try again." = "无法更改 Antigravity CLI 的设置，请重试。";
+"The Antigravity CLI (agy) is not set up on this Mac: its settings folder was not found. The Antigravity desktop app alone does not report limits." = "这台 Mac 上没有装好 Antigravity CLI（agy）：找不到它的设置文件夹。只有 Antigravity 桌面应用的话不会报告限额。";
+"Waiting for Antigravity" = "正在等待 Antigravity";
+"Antigravity is not connected" = "Antigravity 未连接";
+"Limits arrive with the next response in an Antigravity CLI (agy) terminal session. The Antigravity desktop app does not report them. Dev Island does not estimate missing limits." = "限额会随 Antigravity CLI（agy）终端会话的下一次响应到达。Antigravity 桌面应用不会报告限额。Dev Island 不会估算缺失的限额。";
+"Antigravity usage is nearing its limit" = "Antigravity 用量即将达到上限";
+"Antigravity usage limit reached" = "Antigravity 用量已达上限";
+"New Antigravity usage window detected" = "检测到新的 Antigravity 额度周期";
 "Notify about new threshold, exhausted-limit and usage-window changes after enabling. Old snapshots never trigger alerts, and alerts that come while you're away wait until you're back." = "开启后，在用量达到提醒阈值、额度耗尽或检测到新的额度周期时提醒。旧快照不会触发提醒；你离开时出现的提醒会等你回来再显示。";
 "Alert threshold" = "提醒阈值";
 "Alerts are checked when local usage data updates. Sounds follow your notification preferences." = "本地用量数据更新时检查提醒，声音遵循通知偏好设置。";
@@ -1053,7 +1070,7 @@
 "Old snapshot" = "旧快照";
 "Snapshot time unavailable" = "快照时间不可用";
 "Refreshing…" = "正在刷新…";
-"Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code usage updates with each response. Sounds follow your notification preferences." = "Codex 用量随 Codex 任务监控更新；关闭监控时可手动刷新。Claude Code 用量随每次响应更新。声音遵循通知偏好设置。";
+"Codex usage updates with Codex task monitoring; use Refresh when monitoring is off. Claude Code and Antigravity usage update with each response. Sounds follow your notification preferences." = "Codex 用量随 Codex 任务监控更新；关闭监控时可手动刷新。Claude Code 和 Antigravity 用量随每次响应更新。声音遵循通知偏好设置。";
 
 /* Explicit notification diagnostics */
 "Dev Island test notification" = "Dev Island 测试通知";

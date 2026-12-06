@@ -1,7 +1,39 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-06 | 版本: v7.2.113（Antigravity 用量：经终端 agy 的状态栏命令）
+> 最后更新: 2026-12-06 | 版本: v7.2.114（三家用量并排时不带倒计时）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 三家用量并排时不带倒计时（v7.2.114）
+
+**对照**
+
+- 没有可对照的：Vibe Island 三家用量同时开着时面板上是什么样，没有见过。
+- 这是 v7.2.113 留下的问题：面板里的用量条最宽时也放不下三家各两个窗口加倒计时，第三家（Antigravity）整家不画。
+  我画了三个方案的图给主人挑（1 不改；2 三家都在、去掉倒计时；3 三家都在、每家只留用得最满的一个窗口）。**三个方案都是我自己的**，
+  图是 Dev Island 自己的测试渲染。主人 2026-12-06 选了方案 2。
+
+**规则**
+
+- 面板里的用量条（底部那一行的右边，或没有那一行时的标题栏）按下面的顺序挑第一个放得下的画法，仍然只画完整的一家：
+  1. 所有开着的服务商，每个窗口带倒计时（两家及以下时和以前一样）；
+  2. **开着三家时**：三家都画，每个窗口只有“5h 31%”这样的标签和百分比，**不带到重置的倒计时**；
+  3. 前两家，带倒计时；
+  4. 第一家，带倒计时。
+- 只是不画倒计时，别的都不变：数字、变红的时机、“百分比显示为”（v7.2.112）、陈旧读数整行变淡。
+  到重置还有多久仍在悬停提示和 VoiceOver 的说明里（它们不随画法变），也在面板的用量摘要和设置页里。
+- 两家及以下时不会去掉倒计时：两家放不下时仍然是退到第一家（以前的规则，没有动）。
+- 收起的岛、菜单栏用量项、设置页不受影响。不涉及数据流和偏好。
+
+**验证**
+
+- `IslandPanelFooterTests.testThreeProvidersAllStandWithoutTheirCountdowns`（离屏渲染，底部那一行和标题栏各一遍）：三家各两个窗口时，画出来的和
+  “三家都没有重置时间”时逐像素一样多（即只有数字）；比“前两家只有数字”多（第三家确实画了）；两家时仍带倒计时。
+- 看过渲染出来的图：底部一行是“Cx 5h 31% | 7d 41%　C 5h 14% | 7d 24%　A 5h 3% | 7d 13%”，标题栏里同样三家并排。
+  另外试过数字最宽的情形（90% / 100%，红色）：三家仍然放得下。
+- 没有验证的：真屏上的样子没有看（三家都开需要装好 `agy`，这台 Mac 没有）；有的服务商还没有读数、显示“正在等待…”那种较长文字时
+  三家可能放不下，那时按上面的顺序退到前两家，这一种没有渲染。Antigravity 仍是字母“A”的占位标志。
 
 ---
 
@@ -65,6 +97,7 @@
   **实际渲染的结果**：面板最宽时，三家各带两个窗口和倒计时是放不下的，所以三家都开时用量条上只有前两家（Codex、Claude Code），
   Antigravity 整家不画；它仍在悬停提示、面板里的用量摘要、设置页、菜单栏用量项里，收起的岛照旧挑用得最满的那个窗口。
   只开两家（比如 Claude Code 和 Antigravity）时两家都在。三家怎么排是外观上的事，等主人看图定，这次没有改排法。
+  （v7.2.114 已按主人选的方案改了：三家都画、不带倒计时，见上一节。）
   “百分比显示为”（v7.2.112）对它同样生效。
 - **Antigravity 的标志没有加**：第三方标志要先有商标审查记录（`scripts/assets/agent-logos/`）。现在显示的是字母“A”的占位。
 - Antigravity 只是一家用量来源，**不是会话 Agent**：没有进 `LocalAgentRegistry`，岛上不会出现 Antigravity 的会话。
@@ -8122,6 +8155,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-06 | v7.2.114 | **三家用量并排时不带倒计时**（主人从三张方案图里选的方案 2；三个方案都是本项目自己的，Vibe 三家并排的样子没有见过）：面板里的用量条在开着三家时，先试三家带倒计时，放不下就三家都画、每个窗口只留标签和百分比，再放不下才退到前两家、第一家。两家及以下不变。倒计时仍在悬停提示、VoiceOver、用量摘要和设置页里。离屏渲染看过底部一行和标题栏，数字最宽时也放得下；真屏没有看，有服务商显示“正在等待…”时可能退到前两家；不涉及设置和数据流。 |
 | 2026-12-06 | v7.2.113 | **Antigravity 用量：经终端 agy 的状态栏命令**（主人 2026-12-06 选的路；不读登录的规矩不变）：设置 › 用量与限额多一组“Antigravity 用量”（`devIsland.usage.antigravityStatusLineEnabled`，默认关）；打开后 Dev Island 成为 `~/.gemini/antigravity-cli/settings.json` 里的 `statusLine.command`（原先没有时写入带 `stack_with_default` 的条目，已有的被包装、原样运行），启动器与监听端多一条 `/usage/antigravity`；只解码 `quota` 各桶的剩余比例与重置时间、会话标识和 token 总数，邮箱、目录、标题、模型、套餐、费用不建模；没装 CLI 时什么都不建（`toolMissing`）。`ClaudeUsageAccumulator` / `ClaudeStatusLineInstaller` / `ClaudeUsageController` 的实现抽成两家共用的 `StatusLineUsageAccumulator` / `StatusLineCommandInstaller` / `StatusLineUsageController`，原名保留、Claude Code 行为不变。`AgentUsageSnapshot.Provider` 多 `antigravity`；面板里的用量条放不下三家时退到前两家、再退到第一家（实测：三家各带两个窗口和倒计时放不下，三家都开时条上没有 Antigravity，怎么排等主人定）。**我自己的推断、未对真实数据核对**：ID 含“week”的桶是每周，别的桶只在 5 小时 15 分钟内重置时当 5 小时；两组各有一对窗口时每种长度显示用得最满的。没有见过真实的 agy 状态栏 JSON；这台 Mac 没装 agy。没有加 Antigravity 的标志（字母占位）；不是会话 Agent。 |
 | 2026-12-05 | v7.2.112 | **用量显示已用或剩余**：设置 › 用量与限额多一行“百分比显示为”（`UsageValueMode`，`devIsland.usage.valueMode`，默认已用）；选“剩余”后面板标题栏的用量条、收起的岛、菜单栏项的整数百分比变成 100 − 已用的整数，设置里的窗口行、悬停提示和面板摘要写“剩余 x%”，设置里的进度条跟着数字走；变红的时机、收起的岛挑哪个窗口、提醒和通知的文字都仍按已用；Vibe Island 有“显示数值”这一行（亲手看到，值是“已用量”），两个选项来自它 1.0.18 的更新日志（公开文字），选“剩余”后的样子没有见过，所以规则是本项目自己的；只多一个本机偏好，不涉及数据流。 |
 | 2026-12-05 | v7.2.111 | **收起的长尾巴**：收起的弹簧从“0.4 秒、无回弹”改为“0.4 秒、回弹 −0.05”（阻尼比 1.05，`Motion.islandCollapseSpring`）：出发一样快（约 110 毫秒到一半），尾巴更长（约 0.57 秒静止，以前约 0.5 秒），永不越过 bar；bar 重新响应指针仍在 0.4 秒（`islandCollapseInteractiveDelay`），面板内容改到静止时才放掉（`islandCollapseDuration` = 0.57 秒）；节奏照 Vibe Island 1.0.57 的实测（过半之后到 80/90/95/98% 为 +96/+163/+226/+292 毫秒；改之前真屏量到 +82/+141/+197/+276，改之后 +91/+157/+223/+309），曲线本身是按这些数字拟合的、是本项目自己的；同时纠正了之前“Vibe 多一条约 0.5 秒的尾巴”的说法（实际是过半之后慢一成多）；手感待主人判断；不涉及设置和数据流。 |

@@ -278,11 +278,17 @@ struct UsageHeaderStrip: View {
             return timed
         }
         return Button(action: onOpenUsage) {
-            // Every provider when they fit; else the first two, else the
-            // first alone. Never a strip cut off in the middle of a number.
+            // Every provider when they fit. Three with their countdowns do
+            // not, so three stand without them (contract v7.2.114, the
+            // owner's pick): every number stays, and the time to each reset
+            // is still in the tooltip. Else the first two, else the first
+            // alone. Never a strip cut off in the middle of a number.
             ViewThatFits(in: .horizontal) {
                 row(providers)
-                if providers.count > 2 { row(Array(providers.prefix(2))) }
+                if providers.count > 2 {
+                    row(providers, showsReset: false)
+                    row(Array(providers.prefix(2)))
+                }
                 row(Array(providers.prefix(1)))
             }
             .contentShape(Rectangle())
@@ -295,14 +301,14 @@ struct UsageHeaderStrip: View {
         .accessibilityHint(L10n.string("Opens Usage & Limits in Settings", language: language))
     }
 
-    private func row(_ providers: [Provider]) -> some View {
+    private func row(_ providers: [Provider], showsReset: Bool = true) -> some View {
         HStack(spacing: UsageHeaderStripMetrics.providerGap) {
             ForEach(providers) { provider in
                 HStack(spacing: UsageHeaderStripMetrics.logoGap) {
                     AgentLogoBadge(source: provider.id, size: UsageHeaderStripMetrics.logoSize,
                                    ink: Palette.textPrimary, badge: Palette.islandTile)
                     if let snapshot = provider.snapshot {
-                        windows(snapshot, at: provider.referenceDate)
+                        windows(snapshot, at: provider.referenceDate, showsReset: showsReset)
                     } else {
                         Text(provider.emptyLabel)
                             .font(Typo.islandMeta)
@@ -315,7 +321,7 @@ struct UsageHeaderStrip: View {
         .fixedSize()
     }
 
-    private func windows(_ snapshot: AgentUsageSnapshot, at now: Date) -> some View {
+    private func windows(_ snapshot: AgentUsageSnapshot, at now: Date, showsReset: Bool) -> some View {
         let fresh = UsageSnapshotPresentation.freshness(snapshot, at: now) == .fresh
         let segments = UsageStripPresentation.segments(snapshot, at: now, threshold: alertThreshold,
                                                        mode: valueMode)
@@ -326,14 +332,16 @@ struct UsageHeaderStrip: View {
                         .fill(Palette.hairline)
                         .frame(width: 1, height: UsageHeaderStripMetrics.separatorHeight)
                 }
-                segmentText(segment, fresh: fresh)
+                segmentText(segment, fresh: fresh, showsReset: showsReset)
             }
         }
     }
 
     /// "5h" bold, the percent bold in its level's colour, the time to the
-    /// reset quiet. An old reading is all quiet.
-    private func segmentText(_ segment: UsageStripPresentation.Segment, fresh: Bool) -> some View {
+    /// reset quiet, unless the row has no room for it. An old reading is all
+    /// quiet.
+    private func segmentText(_ segment: UsageStripPresentation.Segment, fresh: Bool,
+                             showsReset: Bool) -> some View {
         let quiet = Palette.textTertiary
         return HStack(spacing: UsageHeaderStripMetrics.tokenGap) {
             Text(verbatim: segment.label)
@@ -346,7 +354,7 @@ struct UsageHeaderStrip: View {
             } else {
                 Text(verbatim: "–").font(Typo.islandUsage).foregroundStyle(quiet)
             }
-            if let reset = segment.reset {
+            if showsReset, let reset = segment.reset {
                 Text(verbatim: reset).font(Typo.islandUsage).foregroundStyle(quiet)
             }
         }

@@ -82,56 +82,60 @@ final class IslandPanelFooterTests: XCTestCase {
         XCTAssertNotEqual(try ink(stripInHeader, in: headerLeft), try ink(plain, in: headerLeft))
     }
 
-    /// Contract v7.2.113: with a third provider (Antigravity) on, the strip
-    /// still draws only whole providers. At the panel's full width three
-    /// providers with two windows and their countdowns do not fit, so the
-    /// first two stand as they did and the third is left out whole.
-    func testAThirdProviderThatDoesNotFitIsLeftOutWholeAndCostsTheOthersNothing() throws {
+    /// Contract v7.2.114 (the owner's pick of three drawn options): three
+    /// providers with two windows and their countdowns do not fit beside
+    /// the counts, so all three stand without the countdowns. Two providers
+    /// keep theirs.
+    func testThreeProvidersAllStandWithoutTheirCountdowns() throws {
         let tasks = sessions(2)
         let now = Date.now
-        func provider(_ id: String, _ name: String, _ kind: AgentUsageSnapshot.Provider,
-                      _ used: Double, windows: Int = 2) throws -> UsageHeaderStrip.Provider {
-            let all = [
+        func provider(_ id: String, _ name: String, _ kind: AgentUsageSnapshot.Provider, _ used: Double,
+                      countdown: Bool = true) throws -> UsageHeaderStrip.Provider {
+            let snapshot = try XCTUnwrap(AgentUsageSnapshot(provider: kind, observedAt: now, windows: [
                 try XCTUnwrap(AgentUsageWindow(kind: .primary, usedPercent: used, durationMinutes: 300,
-                                               resetsAt: now.addingTimeInterval(3_600))),
+                                               resetsAt: countdown ? now.addingTimeInterval(3_600) : nil)),
                 try XCTUnwrap(AgentUsageWindow(kind: .secondary, usedPercent: used + 10, durationMinutes: 10_080,
-                                               resetsAt: now.addingTimeInterval(86_400))),
-            ]
-            let snapshot = try XCTUnwrap(AgentUsageSnapshot(provider: kind, observedAt: now,
-                                                            windows: Array(all.suffix(windows))))
+                                               resetsAt: countdown ? now.addingTimeInterval(86_400) : nil)),
+            ]))
             return UsageHeaderStrip.Provider(id: id, name: name, snapshot: snapshot, referenceDate: now)
         }
-        let three = [
-            try provider("codex", "Codex", .codex, 31),
-            try provider("claude-code", "Claude Code", .claudeCode, 14),
-            try provider("antigravity", "Antigravity", .antigravity, 3),
-        ]
+        func providers(countdown: Bool) throws -> [UsageHeaderStrip.Provider] {
+            [try provider("codex", "Codex", .codex, 31, countdown: countdown),
+             try provider("claude-code", "Claude Code", .claudeCode, 14, countdown: countdown),
+             try provider("antigravity", "Antigravity", .antigravity, 3, countdown: countdown)]
+        }
+        let three = try providers(countdown: true)
+        // The same three as they are drawn when their windows give no reset
+        // time: the numbers alone.
+        let bare = try providers(countdown: false)
         let height = try measuredHeight(tasks, footer: true)
         let line = CGRect(x: 0, y: height - 44, width: NotchMetrics.panelMaxWidth, height: 44)
         let header = CGRect(x: 0, y: 0, width: NotchMetrics.panelMaxWidth, height: 34)
         for (footer, band) in [(true, line), (false, header)] {
-            let one = try ink(render(tasks, footer: footer, usageStrip: Array(three.prefix(1)), height: height),
-                              in: band)
-            let two = try ink(render(tasks, footer: footer, usageStrip: Array(three.prefix(2)), height: height),
-                              in: band)
-            let all = try ink(render(tasks, footer: footer, usageStrip: three, height: height), in: band)
-            XCTAssertGreaterThan(two, one, "a second provider stands beside the first")
-            XCTAssertEqual(all, two, "the third does not fit: the two that do are drawn exactly as before")
+            let place = footer ? "on the line" : "in the header"
+            let all = try render(tasks, footer: footer, usageStrip: three, height: height)
+            let numbersOnly = try render(tasks, footer: footer, usageStrip: bare, height: height)
+            let two = try render(tasks, footer: footer, usageStrip: Array(three.prefix(2)), height: height)
+            let twoBare = try render(tasks, footer: footer, usageStrip: Array(bare.prefix(2)), height: height)
+            XCTAssertEqual(try ink(all, in: band), try ink(numbersOnly, in: band),
+                           "three stand as their numbers alone \(place)")
+            XCTAssertGreaterThan(try ink(all, in: band), try ink(twoBare, in: band),
+                                 "the third provider is drawn \(place)")
+            XCTAssertGreaterThan(try ink(two, in: band), try ink(twoBare, in: band),
+                                 "two providers keep their countdowns \(place)")
+            if footer { try save(all, as: "three-providers-line.png") }
+            if !footer { try save(all, as: "three-providers-header.png") }
         }
-
-        // Three that are short enough do fit, and then all three stand.
-        let short = [
-            try provider("codex", "Codex", .codex, 31, windows: 1),
-            try provider("claude-code", "Claude Code", .claudeCode, 14, windows: 1),
-            try provider("antigravity", "Antigravity", .antigravity, 3, windows: 1),
-        ]
-        let twoShort = try ink(render(tasks, footer: true, usageStrip: Array(short.prefix(2)), height: height),
-                               in: line)
-        let allShort = try ink(render(tasks, footer: true, usageStrip: short, height: height), in: line)
-        XCTAssertGreaterThan(allShort, twoShort, "three providers with one window each stand side by side")
     }
 
     // MARK: - Helpers
+
+    /// Writes the picture only when a snapshot directory is named.
+    private func save(_ bitmap: NSBitmapImageRep, as name: String) throws {
+        guard let directory = ProcessInfo.processInfo.environment["DEV_ISLAND_VISUAL_SNAPSHOT_DIR"] else { return }
+        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name))
+    }
 
     private let plainLayout = NotchMetrics.Layout(
         hasNotch: false, barHeight: 28, notchHeight: 0, menuBarHeight: 28,

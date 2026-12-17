@@ -328,6 +328,13 @@ fi
     --binary "${BUILD_FLAVOR}" \
     "${APP}/Contents/MacOS/${EXEC_NAME}"
 
+# A shipped executable needs no debug map: those entries only list object-file
+# paths on the build machine. Function names stay (-S, never -x), so a crash
+# report from a user still names the code it stopped in.
+if [[ "${CONFIG}" == "release" ]]; then
+    strip -S "${APP}/Contents/MacOS/${EXEC_NAME}" "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}"
+fi
+
 # SwiftPM links dynamic binary targets through @rpath but its bare executable
 # does not know it will later live inside Contents/MacOS. Add the canonical app
 # bundle Frameworks search path to both slices of the lipo'd executable.

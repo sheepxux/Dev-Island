@@ -57,7 +57,7 @@ click.
 | **Glance** | See running, waiting, failed and completed work without opening another dashboard. |
 | **Notice** | Receive a native notification when a session needs input or fails, and hear a short cue for input, failure and completion. Completion banners and every cue are optional. |
 | **Return** | Open the island on the exact task, then jump back to its source app, captured terminal, tmux pane or browser. |
-| **Understand** | Optionally view provider-authored rate-limit windows and reset times: Codex's from local activity, Claude Code's from its status line—never an estimated quota. |
+| **Understand** | Optionally view provider-authored rate-limit windows and reset times: Codex's from local activity, Claude Code's and Antigravity's from their status lines—never an estimated quota. |
 | **Focus** | Collapse to a quiet status surface. Reduced Motion is respected throughout the interface. |
 
 The panel adapts to the number of sessions instead of reserving a large fixed
@@ -76,12 +76,12 @@ island sits at the top of the screen and works the same way.
 | **GitHub Copilot CLI — Preview** | Lifecycle + permission/input attention; actions stay in Copilot CLI | Privacy-minimal personal Hook (`127.0.0.1`); implementation and loopback verified, real CLI acceptance pending |
 | **Kimi Code CLI — Preview** | Lifecycle + approval attention; approval stays in Kimi Code | Privacy-minimal passive loopback Hook with lossless TOML maintenance; pinned `0.38.0` default engine, real CLI acceptance pending |
 | **OpenCode — Preview** | Lifecycle + permission attention; approval stays in OpenCode | Dependency-free global plugin posts a privacy-minimal allowlist to `127.0.0.1`; pinned `1.18.23`, real CLI acceptance pending |
-| **Hermes Agent — Preview** | Lifecycle + approval attention; approval stays in Hermes | One explicit Connect action prepares and enables the bundled native plugin; full native Desktop acceptance and vendor failure compatibility remain open |
-| **OpenClaw — Preview** | Native user-run start, completion and cancellation; no island approvals | Metadata observer sends allowlisted fields to `127.0.0.1`; reviewed `2026.6.6`, explicit conversation-access consent and Gateway restart required; bounded live checks passed |
+| **Hermes Agent — Preview** | Lifecycle + approval attention; optional **Allow once/Deny inside the island** for Hermes Desktop, off until you turn it on | One explicit Connect action prepares and enables the bundled native plugin; full native Desktop acceptance and vendor failure compatibility remain open |
+| **OpenClaw — Preview** | Native user-run start, completion and cancellation, and question answers; optional **Allow once/Deny inside the island**, off until you turn it on | Metadata observer sends allowlisted fields to `127.0.0.1`; needs OpenClaw `2026.9.8`, explicit conversation-access consent and a Gateway restart; real answer and approval acceptance pending |
 | **Cursor** | Lifecycle observation | Loopback only (`127.0.0.1`) |
 
 Local integrations need no Dev Island account and no API key. Connect one from
-Quick setup or **Settings → Agent Connections**. To connect agents already
+Quick setup or **Settings → Agents**. To connect agents already
 installed on your Mac, you only need to add **Dev Island.app**: connection
 components are bundled and automatically installed and managed by the app.
 No separate helper app or QA launcher is required. Dev Island adds only its
@@ -135,8 +135,8 @@ Settings before deleting Dev Island, since deleting the app leaves it in the
 editor. It has not been exercised in a real editor window yet.
 
 Terminal and Ghostty can select a tab only through Apple events, so exact tab
-selection there is off by default. Turn on Settings › General › Island › Jump
-to the Exact Terminal Tab and macOS asks, once for each terminal, whether Dev
+selection there is off by default. Turn on Settings › General › Clicking a
+Session › Jump to the Exact Terminal Tab and macOS asks, once for each terminal, whether Dev
 Island may control it. That consent is macOS's own and covers everything the
 terminal's scripting interface offers; Dev Island sends only two fixed scripts
 that read each tab's terminal device (in Ghostty also its id and folder) and
@@ -180,13 +180,16 @@ coverage. See the [Hermes Preview contract](docs/hermes-hooks-notes.md).
 OpenClaw uses a native observer for user-run lifecycle events, including
 completion without message delivery. Setup requires explicit conversation-access
 consent: OpenClaw can provide prompts and history to the plugin, although the
-observer reads only metadata. You must run `openclaw gateway restart --safe` to
-load it; Dev Island shows the command in connection details and has no Gateway
-restart runner. Exact configuration remains
+observer reads only metadata. The Gateway must restart to load it: press
+**Safely restart and connect**, or run `openclaw gateway restart --safe`
+yourself. Dev Island never restarts the Gateway on its own. Exact configuration
+remains
 **Configured** until an authenticated, decoded receipt reaches the app. A receipt
 proves activity, not the loaded module version; restart after updates or removal
 to unload old code. Legacy message-delivery packets cannot change task state.
-No island approvals, terminal jump-back or exact-session deep link are provided.
+Approvals on the island are a separate switch, off by default; it sends only
+your explicit Allow once or Deny. No terminal jump-back or exact-session deep
+link is provided.
 See the [OpenClaw Preview contract](docs/openclaw-hooks-notes.md).
 
 **Local Usage Insights** in Settings is opt-in and currently supports Codex.
@@ -212,6 +215,13 @@ used to tell new responses from repeats, in memory only, and never reads
 Claude Code's credentials or contacts Anthropic. Limits exist only for Pro,
 Max and Ultra subscriptions, come only from terminal sessions, and are as
 recent as Claude Code's last response.
+
+**Antigravity Usage** is its own opt-in and works the same way for the
+Antigravity CLI (`agy`): while the switch is on, Dev Island is the status line
+command in `~/.gemini/antigravity-cli/settings.json`, a status line you already
+have is wrapped and keeps running, and turning the switch off puts it back. Turn
+it off before removing Dev Island. It was built from Google's published
+description and has not been checked against a live session.
 
 ### Install
 
@@ -281,7 +291,9 @@ appears only while a conventional window such as Welcome or Settings is open.
   or raw errors. Its queue and network deadline are bounded.
   OpenClaw reads and sends only lifecycle metadata after explicit host
   conversation-access consent; its session key can contain a provider or
-  conversation identifier. Neither integration returns approvals.
+  conversation identifier. Handling their approvals on the island is a separate
+  switch for each, off by default: it shows the pending command on this Mac and
+  returns only the Allow once or Deny you choose.
 - Claude Code plans are rendered and decided locally. Plan Markdown and its
   injected tool input stay in memory only while the review is pending.
 - Dev Island does not include an advertising or product-analytics SDK.
@@ -305,7 +317,7 @@ appears only while a conventional window such as Welcome or Settings is open.
   cannot open a tunnel or register a callback until a private, bounded
   loopback challenge proves that this Dev Island process owns the listener.
 - A local Agent can be disconnected individually, or all at once through
-  **Settings → Agent Connections → Disconnect All…**. Only Dev Island-managed Hook entries and owned
+  **Settings → Agents → Connection help → Disconnect All…**. Only Dev Island-managed Hook entries and owned
   plugin/pack files are removed; user-owned settings and Hooks are preserved, and a
   cross-file failure rolls back without overwriting concurrent edits.
 
@@ -394,12 +406,12 @@ Dev Island 把这些会话集中到 MacBook 顶部的一块小界面中。任务
 | **GitHub Copilot CLI — 预览** | 生命周期 + 权限/输入提醒；操作仍回 Copilot CLI 完成 | 隐私最小化的个人 Hook（`127.0.0.1`）；实现与回环链路已验证，真实 CLI 验收待完成 |
 | **Kimi Code CLI — 预览** | 生命周期 + 权限等待提醒；审批仍回 Kimi Code 完成 | 隐私最小化的被动本机 Hook + 无损 TOML 维护；固定 `0.38.0` 默认引擎，真实 CLI 验收待完成 |
 | **OpenCode — 预览** | 生命周期 + 权限注意力；审批仍回 OpenCode 完成 | 无依赖全局插件只向 `127.0.0.1` 发送隐私最小化白名单；固定 `1.18.23`，真实 CLI 验收待完成 |
-| **Hermes Agent — 预览** | 生命周期 + 审批提醒；审批仍回 Hermes 完成 | 一次明确连接操作即可准备并启用内置原生插件；完整桌面验收与厂商失败路径兼容性仍待完成 |
-| **OpenClaw — 预览** | 原生用户任务开始、完成与取消；不提供岛内审批 | 元数据观察器仅向 `127.0.0.1` 发送白名单字段；审阅版本 `2026.6.6`，需要明确授予对话访问权限并重启 Gateway，有限真实会话验收已通过 |
+| **Hermes Agent — 预览** | 生命周期 + 审批提醒；可选**岛内允许一次/拒绝**（Hermes 桌面端），默认关闭 | 一次明确连接操作即可准备并启用内置原生插件；完整桌面验收与厂商失败路径兼容性仍待完成 |
+| **OpenClaw — 预览** | 原生用户任务开始、完成与取消，以及回答提问；可选**岛内允许一次/拒绝**，默认关闭 | 元数据观察器仅向 `127.0.0.1` 发送白名单字段；需要 OpenClaw `2026.9.8`、明确授予对话访问权限并重启 Gateway，真实的回答与审批验收待完成 |
 | **Cursor** | 生命周期观察 | 仅本机回环地址（`127.0.0.1`） |
 
 本地连接器不需要注册 Dev Island 账号，也不需要 API Key。可以在首次快速设置，
-或 **设置 → Agent Connections** 中连接。连接 Mac 上已有的 Agent，只需再安装一个
+或 **设置 → Agent** 中连接。连接 Mac 上已有的 Agent，只需再安装一个
 **Dev Island.app**；
 连接组件已内置，由 App 自动安装和管理，无需另行下载辅助应用或 QA 启动器。
 Dev Island 只写入自己的 Hook 条目，
@@ -434,7 +446,7 @@ window 与 pane。本机 tmux 命令具有严格的输出、截止时间和进�
 删除 Dev Island 之前请先在设置里移除扩展，否则它会留在编辑器里。目前还没有在真实的编辑器窗口里验证过。
 
 Terminal 与 Ghostty 只能通过 Apple 事件选中标签页，因此这两家的精确跳转默认关闭。打开
-设置 › 通用 › 灵动岛 › 跳转到确切的终端标签页 后，macOS 会就每个终端询问一次是否允许 Dev Island 控制它。
+设置 › 通用 › 点击会话 › 跳转到确切的终端标签页 后，macOS 会就每个终端询问一次是否允许 Dev Island 控制它。
 该同意由 macOS 给出，覆盖该终端脚本接口提供的一切；Dev Island 只发送两段固定脚本：读取各标签页的终端设备
 （Ghostty 另含 id 与所在文件夹），然后选中会话所在的标签页，不读取标签页显示的内容，不输入，也不执行任何东西。
 Terminal 按设备匹配；会报告各标签页设备的 Ghostty 同样按设备匹配，已发布的 1.3.1 尚不报告，改按文件夹匹配，这只是推断：仅当每个标签页
@@ -462,11 +474,11 @@ Hermes 在设置中点击一次**连接并启用**，App 会为默认 `~/.hermes
 
 OpenClaw 使用原生观察器跟踪用户任务生命周期，包括不投递消息的任务完成。
 接入需要明确授予对话访问权限：OpenClaw 可向插件提供提示词和历史，观察器只读取元数据。
-仍需用户运行 `openclaw gateway restart --safe` 才能加载。Dev Island 仅在连接详情展示
-命令，不提供 Gateway 重启执行器。
+Gateway 重启后才会加载：可以点**安全重启并连接**，也可以自行运行
+`openclaw gateway restart --safe`。Dev Island 不会自行重启 Gateway。
 配置精确匹配后，在 App 收到经过认证、成功解码的事件前仍保持**已配置**；事件只证明通道
 有活动，不能证明加载的模块版本，更新或移除后仍需重启以卸载旧代码。旧版消息投递事件
-不能改变任务状态。当前不提供岛内审批、终端跳回或精确会话深链接。详见
+不能改变任务状态。岛内审批是单独的开关，默认关闭，只发送你明确选择的允许一次或拒绝。不提供终端跳回或精确会话深链接。详见
 [OpenClaw 预览契约](docs/openclaw-hooks-notes.md)。
 
 设置中的 **Local Usage Insights** 默认关闭，当前仅支持 Codex。开启后只会按需读取
@@ -485,6 +497,11 @@ Dev Island 数据库，也不会在数据缺失时根据 token 或任务数量�
 以及用来区分新响应与重复上报的会话标识和 API 用时，不读取 Claude Code 的登录凭据，
 也不联系 Anthropic。只有 Pro、Max 和 Ultra 订阅才有限额数据，只有终端会话会上报，
 数字以 Claude Code 最近一次响应为准。
+
+**Antigravity 用量**是又一个独立开关，对 Antigravity CLI（`agy`）的做法相同：打开期间，
+Dev Island 是 `~/.gemini/antigravity-cli/settings.json` 里的状态栏命令；你已有的状态栏会被
+包装并照常运行，关闭开关即恢复。删除 Dev Island 之前请先关闭。这项功能依据 Google 公开的
+说明实现，还没有用真实会话核对过。
 
 ### 安装
 
@@ -522,8 +539,10 @@ Developer ID 签名和 Apple 公证。
 
 首次启动进入一页**快速设置**：连接常用工具，也可以直接开始、稍后在设置添加。活动自动
 检查，通知和登录启动均为可选设置。**了解灵动岛**演示也是可选项，不计作真实 Agent
-连接验证。等待、失败和完成分别使用克制且可区分的状态音，并通过 macOS 通知中心
-投递，因此仍遵循系统的专注模式；可以在设置中试听或一键静音。
+连接验证。等待、失败和完成分别使用克制且可区分的状态音，由 Dev Island 自己播放，不依赖
+通知横幅，因此开着专注模式时也听得到。每种声音都可以在设置中试听和关闭，在灵动岛面板里
+点一下即可全部静音。**安静场景**里有两个开关：一个在锁屏时不出声，另一个让灵动岛不出现在
+录屏、屏幕共享和截图里。
 
 界面默认跟随 Mac 的语言。可以在 **设置 → 通用 → 语言** 中单独切换 English / 简体中文，
 无需修改系统语言，也无需重启应用。
@@ -541,22 +560,22 @@ Dock 中才会显示应用图标。
 - Hermes 内置组件在本机回环发送前去除提示词、历史、命令与原始错误，只发送白名单内的
   身份与生命周期字段；输入无效、超限或处理超时则不发送请求。OpenClaw 在用户明确授予
   厂商对话访问权限后只读取并发送生命周期元数据，但 session key 本身可能含提供方或对话
-  标识。两者都不会返回审批决定。
+  标识。在岛内处理它们的审批各有单独的开关，默认关闭：待审批的命令只在这台 Mac 上显示，
+  只返回你选择的允许一次或拒绝。
 - Dev Island 不包含广告或产品分析 SDK。
 - 正式签名版本的自动更新使用经过认证的 Sparkle Feed，不发送系统画像，可在设置中关闭；Feed
   与安装包都必须通过 Ed25519 验签后才会安装。
-- **设置 → Support → Copy Diagnostics** 只会复制聚合状态，不包含任务内容、
+- **设置 → 隐私与支持 → 复制诊断信息** 只会复制聚合状态，不包含任务内容、
   路径、URL、会话 ID 或 API Key。
-- **设置 → Support → View History** 会打开只保存在本机、可搜索的最近 Agent
+- **设置 → 隐私与支持 → 查看历史** 会打开只保存在本机、可搜索的最近 Agent
   会话快照；历史记录只读，不会进入灵动岛的实时注意力排序。
-- **设置 → Support → Clear History** 会在再次确认后删除持久化任务与进度记录，
+- **设置 → 隐私与支持 → 清除历史** 会在再次确认后删除持久化任务与进度记录，
   但不会打断或隐藏当前活跃会话。
 - Manus 当前使用定时 API 轮询。只有完成签名协议与公钥信任锚的端到端验证后，
   才会启用公网 Webhook 与 Cloudflare Quick Tunnel。现有实现只有在随机、有界的
   loopback challenge 证明本 Dev Island 进程确实拥有监听器后，才允许启动 tunnel
   或注册回调。
-- 本地 Agent 可以逐个断开，也可以通过 **设置 → Agent Connections → Disconnect
-  All…** 一次清理。操作只移除 Dev Island 受管 Hook 条目与归属明确的插件/包文件，保留用户自己的设置
+- 本地 Agent 可以逐个断开，也可以通过 **设置 → Agent → 连接帮助 → 全部断开…** 一次清理。操作只移除 Dev Island 受管 Hook 条目与归属明确的插件/包文件，保留用户自己的设置
   与 Hook；跨文件失败会安全回滚，也不会覆盖操作期间出现的外部修改。
 
 完整内容见 [隐私说明](PRIVACY.md)、[使用条款](TERMS.md) 与

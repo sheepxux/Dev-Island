@@ -3,7 +3,7 @@
 > **This is a draft of the Cask formula tap, kept in the Dev Island
 > monorepo as the source of truth.** The actual public tap lives in a
 > separate repo (`sheepxux/homebrew-dev-island`) so users can run
-> `brew tap sheepxux/dev-island && brew install --cask dev-island`.
+> `brew install --cask sheepxux/dev-island/dev-island`.
 
 ## Publishing flow
 
@@ -17,7 +17,7 @@
    the source template, run the local checks below, then copy it into the
    public `homebrew-dev-island` repo and commit/push there.
 4. Users `brew update` (automatic on next `brew install` invocation),
-   then `brew install --cask dev-island` pulls the new `Dev-Island.zip`.
+   then `brew upgrade --cask dev-island` pulls the new `Dev-Island.zip`.
 
 ## Initial tap-repo setup
 
@@ -37,9 +37,13 @@ git push -u origin main
 Users then:
 
 ```sh
-brew tap sheepxux/dev-island
-brew install --cask dev-island
+brew install --cask sheepxux/dev-island/dev-island
 ```
+
+The full name matters: since Homebrew 6 a cask from a non-official tap has to
+be trusted, and installing by its full name trusts that one cask. Installing
+by the short name needs `brew trust --cask sheepxux/dev-island/dev-island`
+first.
 
 ## Local Cask development
 
@@ -48,8 +52,7 @@ brew install --cask dev-island
 ./scripts/ci/verify-homebrew-distribution.sh
 
 # After the public tap is published, test the real install lifecycle:
-brew tap sheepxux/dev-island
-brew install --cask dev-island
+brew install --cask sheepxux/dev-island/dev-island
 brew uninstall --zap --cask dev-island
 ```
 

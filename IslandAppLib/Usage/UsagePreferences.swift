@@ -44,6 +44,76 @@ public enum UsageValueMode: String, CaseIterable, Sendable {
     }
 }
 
+/// Which provider's usage leads (contract v7.2.115).
+///
+/// Vibe Island's Usage settings have a "preferred provider" menu whose
+/// value read as automatic, following the session (hands-on, 2026-12-02;
+/// the menu could not be opened), and its changelog for 1.0.21 names the
+/// choices Auto, Claude and Codex. Its own usage strip shows one provider
+/// at a time; Dev Island's shows every provider side by side, so what the
+/// choice does here is Dev Island's own: the chosen provider stands first
+/// in the strip, where it is also the last to be left out of a narrow one,
+/// and it is the provider the collapsed island shows. Automatic is what
+/// Dev Island did before there was a choice.
+public enum UsagePreferredProvider: String, CaseIterable, Sendable {
+    case automatic = "auto"
+    case codex
+    case claudeCode = "claude-code"
+    case antigravity
+
+    public static let preferenceKey = "devIsland.usage.preferredProvider"
+    public static let defaultValue: UsagePreferredProvider = .automatic
+
+    /// An unknown stored value reads as the default.
+    public static func stored(_ rawValue: String?) -> UsagePreferredProvider {
+        rawValue.flatMap(UsagePreferredProvider.init(rawValue:)) ?? defaultValue
+    }
+
+    public static func current(in defaults: UserDefaults = .standard) -> UsagePreferredProvider {
+        stored(defaults.string(forKey: preferenceKey))
+    }
+
+    /// The Agent source id of the chosen provider; none for automatic.
+    public var source: String? { self == .automatic ? nil : rawValue }
+
+    /// The provider's own name, the same in every interface language;
+    /// none for automatic, whose word is translated where it is shown.
+    public var providerName: String? {
+        switch self {
+        case .automatic: return nil
+        case .codex: return "Codex"
+        case .claudeCode: return "Claude Code"
+        case .antigravity: return "Antigravity"
+        }
+    }
+
+    /// The choice that counts among the providers whose usage is on. A
+    /// provider that is off leads nothing, so the choice reads as
+    /// automatic until its usage is turned on again; what is stored stays.
+    public func effective(among sources: [String]) -> UsagePreferredProvider {
+        guard let source, sources.contains(source) else { return .automatic }
+        return self
+    }
+
+    /// The sources of the providers whose usage is on, in the order the
+    /// usage strip lists them.
+    public static func sources(codex: Bool, claudeCode: Bool, antigravity: Bool) -> [String] {
+        zip([UsagePreferredProvider.codex, .claudeCode, .antigravity], [codex, claudeCode, antigravity])
+            .compactMap { $1 ? $0.source : nil }
+    }
+
+    /// What Settings offers: automatic, then each provider that is on.
+    public static func choices(among sources: [String]) -> [UsagePreferredProvider] {
+        allCases.filter { $0 == .automatic || $0.source.map(sources.contains) == true }
+    }
+
+    /// The chosen provider first, the others in the order they had.
+    public func ordered<Element>(_ elements: [Element], source: (Element) -> String) -> [Element] {
+        guard let chosen = self.source else { return elements }
+        return elements.filter { source($0) == chosen } + elements.filter { source($0) != chosen }
+    }
+}
+
 public enum UsagePreferences {
     public static let localInsightsEnabledKey = "devIsland.usage.localInsightsEnabled"
     /// Claude Code's limits, received as its status line command. Its own
@@ -82,6 +152,7 @@ public enum UsagePreferences {
             resetAlertShortWindowsKey: true,
             resetAlertLongWindowsKey: true,
             UsageValueMode.preferenceKey: UsageValueMode.defaultValue.rawValue,
+            UsagePreferredProvider.preferenceKey: UsagePreferredProvider.defaultValue.rawValue,
         ])
     }
 

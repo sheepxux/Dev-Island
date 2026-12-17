@@ -53,9 +53,11 @@ struct IslandBarUsage: Equatable {
     /// 1. the windows at or past the user's alert threshold, whichever
     ///    provider they belong to: a limit about to be hit is worth more
     ///    than the Agent in front;
-    /// 2. else the windows of the Agent the island is reporting on
+    /// 2. else the windows of the provider the user prefers
+    ///    (`preferredSource`, contract v7.2.115), when its usage is on;
+    /// 3. else the windows of the Agent the island is reporting on
     ///    (`activeSource`), when that provider's usage is on;
-    /// 3. else every window there is.
+    /// 4. else every window there is.
     ///
     /// A window whose reading cannot be shown as a number (it has reset
     /// since, or the reading is from the future) is left out; with none
@@ -68,6 +70,7 @@ struct IslandBarUsage: Equatable {
     /// Which window is picked does not depend on it.
     static func shown(isOn: Bool, state: BarState, showsIdentity: Bool = false,
                       readings: [Reading], threshold: Int, activeSource: String? = nil,
+                      preferredSource: String? = nil,
                       mode: UsageValueMode = .used) -> IslandBarUsage? {
         guard isOn, state != .waiting, !showsIdentity else { return nil }
         var candidates: [(usage: IslandBarUsage, used: Double)] = []
@@ -85,8 +88,9 @@ struct IslandBarUsage: Equatable {
             }
         }
         let tight = candidates.filter { $0.usage.level == .high }
+        let preferred = candidates.filter { $0.usage.source == preferredSource }
         let active = candidates.filter { $0.usage.source == activeSource }
-        let pool = !tight.isEmpty ? tight : (!active.isEmpty ? active : candidates)
+        let pool = [tight, preferred, active].first { !$0.isEmpty } ?? candidates
         // Strictly greater: of two equally full windows the first listed
         // stays, so the island does not flicker between them.
         return pool.reduce(nil as (usage: IslandBarUsage, used: Double)?) { best, next in

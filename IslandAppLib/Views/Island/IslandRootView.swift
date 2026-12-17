@@ -146,6 +146,8 @@ struct IslandRootView: View {
     private var usageAlertThreshold = UsagePreferences.defaultThreshold
     @AppStorage(UsageValueMode.preferenceKey)
     private var usageValueModeRaw = UsageValueMode.defaultValue.rawValue
+    @AppStorage(UsagePreferredProvider.preferenceKey)
+    private var usagePreferredProviderRaw = UsagePreferredProvider.defaultValue.rawValue
     @State private var codexUsage = AgentUsageController.shared
     @State private var claudeUsage = ClaudeUsageController.shared
     @State private var antigravityUsage = StatusLineUsageController.antigravity
@@ -657,6 +659,7 @@ struct IslandRootView: View {
             readings: IslandBarUsage.readings(codex: codexUsage, claude: claudeUsage,
                                               antigravity: antigravityUsage),
             threshold: usageAlertThreshold, activeSource: source,
+            preferredSource: UsagePreferredProvider.stored(usagePreferredProviderRaw).source,
             mode: UsageValueMode.stored(usageValueModeRaw))
     }
 

@@ -1063,6 +1063,9 @@
 "On the island, in the menu bar and here. Alerts and the red warning still follow how much is used." = "On the island, in the menu bar and here. Alerts and the red warning still follow how much is used.";
 "Used" = "Used";
 "Left" = "Left";
+"Provider Shown First" = "Provider Shown First";
+"Stands first in the island's usage strip and is the one the collapsed island shows. Automatic keeps the usual order and follows the session the island is showing." = "Stands first in the island's usage strip and is the one the collapsed island shows. Automatic keeps the usual order and follows the session the island is showing.";
+"Automatic" = "Automatic";
 "%@ · Time unavailable" = "%@ · Time unavailable";
 "%@ · Awaiting fresh data" = "%@ · Awaiting fresh data";
 "Open Usage & Limits" = "Open Usage & Limits";

@@ -511,6 +511,34 @@ private struct UsageAlertWindowsRow: View {
 
 // MARK: - Usage insights
 
+/// Usage & Limits › "Provider Shown First" (contract v7.2.115): automatic,
+/// or one of the providers whose usage is on. A stored choice whose
+/// provider is off reads as automatic and is left as it is stored.
+struct UsagePreferredProviderRow: View {
+    /// The providers whose usage is on, in the order the strip lists them.
+    let sources: [String]
+    @AppStorage(UsagePreferredProvider.preferenceKey)
+    private var storedRaw = UsagePreferredProvider.defaultValue.rawValue
+    @Environment(\.devIslandLanguage) private var language
+
+    var body: some View {
+        Picker(selection: Binding(
+            get: { UsagePreferredProvider.stored(storedRaw).effective(among: sources) },
+            set: { storedRaw = $0.rawValue }
+        )) {
+            ForEach(UsagePreferredProvider.choices(among: sources), id: \.self) { choice in
+                Text(choice.providerName ?? L10n.string("Automatic", language: language)).tag(choice)
+            }
+        } label: {
+            SettingsRowLabel(
+                title: "Provider Shown First",
+                subtitle: "Stands first in the island's usage strip and is the one the collapsed island shows. Automatic keeps the usual order and follows the session the island is showing."
+            )
+        }
+        .pickerStyle(.menu)
+    }
+}
+
 private struct UsageInsightsSection: View {
     @AppStorage(UsagePreferences.localInsightsEnabledKey)
     private var isEnabled = false
@@ -541,6 +569,11 @@ private struct UsageInsightsSection: View {
 
     private var anyUsageEnabled: Bool { isEnabled || claude.isEnabled || antigravity.isEnabled }
     private var valueMode: UsageValueMode { UsageValueMode.stored(valueModeRaw) }
+    /// The providers whose usage is on, in the order the strip lists them.
+    private var enabledUsageSources: [String] {
+        UsagePreferredProvider.sources(codex: isEnabled, claudeCode: claude.isEnabled,
+                                       antigravity: antigravity.isEnabled)
+    }
 
     private var showsAuthorizationIssue: Bool {
         anyUsageEnabled && alertsEnabled && authorizationIssue != nil
@@ -621,6 +654,11 @@ private struct UsageInsightsSection: View {
                         )
                     }
                     .pickerStyle(.menu)
+                    // Which provider leads (contract v7.2.115). Nothing to
+                    // choose between until two providers are on.
+                    if enabledUsageSources.count > 1 {
+                        UsagePreferredProviderRow(sources: enabledUsageSources)
+                    }
                 }
 
                 Section {

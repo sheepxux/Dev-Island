@@ -1063,6 +1063,9 @@
 "On the island, in the menu bar and here. Alerts and the red warning still follow how much is used." = "岛上、菜单栏和这里都按此显示。提醒和变红的时机仍然按已使用的比例。";
 "Used" = "已使用";
 "Left" = "剩余";
+"Provider Shown First" = "排在最前的服务商";
+"Stands first in the island's usage strip and is the one the collapsed island shows. Automatic keeps the usual order and follows the session the island is showing." = "排在岛上用量条的最前面，收起的岛也显示它。“自动”保持原来的顺序，收起的岛跟着它正在显示的会话走。";
+"Automatic" = "自动";
 "%@ · Time unavailable" = "%@ · 时间不可用";
 "%@ · Awaiting fresh data" = "%@ · 等待最新数据";
 "Open Usage & Limits" = "打开用量与限额";

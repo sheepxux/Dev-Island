@@ -213,9 +213,16 @@ struct UsageHeaderStrip: View {
     @AppStorage(UsageValueMode.preferenceKey) private var valueModeRaw = UsageValueMode.defaultValue.rawValue
     /// Deterministic override for previews/tests; production reads the preference.
     var valueModeOverride: UsageValueMode? = nil
+    @AppStorage(UsagePreferredProvider.preferenceKey)
+    private var preferredProviderRaw = UsagePreferredProvider.defaultValue.rawValue
+    /// Deterministic override for previews/tests; production reads the preference.
+    var preferredProviderOverride: UsagePreferredProvider? = nil
     @Environment(\.devIslandLanguage) private var language
 
     private var valueMode: UsageValueMode { valueModeOverride ?? UsageValueMode.stored(valueModeRaw) }
+    private var preferredProvider: UsagePreferredProvider {
+        preferredProviderOverride ?? UsagePreferredProvider.stored(preferredProviderRaw)
+    }
 
     /// Whether any provider is on, read where the header decides its layout.
     @MainActor static var isEnabled: Bool {
@@ -233,7 +240,14 @@ struct UsageHeaderStrip: View {
         var emptyLabel = ""
     }
 
+    /// The providers that are on, the preferred one first (contract
+    /// v7.2.115): it leads the strip, and a strip too narrow for them all
+    /// keeps it longest.
     private var providers: [Provider] {
+        preferredProvider.ordered(listedProviders) { $0.id }
+    }
+
+    private var listedProviders: [Provider] {
         if let providersOverride { return providersOverride }
         var result: [Provider] = []
         if usage.isEnabled {

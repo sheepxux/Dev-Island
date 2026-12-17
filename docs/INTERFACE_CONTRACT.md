@@ -1,7 +1,49 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-06 | 版本: v7.2.114（三家用量并排时不带倒计时）
+> 最后更新: 2026-12-13 | 版本: v7.2.115（用量可以选排在最前的服务商）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 用量可以选排在最前的服务商（v7.2.115）
+
+**对照**
+
+- 亲手看到的（2026-12-02，Vibe Island 1.0.57，设置 › 用量）：有“首选服务商”一行，当时的值是“自动（跟随会话）”。它是下拉，后台打不开，**里面的选项没有看到**。
+- 只有公开文字的：官网更新日志 1.0.21 写用量限额可以手动选服务商（Auto / Claude / Codex）；1.0.45 写可以用 Mod+U 从键盘轮换用量的服务商；
+  1.0.48 写同一家的多个账号可以轮换。样子都没有见过。
+- Vibe 标题栏里的用量条看到的是一次一家（12 月 2 日记录第 3 节），所以它的“首选”大概是“显示哪一家”。Dev Island 的用量条是各家并排（三家见 v7.2.114），
+  **“选了之后做什么”是本项目自己定的**，不是 Vibe 的做法。行名和说明的文字也是自己的。
+
+**规则**
+
+- **设置 › 用量与限额**，“百分比显示为”下面多一行“排在最前的服务商”（`UsagePreferredProvider`，偏好键 `devIsland.usage.preferredProvider`，
+  值 `auto` / `codex` / `claude-code` / `antigravity`，默认 `auto`，已登记默认值；坏值按 `auto` 读）。
+  - 选单里是“自动”和**用量开着的**那几家；开着的不足两家时这一行不显示（没有可选的）。
+  - 选中的那家用量被关掉后，这个选择按“自动”算，选单也显示“自动”；存着的值不动，那家再打开时照旧生效。
+- **面板里的用量条**（底部那一行或标题栏，`UsageHeaderStrip`）：选中的那家排第一，其余几家保持原来的先后（Codex、Claude Code、Antigravity）。
+  放不下时退到“前两家”“第一家”的规则（v7.2.114）不变，所以选中的那家是最后才被省掉的。悬停提示和 VoiceOver 的说明也按这个顺序。
+  “自动”时顺序和以前一样，不随会话变（并排的条跟着会话换位置会一直跳）。
+- **收起的岛上的用量**（v7.2.104，开关默认关）挑窗口的顺序变成：
+  1. 到了提醒线的窗口，不论哪一家（没有变：快用完的限额比偏好要紧）；
+  2. **选中的那家**的窗口（这家开着、读数能显示成数字时）；
+  3. 岛正在显示的那个会话所属的那家（“自动”时从这一条开始，和以前一样）；
+  4. 所有窗口。
+  每一步里仍然取用得最满的那个窗口。
+- 不受影响的：菜单栏用量项（每家各一个，顺序不由这里定）、面板里的用量摘要、设置页各家的先后、提醒。不读新的数据，只多一个偏好。
+- 没有做的：键盘轮换（Mod+U 只见于更新日志，是哪个修饰键、在什么时候生效都不知道；⌃U 在终端里是“删到行首”，不猜）；同一家的多个账号。
+
+**验证**
+
+- `UsagePreferredProviderTests`（12 项）：默认值、坏值和登记的默认值；各选项对应的来源名就是用量服务商自己的；选单只列开着的；
+  关掉的那家按“自动”算；排序（选中的在前、其余不动、没列出的那家不改变什么）；离屏渲染的用量条：选最后一家画出来的和“把它列在第一”逐字节相同，
+  选第一家和“自动”相同；只放得下一家的宽度（240pt）留下的是选中的那家；收起的岛：“自动”跟会话、选中的那家不管前面是哪个会话、
+  到提醒线的窗口仍然优先、选中的那家没有读数时交还给会话；设置里那一行中英文都画出来、两端不出界。
+- 全套测试 1315 项，跳过 14 项，0 失败。安全门禁只停在旧的 Codex 实机审批凭证（版本和 VERSION 不一致，以前就有），它之前的都通过。
+- 看过渲染出来的图：三家时选 Antigravity，条是“A 5h 44% | 7d 1%　Cx 5h 10% | 7d 31%　C 5h 3% | 7d 14%”；240pt 宽时只剩 Claude Code 一家、完整不截断；
+  设置里那一行中文“排在最前的服务商 … 自动”，说明两行，选单在右端。
+- 没有验证的：没有在主人的应用里改这个设置，真屏上的岛和面板没有看（应用没有在运行，也没有启动它）；设置页整页没有渲染带这一行的样子
+  （测试里用量全是关的，那一行不出现；单独渲染了这一行）；选单点开后的样子没有看（离屏画不出弹出的菜单），选项由测试按数据核对。
 
 ---
 
@@ -190,7 +232,7 @@
   变红的时机两种显示下相同；收起的岛挑同一个窗口；菜单栏和设置里的预览一致；通知仍写已用。
 - 离屏渲染看过“设置 › 用量”页（中文）：新的一行排在“Claude Code 用量”和“用量提醒”之间，选单显示“已使用”。
 - 没有验证的：真屏上切到“剩余”之后岛和菜单栏的样子没有看（这次没有在主人的应用里改设置）；这些地方画的是同一个字符串，只是数字不同。
-  “首选服务商”（更新日志 1.0.21 写的是 Auto / Claude / Codex）这次没有做。
+  “首选服务商”（更新日志 1.0.21 写的是 Auto / Claude / Codex）这次没有做（v7.2.115 做了，见文首一节）。
 
 ---
 
@@ -8155,6 +8197,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-13 | v7.2.115 | **用量可以选排在最前的服务商**：设置 › 用量与限额多一行“排在最前的服务商”（`UsagePreferredProvider`，`devIsland.usage.preferredProvider`，`auto` / `codex` / `claude-code` / `antigravity`，默认 `auto`；只列用量开着的几家，不足两家时不显示）。选中的那家在面板用量条里排第一、放不下时最后才省掉；收起的岛在“到提醒线的窗口”之后先看它，再看当前会话。“自动”和以前完全一样。Vibe 有“首选服务商”一行（亲手看到，值是“自动（跟随会话）”，选项只见于更新日志 1.0.21）；它的用量条一次一家，本项目各家并排，所以选了之后做什么是自己定的。键盘轮换（更新日志 1.0.45）没有做。新增 `UsagePreferredProviderTests`（12 项） |
 | 2026-12-06 | v7.2.114 | **三家用量并排时不带倒计时**（主人从三张方案图里选的方案 2；三个方案都是本项目自己的，Vibe 三家并排的样子没有见过）：面板里的用量条在开着三家时，先试三家带倒计时，放不下就三家都画、每个窗口只留标签和百分比，再放不下才退到前两家、第一家。两家及以下不变。倒计时仍在悬停提示、VoiceOver、用量摘要和设置页里。离屏渲染看过底部一行和标题栏，数字最宽时也放得下；真屏没有看，有服务商显示“正在等待…”时可能退到前两家；不涉及设置和数据流。 |
 | 2026-12-06 | v7.2.113 | **Antigravity 用量：经终端 agy 的状态栏命令**（主人 2026-12-06 选的路；不读登录的规矩不变）：设置 › 用量与限额多一组“Antigravity 用量”（`devIsland.usage.antigravityStatusLineEnabled`，默认关）；打开后 Dev Island 成为 `~/.gemini/antigravity-cli/settings.json` 里的 `statusLine.command`（原先没有时写入带 `stack_with_default` 的条目，已有的被包装、原样运行），启动器与监听端多一条 `/usage/antigravity`；只解码 `quota` 各桶的剩余比例与重置时间、会话标识和 token 总数，邮箱、目录、标题、模型、套餐、费用不建模；没装 CLI 时什么都不建（`toolMissing`）。`ClaudeUsageAccumulator` / `ClaudeStatusLineInstaller` / `ClaudeUsageController` 的实现抽成两家共用的 `StatusLineUsageAccumulator` / `StatusLineCommandInstaller` / `StatusLineUsageController`，原名保留、Claude Code 行为不变。`AgentUsageSnapshot.Provider` 多 `antigravity`；面板里的用量条放不下三家时退到前两家、再退到第一家（实测：三家各带两个窗口和倒计时放不下，三家都开时条上没有 Antigravity，怎么排等主人定）。**我自己的推断、未对真实数据核对**：ID 含“week”的桶是每周，别的桶只在 5 小时 15 分钟内重置时当 5 小时；两组各有一对窗口时每种长度显示用得最满的。没有见过真实的 agy 状态栏 JSON；这台 Mac 没装 agy。没有加 Antigravity 的标志（字母占位）；不是会话 Agent。 |
 | 2026-12-05 | v7.2.112 | **用量显示已用或剩余**：设置 › 用量与限额多一行“百分比显示为”（`UsageValueMode`，`devIsland.usage.valueMode`，默认已用）；选“剩余”后面板标题栏的用量条、收起的岛、菜单栏项的整数百分比变成 100 − 已用的整数，设置里的窗口行、悬停提示和面板摘要写“剩余 x%”，设置里的进度条跟着数字走；变红的时机、收起的岛挑哪个窗口、提醒和通知的文字都仍按已用；Vibe Island 有“显示数值”这一行（亲手看到，值是“已用量”），两个选项来自它 1.0.18 的更新日志（公开文字），选“剩余”后的样子没有见过，所以规则是本项目自己的；只多一个本机偏好，不涉及数据流。 |

@@ -831,7 +831,7 @@ extension LocalHooksInstaller {
           case "$EVENT" in \(StatusLineCommandInstaller.event)) ;; *) exit 0 ;; esac
           case "$PORT" in ""|*[!0-9]*) exit 0 ;; esac
           MODE=\(passiveRequestModeValue)
-          /usr/bin/curl --noproxy 127.0.0.1 -sf -m \(statusLineTimeoutSeconds) -X POST "http://127.0.0.1:${PORT}${ROUTE}" \(commonHeaders)--data-binary @- 2>/dev/null | LC_ALL=C /usr/bin/tr -cd ' -~' | /usr/bin/head -c \(statusLineMaximumOutputBytes)
+          /usr/bin/curl -q --noproxy 127.0.0.1 -sf -m \(statusLineTimeoutSeconds) -X POST "http://127.0.0.1:${PORT}${ROUTE}" \(commonHeaders)--data-binary @- 2>/dev/null | LC_ALL=C /usr/bin/tr -cd ' -~' | /usr/bin/head -c \(statusLineMaximumOutputBytes)
           exit 0
         fi
         case "$ROUTE" in /hooks/) exit 0 ;; /hooks/*[!a-z0-9-]*) exit 0 ;; /hooks/*) ;; *) exit 0 ;; esac
@@ -847,9 +847,9 @@ extension LocalHooksInstaller {
         \(hintGuards)
         send() {
           if [ "$TERMINAL" = 1 ]; then
-            /usr/bin/curl --noproxy 127.0.0.1 -sf -m "$1" -X POST "http://127.0.0.1:${PORT}${ROUTE}" \(commonHeaders)\(terminalHeaders)--data-binary @-
+            /usr/bin/curl -q --noproxy 127.0.0.1 -sf -m "$1" -X POST "http://127.0.0.1:${PORT}${ROUTE}" \(commonHeaders)\(terminalHeaders)--data-binary @-
           else
-            /usr/bin/curl --noproxy 127.0.0.1 -sf -m "$1" -X POST "http://127.0.0.1:${PORT}${ROUTE}" \(commonHeaders)--data-binary @-
+            /usr/bin/curl -q --noproxy 127.0.0.1 -sf -m "$1" -X POST "http://127.0.0.1:${PORT}${ROUTE}" \(commonHeaders)--data-binary @-
           fi
         }
         # The native observer replaces Hermes shell Hooks. Old vendor

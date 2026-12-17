@@ -8,6 +8,9 @@ struct PermissionRequestHookCodec: Sendable {
     let source: String
     let displayName: String
     private let toolNamePresentation: @Sendable (String) -> String
+    /// Tools this vendor asks about through another hook of its own. A
+    /// request for one is left to the Agent's own prompt.
+    private let excludedTools: Set<String>
     /// Whether this vendor's documented contract lets a hook accept one of
     /// its own `permission_suggestions` as `updatedPermissions`. Off unless
     /// the vendor's documentation has been verified for it.
@@ -17,11 +20,13 @@ struct PermissionRequestHookCodec: Sendable {
         source: String,
         displayName: String,
         offersSuggestedAllowRule: Bool = false,
+        excludedTools: Set<String> = [],
         toolNamePresentation: @escaping @Sendable (String) -> String = { $0 }
     ) {
         self.source = source
         self.displayName = displayName
         self.offersSuggestedAllowRule = offersSuggestedAllowRule
+        self.excludedTools = excludedTools
         self.toolNamePresentation = toolNamePresentation
     }
 
@@ -39,6 +44,7 @@ struct PermissionRequestHookCodec: Sendable {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard let payload = try? decoder.decode(Payload.self, from: data),
               payload.hookEventName == "PermissionRequest",
+              !excludedTools.contains(payload.toolName),
               let sessionId = LocalAgentEvent.validSessionId(payload.sessionId),
               let object = payload.toolInput.objectValue else {
             return nil
@@ -47,7 +53,15 @@ struct PermissionRequestHookCodec: Sendable {
         let reason = object["description"]?.stringValue
         let command = object["command"]?.stringValue
         let fallbackDetail = payload.toolInput.rendered
-        let detail = command ?? (fallbackDetail == "{}" ? nil : fallbackDetail)
+        let detail = command.map { Self.detail(command: $0, input: object) }
+            ?? (fallbackDetail == "{}" ? nil : fallbackDetail)
+        let fileChange = AgentFileChange(toolInput: object, workingDirectory: payload.cwd)
+        // A file preview says how much it leaves out. Plain text has no such
+        // line, so text that does not fit is not offered here: no answer
+        // sends the request to the Agent's own prompt, which shows it all.
+        if fileChange == nil, let detail, !AgentActionRequest.showsInFull(detail) {
+            return nil
+        }
         let toolDisplayName = toolNamePresentation(payload.toolName)
 
         return AgentActionRequest(
@@ -57,11 +71,21 @@ struct PermissionRequestHookCodec: Sendable {
             title: "Approve \(toolDisplayName)",
             message: reason ?? "\(displayName) wants to use \(toolDisplayName).",
             detail: detail,
-            fileChange: AgentFileChange(toolInput: object, workingDirectory: payload.cwd),
+            fileChange: fileChange,
             suggestedAllowRule: offersSuggestedAllowRule
                 ? AgentPermissionRule.firstAllowRule(in: payload.permissionSuggestions)
                 : nil
         )
+    }
+
+    /// The command, and below it whatever else the call carries that could
+    /// change what allowing it means (a sandbox switched off, an MCP tool's
+    /// other arguments). `description` is the card's message; a timeout and
+    /// running in the background do not change what runs.
+    private static func detail(command: String, input: [String: HookJSONValue]) -> String {
+        let rest = input.filter { !["command", "description", "timeout", "run_in_background"].contains($0.key) }
+        guard !rest.isEmpty else { return command }
+        return command + "\n\n" + HookJSONValue.object(rest).rendered
     }
 
     /// Both verified vendors use the same documented output object. `nil`

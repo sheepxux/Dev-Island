@@ -249,6 +249,9 @@ final class CodexDesktopQuestionService {
         start()
     }
 
+    /// A connection that lasted this long was a working one.
+    static let stableConnection: Duration = .seconds(60)
+
     private func runConnectionLoop() {
         let token = generation
         loop = Task { [weak self] in
@@ -281,12 +284,16 @@ final class CodexDesktopQuestionService {
                         asynchronous: channel.supportsAsynchronousQuestions,
                         nativeApprovals: channel.supportsExactRequestActions)
                     self.scheduleReconciliation()
-                    backoff = 2
+                    let connectedAt = ContinuousClock.now
                     for await message in channel.messages {
                         guard self.active, self.generation == token, !Task.isCancelled else { break }
                         await self.receive(message, epoch: channel.epoch)
                     }
                     await channel.close()
+                    // Only a connection that lasted starts the waits over. One
+                    // a message breaks at once would break again: the same
+                    // thread is followed and answers with the same message.
+                    if connectedAt.duration(to: .now) >= Self.stableConnection { backoff = 2 }
                     guard self.active, self.generation == token, !Task.isCancelled else { return }
                     self.reconciliation?.cancel(); self.reconciliation = nil
                     self.cancelOwnerRetry(resetBudget: true)

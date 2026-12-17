@@ -1064,7 +1064,7 @@ public actor LocalHookServer {
                         ? LocalHooksInstaller.departureResponse
                         : "{}"
                 }
-                guard let data = await Self.readBody(of: request) else {
+                guard let (data, connection) = await Self.readBody(of: request) else {
                     return "{}"
                 }
                 guard await isLive() else { return unanswered() }
@@ -1146,7 +1146,9 @@ public actor LocalHookServer {
                 ) else { return unanswered() }
 
                 guard await isLive(), actionAdmission?.permits(actionTicket) ?? true else { return unanswered() }
-                let response = await onActionRequest(boundedRequest, actionTicket)
+                let response = await Self.whileClientWaits(on: connection) {
+                    await onActionRequest(boundedRequest, actionTicket)
+                }
                 guard await isLive(), actionAdmission?.permits(actionTicket) ?? true else { return unanswered() }
                 // Cancelled because the app is quitting: come back for it.
                 if response == nil, actionAdmission?.isDeparting == true { return unanswered() }
@@ -1188,11 +1190,59 @@ public actor LocalHookServer {
         _ = gracefulShutdownControl.serviceGroupDidFinish()
     }
 
+    /// Where a hook's connection ends. A copy of the body's iterator, taken
+    /// before the body is read, so it does not know the body is over: what it
+    /// waits for next is the connection closing. (Hummingbird's own
+    /// `consumeWithInboundCloseHandler` traps when the body was already read.)
+    private struct HookConnectionEnd: @unchecked Sendable {
+        let iterator: RequestBody.AsyncIterator
+
+        func wait() async {
+            var iterator = iterator
+            _ = try? await iterator.next()
+        }
+    }
+
+    /// Wait for the user's answer only as long as somebody is there to take
+    /// it. When the Agent drops its hook (the user answered in the terminal,
+    /// or stopped the turn) the connection closes; cancelling withdraws the
+    /// card, which would otherwise look live and swallow a decision. Both
+    /// sides are joined before the response is written, so nothing else
+    /// reads the connection by then.
+    private static func whileClientWaits(
+        on connection: HookConnectionEnd,
+        _ operation: @escaping @Sendable () async -> AgentActionResponse?
+    ) async -> AgentActionResponse? {
+        await withTaskGroup(of: AgentActionResponse?.self) { group in
+            group.addTask { await operation() }
+            group.addTask {
+                await connection.wait()
+                return nil
+            }
+            var response: AgentActionResponse?
+            for await outcome in group {
+                response = response ?? outcome
+                group.cancelAll()
+            }
+            return response
+        }
+    }
+
     /// Read one bounded hook payload. Decoding happens per descriptor so the
     /// same bytes can drive both lifecycle state and a synchronous action.
-    private static func readBody(of request: Request) async -> Data? {
-        guard let buffer = try? await request.body.collect(upTo: 1_048_576) else { return nil }
-        return Data(buffer.readableBytesView)
+    private static func readBody(of request: Request) async -> (data: Data, connection: HookConnectionEnd)? {
+        var iterator = request.body.makeAsyncIterator()
+        let connection = HookConnectionEnd(iterator: iterator)
+        var data = Data()
+        do {
+            while let buffer = try await iterator.next() {
+                guard data.count + buffer.readableBytes <= 1_048_576 else { return nil }
+                data.append(contentsOf: buffer.readableBytesView)
+            }
+        } catch {
+            return nil
+        }
+        return (data, connection)
     }
 
     private static func sessionJumpContext(from headers: HTTPFields) -> SessionJumpContext? {

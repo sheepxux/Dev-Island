@@ -55,7 +55,7 @@ final class LocalHookLauncherTests: XCTestCase {
                        "X-Dev-Island-TTY", "X-Dev-Island-Tmux", "X-Dev-Island-Tmux-Pane"] {
             XCTAssertTrue(script.contains(header), header)
         }
-        XCTAssertTrue(script.contains("/usr/bin/curl --noproxy 127.0.0.1 -sf -m \"$1\""), "absolute curl, no PATH lookup")
+        XCTAssertTrue(script.contains("/usr/bin/curl -q --noproxy 127.0.0.1 -sf -m \"$1\""), "absolute curl, no PATH lookup")
         // A decision is read once, sent with what is left of its time, and
         // only an answer that is not "coming back" reaches stdout.
         XCTAssertTrue(script.contains("END=$(( $(/bin/date +%s) + \(LocalHooksInstaller.launcherActionTimeoutSeconds) ))"))

@@ -57,8 +57,12 @@ public struct AgentActionRequest: Identifiable, Hashable, Sendable {
     public static let maximumTitleBytes = 1_024
     public static let maximumMessageCharacters = 1_024
     public static let maximumMessageBytes = 4_096
-    public static let maximumDetailCharacters = 4_096
-    public static let maximumDetailBytes = 16_384
+    /// What a card can show in full. A request whose text is longer is not
+    /// offered on the island at all (see `PermissionRequestHookCodec`): the
+    /// user must never allow a command whose end they were not shown.
+    public static let maximumDetailCharacters = 16_384
+    public static let maximumDetailBytes = 65_536
+    public static let maximumDetailLines = 400
     public static let maximumQuestions = 4
 
     public let id: UUID
@@ -141,6 +145,13 @@ public struct AgentActionRequest: Identifiable, Hashable, Sendable {
         var limited = self
         limited.expiresAt = min(expiresAt, createdAt.addingTimeInterval(max(1, seconds)))
         return limited
+    }
+
+    /// Whether a card would show all of `detail`.
+    static func showsInFull(_ detail: String) -> Bool {
+        detail.utf8.count <= maximumDetailBytes
+            && detail.count <= maximumDetailCharacters
+            && detail.lazy.filter(\.isNewline).count < maximumDetailLines
     }
 
     public var taskIdentity: TaskIdentity {

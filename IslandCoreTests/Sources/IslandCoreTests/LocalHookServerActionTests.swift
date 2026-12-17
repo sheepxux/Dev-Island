@@ -1362,6 +1362,33 @@ final class LocalHookServerActionTests: XCTestCase {
         await server.stop()
     }
 
+    /// The Agent kills its hook when the user answers in the terminal or
+    /// stops the turn. The card must go then, not at its timeout.
+    func testACardIsWithdrawnWhenTheAgentStopsWaiting() async throws {
+        let port = try availableLoopbackPort()
+        let server = makeLocalHookServer(port: port)
+        let shown = expectation(description: "shown")
+        let withdrawn = expectation(description: "withdrawn")
+        await server.start(
+            agents: [.qwenCode],
+            onActionRequest: { _ in
+                shown.fulfill()
+                try? await Task.sleep(for: .seconds(30))
+                if Task.isCancelled { withdrawn.fulfill() }
+                return nil
+            },
+            onEvent: { _, _ in }
+        )
+        for _ in 0..<100 {
+            if (try? curlPost(port: port, source: "qwen-code", payload: Data("{}".utf8))) != nil { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // This client gives up after a second, as a killed hook would.
+        XCTAssertThrowsError(try curlPost(port: port, source: "qwen-code", payload: qwenPermissionPayload()))
+        await fulfillment(of: [shown, withdrawn], timeout: 5)
+        await server.stop()
+    }
+
     func testQwenPreviewPermissionRoundTripUsesVendorDecisionShape() async throws {
         let port = try availableLoopbackPort()
         let server = makeLocalHookServer(port: port)

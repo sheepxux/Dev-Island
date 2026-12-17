@@ -9,6 +9,10 @@ enum ClaudePermissionHook {
         source: "claude-code",
         displayName: "Claude Code",
         offersSuggestedAllowRule: true,
+        // Answered through PreToolUse. Handed back, they are the Agent's to
+        // ask: here they would be raw JSON, and allowing a question that way
+        // would send no answers.
+        excludedTools: ClaudeToolActivityPresentation.islandAnsweredTools,
         toolNamePresentation: { ClaudeToolNamePresentation.displayName($0) }
     )
 

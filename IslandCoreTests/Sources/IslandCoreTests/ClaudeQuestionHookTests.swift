@@ -3,6 +3,18 @@ import XCTest
 @testable import IslandCore
 
 final class ClaudeQuestionHookTests: XCTestCase {
+    /// Handed back to Claude, a question or a plan is Claude's to ask. Its
+    /// own permission prompt for the same tool must not come back as a card.
+    func testAHandedBackQuestionOrPlanDoesNotReturnAsAPermission() throws {
+        for (tool, isOffered) in [("AskUserQuestion", false), ("ExitPlanMode", false), ("Bash", true)] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "hook_event_name": "PermissionRequest", "session_id": "s",
+                "tool_name": tool, "tool_input": ["command": "ls"],
+            ])
+            XCTAssertEqual(LocalAgentDescriptor.claudeCode.decodeActionRequest?(data) != nil, isOffered, tool)
+        }
+    }
+
     func testDecodesDocumentedAskUserQuestionPayload() throws {
         let request = try XCTUnwrap(ClaudeQuestionHook.decodeRequest(samplePayload()))
 

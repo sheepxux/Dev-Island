@@ -20,6 +20,37 @@ final class HookConfigEditorFormattingTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    func testOnlyCommandsDevIslandWroteAreItsOwn() {
+        let marker = "/hooks/claude-code"
+        for own in [
+            "\"/Users/dev/Library/Application Support/Dev Island/dev-island-hook\" --route /hooks/claude-code --event Stop --port 7824",
+            "curl -sf -m 2 -X POST http://127.0.0.1:7823/hooks/claude-code -H 'Content-Type: application/json'",
+            "curl http://127.0.0.1:9999/hooks/claude-code",
+        ] { XCTAssertTrue(HookConfigEditor.isManagedCommand(own, marker: marker), own) }
+        for users in [
+            "~/.claude/hooks/claude-code-notify.sh", "/Users/dev/.claude/hooks/claude-code", "bash ./hooks/claude-code stop",
+            "curl http://127.0.0.1:9999/hooks/claude-code-mirror", "curl https://example.com/hooks/claude-code",
+            "curl http://127.0.0.1:/hooks/claude-code", "notify --route /hooks/claude-code/extra", "",
+        ] { XCTAssertFalse(HookConfigEditor.isManagedCommand(users, marker: marker), users) }
+    }
+
+    func testTheUsersOwnScriptInAHooksFolderSurvivesConnectUpdateAndDisconnect() throws {
+        let script = "~/.claude/hooks/claude-code-notify.sh"
+        try Data(#"{"hooks":{"Stop":[{"matcher":"","hooks":[{"type":"command","command":"\#(script)"}]}]}}"#.utf8)
+            .write(to: configURL)
+        let original = try JSONSerialization.jsonObject(with: Data(contentsOf: configURL)) as? NSDictionary
+        let installer = LocalHooksInstaller(.claudeCode)
+        XCTAssertFalse(installer.hasManagedEntries(configURL: configURL))
+        for port in [7_830, 7_824] {
+            try installer.install(configURL: configURL, port: port)
+            XCTAssertTrue(try String(contentsOf: configURL, encoding: .utf8).contains(script))
+        }
+        XCTAssertTrue(installer.isInstalled(configURL: configURL))
+        try installer.uninstall(configURL: configURL)
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: Data(contentsOf: configURL)) as? NSDictionary, original)
+        XCTAssertFalse(installer.hasManagedEntries(configURL: configURL))
+    }
+
     func testInstallAndUninstallKeepUserSlashesLiteralAndTheTrailingNewline() throws {
         let userConfig = """
         {

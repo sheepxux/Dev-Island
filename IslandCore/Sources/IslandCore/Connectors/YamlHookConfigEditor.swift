@@ -39,7 +39,13 @@ enum YamlHookConfigEditor {
 
     static func containsManagedEntries(at url: URL, marker: String) -> Bool {
         guard let data = ManagedConfigFile.boundedReadForManagedMarker(at: url) else { return false }
-        return data.range(of: Data(marker.utf8)) != nil
+        guard data.range(of: Data(marker.utf8)) != nil else { return false }
+        // The marker alone may be a user's own script path. Anything wearing
+        // our comment, or that cannot be read for certain, still counts.
+        if data.range(of: Data("# Dev Island Hermes ".utf8)) != nil { return true }
+        guard let root = try? parse(data, at: url),
+              let managed = try? managedDefinitions(root, marker: marker, at: url) else { return true }
+        return !managed.isEmpty
     }
 
     static func install(at url: URL, definitions: [YamlHookDefinition], marker: String) throws {
@@ -194,7 +200,8 @@ enum YamlHookConfigEditor {
             guard let event = key.string else { throw EditError.unsupportedConfig(url) }
             guard let entries = value.sequence else { continue }
             for entry in entries {
-                guard let command = entry["command"]?.string, command.contains(marker) else { continue }
+                guard let command = entry["command"]?.string,
+                      HookConfigEditor.isManagedCommand(command, marker: marker) else { continue }
                 guard let fields = entry.mapping, fields.count == 2,
                       let timeout = entry["timeout"]?.int,
                       entry["timeout"]?.tag.rawValue == "tag:yaml.org,2002:int",

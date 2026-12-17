@@ -79,6 +79,24 @@ final class CodexAsyncQuestionTests: XCTestCase {
         XCTAssertEqual(parser.observation?.task.status, .completed)
     }
 
+    @MainActor
+    func testTheQuestionReachesTheIsland() async throws {
+        var parser = CodexSessionLogParser()
+        let now = Date.now
+        let shift = now.timeIntervalSince(baseDate) - 10
+        parser.consume(line: line("session_meta", at: shift, ["id": "session-1", "cwd": "/Users/dev/app",
+                                                              "source": "vscode", "originator": "Codex Desktop"]))
+        parser.consume(line: event("task_started", at: shift + 1))
+        parser.consume(line: ask(at: shift + 2))
+        var shown = try XCTUnwrap(parser.observation)
+        CodexSessionLogMonitor.presentQuestion(&shown, now: now)
+        let store = TaskStore.codexSessionMonitorFixture()
+        await store.applyCodexSessionObservations([shown])
+        XCTAssertEqual(store.tasks.map(\.status), [.waiting], "a session that asks must not vanish from the island")
+        XCTAssertEqual(store.tasks.first?.waitingMessage, "Which package manager?")
+        _ = await store.shutdown()
+    }
+
     func testTheReplyThatNamesTheQuestionClearsIt() {
         var parser = started()
         parser.consume(line: ask())

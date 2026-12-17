@@ -110,7 +110,7 @@ enum HookConfigEditor {
                     return containsMarker(in: value, marker: marker)
                 }
                 return groups.contains {
-                    commands(in: $0).contains(where: { $0.contains(marker) })
+                    commands(in: $0).contains(where: { isManagedCommand($0, marker: marker) })
                 }
             }
         }
@@ -258,6 +258,30 @@ enum HookConfigEditor {
         return try serializedRoot(root, matching: original)
     }
 
+    /// Whether Dev Island wrote this command line. The route alone proves
+    /// nothing: `~/.claude/hooks/claude-code-notify.sh` is a user's own script
+    /// and contains `/hooks/claude-code` too. Every command Dev Island has
+    /// ever installed names the route in one of two places, the launcher's
+    /// `--route` argument or (through v0.3.0) the loopback address an inline
+    /// curl posted to, and ends it there.
+    static func isManagedCommand(_ command: String, marker: String) -> Bool {
+        var searchStart = command.startIndex
+        while let range = command.range(of: marker, range: searchStart..<command.endIndex) {
+            searchStart = range.upperBound
+            if range.upperBound < command.endIndex {
+                let next = command[range.upperBound]
+                guard next.isWhitespace || next == "\"" || next == "'" else { continue }
+            }
+            let before = command[..<range.lowerBound]
+            if before.hasSuffix("--route ") { return true }
+            let address = before.reversed().drop(while: { $0.isASCII && $0.isNumber })
+            if address.count < before.count, String(address.reversed()).hasSuffix("http://127.0.0.1:") {
+                return true
+            }
+        }
+        return false
+    }
+
     // MARK: - Private
 
     private static func removingManagedCommands(
@@ -267,7 +291,7 @@ enum HookConfigEditor {
         if let handlers = group["hooks"] as? [[String: Any]] {
             let kept = handlers.filter { handler in
                 guard let command = handler["command"] as? String else { return true }
-                return !command.contains(marker)
+                return !isManagedCommand(command, marker: marker)
             }
             guard kept.count != handlers.count else { return (group, false) }
             guard !kept.isEmpty else { return (nil, true) }
@@ -275,7 +299,7 @@ enum HookConfigEditor {
             edited["hooks"] = kept
             return (edited, true)
         }
-        if let command = group["command"] as? String, command.contains(marker) {
+        if let command = group["command"] as? String, isManagedCommand(command, marker: marker) {
             return (nil, true)
         }
         return (group, false)
@@ -304,7 +328,7 @@ enum HookConfigEditor {
     }
 
     private static func containsMarker(in value: Any, marker: String) -> Bool {
-        if let string = value as? String { return string.contains(marker) }
+        if let string = value as? String { return isManagedCommand(string, marker: marker) }
         if let array = value as? [Any] {
             return array.contains { containsMarker(in: $0, marker: marker) }
         }

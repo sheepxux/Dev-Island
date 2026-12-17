@@ -133,6 +133,26 @@ final class HostAppExitStoreTests: XCTestCase {
         XCTAssertEqual(store.tasks.map(\.id), [session], "the request still waits on the user")
         XCTAssertTrue(store.respond(to: request.id, decision: .deny))
         _ = await pending.value
+        // Answered, with no event since: the app quitting now ends it.
+        await store.endSessions(hostedBy: claudeApp)
+        XCTAssertTrue(store.tasks.isEmpty)
+        _ = await store.shutdown()
+    }
+
+    func testASessionWhoseCardWentWithTheAppDoesNotStayWaiting() async throws {
+        let store = TaskStore.localHookFixture(sources: ["claude-code"])
+        await store.ingestLocalAgentEvent(source: "claude-code", event: prompt(host: claudeApp))
+        let request = AgentActionRequest(source: "claude-code", sessionId: session, kind: .permission,
+                                         title: "Approve Bash", message: "ls")
+        let pending = Task { await store.awaitActionResponse(for: request) }
+        for _ in 0..<200 where store.pendingActionRequests.isEmpty {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        pending.cancel()
+        _ = await pending.value
+        XCTAssertEqual(store.tasks.map(\.status), [.waiting])
+        await store.endSessions(hostedBy: claudeApp)
+        XCTAssertTrue(store.tasks.isEmpty, "nothing is left to answer it")
         _ = await store.shutdown()
     }
 

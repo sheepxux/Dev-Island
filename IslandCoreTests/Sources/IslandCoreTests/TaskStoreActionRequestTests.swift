@@ -201,6 +201,24 @@ final class TaskStoreActionRequestTests: XCTestCase {
     }
 
     @MainActor
+    func testAnApprovedQwenSessionDoesNotGoBackToWaitingWhenAnotherOneSpeaks() async throws {
+        let store = TaskStore.localHookFixture(sources: ["qwen-code"])
+        let connector = LocalAgentConnector(descriptor: .qwenCode)
+        let request = AgentActionRequest(source: "qwen-code", sessionId: "qwen-a", kind: .permission,
+                                         title: "Approve", message: "Run a command", timeout: 10)
+        await store.applyLocalSnapshot(source: "qwen-code", await connector.apply(LocalAgentEvent(
+            sessionId: request.sessionId, action: .waiting(phase: "Needs approval", message: nil)
+        ), now: Date.now.addingTimeInterval(-1)))
+        let result = Task { @MainActor in await store.awaitActionDecision(for: request) }
+        try await waitUntil { store.pendingActionRequests.count == 1 }
+        XCTAssertTrue(store.respond(to: request.id, decision: .allow))
+        _ = await result.value
+        await store.applyLocalSnapshot(source: "qwen-code", await connector.apply(
+            LocalAgentEvent(sessionId: "qwen-b", action: .running), now: Date.now.addingTimeInterval(1)))
+        XCTAssertEqual(store.tasks.first { $0.id == "qwen-a" }?.status, .running)
+    }
+
+    @MainActor
     func testResolvedClaudeApprovalSurvivesOtherSessionSnapshotAndNewLifecycleStillApplies() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("dev-island-claude-decision-\(UUID().uuidString)")

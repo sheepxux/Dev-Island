@@ -115,7 +115,7 @@ final class HermesHooksInstallerTests: XCTestCase {
             "defaults: &defaults {model: x}\ncopy: *defaults\n",
             "object: !python/object:danger {}\n", "? [complex, key]\n: value\n",
             "model: [unterminated\n", "---\nmodel: one\n---\nmodel: two\n",
-            "model: one\n...\n", "hooks:\n  pre_llm_call:\n    - command: \"echo /hooks/hermes\"\n",
+            "model: one\n...\n", "hooks:\n  pre_llm_call:\n    - command: \"echo --route /hooks/hermes\"\n",
         ]
         for original in fixtures {
             try write(original)

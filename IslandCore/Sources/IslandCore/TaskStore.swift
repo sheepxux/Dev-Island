@@ -1937,7 +1937,7 @@ public final class TaskStore {
             return
         }
         var normalized = StateReconciler.normalizedSnapshot(snapshot, source: source)
-        if source == "claude-code" {
+        if LocalAgentRegistry.descriptor(for: source)?.decodeActionRequest != nil {
             // Another session's Hook can carry a row older than the island's
             // decision. Preserve that newer row in both the UI and history;
             // snapshot membership still removes sessions that have ended.
@@ -2491,9 +2491,13 @@ public final class TaskStore {
         codexSubagentParents.record(observations.map(\.task), preserving: liveIdentities)
         cleanedCodexChildIdentities.formIntersection(codexSubagentParents.identities)
         let knownObservations = observations.map {
-            // The model and speed are carried over; the row shows them.
-            CodexSessionObservation(task: codexSubagentParents.applying(to: $0.task), turnID: $0.turnID,
-                                    model: $0.model, outputSpeed: $0.outputSpeed, isDesktopApp: $0.isDesktopApp)
+            // Everything the row needs is carried over (the model, the speed,
+            // a question Codex asked); the texts that are not are named here.
+            var known = $0
+            known.task = codexSubagentParents.applying(to: $0.task)
+            known.completionRecap = nil
+            known.taskChecklist = nil
+            return known
         }
         if !isInitialSnapshot {
             let previousTurns = Dictionary(codexSessionObservations.compactMap { observation in

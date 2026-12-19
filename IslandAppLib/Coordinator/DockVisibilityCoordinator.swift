@@ -41,12 +41,22 @@ public final class DockVisibilityCoordinator {
     private let maximumAutomaticRetries = 3
 
     public init(
-        applyPolicy: @escaping PolicyApplier = {
-            NSApplication.shared.setActivationPolicy($0)
+        applyPolicy: @escaping PolicyApplier = { policy in
+            DockVisibilityCoordinator.apply(policy, set: NSApplication.shared.setActivationPolicy,
+                                            current: NSApplication.shared.activationPolicy)
         }
     ) {
         self.applyPolicy = applyPolicy
         scheduleRetry = Self.scheduleRetryAfterDelay
+    }
+
+    /// macOS 27 answers `false` when the app already has the policy asked
+    /// for, as an `LSUIElement` app asked to be an accessory at launch does.
+    /// That is not a refusal: what counts is the policy the app ends up with.
+    public static func apply(_ policy: NSApplication.ActivationPolicy,
+                      set: (NSApplication.ActivationPolicy) -> Bool,
+                      current: () -> NSApplication.ActivationPolicy) -> Bool {
+        set(policy) || current() == policy
     }
 
     /// Internal deterministic seam for tests. Production always uses the

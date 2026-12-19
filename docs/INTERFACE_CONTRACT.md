@@ -1,7 +1,35 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-19 | 版本: v7.2.117（Hermes 和 OpenClaw 断开后还能再连上）
+> 最后更新: 2026-12-19 | 版本: v7.2.118（启动时不再误报激活策略失败）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 启动时不再误报激活策略失败（v7.2.118）
+
+**对照**
+
+- 没有对照 Vibe Island 的地方。上线前在真机上启动重建的应用、读它自己的日志时看到的。
+
+**规则**
+
+- 现象：每次启动，`dock-visibility` 记 4 条“Could not apply activation policy rawValue=1”和 1 条故障级的“remained unapplied after 4 attempts”。
+  系统日志里最早是 2026-12-14 的那次启动，之前的启动没有。应用实际状态一直是对的（系统登记为不带程序坞图标的后台应用），用户看不到任何异常。
+- 原因（在这台 Mac、macOS 27.2.1 上用一个独立的小程序量的）：应用**已经是**所要的激活策略时，`NSApplication.setActivationPolicy` 返回 `false`；
+  真正的切换（后台 → 常规 → 后台）都返回 `true`。Dev Island 是 `LSUIElement` 应用，启动时本来就是后台应用，于是第一次同步被当成失败。
+- 规则：`DockVisibilityCoordinator.apply(_:set:current:)`，写完之后应用的策略就是所要的那个，就算成功；系统拒绝了真正的切换仍然算失败、仍然按原来的 16/32/64 毫秒重试。
+  打开设置或欢迎窗口时显示程序坞图标、关掉后收回，这些行为没有变。
+
+**验证**
+
+- `DockVisibilityCoordinatorTests` 新增 1 项（共 14 项）：按量到的系统行为模拟，启动同步一次就定下来、不重试；租约让图标出现再收回；被拒绝的切换仍是失败。
+- 真机（2026-12-19，屏幕锁着，没有截图）：修之前启动，日志里是上面那 5 条；修之后重建再启动，Dev Island 自己的日志里没有任何错误或故障。
+  两次都核对了：系统登记的应用类型是 UIElement；岛窗口在系统窗口列表里是第 25 层、不透明、在屏、位置 600,0、容器 720×596（1920 宽的屏幕正中）；
+  空闲时 CPU 0%，内存约 131–137 MB；本机监听只绑在 127.0.0.1:7824，不带口令的请求被拒收并记“Rejected untrusted local hook request”，没有产生会话。两次检查后都把应用退出了。
+- 全套测试（2026-12-19）：核心库 2106 项、应用库 1321 项（跳过 14 项），共 3427 项，0 失败；五段进程稳定性检查都通过。
+  门禁同 v7.2.117：安全门禁只停在旧的 Codex 实机审批凭证，它后面的五项和另外五项单独跑都通过。
+- 没有验证的：屏幕锁着，岛在屏幕上的样子这次没有看；没有打开设置窗口（会抢键盘），所以“开设置时图标出现、关掉收回”在真应用里没有重看，只有上面那个小程序量到的系统行为和测试。
+  更早的 macOS 上 `setActivationPolicy` 对同一策略返回什么没有量；新规则对两种返回都成立。
 
 ---
 
@@ -8295,6 +8323,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-19 | v7.2.118 | **启动时不再误报激活策略失败**：macOS 27.2.1 对“已经是这个策略”返回 `false`，以前每次启动重试 4 次并记一条故障日志；现在以写完之后的实际策略为准（`DockVisibilityCoordinator.apply`） |
 | 2026-12-19 | v7.2.117 | **Hermes 和 OpenClaw 断开后还能再连上**：Hermes 的 `__pycache__`、OpenClaw 审批桥的 `runtime/` 不再让插件“断开后永远连不上”，断开时一并清掉；从未连接、配置是软链接的 Hermes / OpenClaw 不再挡住“全部断开” |
 | 2026-12-17 | v7.2.116 | **上线前修正**：连接只认 Dev Island 自己写的命令；放不下的审批不出卡（`maximumDetailCharacters` 16,384、`maximumDetailBytes` 65,536、新增 `maximumDetailLines` 400）；Agent 断开就撤卡；按钮滚出视野时交还 ⌃Y / ⌃N；Codex 提问、应用退出、Qwen 审批后的会话状态；窗口点击区域、键盘交还、VoiceOver、登录项、欢迎引导、用量周期 |
 | 2026-12-13 | v7.2.115 | **用量可以选排在最前的服务商**：设置 › 用量与限额多一行“排在最前的服务商”（`UsagePreferredProvider`，`devIsland.usage.preferredProvider`，`auto` / `codex` / `claude-code` / `antigravity`，默认 `auto`；只列用量开着的几家，不足两家时不显示）。选中的那家在面板用量条里排第一、放不下时最后才省掉；收起的岛在“到提醒线的窗口”之后先看它，再看当前会话。“自动”和以前完全一样。Vibe 有“首选服务商”一行（亲手看到，值是“自动（跟随会话）”，选项只见于更新日志 1.0.21）；它的用量条一次一家，本项目各家并排，所以选了之后做什么是自己定的。键盘轮换（更新日志 1.0.45）没有做。新增 `UsagePreferredProviderTests`（12 项） |

@@ -14,6 +14,31 @@ final class DockVisibilityCoordinatorTests: XCTestCase {
         XCTAssertEqual(recorder.policies, [.accessory])
     }
 
+    /// Measured on macOS 27.2.1: setting the policy the app already has
+    /// returns false, and every real change returns true.
+    func testAlreadyHavingThePolicyIsNotAFailure() {
+        var actual = NSApplication.ActivationPolicy.accessory
+        var writes = 0
+        let system: (NSApplication.ActivationPolicy) -> Bool = { wanted in
+            writes += 1
+            guard wanted != actual else { return false }
+            actual = wanted
+            return true
+        }
+        let coordinator = DockVisibilityCoordinator(
+            applyPolicy: { DockVisibilityCoordinator.apply($0, set: system, current: { actual }) },
+            retryScheduler: { _, _ in XCTFail("nothing to retry") })
+        coordinator.synchronize()
+        XCTAssertEqual(writes, 1, "launch as an accessory settles at once")
+        let lease = coordinator.acquire(.settings)
+        XCTAssertEqual(actual, .regular)
+        coordinator.release(lease)
+        XCTAssertEqual(actual, .accessory)
+        XCTAssertEqual(writes, 3)
+        XCTAssertFalse(DockVisibilityCoordinator.apply(.regular, set: { _ in false }, current: { .accessory }),
+                       "a refused change is still a failure")
+    }
+
     func testFirstLeaseShowsDockAndLastReleaseHidesIt() {
         let recorder = PolicyRecorder()
         let coordinator = makeCoordinator(recorder)

@@ -92,6 +92,9 @@ public final class IslandWindow: NSPanel {
     /// hover widen) or whenever the window is repositioned. The
     /// mouse-tracking timer reads this every tick; the Welcome tutorial
     /// points at it.
+    ///
+    /// `reportedLocalRect` is SwiftUI's last report, in its own coordinates.
+    var reportedLocalRect: CGRect?
     public private(set) var silhouetteScreenRect: CGRect = .zero {
         didSet {
             guard silhouetteScreenRect != oldValue else { return }
@@ -143,6 +146,7 @@ public final class IslandWindow: NSPanel {
                 containerWidth: containerWidth,
                 panelSize: panelSize,
                 onSilhouetteRectChanged: { [weak self] rect in
+                    self?.reportedLocalRect = rect
                     self?.cacheSilhouetteScreenRect(localRect: rect)
                 },
                 onPresenceChanged: { [weak self] presence in
@@ -388,6 +392,14 @@ public final class IslandWindow: NSPanel {
         releaseTextEditingHold()
         let keyWindow = NSApp.keyWindow
         let conventionalSurface = Self.visibleConventionalSurface()
+        // Every fold ends what the last click or jump set up. Left behind, a
+        // jump made while Settings was open (or from the switcher) would
+        // stop a later fold from handing the keyboard back.
+        defer {
+            applicationToRestoreAfterEngagement = nil
+            activatedByDirectEngagement = false
+            activationHandedOff = false
+        }
         guard IslandWindowKeyboardFocusPolicy.shouldReleaseActivation(
             islandIsKey: keyWindow === self,
             activatedByDirectEngagement: activatedByDirectEngagement,
@@ -406,9 +418,6 @@ public final class IslandWindow: NSPanel {
         }
         let application = applicationToRestoreAfterEngagement
         let handedOff = activationHandedOff
-        applicationToRestoreAfterEngagement = nil
-        activatedByDirectEngagement = false
-        activationHandedOff = false
         // After a jump the host app already holds our yielded activation;
         // both restoring the previous app and `deactivate()` would hand the
         // front straight back to it (seen live 2026-09-24: the row's session
@@ -594,6 +603,7 @@ public final class IslandWindow: NSPanel {
     }
 
     private func engageKeyboard() {
+        activationHandedOff = false
         if !NSApp.isActive {
             let frontmost = NSWorkspace.shared.frontmostApplication
             applicationToRestoreAfterEngagement =
@@ -802,11 +812,11 @@ public final class IslandWindow: NSPanel {
                  display: true)
 
         // Re-compute the cached silhouette in screen coords now that the
-        // window has a new origin. Use the idle layout as the seed —
-        // SwiftUI's onSilhouetteRectChanged will overwrite it on the next
-        // hover / mode change, but the seed makes click-through work
-        // immediately at idle without waiting for any animation.
-        cacheSilhouetteScreenRect(localRect: idleLocalRect(for: newLayout))
+        // window has a new origin. SwiftUI reports its rect only when it
+        // changes, so what it last reported still stands: a panel that is
+        // open while a display comes or goes keeps taking clicks. The idle
+        // layout is the seed until the first report.
+        cacheSilhouetteScreenRect(localRect: reportedLocalRect ?? idleLocalRect(for: newLayout))
     }
 
     /// Silhouette rect in CONTENT VIEW local coords (top-left origin) for

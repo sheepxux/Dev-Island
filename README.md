@@ -304,7 +304,7 @@ appears only while a conventional window such as Welcome or Settings is open.
   exact bilingual review copies bundled with this app version, entirely
   offline. Only reviewed support-email and `devisland.app` links can leave the
   sheet.
-- **Settings → Privacy & Support → Copy Diagnostics** exports aggregate status only;
+- **Settings → Privacy & Support → Diagnostic Summary → Copy** exports aggregate status only;
   task content, paths, URLs, session IDs and API keys are excluded.
 - **Settings → Privacy & Support → View History** opens a private, searchable list of
   recent Agent snapshots. Historical rows are read-only and never enter the
@@ -565,7 +565,7 @@ Dock 中才会显示应用图标。
 - Dev Island 不包含广告或产品分析 SDK。
 - 正式签名版本的自动更新使用经过认证的 Sparkle Feed，不发送系统画像，可在设置中关闭；Feed
   与安装包都必须通过 Ed25519 验签后才会安装。
-- **设置 → 隐私与支持 → 复制诊断信息** 只会复制聚合状态，不包含任务内容、
+- **设置 → 隐私与支持 → 诊断摘要 → 复制** 只会复制聚合状态，不包含任务内容、
   路径、URL、会话 ID 或 API Key。
 - **设置 → 隐私与支持 → 查看历史** 会打开只保存在本机、可搜索的最近 Agent
   会话快照；历史记录只读，不会进入灵动岛的实时注意力排序。

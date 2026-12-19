@@ -1100,17 +1100,12 @@ struct ActionRequestSurface: View {
 }
 
 private extension View {
-    @ViewBuilder
     func actionRequestKeyboardShortcut(
         _ key: KeyEquivalent,
         modifiers: EventModifiers,
         enabled: Bool
     ) -> some View {
-        if enabled {
-            keyboardShortcut(key, modifiers: modifiers)
-        } else {
-            self
-        }
+        modifier(ActionRequestKeyboardShortcut(key: key, modifiers: modifiers, enabled: enabled))
     }
 
     @ViewBuilder
@@ -1120,6 +1115,18 @@ private extension View {
         } else {
             self
         }
+    }
+}
+
+struct ActionRequestKeyboardShortcut: ViewModifier {
+    let key: KeyEquivalent
+    let modifiers: EventModifiers
+    let enabled: Bool
+    @Environment(\.islandDecisionRowInView) private var isInView
+
+    func body(content: Content) -> some View {
+        // Nil takes the shortcut away without rebuilding the button.
+        content.keyboardShortcut(enabled && isInView ? KeyboardShortcut(key, modifiers: modifiers) : nil)
     }
 }
 

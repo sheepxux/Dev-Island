@@ -37,6 +37,18 @@ final class UsageAlertPolicyTests: XCTestCase {
         XCTAssertTrue(consume(&policy, 100, at: 4).isEmpty)
     }
 
+    func testAResetNamedAFewSecondsApartIsTheSameCycle() {
+        let first = window(.primary, 70)
+        XCTAssertTrue(UsageAlertPolicy.isSameCycle(first, window(.primary, 85, reset: 10_003)))
+        XCTAssertTrue(UsageAlertPolicy.isSameCycle(first, window(.primary, 85, reset: 9_940)))
+        XCTAssertFalse(UsageAlertPolicy.isSameCycle(first, window(.primary, 85, reset: 10_061)))
+        XCTAssertFalse(UsageAlertPolicy.isSameCycle(first, window(.primary, 85, duration: 10_080)))
+        var policy = UsageAlertPolicy()
+        XCTAssertTrue(consume(&policy, 70, at: 0).isEmpty)
+        XCTAssertEqual(consume(&policy, 85, at: 1, reset: 10_002).map(\.kind), [.approachingLimit])
+        XCTAssertTrue(consume(&policy, 90, at: 2, reset: 9_999).isEmpty, "still once per cycle")
+    }
+
     func testDirectExhaustionDoesNotAlsoEmitThresholdAndRoundingDoesNotExhaust() {
         var policy = UsageAlertPolicy()
         _ = consume(&policy, 50, at: 0)

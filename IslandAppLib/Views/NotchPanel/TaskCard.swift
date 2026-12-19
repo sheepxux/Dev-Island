@@ -146,6 +146,9 @@ struct TaskCard: View {
         .animation(Motion.colorTransition, value: isHighlighted)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary(at: referenceDate))
+        // Replacing the children also drops the button they made.
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, onTap)
         .accessibilityActions {
             if let onHide {
                 Button(L10n.string("Hide from the Island", language: language), action: onHide)

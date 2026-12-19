@@ -94,8 +94,12 @@ enum CodexNativeApprovalParser {
             }
             var budget = maximumRequestBytes
             var nodes = 512
-            guard bounded(request, budget: &budget, nodes: &nodes, depth: 0) else { return invalid }
-            let projection = details(params, kind: kind, state: state, turns: turns)
+            // A request too large to review here (a command with a long script
+            // in it) is still waiting, and so are the others beside it. It
+            // keeps its place by its identity alone and is answered in Codex.
+            let fits = bounded(request, budget: &budget, nodes: &nodes, depth: 0)
+            let projection = fits ? details(params, kind: kind, state: state, turns: turns) : nil
+            let request: CodexIPCValue = fits ? request : .array([requestID, .string(method)])
             let identity = CodexIPCValue.array([
                 .string(hostID), .string(conversationID), .string(binding.epoch.uuidString),
                 .string(binding.ownerClientID), request, projection?.context ?? .null

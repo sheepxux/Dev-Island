@@ -3,7 +3,7 @@
 > Engineering-verified draft for owner and legal review. This file is not a
 > substitute for legal advice and has not been published as a new policy.
 
-Last updated: October 25, 2026
+Last updated: December 17, 2026
 
 Dev Island is a local-first macOS application. The Dev Island maintainers do
 not operate an account system, advertising network, product-analytics service,
@@ -751,7 +751,7 @@ controls notification presentation and retention. These are implementation
 boundaries, not evidence of live notification delivery or user acceptance.
 
 Dev Island does not upload local hook payloads to the Dev Island maintainers.
-You can remove one integration or use **Settings → Agent Connections →
+You can remove one integration or use **Settings → Agents → Connection help →
 Disconnect All…**. Both paths remove only Dev Island-managed Hook entries and owned plugin/pack files. User
 settings and unrelated Hooks remain in their original configuration files;
 the all-Agent action prepares every edit before writing and rolls back an
@@ -1182,6 +1182,9 @@ display, and aggregate sample fields already described above.
 Dev Island uses local preferences for onboarding completion, notification
 choices, updater settings, and bounded launch-health state: two Booleans, a
 schema version, and a consecutive startup-interruption count capped at three.
+If you choose a display for the island in Settings, its name and the identifier
+macOS gives it are kept in the same preferences, so the island finds it again;
+they go nowhere else.
 The explicit OpenClaw safe-restart action also keeps the single request receipt
 described above until its installation changes or the connection is disconnected.
 The "Today" summary shown in the status menu and the idle island adds one
@@ -1223,7 +1226,8 @@ the materialized page from being returned. The first runtime boundary failure
 terminally disables the active history-store instance, so later calls stay
 unavailable instead of appearing as an empty history or successful clear.
 Local Agent listening and current in-memory sessions continue.
-You can delete the history sooner with **Settings → Support → Clear History**
+You can delete the history sooner with **Settings → Privacy & Support → Clear
+History**
 or by removing the database manually. The private **View History** sheet reads
 up to the 200 most recent task snapshots and lets you search locally by task
 title or Agent name. Those rows are not restored into the live island and do
@@ -1320,7 +1324,7 @@ data flow before the corresponding feature ships. Questions can be sent to
 > 这是经过工程实现核对的草案，仍需产品负责人及法律专业人士审阅；目前尚未作为
 > 新版线上政策发布，也不构成法律意见。
 
-最后更新：2026 年 10 月 25 日
+最后更新：2026 年 12 月 17 日
 
 Dev Island 是一款本地优先的 macOS 应用。维护者没有为 App 运行账号系统、广告
 网络、产品分析服务或由开发者控制的崩溃上报服务。但当用户主动启用某些功能时，
@@ -1738,8 +1742,8 @@ bundle id，在它保持关闭约二十秒后，结束住在这个 App 里的会
 `~/Library/Application Support/island-app/tasks.sqlite`
 
 本地 Hook 原始载荷不会上传给 Dev Island 维护者。
-用户可以逐个移除连接器，也可以使用 **设置 → Agent Connections → Disconnect
-All…**。两种方式都只删除 Dev Island 受管 Hook 条目及归属明确的插件/包文件，用户设置和其他 Hook
+用户可以逐个移除连接器，也可以使用 **设置 → Agent → 连接帮助 →
+全部断开…**。两种方式都只删除 Dev Island 受管 Hook 条目及归属明确的插件/包文件，用户设置和其他 Hook
 继续保留；全局操作会在写入前准备全部编辑，中途失败时回滚，且不会覆盖同时发生的
 外部配置修改。对于 Kimi Code 共用的 TOML 文件，Dev Island 会校验完整语法但不会
 重新序列化用户设置，只编辑显式受管区块，其余字节保持不变。
@@ -2001,10 +2005,13 @@ GitHub output、环境、cache、诊断或 artifact，并随 step 结束销毁�
 用户明确请求 OpenClaw 安全重启后，本地偏好保留上文说明的单条请求收据，直到其对应的
 安装发生变化或用户断开连接；收据不保存配置正文、凭据或任务内容。
 
+如果你在设置里为岛选了某台显示器，它的名称和 macOS 给它的标识会保存在本机偏好里，
+用来下次找到它，不会发往别处。
+
 任务与进度历史在本机 SQLite 数据库中采用自动有限保留：Dev Island 最多保留最新
 5,000 个任务与 20,000 条进度。数据库每次打开及每次写入后都会进行确定性修剪，
-任务被淘汰时也会删除对应的孤立进度。用户仍可通过 **设置 → Support → Clear
-History** 或手动删除数据库来提前清除。新记录的身份或文本字段超过文档字节上限时，
+任务被淘汰时也会删除对应的孤立进度。用户仍可通过 **设置 → 隐私与支持 →
+清除历史** 或手动删除数据库来提前清除。新记录的身份或文本字段超过文档字节上限时，
 整项或整批事务会被拒绝；数据库打开时会一次性清理类型错误或超大的旧行，历史查询在
 文字进入 App 内存前再次校验类型与字节，即使运行期间有其他进程修改数据库也不会把超大
 内容带入界面。正常事件写入只做逐项验证，不重复全表内容扫描。App 自有的最终数据库
@@ -2016,7 +2023,7 @@ SQLite Connection 保持同寿命，并在每次历史读取、写入、保留�
 前后复验目录、主库与 sidecar。提交前发现漂移会回滚写入，读取后发现漂移则不会返回已经
 物化的历史页。首次运行期边界失败会持续关闭当前历史存储实例，让后续调用继续显示不可用，
 而不是误报为空历史或清除成功；本地 Agent 监听和当前内存会话仍会继续。私有的
-**View History** 页面只读取最近 200
+**查看历史** 页面只读取最近 200
 条任务快照，并支持按任务标题或 Agent 名称在本机搜索；这些记录不会被恢复进实时
 灵动岛，也不会触发通知。清除入口会在同一个事务中清空两张历史表，且不会让当前
 仍在运行或等待的会话从灵动岛消失。只删除 App 本体不一定会删除 Application

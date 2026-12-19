@@ -779,6 +779,9 @@ struct IslandRootView: View {
             liveIsAnimated: visualPhase == .collapsed,
             liveAccessibilityLabel: compact.live?.accessibilityLabel(language: language)
         )
+        // VoiceOver opens the panel as a click does.
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, handleTap)
     }
 
     /// What the bar is drawn from now. Settings' live preview draws the

@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 import IslandCore
-import ServiceManagement
 import UniformTypeIdentifiers
 
 /// Top-level Settings UI (CLAUDE_CLIENT.md §6 task 6). Three sections:
@@ -4257,7 +4256,7 @@ private struct IslandPanelSizeRow: View {
 }
 
 private struct GeneralSection: View {
-    @State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
+    @State private var launchAtLogin = LoginItem.isOn
     @State private var lastError: String?
     @State private var canObserveGlobalKeys = InputPermissions.canObserveGlobalKeys
     @AppStorage(DevIslandLanguage.preferenceKey)
@@ -4303,10 +4302,19 @@ private struct GeneralSection: View {
                 SettingsToggleRow(
                     title: "Launch at Login",
                     subtitle: "Open Island automatically when you log in.",
-                    isOn: $launchAtLogin
+                    isOn: Binding(
+                        get: { launchAtLogin },
+                        set: { wanted in
+                            let outcome = LoginItem.set(wanted)
+                            launchAtLogin = outcome.isOn
+                            lastError = outcome.message.map { L10n.string($0, language: language) }
+                        }
+                    )
                 )
-                .onChange(of: launchAtLogin) { _, new in
-                    apply(launchAtLogin: new)
+                // Back from System Settings, where it may have been allowed.
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    launchAtLogin = LoginItem.isOn
+                    if launchAtLogin { lastError = nil }
                 }
 
                 if let lastError {
@@ -4617,27 +4625,6 @@ private struct GeneralSection: View {
                 title: "Close the Panel with Esc",
                 subtitle: "Needs Accessibility access — Esc is pressed while your editor still has focus. Clicking away always closes the panel."
             )
-        }
-    }
-
-    private func apply(launchAtLogin: Bool) {
-        let service = SMAppService.mainApp
-        do {
-            if launchAtLogin {
-                try service.register()
-            } else {
-                try service.unregister()
-            }
-            lastError = nil
-        } catch {
-            // SMAppService.register() can throw `notAuthorized` if the
-            // user disabled the helper in System Settings. Surface the
-            // message and revert the toggle to actual state.
-            lastError = L10n.string(
-                "Couldn't update Login Items. Review Login Items in System Settings.",
-                language: language
-            )
-            self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
         }
     }
 }

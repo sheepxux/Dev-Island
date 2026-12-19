@@ -81,15 +81,23 @@ final class CodexNativeApprovalTests: XCTestCase {
         XCTAssertEqual(project([reordered]).entries.first?.id, original.id)
     }
 
-    func testUnknownMethodsDoNotBecomeApprovalsAndLargeOrDeepPayloadRejectsWholeBatch() {
+    func testUnknownMethodsDoNotBecomeApprovalsAndLargeOrDeepPayloadIsHandedToCodex() {
         let unknown: CodexIPCValue = .object(["id": .integer(99), "method": .string("future/method")])
         XCTAssertTrue(project([unknown]).authoritative)
         XCTAssertTrue(project([unknown]).entries.isEmpty)
         XCTAssertFalse(project((0...128).map { request(id: .integer(Int64($0))) }).authoritative)
-        XCTAssertFalse(project([request(params: ["large": .string(String(repeating: "x", count: 70_000))])]).authoritative)
+        let large = project([request(params: ["large": .string(String(repeating: "x", count: 70_000))])])
+        XCTAssertTrue(large.authoritative, "one long command must not hide the conversation's other requests")
+        XCTAssertEqual(large.entries.count, 1)
+        XCTAssertNil(large.entries.first?.details, "it is reviewed and answered in Codex")
+        XCTAssertNil(large.entries.first?.requestID)
         var nested = CodexIPCValue.null
         for _ in 0..<20 { nested = .array([nested]) }
-        XCTAssertFalse(project([request(), request(id: .integer(2), params: ["nested": nested])]).authoritative)
+        let mixed = project([request(params: ["cwd": .string("/tmp/project")]),
+                             request(id: .integer(2), params: ["nested": nested])])
+        XCTAssertTrue(mixed.authoritative)
+        XCTAssertEqual(mixed.entries.map { $0.details != nil }, [true, false], "the one beside it keeps its buttons")
+        XCTAssertNotEqual(mixed.entries.last?.requestFingerprint, large.entries.first?.requestFingerprint)
     }
 
     @MainActor

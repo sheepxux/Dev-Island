@@ -79,8 +79,7 @@ struct UsageAlertHold: Sendable {
                 return Self.presentable(alert, now: now)
             }
             // A different window is a new cycle: what the alert says is over.
-            guard window.durationMinutes == alert.window.durationMinutes,
-                  window.resetsAt == reset else { return .gone }
+            guard UsageAlertPolicy.isSameCycle(window, alert.window) else { return .gone }
             switch alert.kind {
             case .approachingLimit where window.usedPercent < Double(alert.threshold): return .gone
             case .exhausted where window.usedPercent < 100: return .gone

@@ -1,6 +1,5 @@
 import IslandCore
 import AppKit
-import ServiceManagement
 import SwiftUI
 
 /// The Welcome coaching card's fixed geometry (`WelcomeTutorialCanvas`): one
@@ -48,7 +47,7 @@ struct OnboardingView: View {
     @State private var showsOptionalPreferences = false
     @State private var localNotificationSelection = false
     @State private var showsCodexAuthorization = false
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var launchAtLogin = LoginItem.isOn
     @State private var launchAtLoginError: String?
 
     @AppStorage(TaskNotificationPreferences.attentionRequiredKey)
@@ -334,21 +333,9 @@ struct OnboardingView: View {
     }
 
     private func applyLaunchAtLogin(_ enabled: Bool) {
-        let service = SMAppService.mainApp
-        do {
-            if enabled {
-                try service.register()
-            } else {
-                try service.unregister()
-            }
-            launchAtLoginError = nil
-        } catch {
-            launchAtLoginError = L10n.string(
-                "Couldn't update Login Items. Review Login Items in System Settings.",
-                language: language
-            )
-        }
-        launchAtLogin = service.status == .enabled
+        let outcome = LoginItem.set(enabled)
+        launchAtLogin = outcome.isOn
+        launchAtLoginError = outcome.message.map { L10n.string($0, language: language) }
     }
 
     // MARK: - Completion

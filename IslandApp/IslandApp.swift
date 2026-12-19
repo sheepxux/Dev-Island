@@ -97,6 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingHistoryRequest = false
     private var pendingAgentSource: String?
     private var onboardingWindow: OnboardingWindow?
+    /// The tour was wanted while no display was connected.
+    private var onboardingAwaitingScreen = false
+    private var onboardingAwaitingDestination: OnboardingExitDestination?
 
     /// Welcome can outlive its own window while macOS presents the
     /// notification authorization sheet. Keep the eventual destination and
@@ -220,7 +223,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.islandWindow?.reposition()
+                guard let self else { return }
+                self.islandWindow?.reposition()
+                if self.onboardingAwaitingScreen {
+                    self.beginOnboarding(returningTo: self.onboardingAwaitingDestination)
+                }
             }
         }
 
@@ -673,6 +680,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func beginOnboarding(
         returningTo destination: OnboardingExitDestination? = nil
     ) {
+        // With no display connected there is nowhere to show the tour. Take
+        // nothing over (the Dock icon, Settings) until there is one.
+        guard let screen = islandWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first else {
+            onboardingAwaitingScreen = true
+            onboardingAwaitingDestination = destination
+            return
+        }
+        onboardingAwaitingScreen = false
+
         // Keep only one visual focal point. When the tour is reopened,
         // collapse the island before raising the window.
         IslandCoordinator.shared.collapse()
@@ -690,7 +706,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // The tour covers the island's screen and points at the real
         // island, following it as it opens and closes.
-        guard let screen = islandWindow?.screen ?? NSScreen.main else { return }
         let anchors = WelcomeTutorialAnchors(
             screen: screen,
             islandRect: islandWindow?.silhouetteScreenRect

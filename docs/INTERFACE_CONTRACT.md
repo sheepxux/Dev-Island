@@ -1,7 +1,62 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-13 | 版本: v7.2.115（用量可以选排在最前的服务商）
+> 最后更新: 2026-12-17 | 版本: v7.2.116（上线前修正）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## 上线前修正（v7.2.116）
+
+**对照**
+
+- 没有对照 Vibe Island 的地方。四份只读审查查出的问题，逐条读代码确认后修的。
+
+**规则：连接**
+
+- **只认 Dev Island 自己写的命令**（`HookConfigEditor.isManagedCommand`，JSON、TOML、YAML 三个编辑器都用它）。路由本身不算证据：
+  用户自己的 `~/.claude/hooks/claude-code-notify.sh` 也含 `/hooks/claude-code`，以前连接、更新或断开会把它删掉。现在只认两种写法，且路由后面必须是空白、引号或结尾：
+  启动器的 `--route /hooks/<来源>`，和 v0.3.0 及以前的 `http://127.0.0.1:<端口>/hooks/<来源>`。读不懂的文件仍按“可能还连着”处理，不改。
+- 启动器的 curl 第一个参数是 `-q`：不读用户的 `~/.curlrc`。启动器由应用自己更新，各家配置里的命令不变。
+
+**规则：审批**
+
+- **放不下就不出卡**：`AgentActionRequest.maximumDetailCharacters` 4,096 → 16,384，`maximumDetailBytes` 16,384 → 65,536，新增 `maximumDetailLines` = 400。
+  超过任何一个、又没有文件预览的请求，解码返回 nil，由 Agent 在自己的窗口里问；以前是悄悄截断，用户可能允许一条没看到结尾的命令。
+- 带 `command` 的请求，命令下面还列出其余参数（例如 `dangerouslyDisableSandbox`）；`description`、`timeout`、`run_in_background` 不列。
+- **Agent 不等了，卡片就撤**：它的 Hook 连接一断（在终端里答了、停了这一轮），请求取消，不再挂到超时。没有回执，和撤回一样。
+- Claude Code 的 `AskUserQuestion`、`ExitPlanMode` 走 PreToolUse；交还给 Claude 之后，它自己的 PermissionRequest 不再变成一张原始 JSON 的审批卡。
+- Codex Desktop 的原生审批：一条请求太大或嵌套太深（单个字符串超过约 10.9 KB、整条超过 65,536 字节的保守估算、深度超过 12）时，
+  以前整个对话的审批都不显示（`authoritative == false`）。现在这一条只留身份、不带内容和按钮，显示“在 Codex 里查看并回应”，
+  同一对话的其他请求照常。请求数超过 128、身份字段不合法仍然整批不认。
+- **按钮滚出列表的可见范围时，⌃Y / ⌃N 交还**（`DecisionKeyClaim.isInView`，按按钮行的中线算；面板自己的快捷键同样）。滚回来再接管。
+
+**规则：会话**
+
+- Codex 用 `request_user_input_async` 提问（v7.2.81）时，`TaskStore` 重建观察结果会丢掉这个问题，会话整个从岛上消失。现在原样带过去。
+- 桌面应用退出时结束它的会话（v7.2.50）：岛上那一行因为出过卡或刚作答而比连接器的新时，也会结束。
+- 有审批的来源（Claude Code、Qwen Code）都保留岛上较新的那一行，别的会话来事件不会把已允许的会话打回“等待批准”。
+- Codex Desktop 连接至少撑过 60 秒，重试等待才从 2 秒重新算起（以前一连上就重置，一条过大的消息会造成每 2 秒一次的死循环）。
+
+**规则：岛和设置**
+
+- 显示器变化后重新定位窗口时，可点击的区域用 SwiftUI 最后一次报告的，不再退回收起时的大小（展开的面板会点穿）。
+- 每次收起都清掉上一次点击或跳转留下的键盘状态，键盘会还给用户原来的应用。
+- VoiceOver：收起的岛和会话行都是按钮，可以按下。
+- 登录时打开：开关只显示 macOS 实际会做的，出错的提示不再被自己清掉；macOS 还要用户同意时说明去哪里打开。
+- 没有显示器时不开始欢迎引导（以前会占着程序坞图标、挡住设置），接上显示器后再开始。
+- 用量提醒：两次读数的重置时间相差 60 秒以内算同一个周期。
+
+**验证**
+
+- 新增测试：命令归属的真假例和“用户脚本在连接、更新、断开后原样还在”；刚好放得下和多一个字的命令、行数上限、其余参数；真实的 HTTP 连接断开后请求被取消；
+  Claude 的两个工具不再出审批卡；一条过大的 Codex 请求旁边那条仍带按钮；Codex 提问经过 `TaskStore` 后是等待；出过卡和作答后应用退出；Qwen 允许后别的会话来事件；
+  滚动一个真实的列表，快捷键交还再接管；重新定位后的点击区域；登录项的各种状态；重置时间的偏差。
+- 全套测试（2026-12-19）1320 项，跳过 14 项，0 失败，后面五段进程稳定性检查都通过。
+  前一次全量运行（还没有改 Codex 超大请求那一条时）里 `ProjectBranchReaderTests` 的缓存测试失败过一次：分支在第一阶段被读了两次，那次用了 12.6 秒。
+  单独跑 3 次、加 14 个满载进程跑 60 次都通过，按代码读不出第二次读取从哪来，**原因没有查明**；这一批没有改那段代码。
+- 没有验证的：真实的 Claude Code / Codex 断开 Hook 时的表现；真的插拔显示器；VoiceOver 实际朗读；键盘交还（窗口要真的拿到键盘，测试里做不到）；
+  Codex 是否真的会改动重置时间；登录项需要用户同意的那种情况。
+- 已知没有处理的：刘海屏上“全屏时隐藏”可能不起作用（没有这种机器可试）。
 
 ---
 
@@ -5313,8 +5368,8 @@ public struct AgentActionRequest: Identifiable, Hashable, Sendable {
     public static let maximumTitleBytes: Int             // 1,024
     public static let maximumMessageCharacters: Int      // 1,024
     public static let maximumMessageBytes: Int           // 4,096
-    public static let maximumDetailCharacters: Int       // 4,096
-    public static let maximumDetailBytes: Int            // 16,384
+    public static let maximumDetailCharacters: Int       // 16,384（v7.2.116 起，超过不出卡）
+    public static let maximumDetailBytes: Int            // 65,536
     public static let maximumQuestions: Int              // 4
     public enum Kind: String, Hashable, Sendable { case permission, question, planReview }
     public let id: UUID
@@ -8197,6 +8252,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-17 | v7.2.116 | **上线前修正**：连接只认 Dev Island 自己写的命令；放不下的审批不出卡（`maximumDetailCharacters` 16,384、`maximumDetailBytes` 65,536、新增 `maximumDetailLines` 400）；Agent 断开就撤卡；按钮滚出视野时交还 ⌃Y / ⌃N；Codex 提问、应用退出、Qwen 审批后的会话状态；窗口点击区域、键盘交还、VoiceOver、登录项、欢迎引导、用量周期 |
 | 2026-12-13 | v7.2.115 | **用量可以选排在最前的服务商**：设置 › 用量与限额多一行“排在最前的服务商”（`UsagePreferredProvider`，`devIsland.usage.preferredProvider`，`auto` / `codex` / `claude-code` / `antigravity`，默认 `auto`；只列用量开着的几家，不足两家时不显示）。选中的那家在面板用量条里排第一、放不下时最后才省掉；收起的岛在“到提醒线的窗口”之后先看它，再看当前会话。“自动”和以前完全一样。Vibe 有“首选服务商”一行（亲手看到，值是“自动（跟随会话）”，选项只见于更新日志 1.0.21）；它的用量条一次一家，本项目各家并排，所以选了之后做什么是自己定的。键盘轮换（更新日志 1.0.45）没有做。新增 `UsagePreferredProviderTests`（12 项） |
 | 2026-12-06 | v7.2.114 | **三家用量并排时不带倒计时**（主人从三张方案图里选的方案 2；三个方案都是本项目自己的，Vibe 三家并排的样子没有见过）：面板里的用量条在开着三家时，先试三家带倒计时，放不下就三家都画、每个窗口只留标签和百分比，再放不下才退到前两家、第一家。两家及以下不变。倒计时仍在悬停提示、VoiceOver、用量摘要和设置页里。离屏渲染看过底部一行和标题栏，数字最宽时也放得下；真屏没有看，有服务商显示“正在等待…”时可能退到前两家；不涉及设置和数据流。 |
 | 2026-12-06 | v7.2.113 | **Antigravity 用量：经终端 agy 的状态栏命令**（主人 2026-12-06 选的路；不读登录的规矩不变）：设置 › 用量与限额多一组“Antigravity 用量”（`devIsland.usage.antigravityStatusLineEnabled`，默认关）；打开后 Dev Island 成为 `~/.gemini/antigravity-cli/settings.json` 里的 `statusLine.command`（原先没有时写入带 `stack_with_default` 的条目，已有的被包装、原样运行），启动器与监听端多一条 `/usage/antigravity`；只解码 `quota` 各桶的剩余比例与重置时间、会话标识和 token 总数，邮箱、目录、标题、模型、套餐、费用不建模；没装 CLI 时什么都不建（`toolMissing`）。`ClaudeUsageAccumulator` / `ClaudeStatusLineInstaller` / `ClaudeUsageController` 的实现抽成两家共用的 `StatusLineUsageAccumulator` / `StatusLineCommandInstaller` / `StatusLineUsageController`，原名保留、Claude Code 行为不变。`AgentUsageSnapshot.Provider` 多 `antigravity`；面板里的用量条放不下三家时退到前两家、再退到第一家（实测：三家各带两个窗口和倒计时放不下，三家都开时条上没有 Antigravity，怎么排等主人定）。**我自己的推断、未对真实数据核对**：ID 含“week”的桶是每周，别的桶只在 5 小时 15 分钟内重置时当 5 小时；两组各有一对窗口时每种长度显示用得最满的。没有见过真实的 agy 状态栏 JSON；这台 Mac 没装 agy。没有加 Antigravity 的标志（字母占位）；不是会话 Agent。 |

@@ -89,8 +89,7 @@ struct UsageAlertPolicy: Sendable {
                 observations[window.kind] = Observation(window: window, threshold: threshold)
                 continue
             }
-            let sameCycle = previous.window.durationMinutes == window.durationMinutes
-                && previous.window.resetsAt == resetAt
+            let sameCycle = Self.isSameCycle(previous.window, window)
             let kind: Alert.Kind?
             if sameCycle {
                 if window.usedPercent >= 100, !previous.reachedExhaustion {
@@ -124,6 +123,13 @@ struct UsageAlertPolicy: Sendable {
             }
         }
         return alerts
+    }
+
+    /// Two readings of one window can name its reset a few seconds apart.
+    /// Cycles are hours or days long, so a minute cannot hide a new one.
+    static func isSameCycle(_ a: AgentUsageWindow, _ b: AgentUsageWindow) -> Bool {
+        guard a.durationMinutes == b.durationMinutes, let first = a.resetsAt, let second = b.resetsAt else { return false }
+        return abs(first.timeIntervalSince(second)) <= 60
     }
 
     private static func isFresh(_ snapshot: AgentUsageSnapshot, now: Date) -> Bool {

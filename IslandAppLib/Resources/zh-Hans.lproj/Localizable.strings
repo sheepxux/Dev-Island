@@ -412,6 +412,7 @@
 "Open %@" = "打开 %@";
 ", %@" = "，%@";
 "%@, %@, %@%@, %@" = "%@，%@，%@%@，%@";
+"Turn on Dev Island in System Settings › General › Login Items." = "请在“系统设置 › 通用 › 登录项”里打开 Dev Island。";
 "Couldn't update Login Items. Review Login Items in System Settings." = "无法更新登录项，请前往系统设置中的登录项检查。";
 "Live connection check" = "实时连接检查";
 "Verify Claude Code and Codex before your first real approval." = "首次真实审批前，先验证 Claude Code 与 Codex。";

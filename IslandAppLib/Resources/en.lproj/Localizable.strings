@@ -412,6 +412,7 @@
 "Open %@" = "Open %@";
 ", %@" = ", %@";
 "%@, %@, %@%@, %@" = "%@, %@, %@%@, %@";
+"Turn on Dev Island in System Settings › General › Login Items." = "Turn on Dev Island in System Settings › General › Login Items.";
 "Couldn't update Login Items. Review Login Items in System Settings." = "Couldn't update Login Items. Review Login Items in System Settings.";
 "Live connection check" = "Live connection check";
 "Verify Claude Code and Codex before your first real approval." = "Verify Claude Code and Codex before your first real approval.";

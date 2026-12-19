@@ -150,7 +150,7 @@ struct CodexNativeApprovalRow: View {
             isKeyboardPrimary: isKeyboardPrimary, canRespond: canRespond, entry: entry
         )
         let shortcut = bound ? Self.shortcut(for: decision) : nil
-        let button = Button { onDecision?(decision) } label: {
+        Button { onDecision?(decision) } label: {
             HStack(spacing: 6) {
                 Text(L10n.string(title, language: language))
                 if let shortcut {
@@ -164,15 +164,11 @@ struct CodexNativeApprovalRow: View {
             .buttonStyle(IslandQuietActionButtonStyle())
             .disabled(!canRespond || !entry.isCurrent)
             .accessibilityIdentifier(decision == .allowOnce ? "codex-approval-once" : "codex-approval-deny")
-        // The panel's own binding, for when the system-wide keys are
-        // switched off and the panel has the keyboard.
-        if let shortcut {
-            button
-                .keyboardShortcut(shortcut == .allow ? "y" : "n", modifiers: .control)
-                .help(L10n.string(title, language: language) + " (\(shortcut.displayString))")
-        } else {
-            button
-        }
+            // The panel's own binding, for when the system-wide keys are
+            // switched off and the panel has the keyboard.
+            .modifier(ActionRequestKeyboardShortcut(
+                key: decision == .allowOnce ? "y" : "n", modifiers: .control, enabled: bound))
+            .help(L10n.string(title, language: language) + (shortcut.map { " (\($0.displayString))" } ?? ""))
     }
 
     private var title: String {

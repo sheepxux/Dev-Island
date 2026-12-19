@@ -44,6 +44,12 @@ enum HermesPluginStorageRemoval {
         guard Set(names).isSubset(of: Set(HermesNativePlugin.fileNames + ["__pycache__"])) else {
             throw HermesPluginStorageError.unsafeLocation
         }
+        return try cacheFiles(payload, names: names)
+    }
+
+    /// The bytecode Hermes's own Python writes beside `__init__.py`. Only
+    /// these names, in this number and size, are recognised as that cache.
+    static func cacheFiles(_ payload: HermesPluginStorageDirectory, names: [String]) throws -> [(URL, ManagedConfigFile.Snapshot)] {
         guard names.contains("__pycache__") else { return [] }
         let cache = try payload.child("__pycache__", privateDirectory: false)
         let namesInCache = try cache.names()
@@ -55,6 +61,33 @@ enum HermesPluginStorageRemoval {
             }
             return (cache.url.appendingPathComponent(name), snapshot)
         }
+    }
+
+    /// A directory that holds nothing but that cache: what a disconnect
+    /// leaves once Hermes has loaded the plugin. It is not a foreign plugin.
+    static func holdsOnlyCache(_ payload: HermesPluginStorageDirectory) -> Bool {
+        guard let names = try? payload.names(), names == ["__pycache__"] else { return false }
+        return (try? cacheFiles(payload, names: names)) != nil
+    }
+
+    /// After a local disconnect has committed: the cache of the source that
+    /// was just removed, then the emptied directories. Best effort, with
+    /// nothing to roll back; a directory holding anything else is left as
+    /// it is, and `holdsOnlyCache` covers whatever stays behind.
+    static func removeLocalLeftovers(_ location: HermesPluginStorageLocation) {
+        guard !location.isExternal, let payload = location.directory,
+              let names = try? payload.names() else { return }
+        if !names.isEmpty {
+            guard names == ["__pycache__"], let files = try? cacheFiles(payload, names: names),
+                  let cache = try? payload.child("__pycache__", privateDirectory: false) else { return }
+            for (url, snapshot) in files {
+                guard (try? cache.remove(url.lastPathComponent, expecting: snapshot, maximum: 512 * 1_024)) != nil else { return }
+            }
+            guard (try? HermesPluginStorageMigration.removeDirectory("__pycache__", parent: payload, expecting: cache.identity)) != nil
+            else { return }
+        }
+        // `rmdir` takes only an empty directory and never follows a link.
+        _ = payload.url.path.withCString { rmdir($0) }
     }
 
     static func begin(_ location: HermesPluginStorageLocation, configURL: URL,

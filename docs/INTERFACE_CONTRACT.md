@@ -1,7 +1,50 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-17 | 版本: v7.2.116（上线前修正）
+> 最后更新: 2026-12-19 | 版本: v7.2.117（Hermes 和 OpenClaw 断开后还能再连上）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## Hermes 和 OpenClaw 断开后还能再连上（v7.2.117）
+
+**对照**
+
+- 没有对照 Vibe Island 的地方。上线前对“移动、删除文件”那部分代码（Hermes、OpenClaw 的插件存放）做的只读审查查出的，逐条读代码、写出会失败的测试确认后修的。
+
+**规则**
+
+- **Hermes**：Hermes 自己的 Python 加载过插件后，会在 `plugins/dev-island/__pycache__/` 里留下 `__init__.cpython-31x.pyc`。
+  以前断开只删三个自己的文件，这个缓存留着；之后“没有自己的文件、目录又不空”被当成别人的插件，**再也连不上**，
+  “全部断开”也因为 Hermes 预检失败而对所有 Agent 都不执行。现在：
+  - 目录里只剩这个缓存（文件名、个数、大小都按外置盘那套已有的校验，`HermesPluginStorageRemoval.cacheFiles`）时，不算别人的插件，可以连接，也不挡“全部断开”。
+  - 本机存放的插件断开提交之后，把这个缓存、空了的 `__pycache__` 和空了的插件目录一并删掉（`removeLocalLeftovers`，尽力而为，没有可回滚的内容）。
+    目录里还有任何别的东西（用户自己的文件、认不出名字的缓存）时，缓存和目录都原样留着。
+- **OpenClaw**：审批桥在网关启动时在 `hooks/dev-island/runtime/` 下建套接字，网关停止时只删套接字，目录留着。
+  以前断开后这个目录让钩子包目录删不掉，再连接时报“被占用”。现在：
+  - 断开后先删空了的 `runtime/`，再删空了的钩子包目录（都是 `rmdir`，不空就留着，不跟随链接）。
+  - 连接时，钩子包目录里只剩 `runtime` 这一项、且它是当前用户自己的真实目录（不是链接、不是文件、别人不可写）时，不算被占用。
+    里面有没有套接字不看（网关可能还在运行）。
+- **全部断开**：从未连接过的 Hermes / OpenClaw，配置文件是软链接（例如放在 dotfiles 里）、旁边没有任何 Dev Island 的文件或标记时，不参加这次移除。
+  以前它的预检失败会让所有 Agent 都不断开。Dev Island 从不通过软链接写配置，所以这种配置不可能是它写的；一旦旁边有它的文件或标记，仍按原来的规则整批拒绝。
+- 没有变的：用户自己放进这两个目录的文件，断开时不删，之后也仍然会挡住连接（要用户自己处理）；同名的别人的插件不认领。
+
+**验证**
+
+- 新增测试 4 项，先看它们失败在审查指出的那几行，再改：缓存留下后断开、再连接、“全部断开”都通过，断开后目录不留；认不出的缓存名仍然拒绝且不动它；
+  缓存旁边有用户文件时两样都留着；`runtime` 留下后断开再连接通过，里面有套接字时不删，`runtime` 是链接时拒绝且不写任何文件；
+  两个软链接配置（Hermes、OpenClaw，都没连接过）不挡“全部断开”，链接指向的文件一个字节不变。
+- 全套测试（2026-12-19）：核心库 2106 项、应用库 1320 项（跳过 14 项），共 3426 项，0 失败；后面五段进程稳定性检查都通过。
+  **更正**：此前各节写的“全套测试 13xx 项”只是应用库那一个测试包的数，核心库那一包（两千多项）每次也都跑了、也都通过，只是没有数进去。
+- 门禁：安全门禁只停在旧的 Codex 实机审批凭证（0.3.0 对 VERSION 0.4.0，要主人重录）；它后面的 github-repository-controls、release-foundation、
+  performance-analysis、signal-sounds、log-privacy，以及 legal-data-flows、app-build-output-boundary、repository-script-syntax、
+  product-version-boundary、commercial-policy 单独跑都通过。应用重建通过（82 MB，未签名）。
+- 没有验证的：真实的 Hermes / OpenClaw 上断开再连接（没有动主人的 `~/.hermes`、`~/.openclaw`）；`.pyc` 是 Hermes 写的这一点来自已有的外置盘迁移代码和它的测试，没有重新实测。
+- **已知没有处理的**（审查查出、读代码属实，这一版不改）：
+  - 外置盘上的插件目录里一旦有访达写的 `.DS_Store`（用户在访达里打开过那个文件夹），更新、断开、“全部断开”都会被拒绝，“恢复”也清不掉。
+    手动删掉那个隐藏文件即可。要改的是已经装在用户机器上的插件运行时源码（它自己也按确切的文件名单检查），牵涉面大。
+  - 移动到外置盘的过程被打断（崩溃、断电、拔盘），之后 Hermes 或用户又改写了配置，“恢复”会一直拒绝，没有出路。拒绝覆盖别人的修改是有意的，但缺一条退路。
+  - 外置盘永久没有了的时候，没有“忘掉它”的办法；这时“全部断开”也不执行，其他 Agent 只能逐个断开。
+  - OpenClaw 在连接期间被更新或重装后，岛内审批可能一直不可用，直到睡眠唤醒或重启 Dev Island（只是读代码推断，没有复现）。
 
 ---
 
@@ -51,7 +94,7 @@
 - 新增测试：命令归属的真假例和“用户脚本在连接、更新、断开后原样还在”；刚好放得下和多一个字的命令、行数上限、其余参数；真实的 HTTP 连接断开后请求被取消；
   Claude 的两个工具不再出审批卡；一条过大的 Codex 请求旁边那条仍带按钮；Codex 提问经过 `TaskStore` 后是等待；出过卡和作答后应用退出；Qwen 允许后别的会话来事件；
   滚动一个真实的列表，快捷键交还再接管；重新定位后的点击区域；登录项的各种状态；重置时间的偏差。
-- 全套测试（2026-12-19）1320 项，跳过 14 项，0 失败，后面五段进程稳定性检查都通过。
+- 全套测试（2026-12-19）核心库 2102 项、应用库 1320 项（跳过 14 项），共 3422 项，0 失败，后面五段进程稳定性检查都通过。
   前一次全量运行（还没有改 Codex 超大请求那一条时）里 `ProjectBranchReaderTests` 的缓存测试失败过一次：分支在第一阶段被读了两次，那次用了 12.6 秒。
   单独跑 3 次、加 14 个满载进程跑 60 次都通过，按代码读不出第二次读取从哪来，**原因没有查明**；这一批没有改那段代码。
 - 没有验证的：真实的 Claude Code / Codex 断开 Hook 时的表现；真的插拔显示器；VoiceOver 实际朗读；键盘交还（窗口要真的拿到键盘，测试里做不到）；
@@ -8252,6 +8295,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-19 | v7.2.117 | **Hermes 和 OpenClaw 断开后还能再连上**：Hermes 的 `__pycache__`、OpenClaw 审批桥的 `runtime/` 不再让插件“断开后永远连不上”，断开时一并清掉；从未连接、配置是软链接的 Hermes / OpenClaw 不再挡住“全部断开” |
 | 2026-12-17 | v7.2.116 | **上线前修正**：连接只认 Dev Island 自己写的命令；放不下的审批不出卡（`maximumDetailCharacters` 16,384、`maximumDetailBytes` 65,536、新增 `maximumDetailLines` 400）；Agent 断开就撤卡；按钮滚出视野时交还 ⌃Y / ⌃N；Codex 提问、应用退出、Qwen 审批后的会话状态；窗口点击区域、键盘交还、VoiceOver、登录项、欢迎引导、用量周期 |
 | 2026-12-13 | v7.2.115 | **用量可以选排在最前的服务商**：设置 › 用量与限额多一行“排在最前的服务商”（`UsagePreferredProvider`，`devIsland.usage.preferredProvider`，`auto` / `codex` / `claude-code` / `antigravity`，默认 `auto`；只列用量开着的几家，不足两家时不显示）。选中的那家在面板用量条里排第一、放不下时最后才省掉；收起的岛在“到提醒线的窗口”之后先看它，再看当前会话。“自动”和以前完全一样。Vibe 有“首选服务商”一行（亲手看到，值是“自动（跟随会话）”，选项只见于更新日志 1.0.21）；它的用量条一次一家，本项目各家并排，所以选了之后做什么是自己定的。键盘轮换（更新日志 1.0.45）没有做。新增 `UsagePreferredProviderTests`（12 项） |
 | 2026-12-06 | v7.2.114 | **三家用量并排时不带倒计时**（主人从三张方案图里选的方案 2；三个方案都是本项目自己的，Vibe 三家并排的样子没有见过）：面板里的用量条在开着三家时，先试三家带倒计时，放不下就三家都画、每个窗口只留标签和百分比，再放不下才退到前两家、第一家。两家及以下不变。倒计时仍在悬停提示、VoiceOver、用量摘要和设置页里。离屏渲染看过底部一行和标题栏，数字最宽时也放得下；真屏没有看，有服务商显示“正在等待…”时可能退到前两家；不涉及设置和数据流。 |

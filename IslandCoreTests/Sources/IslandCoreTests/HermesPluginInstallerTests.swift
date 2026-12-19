@@ -173,6 +173,78 @@ final class HermesPluginInstallerTests: XCTestCase {
         for name in HermesNativePlugin.fileNames { XCTAssertFalse(FileManager.default.fileExists(atPath: file(name).path)) }
     }
 
+    /// Hermes's Python writes the bytecode of `__init__.py` beside it. That
+    /// cache must not turn a disconnected plugin into one that can never be
+    /// connected again, nor stop Disconnect All for the other agents.
+    func testTheCachePythonLeavesBehindDoesNotBlockReconnectOrDisconnectAll() throws {
+        let directory = HermesPluginInstaller.directoryURL(configURL: config)
+        let cache = directory.appendingPathComponent("__pycache__")
+        func pythonLoadsThePlugin() throws {
+            try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+            try Data([0xCB, 0x0D, 0x0D, 0x0A]).write(to: cache.appendingPathComponent("__init__.cpython-312.pyc"))
+        }
+        try installer.install(configURL: config)
+        try pythonLoadsThePlugin()
+        try installer.uninstall(configURL: config)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path), "nothing of ours is left")
+        XCTAssertFalse(installer.hasManagedEntries(configURL: config))
+
+        // Left by a release that did not clean up, or by a Hermes still running.
+        try pythonLoadsThePlugin()
+        let claude = home.appendingPathComponent("claude.json")
+        try LocalHooksInstaller(.claudeCode).install(configURL: claude)
+        let result = try LocalAgentHookMaintenance.removeAllManagedHooks(
+            descriptors: [.hermes, .claudeCode], configURLsBySource: ["hermes": config, "claude-code": claude])
+        XCTAssertEqual(result.removedSources, ["claude-code"])
+        try installer.install(configURL: config)
+        XCTAssertTrue(installer.isInstalled(configURL: config))
+    }
+
+    /// A config kept in a dotfiles folder and linked into place belongs to an
+    /// agent Dev Island never connected. It must not stop Disconnect All.
+    func testALinkedConfigOfAnAgentNeverConnectedDoesNotStopDisconnectAll() throws {
+        let dotfiles = home.appendingPathComponent("dotfiles")
+        try FileManager.default.createDirectory(at: dotfiles, withIntermediateDirectories: true)
+        let hermesText = "model: user\nplugins:\n  enabled: [other]\n"
+        try Data(hermesText.utf8).write(to: dotfiles.appendingPathComponent("config.yaml"))
+        try FileManager.default.createSymbolicLink(at: config, withDestinationURL: dotfiles.appendingPathComponent("config.yaml"))
+        let openClawText = "{\"hooks\":{}}\n"
+        try Data(openClawText.utf8).write(to: dotfiles.appendingPathComponent("openclaw.json"))
+        let openClaw = home.appendingPathComponent("openclaw/openclaw.json")
+        try FileManager.default.createDirectory(at: openClaw.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: openClaw, withDestinationURL: dotfiles.appendingPathComponent("openclaw.json"))
+        let claude = home.appendingPathComponent("claude.json")
+        try LocalHooksInstaller(.claudeCode).install(configURL: claude)
+
+        let result = try LocalAgentHookMaintenance.removeAllManagedHooks(
+            descriptors: [.hermes, .openClaw, .claudeCode],
+            configURLsBySource: ["hermes": config, "openclaw": openClaw, "claude-code": claude])
+        XCTAssertEqual(result.removedSources, ["claude-code"])
+        XCTAssertEqual(try String(contentsOf: dotfiles.appendingPathComponent("config.yaml"), encoding: .utf8), hermesText)
+        XCTAssertEqual(try String(contentsOf: dotfiles.appendingPathComponent("openclaw.json"), encoding: .utf8), openClawText)
+    }
+
+    func testOnlyTheRecognisedCacheIsTreatedAsLeftover() throws {
+        let directory = HermesPluginInstaller.directoryURL(configURL: config)
+        let cache = directory.appendingPathComponent("__pycache__")
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        let foreign = cache.appendingPathComponent("other.cpython-312.pyc")
+        try Data("not ours".utf8).write(to: foreign)
+        XCTAssertThrowsError(try installer.install(configURL: config))
+        XCTAssertEqual(try Data(contentsOf: foreign), Data("not ours".utf8))
+        try FileManager.default.removeItem(at: foreign)
+
+        // The user's own file beside the cache: disconnect removes neither.
+        try installer.install(configURL: config)
+        let compiled = cache.appendingPathComponent("__init__.cpython-313.pyc")
+        try Data([1, 2, 3]).write(to: compiled)
+        let notes = directory.appendingPathComponent("notes.txt")
+        try Data("user file".utf8).write(to: notes)
+        try installer.uninstall(configURL: config)
+        XCTAssertEqual(try Data(contentsOf: notes), Data("user file".utf8))
+        XCTAssertEqual(try Data(contentsOf: compiled), Data([1, 2, 3]))
+    }
+
     func testDisconnectAllRollsBackConfigAndNativeFilesOnLaterAgentFailure() throws {
         try installer.install(configURL: config)
         try write("plugins:\n  enabled:\n    - dev-island\n    - other\n")

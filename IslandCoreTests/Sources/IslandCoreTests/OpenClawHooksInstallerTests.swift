@@ -493,6 +493,32 @@ final class OpenClawHooksInstallerTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: packDirectory.path))
     }
 
+    /// The approval bridge creates `runtime/` inside the pack directory when
+    /// the gateway starts, and removes only its socket when it stops.
+    func testTheBridgeRuntimeDirectoryDoesNotBlockReconnect() throws {
+        let runtime = packDirectory.appendingPathComponent("runtime", isDirectory: true)
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
+        try FileManager.default.createDirectory(at: runtime, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        try installer.uninstall(configURL: configURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: packDirectory.path), "the emptied directories go too")
+
+        // A gateway that is still running keeps its socket there.
+        try FileManager.default.createDirectory(at: runtime, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        try Data().write(to: runtime.appendingPathComponent("approvals.sock"))
+        try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
+        XCTAssertTrue(installer.isInstalled(configURL: configURL))
+        try installer.uninstall(configURL: configURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: runtime.appendingPathComponent("approvals.sock").path))
+
+        // A link named runtime is not the bridge's directory.
+        try FileManager.default.removeItem(at: runtime)
+        try FileManager.default.createSymbolicLink(at: runtime, withDestinationURL: tempDir)
+        XCTAssertThrowsError(try installer.install(configURL: configURL, allowOpenClawConversationAccess: true))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manifestURL.path))
+    }
+
     func testStaleOrPartialInstallsAreRecognisedAsManaged() throws {
         try installer.install(configURL: configURL, allowOpenClawConversationAccess: true)
 

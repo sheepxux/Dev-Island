@@ -70,6 +70,9 @@ public enum LocalAgentHookMaintenance {
         afterRollbackWrite: ((_ url: URL) throws -> Void)? = nil,
         beforeWrite: ((_ source: String, _ url: URL, _ index: Int) throws -> Void)? = nil
     ) throws -> LocalAgentHookRemovalResult {
+        let descriptors = descriptors.filter {
+            !isLinkedConfigOfUnconnectedAgent($0, url: configURLsBySource[$0.source] ?? $0.configURL)
+        }
         let grouped = groupedTargets(
             descriptors: descriptors,
             configURLsBySource: configURLsBySource
@@ -411,11 +414,30 @@ public enum LocalAgentHookMaintenance {
             )
         }
 
+        for (source, location) in hermesLocations where changes.contains(where: { $0.sources.contains(source) }) {
+            HermesPluginStorageRemoval.removeLocalLeftovers(location)
+        }
+
         var removedSources: [String] = []
         for source in changes.flatMap(\.sources) where !removedSources.contains(source) {
             removedSources.append(source)
         }
         return LocalAgentHookRemovalResult(removedSources: removedSources)
+    }
+
+    /// Dev Island never writes through a link, so a config linked in from
+    /// elsewhere (a dotfiles folder) with none of our files or markers beside
+    /// it belongs to an Agent that was never connected. It is not part of the
+    /// removal and must not stop it for the Agents that are connected. Once
+    /// anything of ours is there, the fail-closed preflight applies as before.
+    private static func isLinkedConfigOfUnconnectedAgent(_ descriptor: LocalAgentDescriptor, url: URL) -> Bool {
+        switch descriptor.hookEntryStyle {
+        case .hermesNativePlugin, .managedHookPack: break
+        default: return false
+        }
+        var info = stat()
+        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK else { return false }
+        return !LocalHooksInstaller(descriptor).hasManagedEntries(configURL: url)
     }
 
     private struct Target {

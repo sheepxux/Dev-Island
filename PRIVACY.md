@@ -752,7 +752,8 @@ boundaries, not evidence of live notification delivery or user acceptance.
 
 Dev Island does not upload local hook payloads to the Dev Island maintainers.
 You can remove one integration or use **Settings → Agents → Connection help →
-Disconnect All…**. Both paths remove only Dev Island-managed Hook entries and owned plugin/pack files. User
+Disconnect All…**. Both paths remove only Dev Island-managed Hook entries and owned plugin/pack files, together with
+the bytecode cache or empty runtime directory the Agent itself created for that plugin. User
 settings and unrelated Hooks remain in their original configuration files;
 the all-Agent action prepares every edit before writing and rolls back an
 incomplete operation without overwriting a concurrent external edit.
@@ -1743,7 +1744,8 @@ bundle id，在它保持关闭约二十秒后，结束住在这个 App 里的会
 
 本地 Hook 原始载荷不会上传给 Dev Island 维护者。
 用户可以逐个移除连接器，也可以使用 **设置 → Agent → 连接帮助 →
-全部断开…**。两种方式都只删除 Dev Island 受管 Hook 条目及归属明确的插件/包文件，用户设置和其他 Hook
+全部断开…**。两种方式都只删除 Dev Island 受管 Hook 条目及归属明确的插件/包文件
+（连同 Agent 自己为该插件生成的字节码缓存和空的运行目录），用户设置和其他 Hook
 继续保留；全局操作会在写入前准备全部编辑，中途失败时回滚，且不会覆盖同时发生的
 外部配置修改。对于 Kimi Code 共用的 TOML 文件，Dev Island 会校验完整语法但不会
 重新序列化用户设置，只编辑显式受管区块，其余字节保持不变。

@@ -266,7 +266,10 @@ public enum HermesPluginInstaller {
                 snapshots[name] = snapshot
             }
         }
-        if snapshots.isEmpty, !(try directory.names()).isEmpty {
+        // Without one of our files the directory is someone else's, unless
+        // all it holds is the cache Hermes's Python left of our old source.
+        if snapshots.isEmpty, !(try directory.names()).isEmpty,
+           !HermesPluginStorageRemoval.holdsOnlyCache(directory) {
             throw InstallError.ownershipConflict
         }
         try location.validateReady()

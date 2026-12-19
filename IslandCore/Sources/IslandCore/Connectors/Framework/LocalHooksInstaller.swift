@@ -527,9 +527,26 @@ public struct LocalHooksInstaller: Sendable {
 
     /// `rmdir` removes only an empty directory and never follows a link, so
     /// anything the user put inside the pack directory survives.
+    /// OpenClaw's approval bridge keeps its socket in `runtime/` there and
+    /// leaves the directory when the gateway stops; emptied, it goes first.
     func removeManagedHookPackDirectoryIfEmpty(configURL: URL? = nil) {
         let directory = managedHookPackDirectoryURL(configURL: configURL)
+        if descriptor.source == "openclaw" {
+            _ = directory.appendingPathComponent(Self.bridgeRuntimeDirectoryName).path.withCString { path in rmdir(path) }
+        }
         _ = directory.path.withCString { path in rmdir(path) }
+    }
+
+    static let bridgeRuntimeDirectoryName = "runtime"
+
+    /// What a disconnect leaves of ours in OpenClaw's pack directory once the
+    /// gateway has run: the bridge's own private directory. A link, a file or
+    /// another user's directory of that name is not it.
+    private func isBridgeRuntimeDirectory(_ name: String, in directory: URL) -> Bool {
+        guard descriptor.source == "openclaw", name == Self.bridgeRuntimeDirectoryName else { return false }
+        var info = stat()
+        return lstat(directory.appendingPathComponent(name).path, &info) == 0
+            && info.st_mode & S_IFMT == S_IFDIR && info.st_uid == getuid() && info.st_mode & 0o022 == 0
     }
 
     /// A matching config name alone is not ownership. At least one marked
@@ -583,7 +600,8 @@ public struct LocalHooksInstaller: Sendable {
                 throw StandalonePluginFileEditor.EditError.occupied(configURL)
             }
             if FileManager.default.fileExists(atPath: directory.path),
-               !(try FileManager.default.contentsOfDirectory(atPath: directory.path)).isEmpty {
+               !(try FileManager.default.contentsOfDirectory(atPath: directory.path))
+                    .allSatisfy({ isBridgeRuntimeDirectory($0, in: directory) }) {
                 throw StandalonePluginFileEditor.EditError.occupied(directory)
             }
         }

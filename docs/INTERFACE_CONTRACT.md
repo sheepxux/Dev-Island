@@ -1,7 +1,46 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-19 | 版本: v7.2.118（启动时不再误报激活策略失败）
+> 最后更新: 2026-12-20 | 版本: v7.2.119（CI 和发布构建改用 Xcode 27 的运行环境）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## CI 和发布构建改用 Xcode 27 的运行环境（v7.2.119）
+
+**对照**
+
+- 没有对照 Vibe Island 的地方。分支第一次推到 GitHub、开了草稿拉取请求（sheepxux/Dev-Island#36）之后，CI 的第一次运行查出来的。
+
+**规则**
+
+- 现象：CI 在“Resolve dependencies”一步失败，后面的步骤全部跳过。`swift package resolve` 之后 `Package.resolved` 变了：
+  多出 `csqlite` 和 `sqlcipher.swift` 两个锁定项，少了 `swift-configuration`。
+- 原因有两层，第二层更要紧：
+  1. `ci.yml` 和 `release.yml` 都跑在 `macos-15`（那次运行是 Xcode 16.4、Swift 6.1.2），而这条分支上的锁文件是本机 Xcode 27.2（Swift 6.4.2）写出来的。
+     两代 SwiftPM 对同一份清单解析出的锁定项不一样，所以“解析后锁文件不变”这条检查在其中一边必然失败。
+     这件事以前来回发生过两次（`docs/CODEX_MONITORING_VALIDATION.md` 和 `docs/Codex-Plan.md` 里各记了一次“修好锁文件”）。
+  2. 岛的玻璃外观调用 SwiftUI 的 `glassEffect`（`IslandMorphSurface.swift`），这个接口只在 macOS 26 及以后的 SDK 里有。
+     Xcode 16.4 带的是 macOS 15 SDK，就算锁文件对上，这条分支在 `macos-15` 上也编译不了，发布流程同样构建不出应用。
+     `#available(macOS 26, *)` 管的是运行时，不管编译时。
+- 规则：`ci.yml` 和 `release.yml` 的 `runs-on` 都改为 `xcode-27`。这是 GitHub 正式提供的镜像（macOS 27，带 Xcode 27.0–27.3，默认 27.1），里面有和本机相同的 Xcode 27.2（27B52）。
+  不指定具体的 Xcode 路径，沿用 `release.yml` 原来的做法和理由（镜像上的小版本路径会轮换）；要紧的是大版本。
+- `Package.resolved` 不动：它就是 Xcode 27 的解析结果。应用的最低系统版本不变，仍是 macOS 14（`Package.swift` 的 `.macOS(.v14)`）。
+- 没有选的做法：用 `#if compiler` 把玻璃代码包起来、让 Xcode 16 也能编译。那样发布包里就没有玻璃外观，而且等于维护一套谁也没有试过的构建。
+  也没有选 `macos-26`（Xcode 26.6）：它能编译 `glassEffect`，但 0.4.0 的全部本机构建和上手检查用的都是 Xcode 27.2，链接的 SDK 不同，系统对应用的一些行为也可能不同。
+- 文档跟着改：README 两种语言的“从源码构建”写明需要 Xcode 27、Xcode 16 已经构建不了；`docs/GITHUB_REPOSITORY_CONTROLS.md` 里的运行环境名。
+
+**验证**
+
+- 运行环境的事实来源：`actions/runner-images` 仓库 2026-12-20 的 README 和 `xcode-27-arm64-Readme.md`，以及它的公告“Xcode 27 is now generally available”（issue 15397）。
+- 本机（Xcode 27.2）：`swift package resolve` 之后 `Package.resolved` 没有变化，这正是 CI 那一步要检查的。
+- 改完后本地通过：`verify-workflow-run-shells.rb`（两个工作流）、`verify-workflow-checkout-isolation.rb`、`verify-repository-script-syntax.rb`、
+  `verify-workflow-shell-syntax`、`verify-ci-diagnostics`，以及 v7.2.117 列的那十项门禁。安全门禁仍然只停在旧的 Codex 实机审批凭证。
+  这次只改了工作流和文档，没有改源码，没有重跑全套测试。
+- 没有验证的、也是现在验证不了的：
+  - `xcode-27` 镜像默认是 Xcode 27.1，不是本机的 27.2。27.1 的 SwiftPM 是否解析出同一份锁文件、编译是否完全一样，要看推送后的 CI 运行。
+  - CI 里“安全与隐私不变量”一步排在测试和构建之前，它会停在三份 0.3.0 实机凭证上，所以在所有者重录凭证之前，
+    CI 上的测试、通用构建、应用包检查、SBOM 这些步骤都不会真的跑到。新运行环境上这些步骤能不能过，目前没有证据。
+  - 发布流程（签名、公证、Sparkle）在新镜像上没有跑过；它需要所有者的密钥和一个标签。
 
 ---
 
@@ -8323,6 +8362,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-20 | v7.2.119 | **CI 和发布构建改用 Xcode 27 的运行环境**：`macos-15`（Xcode 16.4）解析出的锁文件不同，而且编译不了 `glassEffect`（要 macOS 26 SDK）；`ci.yml`、`release.yml` 改为 `xcode-27`，README 的构建要求同步 |
 | 2026-12-19 | v7.2.118 | **启动时不再误报激活策略失败**：macOS 27.2.1 对“已经是这个策略”返回 `false`，以前每次启动重试 4 次并记一条故障日志；现在以写完之后的实际策略为准（`DockVisibilityCoordinator.apply`） |
 | 2026-12-19 | v7.2.117 | **Hermes 和 OpenClaw 断开后还能再连上**：Hermes 的 `__pycache__`、OpenClaw 审批桥的 `runtime/` 不再让插件“断开后永远连不上”，断开时一并清掉；从未连接、配置是软链接的 Hermes / OpenClaw 不再挡住“全部断开” |
 | 2026-12-17 | v7.2.116 | **上线前修正**：连接只认 Dev Island 自己写的命令；放不下的审批不出卡（`maximumDetailCharacters` 16,384、`maximumDetailBytes` 65,536、新增 `maximumDetailLines` 400）；Agent 断开就撤卡；按钮滚出视野时交还 ⌃Y / ⌃N；Codex 提问、应用退出、Qwen 审批后的会话状态；窗口点击区域、键盘交还、VoiceOver、登录项、欢迎引导、用量周期 |

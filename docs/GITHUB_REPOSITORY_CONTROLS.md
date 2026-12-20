@@ -48,7 +48,7 @@ existing `subject-path` plus `sbom-path`, it emits the SPDX SBOM attestation.
 This replaces the older `attest-build-provenance` and now-deprecated
 `attest-sbom` wrappers without widening inputs or permissions. Release
 publication uses the reviewed Node 24 `softprops/action-gh-release` commit
-listed above. GitHub-hosted `macos-15` satisfies the Node 24 Actions runner
+listed above. GitHub-hosted `xcode-27` satisfies the Node 24 Actions runner
 minimum; a future self-hosted runner would need version 2.327.1 or newer.
 
 The tag Release checkout also uses `persist-credentials: false`. A dedicated

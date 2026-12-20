@@ -244,7 +244,7 @@ not live yet.
 
 #### Build from source
 
-Requires macOS 14 or later and a Swift 6 toolchain (Xcode 16 or later).
+Requires Xcode 27, the toolchain CI and release builds use. Xcode 16 can no longer build it: the glass looks need the macOS 26 SDK. The built app runs on macOS 14 or later.
 
 ```sh
 git clone https://github.com/sheepxux/Dev-Island.git
@@ -522,7 +522,7 @@ Homebrew Cask 已在 `dist/homebrew-island/` 中准备完成，但公开 Tap 尚
 
 #### 从源码构建
 
-需要 macOS 14 或更高版本，以及 Swift 6 工具链（Xcode 16 或更高版本）。
+需要 Xcode 27，也就是 CI 和发布构建所用的工具链。Xcode 16 已经构建不了：玻璃外观要用 macOS 26 SDK。构建出的应用可在 macOS 14 或更高版本上运行。
 
 ```sh
 git clone https://github.com/sheepxux/Dev-Island.git

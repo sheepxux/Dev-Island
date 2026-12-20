@@ -48,7 +48,7 @@ existing `subject-path` plus `sbom-path`, it emits the SPDX SBOM attestation.
 This replaces the older `attest-build-provenance` and now-deprecated
 `attest-sbom` wrappers without widening inputs or permissions. Release
 publication uses the reviewed Node 24 `softprops/action-gh-release` commit
-listed above. GitHub-hosted `macos-15` satisfies the Node 24 Actions runner
+listed above. GitHub-hosted `xcode-27` satisfies the Node 24 Actions runner
 minimum; a future self-hosted runner would need version 2.327.1 or newer.
 
 The tag Release checkout also uses `persist-credentials: false`. A dedicated
@@ -98,7 +98,7 @@ checked `run` body.
 After both workflow files pass, the same first CI/release gate validates the
 complete repository script closure before dependency resolution; the tag path
 also does so before credential loading. A descriptor-backed walker currently
-collects all 54 Bash, 27 Ruby, and 9 Swift files under `scripts/`, rejects linked,
+collects all 55 Bash, 28 Ruby, and 10 Swift files under `scripts/`, rejects linked,
 writable, unowned, oversized or unstable inputs, then feeds the frozen bytes
 through minimal-environment `/bin/bash -n`, `/usr/bin/ruby -c`, or
 `/usr/bin/swiftc -parse -` stdin. Bash/Ruby require executable bits; Swift is

@@ -52,6 +52,17 @@ public struct LocalAgentDescriptor: Sendable {
     /// as Claude Code `PreToolUse` scoped to the one tool Dev Island can
     /// actually answer instead of spawning a hook for every tool call.
     public let hookMatchersByEvent: [String: String]
+    /// Additional fire-and-forget groups written next to the one group per
+    /// `hookEvents` entry. They let a synchronous, matcher-scoped event such
+    /// as Claude Code `PreToolUse` also carry a passive catch-all observer
+    /// without widening the decision hook. Only `.nestedWithEmptyMatcher`
+    /// configs can express two groups under one event.
+    public let passiveHookGroups: [LocalAgentPassiveHookGroup]
+    /// Launcher-event tokens that fire once per tool call and carry only
+    /// display activity. The launcher gives them a much shorter deadline
+    /// than lifecycle events, so a frozen Dev Island costs the Agent that
+    /// deadline per hook instead of the passive two seconds.
+    public let activityHookEvents: Set<String>
     /// Unit used by this vendor for command-hook timeout values. Claude-style
     /// configs use seconds; Qwen Code's command hooks use milliseconds.
     public let actionHookTimeoutUnit: HookTimeoutUnit
@@ -69,6 +80,19 @@ public struct LocalAgentDescriptor: Sendable {
     /// integration surface is a plugin module rather than JSON/TOML command
     /// hooks. Only valid with `.standaloneJavaScriptPlugin`.
     public let standalonePluginRenderer: (@Sendable (Int) -> Data)?
+    /// Render the complete owned files of a vendor-discovered hook pack
+    /// directory (OpenClaw's `HOOK.md` + `handler.js`). Only valid with
+    /// `.managedHookPack`.
+    public let managedHookPackRenderer: (@Sendable (Int) -> ManagedHookPack)?
+    /// Render the vendor config line for one event when the generic launcher
+    /// line (`LocalHooksInstaller.hookCommand(for:port:)`) cannot be used
+    /// verbatim. Hermes Agent, for example, runs the line through
+    /// `os.path.expanduser` + POSIX `shlex` with `shell=False`, so it needs an
+    /// explicit fixed shell argv for the quoted HOME expansion. The rendered line
+    /// is a contract constant the vendor's consent allowlist keys on; a
+    /// renderer must never let it vary between Dev Island versions. `nil`
+    /// keeps the generic line, so the other connectors are untouched.
+    public let hookCommandRenderer: (@Sendable (_ event: String, _ port: Int) -> String)?
 
     public init(
         source: String,
@@ -84,10 +108,14 @@ public struct LocalAgentDescriptor: Sendable {
         capabilities: AgentCapabilities = .lifecycleOnly,
         actionHookEvents: Set<String> = [],
         hookMatchersByEvent: [String: String] = [:],
+        passiveHookGroups: [LocalAgentPassiveHookGroup] = [],
+        activityHookEvents: Set<String> = [],
         actionHookTimeoutUnit: HookTimeoutUnit = .seconds,
         decodeActionRequest: (@Sendable (Data) -> AgentActionRequest?)? = nil,
         encodeActionResponse: (@Sendable (AgentActionResponse?) -> String)? = nil,
         standalonePluginRenderer: (@Sendable (Int) -> Data)? = nil,
+        managedHookPackRenderer: (@Sendable (Int) -> ManagedHookPack)? = nil,
+        hookCommandRenderer: (@Sendable (_ event: String, _ port: Int) -> String)? = nil,
         decodeEvent: @escaping @Sendable (Data) -> LocalAgentEvent?
     ) {
         // The source key travels into shell command strings (hook curl
@@ -116,23 +144,61 @@ public struct LocalAgentDescriptor: Sendable {
         self.capabilities = capabilities
         self.actionHookEvents = actionHookEvents
         self.hookMatchersByEvent = hookMatchersByEvent
+        if case .nestedWithEmptyMatcher = hookEntryStyle {} else {
+            precondition(passiveHookGroups.isEmpty,
+                "Supplementary passive hook groups need a matcher-keyed nested config")
+        }
+        for group in passiveHookGroups {
+            // The launcher chooses its timeout from `<route>/<--event>`; a
+            // passive group must never reuse a token that waits for a decision.
+            precondition(!actionHookEvents.contains(group.launcherEvent),
+                "Passive hook group \(group.event) must not reuse the synchronous event token")
+        }
+        self.passiveHookGroups = passiveHookGroups
+        precondition(activityHookEvents.isDisjoint(with: actionHookEvents),
+                     "An event that waits for a decision cannot take the short activity deadline")
+        self.activityHookEvents = activityHookEvents
         self.actionHookTimeoutUnit = actionHookTimeoutUnit
         self.decodeActionRequest = decodeActionRequest
         self.encodeActionResponse = encodeActionResponse
         switch hookEntryStyle {
         case .standaloneJavaScriptPlugin:
             precondition(
-                standalonePluginRenderer != nil,
-                "Standalone plugin descriptors require a renderer"
+                standalonePluginRenderer != nil && managedHookPackRenderer == nil,
+                "Standalone plugin descriptors require exactly a plugin renderer"
+            )
+        case .managedHookPack:
+            precondition(
+                managedHookPackRenderer != nil && standalonePluginRenderer == nil,
+                "Hook pack descriptors require exactly a pack renderer"
             )
         default:
             precondition(
-                standalonePluginRenderer == nil,
-                "Command-hook descriptors cannot carry a plugin renderer"
+                standalonePluginRenderer == nil && managedHookPackRenderer == nil,
+                "Command-hook descriptors cannot carry a file renderer"
             )
         }
         self.standalonePluginRenderer = standalonePluginRenderer
+        self.managedHookPackRenderer = managedHookPackRenderer
+        precondition(
+            (standalonePluginRenderer == nil && managedHookPackRenderer == nil) || hookCommandRenderer == nil,
+            "A plugin descriptor has no command line to render"
+        )
+        self.hookCommandRenderer = hookCommandRenderer
         self.decodeEvent = decodeEvent
+    }
+
+    /// Whether this agent is configured through command lines that point at
+    /// the managed launcher. File-owned surfaces (a standalone plugin, a hook
+    /// pack) have no command line, so the launcher template and the tests
+    /// that enumerate vendor commands skip them.
+    public var installsCommandHooks: Bool {
+        switch hookEntryStyle {
+        case .nestedWithEmptyMatcher, .nested, .flatVersioned, .tomlArrayOfTables, .yamlEventLists:
+            return true
+        case .standaloneJavaScriptPlugin, .managedHookPack, .hermesNativePlugin:
+            return false
+        }
     }
 
     /// Local HTTP endpoint the hook command posts to.
@@ -149,6 +215,30 @@ public struct LocalAgentDescriptor: Sendable {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try? decoder.decode(E.self, from: data)
+    }
+}
+
+/// One extra passive `{matcher, hooks}` group under an existing vendor event.
+///
+/// `launcherEvent` is the `--event` token on the rendered command line. The
+/// launcher keys its fail-open two-second passive mode on that token, so a
+/// group that shares a synchronous event name (Claude Code `PreToolUse`) uses
+/// a distinct token and the vendor's own `matcher` to describe its scope.
+public struct LocalAgentPassiveHookGroup: Hashable, Sendable {
+    public let event: String
+    public let matcher: String
+    public let launcherEvent: String
+
+    public init(event: String, matcher: String, launcherEvent: String) {
+        for token in [event, launcherEvent] {
+            precondition(!token.isEmpty && token.utf8.allSatisfy {
+                ($0 >= 0x41 && $0 <= 0x5A) || ($0 >= 0x61 && $0 <= 0x7A)
+                    || ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x5F || $0 == 0x2D
+            }, "Hook event tokens must be ASCII alphanumerics, '_' or '-', got: \(token)")
+        }
+        self.event = event
+        self.matcher = matcher
+        self.launcherEvent = launcherEvent
     }
 }
 
@@ -188,6 +278,8 @@ public enum HookTimeoutUnit: Sendable {
 /// with a genuinely new shape adds a case here plus its rendering in
 /// `LocalHooksInstaller` — the rest of the framework is unaffected.
 public enum HookEntryStyle: Sendable {
+    /// Default-profile Hermes native plugin; preparation does not enable it.
+    case hermesNativePlugin
     /// Claude Code `~/.claude/settings.json` and Gemini CLI
     /// `~/.gemini/settings.json`:
     /// `{"matcher": "", "hooks": [{"type": "command", "command": …}]}`
@@ -204,8 +296,60 @@ public enum HookEntryStyle: Sendable {
     /// The installer validates the complete TOML document and edits only
     /// explicitly delimited Dev Island blocks, preserving every other byte.
     case tomlArrayOfTables
+    /// Hermes Agent `~/.hermes/config.yaml`: a top-level `hooks:` mapping of
+    /// event name → block sequence of `{command, timeout}` items. The
+    /// installer validates the complete YAML document, merges Dev Island's items into the user's mapping (a second
+    /// `hooks:` key would silently shadow theirs under `safe_load`) and leaves
+    /// every byte outside its own items untouched.
+    case yamlEventLists
     /// A dedicated dependency-free JavaScript module loaded directly from a
     /// vendor's global plugin directory. Dev Island owns the complete file;
     /// an unrelated file at the same path is never overwritten or removed.
     case standaloneJavaScriptPlugin
+    /// OpenClaw's managed internal hook pack: a directory
+    /// `<config dir>/hooks/<name>/` holding an owned `HOOK.md` manifest and
+    /// an owned `handler.js`, switched on by exactly one strict-JSON key
+    /// (`hooks.internal.entries.<name>.enabled`) in the config file beside
+    /// it. Each file follows the standalone-plugin ownership rules; the JSON
+    /// edit preserves every other key and never writes
+    /// `hooks.internal.enabled`, which would load every discovered hook.
+    case managedHookPack
+}
+
+/// The complete owned contents of a `.managedHookPack` directory, rendered
+/// for one listener port. Files are written in order and removed together.
+public struct ManagedHookPack: Sendable {
+    /// One owned file inside the pack directory.
+    public struct File: Sendable {
+        public let name: String
+        public let data: Data
+
+        public init(name: String, data: Data) {
+            precondition(ManagedHookPack.isSafeComponent(name), "Hook pack filenames must be single safe path components")
+            self.name = name
+            self.data = data
+        }
+    }
+
+    /// Directory name under the vendor's hooks root; also the hook's name in
+    /// the vendor config.
+    public let directoryName: String
+    public let files: [File]
+
+    public init(directoryName: String, files: [File]) {
+        precondition(Self.isSafeComponent(directoryName), "Hook pack directory must be a single safe path component")
+        precondition(!files.isEmpty && Set(files.map(\.name)).count == files.count, "Hook pack files must be nonempty and unique")
+        self.directoryName = directoryName
+        self.files = files
+    }
+
+    private static func isSafeComponent(_ value: String) -> Bool {
+        guard !value.isEmpty && value != "." && value != ".." else { return false }
+        return value.utf8.allSatisfy {
+            switch $0 {
+            case 45, 46, 48...57, 65...90, 95, 97...122: return true
+            default: return false
+            }
+        }
+    }
 }

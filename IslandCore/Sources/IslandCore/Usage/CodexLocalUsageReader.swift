@@ -8,8 +8,8 @@ import Foundation
 /// local and read-only; this type has no network or credential dependency.
 public struct CodexLocalUsageReader: Sendable {
     public static var defaultDirectory: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".codex", isDirectory: true)
+        // Use the same configured Codex home as the existing activity watcher.
+        CodexSessionLogMonitor.defaultRoot.deletingLastPathComponent()
     }
 
     private let codexDirectory: URL
@@ -48,20 +48,26 @@ public struct CodexLocalUsageReader: Sendable {
         self.beforeBoundedRead = beforeBoundedRead
     }
 
-    /// Returns nil when Codex has not written a recent, valid rate-limit event.
+    /// Returns the newest provider-timestamped rate-limit event within the
+    /// bounded candidates, or nil if none is valid. File modification times
+    /// select candidates only; unrelated new activity cannot freshen old limits.
     /// File-system and malformed-record failures remain isolated to this one
     /// optional insight; callers should keep the rest of Settings available.
     public func latestSnapshot() throws -> AgentUsageSnapshot? {
         var firstReadError: Error?
+        var newest: AgentUsageSnapshot?
+        let timestampParser = CodexUsageTimestampParser()
         for candidate in try candidateFiles() {
             do {
-                if let snapshot = try snapshot(in: candidate.url) {
-                    return snapshot
+                if let snapshot = try snapshot(in: candidate.url, timestampParser: timestampParser),
+                   newest.map({ snapshot.observedAt > $0.observedAt }) ?? true {
+                    newest = snapshot
                 }
             } catch {
                 if firstReadError == nil { firstReadError = error }
             }
         }
+        if let newest { return newest }
         if let firstReadError { throw firstReadError }
         return nil
     }
@@ -131,7 +137,7 @@ public struct CodexLocalUsageReader: Sendable {
         return lhs.url.path < rhs.url.path
     }
 
-    private func snapshot(in url: URL) throws -> AgentUsageSnapshot? {
+    private func snapshot(in url: URL, timestampParser: CodexUsageTimestampParser) throws -> AgentUsageSnapshot? {
         let tail = try boundedTail(of: url)
         let data = tail.data
         guard !data.isEmpty else { return nil }
@@ -145,6 +151,7 @@ public struct CodexLocalUsageReader: Sendable {
 
         let tokenCountNeedle = Data(#""token_count""#.utf8)
         let decoder = JSONDecoder()
+        var newest: AgentUsageSnapshot?
         for line in lines.reversed() {
             guard line.count <= 256 * 1_024 else { continue }
             let record = Data(line)
@@ -152,6 +159,8 @@ public struct CodexLocalUsageReader: Sendable {
                   let envelope = try? decoder.decode(CodexEnvelope.self, from: record),
                   envelope.type == "event_msg",
                   envelope.payload.type == "token_count",
+                  let observedAt = timestampParser.date(from: envelope.timestamp),
+                  newest.map({ observedAt > $0.observedAt }) ?? true,
                   let limits = envelope.payload.rateLimits else { continue }
 
             var windows: [AgentUsageWindow] = []
@@ -163,19 +172,18 @@ public struct CodexLocalUsageReader: Sendable {
             }
             guard !windows.isEmpty else { continue }
 
-            return AgentUsageSnapshot(
+            newest = AgentUsageSnapshot(
                 provider: .codex,
-                observedAt: envelope.observedAt ?? tail.modifiedAt,
+                observedAt: observedAt,
                 windows: windows
             )
         }
-        return nil
+        return newest
     }
 
     private struct BoundedTail {
         let data: Data
         let offset: off_t
-        let modifiedAt: Date
     }
 
     /// Open the final component without following a symlink, validate the
@@ -206,12 +214,8 @@ public struct CodexLocalUsageReader: Sendable {
         let length = information.st_size
         let readLength = min(off_t(maximumTailBytes), length)
         let offset = length - readLength
-        let modifiedAt = Date(
-            timeIntervalSince1970: TimeInterval(information.st_mtimespec.tv_sec)
-                + TimeInterval(information.st_mtimespec.tv_nsec) / 1_000_000_000
-        )
         guard readLength > 0 else {
-            return BoundedTail(data: Data(), offset: 0, modifiedAt: modifiedAt)
+            return BoundedTail(data: Data(), offset: 0)
         }
 
         beforeBoundedRead?(url)
@@ -243,8 +247,7 @@ public struct CodexLocalUsageReader: Sendable {
 
         return BoundedTail(
             data: Data(bytes),
-            offset: offset,
-            modifiedAt: modifiedAt
+            offset: offset
         )
     }
 }
@@ -259,11 +262,6 @@ private struct CodexEnvelope: Decodable {
     let timestamp: String?
     let type: String
     let payload: Payload
-
-    var observedAt: Date? {
-        guard let timestamp else { return nil }
-        return ISO8601DateFormatter().date(from: timestamp)
-    }
 
     struct Payload: Decodable {
         let type: String
@@ -303,5 +301,22 @@ private struct CodexEnvelope: Decodable {
                 resetsAt: resetDate
             )
         }
+    }
+}
+
+/// Formatters belong to one bounded read, avoiding shared mutable formatter
+/// state and repeated formatter allocation for every event in a rollout tail.
+private struct CodexUsageTimestampParser {
+    private let fractional = ISO8601DateFormatter()
+    private let whole = ISO8601DateFormatter()
+
+    init() {
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        whole.formatOptions = [.withInternetDateTime]
+    }
+
+    func date(from timestamp: String?) -> Date? {
+        guard let timestamp, timestamp.utf8.count <= 64 else { return nil }
+        return fractional.date(from: timestamp) ?? whole.date(from: timestamp)
     }
 }

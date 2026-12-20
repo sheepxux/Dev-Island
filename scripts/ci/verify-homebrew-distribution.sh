@@ -108,9 +108,25 @@ TAP_DIR="$(HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_DEVELOPER=1 \
   brew --repository "$TEMP_TAP")"
 mkdir -p "$TAP_DIR/Casks"
 /usr/bin/install -m 0644 "$RENDERED" "$TAP_DIR/Casks/dev-island.rb"
+# By name, not by path: Homebrew 7 refuses to load a cask from a path.
 HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_DEVELOPER=1 \
-  brew style --cask "$TAP_DIR/Casks/dev-island.rb"
-HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_DEVELOPER=1 \
-  brew readall "$TEMP_TAP"
+  brew style --cask "$TEMP_TAP/dev-island"
+
+# Homebrew 7 skips an untrusted tap in readall and still exits 0, so the check
+# would prove nothing. The trust record goes to a private config directory that
+# is removed with the rest, never to the operator's own Homebrew trust file.
+BREW_CONFIG="$TEMP_DIR/brew-config"
+mkdir -m 0700 "$BREW_CONFIG"
+if XDG_CONFIG_HOME="$BREW_CONFIG" brew trust --help >/dev/null 2>&1; then
+  XDG_CONFIG_HOME="$BREW_CONFIG" HOMEBREW_NO_AUTO_UPDATE=1 \
+    brew trust --tap "$TEMP_TAP" >/dev/null
+fi
+READALL_LOG="$TEMP_DIR/readall.log"
+XDG_CONFIG_HOME="$BREW_CONFIG" HOMEBREW_NO_AUTO_UPDATE=1 \
+  HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_DEVELOPER=1 \
+  brew readall "$TEMP_TAP" 2>&1 | tee "$READALL_LOG"
+if rg -Fq 'Skipping' "$READALL_LOG"; then
+  fail "Homebrew readall skipped the temporary tap instead of reading it"
+fi
 
 echo "Homebrew distribution contract: PASS"

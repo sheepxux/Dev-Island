@@ -40,8 +40,8 @@ pins.each do |pin|
 end
 RUBY
 
-[[ "$(rg -F --count-matches -- '--only-use-versions-from-resolved-file' "$BUILD_SCRIPT")" -eq 2 ]] \
-  || fail "Both architecture builds must force Package.resolved"
+[[ "$(rg -F --count-matches -- '--only-use-versions-from-resolved-file' "$BUILD_SCRIPT")" -eq 3 ]] \
+  || fail "App and hook helper architecture builds must force Package.resolved"
 test -x "$AUTHORITATIVE_TESTS" \
   || fail "Authoritative test runner is missing or not executable"
 rg -Fq -- '--only-use-versions-from-resolved-file' "$AUTHORITATIVE_TESTS" \

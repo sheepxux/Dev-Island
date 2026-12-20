@@ -5,6 +5,38 @@ import IslandCore
 /// labels. Keeping this outside SwiftUI lets row-local clocks stay tiny and
 /// gives duration/countdown semantics deterministic regression coverage.
 enum PanelClockPresentation {
+    static func taskTimingLabel(
+        for task: AgentTask,
+        at now: Date,
+        language: DevIslandLanguage
+    ) -> String {
+        guard task.source == "codex" else {
+            return taskDuration(for: task, at: now)
+        }
+        // Codex task identity spans turns. Its creation date is the session's
+        // origin, so this must never look like the current turn's stopwatch.
+        let elapsed = max(0, Int(now.timeIntervalSince(task.createdAt)))
+        if elapsed >= 86_400 {
+            return L10n.format("Session · %lldd", language: language, Int64(elapsed / 86_400))
+        }
+        if elapsed >= 3_600 {
+            return L10n.format("Session · %lldh", language: language, Int64(elapsed / 3_600))
+        }
+        return L10n.format("Session · %lldm", language: language, Int64(elapsed / 60))
+    }
+
+    /// The card's time capsule, as Vibe Island words it: "<1m", "5m",
+    /// "2h", "3d". The same span the long label measures (a live session's
+    /// age; a finished one's length), in the fewest characters.
+    static func compactElapsed(for task: AgentTask, at now: Date) -> String {
+        let reference = taskNeedsLiveTick(task.status) || task.source == "codex" ? now : task.updatedAt
+        let elapsed = max(0, Int(reference.timeIntervalSince(task.createdAt)))
+        if elapsed >= 86_400 { return "\(elapsed / 86_400)d" }
+        if elapsed >= 3_600 { return "\(elapsed / 3_600)h" }
+        if elapsed >= 60 { return "\(elapsed / 60)m" }
+        return "<1m"
+    }
+
     static func taskNeedsLiveTick(_ status: TaskStatus) -> Bool {
         switch status {
         case .running, .waiting:

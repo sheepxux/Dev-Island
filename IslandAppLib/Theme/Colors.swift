@@ -4,8 +4,8 @@ import IslandCore
 
 /// One product-wide interpretation of macOS Increase Contrast.
 ///
-/// Dev Island deliberately uses near-black surfaces and very quiet rules in
-/// the standard appearance. Those custom colors do not become stronger just
+/// Dev Island deliberately uses black island surfaces and very quiet rules
+/// in the standard appearance. Those custom colors do not become stronger just
 /// because macOS switches to a high-contrast appearance, so the palette must
 /// provide that second state explicitly. Keeping the values here prevents
 /// each screen from inventing a different "high contrast" gray.
@@ -29,6 +29,11 @@ enum InterfaceContrastPolicy {
             green = Double((hex >> 8) & 0xFF) / 255
             blue = Double(hex & 0xFF) / 255
             self.alpha = alpha
+        }
+
+        /// The 8-bit sRGB value an OKLCH token renders as.
+        init(_ color: OKLCH, alpha: Double = 1) {
+            self.init(hex: color.hex, alpha: alpha)
         }
 
         var nsColor: NSColor {
@@ -63,22 +68,25 @@ enum InterfaceContrastPolicy {
         isIncreased(contrast) || systemPrefersIncreasedContrast
     }
 
+    /// Island roles are Apple's neutral grays on black (the Dynamic Island
+    /// palette). Quiet text stays at WCAG AA on the raised card or better;
+    /// hierarchy comes from the lightness steps between roles, and Increase
+    /// Contrast moves every role one step brighter (rules gain alpha
+    /// instead).
     static func tone(for role: Role, increased: Bool) -> Tone {
         switch (role, increased) {
-        case (.secondaryText, false): return Tone(hex: 0xA19F9A)
-        case (.secondaryText, true):  return Tone(hex: 0xDEDCD6)
-        case (.tertiaryText, false):  return Tone(hex: 0x7F7D78)
-        case (.tertiaryText, true):   return Tone(hex: 0xB9B6B0)
-        case (.hairline, false):      return Tone(hex: 0xECEBE7, alpha: 0.085)
-        case (.hairline, true):       return Tone(hex: 0xECEBE7, alpha: 0.24)
-        case (.islandBorder, false):  return Tone(hex: 0xFFFFFF, alpha: 0.06)
-        case (.islandBorder, true):   return Tone(hex: 0xFFFFFF, alpha: 0.26)
+        case (.secondaryText, false): return Tone(hex: 0xA1A1A6)
+        case (.secondaryText, true):  return Tone(hex: 0xC7C7CC)
+        case (.tertiaryText, false):  return Tone(hex: 0x8E8E93)
+        case (.tertiaryText, true):   return Tone(hex: 0xAEAEB2)
+        case (.hairline, false):      return .white(0.10)
+        case (.hairline, true):       return .white(0.24)
+        case (.islandBorder, false):  return .white(0.08)
+        case (.islandBorder, true):   return .white(0.26)
         // Idle stays quieter than every active state, but it must remain
         // legible as Dev Island's nine-point signature on a black menu bar.
-        // The previous tone disappeared at compact sizes after per-point
-        // field opacity was applied on Retina displays.
-        case (.idleState, false):     return Tone(hex: 0x8A867E)
-        case (.idleState, true):      return Tone(hex: 0xB6B1A8)
+        case (.idleState, false):     return Tone(hex: 0x7C7C80)
+        case (.idleState, true):      return Tone(hex: 0x98989D)
         }
     }
 
@@ -94,9 +102,60 @@ enum InterfaceContrastPolicy {
     }
 }
 
-/// Product color roles. Surfaces stay nearly achromatic; state colors are the
-/// only saturated ink in the product. This keeps the interface closer to a
-/// precise macOS instrument than a warm editorial/"AI" landing-page palette.
+/// The island's opaque primitives. The island is always dark, whatever the
+/// window appearance, so these do not resolve per appearance.
+enum IslandTone {
+    /// Matches the hardware notch exactly; the panel grows out of it.
+    static let top: UInt32 = 0x000000
+    /// A card raised off the panel (iOS `secondarySystemBackground`, dark).
+    static let raised: UInt32 = 0x1C1C1E
+    /// The tile behind an Agent's logo, one step above `raised` so it reads
+    /// on the panel and inside a request card alike.
+    static let tile: UInt32 = 0x2C2C2E
+    /// Secondary pill under the pointer and under a press, stepping up the
+    /// system gray ramp from `tile`.
+    static let controlHover: UInt32 = 0x3A3A3C
+    static let controlPressed: UInt32 = 0x48484A
+    /// The corner badge of a turn the user stopped: present, asking nothing.
+    static let badgeNeutral: UInt32 = 0x636366
+    static let textPrimary: UInt32 = 0xF5F5F7
+    static let actionHover: UInt32 = 0xFFFFFF
+    static let actionPressed: UInt32 = 0xD1D1D6
+    static let actionShortcut: UInt32 = 0x6E6E73
+    static let waiting: UInt32 = SystemHue.orangeDark
+    /// Work in progress: Apple's accessible dark blue, about 7:1 on black,
+    /// so the light, the badge and the glow read as "working" while orange
+    /// stays the one hue that means "needs you".
+    static let running: UInt32 = SystemHue.blueDarkAccessible
+    static let failed: UInt32 = SystemHue.redDark
+    /// A finished turn: the emerald Vibe Island uses, at the owner's
+    /// request (2026-11-25, "用 vibe island 的那个高级绿"). Measured off
+    /// its island on this Mac and converted from the display's colour
+    /// space to sRGB: about #1EC45E for the main tone and #49DE80 for the
+    /// light one, a few units either side. Against Apple's dark-mode green
+    /// (#30D158, which it replaces on the island) it leans a little
+    /// towards blue, sits a little deeper and is more saturated. About
+    /// 9:1 on black. Windows keep Apple's green (`SystemHue`).
+    static let completed: UInt32 = 0x22C55E
+    /// The light step of the same green: the core of the finished mark.
+    static let completedLight: UInt32 = 0x4ADE80
+    /// The tool a session is calling, on its card's live line, as Vibe
+    /// Island sets it: blue, monospaced.
+    static let toolName: UInt32 = SystemHue.blueDarkAccessible
+    /// A session compacting its context: Apple's accessible dark purple,
+    /// as Vibe Island marks it. Purple means nothing else on the island.
+    static let compacting: UInt32 = 0xDA8FFF
+}
+
+/// Island color roles. The island is a Dynamic Island on the Mac: black,
+/// seamless with the notch, neutral gray type, and Apple's system hues for
+/// state. Windows resolve their own roles per appearance (`Palette.Window`).
+///
+/// State colors encode urgency, not category. A session that needs you is
+/// orange, and orange means nothing else: it is the only state that earns a
+/// count badge. Running work is blue, whatever tool it is calling; a failure
+/// is red; a finished response is green. The user's own stop asks nothing,
+/// so it is neutral, not orange.
 enum Palette {
     private static func adaptive(_ role: InterfaceContrastPolicy.Role) -> Color {
         Color(nsColor: NSColor(name: nil) { _ in
@@ -105,31 +164,41 @@ enum Palette {
     }
 
     // Surfaces
-    static let notchBlack   = Color(hex: 0x000000)
-    static let islandTop    = Color(hex: 0x101010)
+    /// Matches the hardware notch exactly; the silhouette must be seamless.
+    static let notchBlack   = Color(hex: IslandTone.top)
+    static let islandTop    = Color(hex: IslandTone.top)
+    /// A card raised off the panel, edged with `hairline`. Shadows disappear
+    /// on black, so the island separates surfaces by tone and ring alone.
+    static let islandRaised = Color(hex: IslandTone.raised)
+    /// Commands and plan text sunk into a card.
+    static let islandWell   = Color(hex: IslandTone.top)
+    /// The tile an Agent's logo sits on in panel rows.
+    static let islandTile   = Color(hex: IslandTone.tile)
+    static let islandBadgeNeutral = Color(hex: IslandTone.badgeNeutral)
+    static let islandControlHover = Color(hex: IslandTone.controlHover)
+    static let islandControlPressed = Color(hex: IslandTone.controlPressed)
+    /// The request card's primary button under the pointer and pressed.
+    static let islandActionHover   = Color(hex: IslandTone.actionHover)
+    static let islandActionPressed = Color(hex: IslandTone.actionPressed)
+    /// A printed shortcut (⌃Y) on the light primary button: 4.7:1.
+    static let islandActionShortcut = Color(hex: IslandTone.actionShortcut)
+    static let islandToolName = Color(hex: IslandTone.toolName)
 
     // Type + rules
-    static let warmWhite     = Color(hex: 0xECEBE7)
+    static let textPrimary   = Color(hex: IslandTone.textPrimary)
     static let textSecondary = adaptive(.secondaryText)
-    // 4.59:1 against the raised surface (#111111). Keep required compact
-    // metadata at this base token; lower-opacity uses are decorative only.
     static let textTertiary  = adaptive(.tertiaryText)
     static let hairline      = adaptive(.hairline)
     static let islandBorder  = adaptive(.islandBorder)
 
-    // Welcome Tour
-    static let tourCanvas       = Color(hex: 0x090909)
-    static let tourCanvasRaised = Color(hex: 0x0D0D0D)
-    static let tourPanel        = Color(hex: 0x101010)
-    static let tourPanelRaised  = Color(hex: 0x151515)
-    static let tourAccent       = Color(hex: 0xC8C6C0)
-
     // States
     static let stateIdle      = adaptive(.idleState)
-    static let stateRunning   = Color(hex: 0x45C2FF)
-    static let stateWaiting   = Color(hex: 0xFFB84F)
-    static let stateCompleted = Color(hex: 0x64D88C)
-    static let stateFailed    = Color(hex: 0xFF6A61)
+    static let stateRunning   = Color(hex: IslandTone.running)
+    static let stateWaiting   = Color(hex: IslandTone.waiting)
+    static let stateCompleted = Color(hex: IslandTone.completed)
+    static let stateFailed    = Color(hex: IslandTone.failed)
+    /// Not a state of its own: a session compacts while it works or rests.
+    static let stateCompacting = Color(hex: IslandTone.compacting)
 }
 
 extension TaskStatus {
@@ -147,8 +216,9 @@ extension TaskStatus {
 /// Bar/dot state — derived from `TaskStore.tasks` highest priority, plus an
 /// `idle` value used when no tasks exist.
 ///
-/// Attention-first presentation priority:
-/// `Waiting > Failed > Completed > Running > Idle`
+/// Attention-first presentation priority (`TaskPresentationPolicy`):
+/// `Waiting > a fresh Failed > a fresh Completed > Running > older results >
+/// Idle`. A failure leads for a minute, a finish for 15 seconds.
 enum BarState: Equatable {
     case idle
     case running
@@ -173,7 +243,7 @@ enum BarState: Equatable {
         let status = TaskPresentationPolicy.primaryTask(
             in: tasks,
             now: now
-        )?.status
+        )?.presentedStatus
         return derive(fromPrimaryStatus: status)
     }
 

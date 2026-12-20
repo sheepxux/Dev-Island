@@ -16,7 +16,10 @@ permissions:
 jobs:
   quality:
     name: Tests, security, universal build
-    runs-on: macos-15
+    # Same runner image as release.yml: the island's glass looks call
+    # SwiftUI's glassEffect, which needs the macOS 26 SDK or later, and
+    # Package.resolved is the resolution SwiftPM 6.4 (Xcode 27) writes.
+    runs-on: xcode-27
     timeout-minutes: 45
 
     steps:

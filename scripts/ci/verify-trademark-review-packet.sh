@@ -11,6 +11,7 @@ fail() {
 }
 
 GENERATOR="scripts/release/generate-trademark-review-packet.rb"
+ASSET_MANIFEST="scripts/assets/agent-logos/manifest.json"
 FIXTURE_PNG="IslandApp/Resources/AgentLogo-codex.png"
 SCREENSHOT_NAMES=(
   "02-welcome-step.png"
@@ -66,16 +67,27 @@ diff -qr "$VALID_A" "$VALID_B" >/dev/null \
 if find "$VALID_A" -type l | rg -q .; then
   fail "Trademark review packet contains a symbolic link"
 fi
-test "$(find "$VALID_A/assets/source" -type f | wc -l | tr -d ' ')" = 9 \
-  || fail "Trademark review packet source inventory is incomplete"
-test "$(find "$VALID_A/assets/rendered" -type f | wc -l | tr -d ' ')" = 18 \
-  || fail "Trademark review packet rendered inventory is incomplete"
-test "$(find "$VALID_A/notices" -type f | wc -l | tr -d ' ')" = 5 \
-  || fail "Trademark review packet notice inventory is incomplete"
-test "$(find "$VALID_A/screenshots" -type f | wc -l | tr -d ' ')" = 4 \
-  || fail "Trademark review packet screenshot inventory is incomplete"
-test "$(find "$VALID_A" -type f | wc -l | tr -d ' ')" = 42 \
-  || fail "Trademark review packet contains missing or extra files"
+# Compare complete paths against the reviewed manifest, so a new agent adds
+# its required files without making stale fixed counts the source of truth.
+ruby -rjson -rfind - "$VALID_A" "$ASSET_MANIFEST" "${SCREENSHOT_NAMES[@]}" <<'RUBY'
+packet, manifest_path, *screenshots = ARGV
+assets = JSON.parse(File.binread(manifest_path)).fetch("assets")
+expected = assets.map { |asset| "assets/source/#{asset.fetch("sourceFile")}" }
+expected.concat(assets.flat_map do |asset|
+  asset.fetch("bundleFiles").map { |file| "assets/rendered/#{file.fetch("name")}" }
+end)
+expected.concat(assets.map { |asset| "notices/#{asset.fetch("bundledNotice")}" }.uniq)
+expected.concat(screenshots.map { |name| "screenshots/#{name}" })
+expected.concat(%w[
+  records/manifest.json records/trademark-reviews.json PACKET-MANIFEST.json
+  README.md TRADEMARK_REVIEW_FORM.md SHA256SUMS
+])
+actual = Find.find(packet).select { |path| File.file?(path) }
+  .map { |path| path.delete_prefix(packet + "/") }
+unless expected.uniq.length == expected.length && actual.sort == expected.sort
+  abort "::error::Trademark review packet contains missing or extra files"
+end
+RUBY
 cmp scripts/assets/agent-logos/manifest.json "$VALID_A/records/manifest.json" \
   || fail "Trademark review packet manifest copy drifted"
 cmp scripts/assets/agent-logos/trademark-reviews.json "$VALID_A/records/trademark-reviews.json" \
@@ -85,10 +97,10 @@ cmp scripts/assets/agent-logos/trademark-reviews.json "$VALID_A/records/trademar
   shasum -a 256 -c SHA256SUMS >/dev/null
 ) || fail "Trademark review packet SHA256SUMS did not verify"
 
-jq -e '
+jq -e --slurpfile source "$ASSET_MANIFEST" '
   .schemaVersion == 1 and
   .status == "review-input-not-approval" and
-  (.assets | length) == 9 and
+  ([.assets[].id] | sort) == ([$source[0].assets[].id] | sort) and
   ([.assets[].decision] | all(. == "required")) and
   (.screenshots | length) == 4
 ' "$VALID_A/PACKET-MANIFEST.json" >/dev/null \

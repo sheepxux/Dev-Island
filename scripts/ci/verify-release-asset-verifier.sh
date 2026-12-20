@@ -511,7 +511,7 @@ File.binwrite(path, JSON.pretty_generate(document) + "\n")
 RUBY
 refresh_manifest "$CASE_DIR"
 expect_failure missing-opencode-brand-component \
-  "SPDX SBOM must inventory all nine reviewed Agent brand assets exactly once" \
+  "SPDX SBOM must inventory all eleven reviewed Agent brand assets exactly once" \
   "$CASE_DIR"
 
 CASE_DIR="$(make_case tampered-opencode-brand-hash)"

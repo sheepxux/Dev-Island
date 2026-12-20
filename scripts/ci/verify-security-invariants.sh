@@ -243,6 +243,7 @@ USAGE_MODEL="IslandCore/Sources/IslandCore/Models/AgentUsageSnapshot.swift"
 USAGE_READER="IslandCore/Sources/IslandCore/Usage/CodexLocalUsageReader.swift"
 USAGE_CONTROLLER="IslandAppLib/Usage/AgentUsageController.swift"
 USAGE_SETTINGS="IslandAppLib/Views/Settings/SettingsView.swift"
+USAGE_PREFERENCES="IslandAppLib/Usage/UsagePreferences.swift"
 USAGE_TESTS="IslandCoreTests/Sources/IslandCoreTests/AgentUsageReaderTests.swift"
 QWEN_AGENT="IslandCore/Sources/IslandCore/Connectors/QwenCode/QwenCodeAgent.swift"
 QWEN_PERMISSION="IslandCore/Sources/IslandCore/Connectors/QwenCode/QwenPermissionHook.swift"
@@ -292,12 +293,13 @@ SUPPORT_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/SupportDiagnosticsTes
 LEGAL_DOCUMENT_VIEW="IslandAppLib/Support/LegalDocument.swift"
 LEGAL_DOCUMENT_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/LegalDocumentPresentationTests.swift"
 LEGAL_DOCUMENT_VERIFIER="scripts/release/verify-legal-documents.rb"
-STATUS_MENU="IslandAppLib/StatusBar/StatusItemController.swift"
+STATUS_MENU="IslandAppLib/StatusBar/StatusMenuController.swift"
 STATUS_MENU_PRESENTATION="IslandAppLib/StatusBar/StatusMenuPresentation.swift"
 STATUS_MENU_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/StatusMenuPresentationTests.swift"
 DOCK_VISIBILITY="IslandAppLib/Coordinator/DockVisibilityCoordinator.swift"
 DOCK_VISIBILITY_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/DockVisibilityCoordinatorTests.swift"
 CODEX_TRUST_PROBE="IslandCore/Sources/IslandCore/Connectors/Codex/CodexHookTrustProbe.swift"
+CODEX_EXECUTABLE_DISCOVERY="IslandCore/Sources/IslandCore/Connectors/Codex/CodexExecutableDiscovery.swift"
 CODEX_TRUST_TESTS="IslandCoreTests/Sources/IslandCoreTests/CodexHookTrustProbeTests.swift"
 CODEX_TRUST_STABILITY_FIXTURE="scripts/ci/verify-codex-hook-trust-process-stability.sh"
 BOUNDED_STDIO_CHILD_PROCESS="IslandCore/Sources/IslandCore/Internal/BoundedStdioChildProcess.swift"
@@ -1228,10 +1230,155 @@ for invariant in \
 done
 rg -Uq '#if DEBUG\n[[:space:]]*if ProcessInfo\.processInfo\.environment\[' "$INTERFACE_COLORS" \
   || fail "Forced Increase Contrast override must remain DEBUG-only"
-rg -Fq 'Palette.islandBorder.opacity' "$ISLAND_ROOT_VIEW" \
+# The island's surface is drawn by IslandMorphSurface since 2026-11-17; the
+# root still decides how thick its boundary is.
+rg -Fq 'Palette.islandBorder.opacity' "IslandAppLib/Views/Island/IslandMorphSurface.swift" \
   || fail "Expanded island boundary must use the adaptive contrast token"
+rg -Fq 'InterfaceContrastPolicy.usesIncreasedContrast(accessibilityContrast)' "$ISLAND_ROOT_VIEW" \
+  || fail "Expanded island boundary must thicken under Increase Contrast"
 rg -Fq 'InterfaceContrastPolicy.usesIncreasedContrast' "$ACTION_REQUEST_SURFACE" \
   || fail "Decision surfaces must share the product-wide contrast policy"
+# A decision card that appeared, or moved up, on its own takes no click and
+# binds no key for a moment: a click already under way must not approve a
+# command nobody has read. The rule is RequestArrivalHold; these hold the
+# panel and the system-wide chords to it.
+for invariant in \
+  '@State private var arrivalHold = RequestArrivalHold()' \
+  'arrivalHold.observe(arrivals, now: .now)' \
+  'let held = arrivalHold.isHolding(item.id)' \
+  '.allowsHitTesting(!held)' \
+  'isKeyboardPrimary: attention.isKeyboardPrimary(request) && !held' \
+  'arrivalHold.noteAnsweredHere(.action(request.id))' \
+  'arrivalHold.forgetAnswer(.action(request.id))'; do
+  rg -Fq -- "$invariant" IslandAppLib/Views/NotchPanel/NotchPanelView.swift \
+    || fail "Arrival hold is not wired into the panel: $invariant"
+done
+rg -Fq 'now.timeIntervalSince(front.createdAt) < arrivalGrace' IslandAppLib/Shortcuts/GlobalDecisionShortcuts.swift \
+  || fail "A system-wide chord must not decide a request that has only just arrived"
+for regression in \
+  'testACardThatJustArrivedIsHeldAndThenLetGo' \
+  'testWhenACardLeavesOnItsOwnTheOnesBehindItAreHeld' \
+  'testAnsweringOneHereLeavesTheNextFreeAtOnce' \
+  'testAnAnswerThatWasRefusedDoesNotExcuseTheDeparture'; do
+  rg -q "$regression" IslandAppLibTests/Sources/IslandAppLibTests/RequestArrivalHoldTests.swift \
+    || fail "Arrival hold regression missing: $regression"
+done
+rg -q 'testAChordPressedAsARequestArrivesShowsTheIslandInstead' \
+  IslandAppLibTests/Sources/IslandAppLibTests/GlobalDecisionShortcutPolicyTests.swift \
+  || fail "Arrival grace regression for the system-wide chords is missing"
+# A decision still waiting when Dev Island quits is asked again once it is
+# back. Only the quit departs; sleep withdraws as before. The launcher waits
+# only for an app that said it is coming back, never for one that is not
+# running, and never prints that signal to the Agent.
+DEPART_BODY="$(sed -n '/public func shutdown() async -> TaskStoreShutdownResult {/,/cancelAllLocalActivityFlushes()/p' IslandCore/Sources/IslandCore/TaskStore.swift)"
+printf '%s\n' "$DEPART_BODY" | rg -Fq 'localActionAdmission.depart()' \
+  || fail "Quitting Dev Island must tell waiting decision Hooks it is coming back"
+[[ "$(rg -c 'localActionAdmission\.depart\(\)' IslandCore/Sources/IslandCore/TaskStore.swift)" -eq 1 ]] \
+  || fail "Only the quit may depart"
+rg -Fq 'guard !open, !departing else { return }' IslandCore/Sources/IslandCore/LocalHooks/LocalHookActionAdmission.swift \
+  || fail "A wake must not reopen admission once the quit has begun"
+for invariant in \
+  'elif [ "$STATUS" != 7 ] || [ "$RETURN_BY" = 0 ]; then' \
+  '[ "$DECIDE" -ge 1 ] || exit 0' \
+  'PAYLOAD=$(/bin/cat; printf .)'; do
+  rg -Fq -- "$invariant" IslandCore/Sources/IslandCore/Connectors/Framework/LocalHooksInstaller.swift \
+    || fail "Launcher re-ask invariant missing: $invariant"
+done
+rg -Fq "[ \"\$ANSWER\" != '\\(departureResponse)' ]" IslandCore/Sources/IslandCore/Connectors/Framework/LocalHooksInstaller.swift \
+  || fail "The launcher must never print the coming-back signal"
+# The model label read from Codex's own log is shown, never stored: the task
+# rows written to SQLite carry no model, and only plain identifiers pass.
+if rg -n 'model' IslandCore/Sources/IslandCore/Models/AgentTask.swift; then
+  fail "A task row must not carry a model label: it would reach SQLite history"
+fi
+rg -Fq 'trimmed.unicodeScalars.allSatisfy({ $0.isASCII && allowed.contains($0) })' \
+  IslandCore/Sources/IslandCore/Models/AgentModelLabel.swift \
+  || fail "A model label must be a short plain ASCII identifier"
+# The output speed is numbers from Codex's own log, shown and never stored:
+# no task row carries it, and timing a reply looks at its kind and time only.
+if rg -n 'outputSpeed|AgentOutputSpeed|tokens' IslandCore/Sources/IslandCore/Models/AgentTask.swift; then
+  fail "A task row must not carry an output speed: it would reach SQLite history"
+fi
+speed_timing="$(awk '/private mutating func timeReply/,/^    }$/' \
+  IslandCore/Sources/IslandCore/Connectors/Codex/CodexSessionLogParser.swift)"
+[[ -n "$speed_timing" ]] || fail "Reply timing must stay in its own function"
+if grep -Eq '"(content|text|arguments|output|summary|input|name)"' <<<"$speed_timing"; then
+  fail "Timing a reply must read only its kind and role, never its content"
+fi
+rg -Fq 'CFGetTypeID(number) != CFBooleanGetTypeID()' \
+  IslandCore/Sources/IslandCore/Connectors/Codex/CodexSessionLogParser.swift \
+  || fail "A token count must be a JSON number, never a Boolean"
+# Codex Desktop state snapshots are read only at the version the exact
+# reviewed build sends (29030 moved to 13); an unreviewed build reads none,
+# and an async question in a durable or aeon thread is never sent from here.
+CODEX_QUESTION_SERVICE=IslandCore/Sources/IslandCore/Connectors/Codex/CodexDesktopQuestionService.swift
+if rg -n 'integerValue == 1[0-9]' "$CODEX_QUESTION_SERVICE"; then
+  fail "The Codex state stream version must come from the reviewed build, not a constant"
+fi
+for invariant in \
+  'let stateVersion = connection?.stateStreamVersion' \
+  'message["version"]?.integerValue == Int64(stateVersion)'; do
+  rg -Fq "$invariant" "$CODEX_QUESTION_SERVICE" \
+    || fail "Codex state stream version gate missing: $invariant"
+done
+rg -Fq 'guard isReviewed(version: version, build: build) else { return nil }' \
+  IslandCore/Sources/IslandCore/Connectors/Codex/CodexDesktopConnection.swift \
+  || fail "An unreviewed Codex build must have no state stream version"
+rg -Fq 'else if nativeOnlyThread { reason = "native-only-thread" }' \
+  IslandCore/Sources/IslandCore/Connectors/Codex/CodexNativeQuestions.swift \
+  || fail "Async questions in durable or aeon Codex threads must be native-only"
+for regression in \
+  'testEachReviewedBuildIsReadAtTheStateVersionItSends:CodexDesktopConnectionTests' \
+  'testSnapshotsAreReadOnlyAtTheVersionTheReviewedBuildSends:CodexOwnerRecoveryTests' \
+  'testDurableOrAeonThreadsShowAsyncQuestionsButAnswerOnlyInCodex:CodexNativeQuestionTests'; do
+  rg -q "${regression%%:*}" "IslandCoreTests/Sources/IslandCoreTests/${regression##*:}.swift" \
+    || fail "Codex 29030 admission regression missing: ${regression%%:*}"
+done
+# Whether the person is away is read as flags and one number, on demand. No
+# input is seen, and of the login session only its two flags are read.
+PRESENCE=IslandAppLib/Presentation/UserPresence.swift
+if rg -n 'tapCreate|CGEventTap|addGlobalMonitorForEvents|addLocalMonitorForEvents|IOHIDManager|UserDefaults|FileManager|AppLogger|URLSession' "$PRESENCE"; then
+  fail "The presence check must not watch input, store or send anything"
+fi
+if [ "$(rg -o 'session\?\[[^]]+\]' "$PRESENCE" | sort -u | tr '\n' ' ')" != 'session?["CGSSessionScreenIsLocked"] session?[kCGSessionOnConsoleKey] ' ]; then
+  fail "The presence check may read only the lock and console flags of the login session"
+fi
+rg -Fq 'if UserPresence.current().isAway {' IslandAppLib/Notifications/TaskNotifier.swift \
+  || fail "Usage alerts must wait while the person is away"
+rg -Fq 'usageAlertHold.drop(provider: provider)' IslandAppLib/Notifications/TaskNotifier.swift \
+  || fail "Waiting usage alerts must be cleared with the shown ones"
+rg -Fq 'UsageNotificationPresentation.isCurrent(alert, at: now) ? .ready(alert) : .waiting' IslandAppLib/Usage/UsageAlertHold.swift \
+  || fail "A waiting usage alert must pass the same freshness rule when shown"
+# The session switcher sees keys only through Carbon hot keys and reads only
+# whether Control is held, only while it is open. The arrows, Return and Esc
+# are its only while the list is open, and go back when it closes. It never watches the
+# keyboard, which would need Accessibility or Input Monitoring.
+SWITCHER=IslandAppLib/Shortcuts/SessionSwitcher.swift
+if rg -n 'tapCreate|CGEventTap|addGlobalMonitorForEvents|addLocalMonitorForEvents|IOHIDManager' "$SWITCHER"; then
+  fail "The session switcher must not watch the keyboard"
+fi
+for invariant in \
+  'RegisterEventHotKey(' \
+  'NSEvent.modifierFlags.contains(SessionSwitcherKey.modifierFlag)' \
+  'static let modifierFlag = NSEvent.ModifierFlags.control' \
+  'unregister([.previous, .cancel])' \
+  'register(SessionSwitcherKey.listKeys)' \
+  'unregister(SessionSwitcherKey.listKeys)' \
+  'guard coordinator.tutorialDemo == nil else { return }'; do
+  rg -Fq -- "$invariant" "$SWITCHER" || fail "Session switcher invariant missing: $invariant"
+done
+rg -Fq '.onChange(of: coordinator.sessionJumpRequest?.id)' IslandAppLib/Views/Island/IslandRootView.swift \
+  || fail "The island must carry out a switcher jump through its own row path"
+rg -Fq 'SessionSwitcherService.shared.stop()' IslandApp/IslandApp.swift \
+  || fail "The session switcher must unregister its keys when the app quits"
+for regression in \
+  'testAWaitingApprovalIsAskedAgainOnceDevIslandIsBack' \
+  'testWithNoDevIslandRunningTheAgentAsksInItsOwnWayAtOnce' \
+  'testADevIslandThatDoesNotComeBackIsWaitedForOnlySoLong' \
+  'testSleepIsNotAQuit'; do
+  rg -q "$regression" IslandCoreTests/Sources/IslandCoreTests/LocalHookRestartTests.swift \
+    || fail "Restart re-ask regression missing: $regression"
+done
 for regression in \
   'testHighContrastPaletteStrengthensEveryQuietRole' \
   'testRequiredTextRolesRetainAndIncreaseContrastOnRaisedSurface' \
@@ -1285,14 +1432,20 @@ fi
 for file in "$STATUS_MENU" "$STATUS_MENU_PRESENTATION" "$STATUS_MENU_TESTS"; do
   test -s "$file" || fail "Privacy-minimal status-menu artifact missing: $file"
 done
+# The menu has had no menu-bar item of its own since v7.2.106 (the owner
+# took the Dev Island logo out of the menu bar), so there is no status
+# button whose accessibility value must follow the store. The menu is
+# still built from the low-cardinality snapshot each time it opens.
 for invariant in \
   'StatusMenuPresentation.snapshot' \
-  'setAccessibilityValue' \
-  'withObservationTracking' \
+  'func menuNeedsUpdate' \
   'Check for Updates…'; do
   rg -Fq "$invariant" "$STATUS_MENU" \
     || fail "Live status-menu invariant missing: $invariant"
 done
+if rg -n 'NSStatusBar\.system\.statusItem|MenuBarIcon' "$STATUS_MENU"; then
+  fail "The status menu must not put a Dev Island logo in the menu bar"
+fi
 for invariant in \
   'struct StatusMenuSnapshot' \
   'static func snapshot' \
@@ -2761,8 +2914,40 @@ for invariant in \
     || fail "Tokenized LocalHookServer lifecycle ownership missing: $invariant"
 done
 
-LOCAL_HOOK_START_BODY="$(
+LOCAL_HOOK_PUBLIC_START_BODY="$(
   extract_braced_region "$LOCAL_HOOK_SERVER" 'public func start('
+)"
+rg -Fq 'startConfigured(agents: agents, actionAdmission: nil, onActionRequest: handler,' \
+  <<<"$LOCAL_HOOK_PUBLIC_START_BODY" \
+  || fail "LocalHookServer public start must delegate to the shared lifecycle implementation"
+LOCAL_HOOK_TICKETED_START_BODY="$(
+  extract_braced_region "$LOCAL_HOOK_SERVER" '    func start('
+)"
+for invariant in \
+  'actionAdmission: LocalHookActionAdmission,' \
+  'AgentActionRequest, LocalHookActionAdmission.Ticket' \
+  'startConfigured(agents: agents, actionAdmission: actionAdmission,' \
+  'guard let ticket, actionAdmission.permits(ticket) else { return nil }' \
+  'return await onActionRequest(request, ticket)'; do
+  printf '%s\n' "$LOCAL_HOOK_TICKETED_START_BODY" | rg -Fq "$invariant" \
+    || fail "LocalHookServer ticketed start delegation invariant missing: $invariant"
+done
+require_fixed_order "$LOCAL_HOOK_TICKETED_START_BODY" \
+  'guard let ticket, actionAdmission.permits(ticket) else { return nil }' \
+  'return await onActionRequest(request, ticket)' \
+  "LocalHookServer must reject a missing or revoked ticket before invoking the typed handler"
+LOCAL_HOOK_PRODUCTION_START_BODY="$(
+  extract_braced_region "$TASK_STORE" 'private func startLocalHookPipeline()'
+)"
+for invariant in \
+  'actionAdmission: self.localActionAdmission,' \
+  'onActionRequest: { [weak self] request, ticket in' \
+  'return await self.awaitActionResponse(for: request, admissionTicket: ticket)'; do
+  printf '%s\n' "$LOCAL_HOOK_PRODUCTION_START_BODY" | rg -Fq "$invariant" \
+    || fail "TaskStore must use ticketed local Hook admission: $invariant"
+done
+LOCAL_HOOK_START_BODY="$(
+  extract_braced_region "$LOCAL_HOOK_SERVER" 'private func startConfigured('
 )"
 for invariant in \
   'retireCurrentServerOperation()' \
@@ -3509,9 +3694,41 @@ for invariant in \
   'committedSnapshot' \
   'expected = \.absent' \
   'preparedUninstall' \
-  'rollback\(written\)'; do
+  'rollback\(written, hermesMutations: hermesMutations, openClawMutations: openClawMutations, afterRollbackWrite: afterRollbackWrite\)'; do
   rg -q "$invariant" "$HOOK_MAINTENANCE" "$HOOK_EDITOR" \
     || fail "Bulk managed-Hook rollback invariant missing: $invariant"
+done
+for invariant in \
+  'HermesPluginStorageRemoval.begin' \
+  'HermesPluginStorageRemoval.validatePending' \
+  'HermesPluginStorageRemoval.restore' \
+  'HermesPluginStorageRemoval.cancel' \
+  'HermesPluginStorageRemoval.complete'; do
+  rg -Fq "$invariant" "$HOOK_MAINTENANCE" \
+    || fail "External Hermes removal transaction missing: $invariant"
+done
+for invariant in \
+  'OpenClawPluginStorageRemoval.begin' \
+  'OpenClawPluginStorageRemoval.validatePending' \
+  'OpenClawPluginStorageRemoval.restore' \
+  'OpenClawPluginStorageRemoval.cancel' \
+  'OpenClawPluginStorageRemoval.complete'; do
+  rg -Fq "$invariant" "$HOOK_MAINTENANCE" \
+    || fail "External OpenClaw removal transaction missing: $invariant"
+done
+for regression in \
+  'testExternalUninstallPreservesPreexistingScannerReferenceAndLocalRuntime' \
+  'testUninstallRejectsAReplacedJournalBeforeAnySourceOrConfigWrite' \
+  'testRecoveryFinishesUninstallAfterLossDuringConfigOrPayloadRollback'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/OpenClawPluginStorageMigrationTests.swift \
+    || fail "External OpenClaw removal regression missing: $regression"
+done
+for regression in \
+  'testCrossAgentUninstallFailureRestoresFilesAndCancelsOnlyItsOwnRemovalIntent' \
+  'testRecoveryFinishesRemovalAfterProcessLossDuringConfigurationOrPayloadRollback' \
+  'testUninstallRejectsAnIdenticalByteForeignJournalBeforeRetiringAnyFile'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/HermesPluginStorageMigrationTests.swift \
+    || fail "External Hermes removal regression missing: $regression"
 done
 for regression in \
   'testMalformedManagedConfigFailsBeforeAnyWrite' \
@@ -3709,9 +3926,20 @@ for header in \
   X-Dev-Island-Terminal-Program \
   X-Dev-Island-TTY \
   X-Dev-Island-Tmux \
-  X-Dev-Island-Tmux-Pane; do
-  rg -q "$header" "$LOCAL_HOOKS_INSTALLER" "$LOCAL_HOOK_SERVER" \
-    || fail "Terminal jump header is not captured and consumed: $header"
+  X-Dev-Island-Tmux-Pane \
+  X-Dev-Island-Agent-PID \
+  X-Dev-Island-ITerm-Session \
+  X-Dev-Island-Warp-Focus \
+  X-Dev-Island-WezTerm-Pane \
+  X-Dev-Island-WezTerm-Socket \
+  X-Dev-Island-Kitty-Window \
+  X-Dev-Island-Kitty-Listen \
+  X-Dev-Island-Kitty-PID \
+  X-Dev-Island-Term \
+  X-Dev-Island-Multiplexer; do
+  rg -q "$header" "$LOCAL_HOOKS_INSTALLER" \
+    && rg -q "$header" "$LOCAL_HOOK_SERVER" \
+    || fail "Terminal header is not both captured and consumed: $header"
 done
 for invariant in \
   'safeBundleIdentifier' \
@@ -3787,7 +4015,7 @@ for invariant in \
   'Non-usage content fields are never modeled' \
   'devIsland\.usage\.localInsightsEnabled' \
   'private var isEnabled = false'; do
-  rg -q "$invariant" "$USAGE_MODEL" "$USAGE_READER" "$USAGE_SETTINGS" \
+  rg -q "$invariant" "$USAGE_MODEL" "$USAGE_READER" "$USAGE_SETTINGS" "$USAGE_PREFERENCES" \
     || fail "Local usage privacy invariant missing: $invariant"
 done
 if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger' \
@@ -3807,6 +4035,231 @@ for regression in \
   'testWritableRolloutCandidateFailsClosedBeforeReading'; do
   rg -q "$regression" "$USAGE_TESTS" \
     || fail "Local usage regression missing: $regression"
+done
+
+# Claude Code usage arrives through Claude Code's own status line command.
+# It must stay opt-in, in memory, credential-free and unlogged, and must
+# never take a status line it was not asked to take.
+#
+# Since contract v7.2.113 the merging, the in-memory store, the settings
+# edit and the controller are shared with Antigravity usage (below), so the
+# same rules are held on the shared files too.
+CLAUDE_USAGE="IslandCore/Sources/IslandCore/Usage/ClaudeStatusLineUsage.swift"
+CLAUDE_STATUS_LINE="IslandCore/Sources/IslandCore/Connectors/ClaudeCode/ClaudeStatusLineInstaller.swift"
+STATUS_LINE_USAGE="IslandCore/Sources/IslandCore/Usage/StatusLineUsage.swift"
+STATUS_LINE_INSTALLER="IslandCore/Sources/IslandCore/Connectors/Framework/StatusLineCommandInstaller.swift"
+STATUS_LINE_USAGE_CONTROLLER="IslandAppLib/Usage/StatusLineUsageController.swift"
+CLAUDE_USAGE_TESTS="IslandCoreTests/Sources/IslandCoreTests/ClaudeStatusLineUsageTests.swift"
+CLAUDE_USAGE_CONTROLLER_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/ClaudeUsageControllerTests.swift"
+for file in \
+  "$CLAUDE_USAGE" \
+  "$CLAUDE_STATUS_LINE" \
+  "$STATUS_LINE_USAGE" \
+  "$STATUS_LINE_INSTALLER" \
+  "$STATUS_LINE_USAGE_CONTROLLER" \
+  "$CLAUDE_USAGE_TESTS" \
+  "$CLAUDE_USAGE_CONTROLLER_TESTS"; do
+  test -s "$file" || fail "Claude Code usage privacy artifact missing: $file"
+done
+if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger|FileManager|FileHandle|contentsOf|write\(to' \
+  "$CLAUDE_USAGE" "$STATUS_LINE_USAGE"; then
+  fail "Claude Code usage must remain in memory, credential-free, and unlogged"
+fi
+if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger|AppLogger' "$STATUS_LINE_USAGE_CONTROLLER"; then
+  fail "Status line usage controller must not log, persist or reach the network"
+fi
+if rg -n 'URLSession|KeychainStore|\.credentials|oauth' -i \
+  "$CLAUDE_STATUS_LINE" "$STATUS_LINE_INSTALLER" "$CLAUDE_USAGE" "$STATUS_LINE_USAGE"; then
+  fail "Claude Code usage must never touch Claude Code credentials or an account API"
+fi
+for invariant in \
+  'Non-usage content fields are never modeled' \
+  'maximumBytes = 256 \* 1_024'; do
+  rg -q -- "$invariant" "$CLAUDE_USAGE" \
+    || fail "Claude Code usage invariant missing: $invariant"
+done
+for invariant in \
+  'guard enabled else \{ return \("", nil\) \}' \
+  'if !enabled \{ accumulator\.reset\(\) \}'; do
+  rg -q -- "$invariant" "$STATUS_LINE_USAGE" \
+    || fail "Status line usage store invariant missing: $invariant"
+done
+for invariant in \
+  'guard usage\.isEnabled' \
+  'devIsland\.usage\.claudeStatusLineEnabled' \
+  'claudeEnabledKey: false' \
+  "LC_ALL=C /usr/bin/tr -cd ' -~'"; do
+  rg -q -- "$invariant" "$CLAUDE_USAGE" "$CLAUDE_STATUS_LINE" "$LOCAL_HOOKS_INSTALLER" \
+      "$LOCAL_HOOK_SERVER" "$USAGE_PREFERENCES" \
+    || fail "Claude Code usage invariant missing: $invariant"
+done
+for regression in \
+  'testReadsOnlyTheTwoLimitsAndWhatTellsANewResponseFromARepeat' \
+  'testAnIdleSessionRepeatingOldNumbersCanNeitherLowerThemNorMakeThemLookCurrent' \
+  'testWhileItIsOffTheStoreKeepsNothingAndAnswersNothing' \
+  'testAnExistingStatusLineIsWrappedAndComesBackExactly' \
+  'testAStatusLineDevIslandShouldNotTouchIsLeftByteForByte' \
+  'testTheWrapperRunsTheUsersCommandUnchangedAndDoesNotWaitForDevIsland' \
+  'testTheShellRunsEveryWrappedCommandAsItRanItBare' \
+  'testASessionIsShownOnlyTheWindowsItReportedItself' \
+  'testChangesNoNewResponseConfirmedAreCounted' \
+  'testWithDevIslandGoneTheUsersStatusLineStillRuns' \
+  'testClaudeCodesStatusLineReachesTheIslandThroughTheRealLauncher' \
+  'testTheLauncherPrintsOnlyAShortPrintableLineWhoeverAnswers'; do
+  rg -q "$regression" "$CLAUDE_USAGE_TESTS" \
+    || fail "Claude Code usage regression missing: $regression"
+done
+for regression in \
+  'testItIsOffUntilAskedAndTouchesNothingOfClaudeCodes' \
+  'testTurningItOnInstallsFirstAndListensOnlyOnceThatWorked' \
+  'testSessionsAlreadyRunningWhenListeningBeginsAnnounceNothing' \
+  'testEachProvidersAlertsFollowItsOwnSwitch' \
+  'testAStatusLineThatWasTakenBackIsReportedAndNeverRetakenUnasked'; do
+  rg -q "$regression" "$CLAUDE_USAGE_CONTROLLER_TESTS" \
+    || fail "Claude Code usage controller regression missing: $regression"
+done
+
+# Antigravity usage arrives the same way, through the status line command of
+# the Antigravity CLI (agy), under the same rules: opt-in, in memory,
+# credential-free and unlogged. Its payload also names the signed-in
+# account's email address, so the decoder must never grow a field for it or
+# for anything else that is not a quota number. The local port and token of
+# the Antigravity desktop app are not a source: nothing here may read them.
+ANTIGRAVITY_USAGE="IslandCore/Sources/IslandCore/Usage/AntigravityStatusLineUsage.swift"
+ANTIGRAVITY_USAGE_TESTS="IslandCoreTests/Sources/IslandCoreTests/AntigravityStatusLineUsageTests.swift"
+ANTIGRAVITY_USAGE_CONTROLLER_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/AntigravityUsageControllerTests.swift"
+for file in \
+  "$ANTIGRAVITY_USAGE" \
+  "$ANTIGRAVITY_USAGE_TESTS" \
+  "$ANTIGRAVITY_USAGE_CONTROLLER_TESTS"; do
+  test -s "$file" || fail "Antigravity usage privacy artifact missing: $file"
+done
+if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger|FileManager|FileHandle|contentsOf|write\(to' \
+  "$ANTIGRAVITY_USAGE"; then
+  fail "Antigravity usage must remain in memory, credential-free, and unlogged"
+fi
+if rg -n 'URLSession|KeychainStore|\.credentials|oauth|csrf|hub_' -i "$ANTIGRAVITY_USAGE"; then
+  fail "Antigravity usage must never touch Antigravity credentials, tokens or an account API"
+fi
+if rg -n 'antigravity/daemon|hub_.*\.json|language_server|agy usage' -i \
+  "$ANTIGRAVITY_USAGE" "$STATUS_LINE_USAGE" "$STATUS_LINE_INSTALLER" "$STATUS_LINE_USAGE_CONTROLLER"; then
+  fail "Antigravity usage has one source, the CLI's status line: no local port, token or usage subcommand"
+fi
+# The decoder names every payload key it reads. None may be a content or
+# identity field.
+if rg -n '"(email|cwd|conversation_title|transcript_path|model|plan_tier|cost|workspace)"' \
+  "$ANTIGRAVITY_USAGE"; then
+  fail "Antigravity usage must not decode content or identity fields"
+fi
+for invariant in \
+  'Non-usage content fields are never modeled' \
+  'maximumBytes = 256 \* 1_024' \
+  'maximumBuckets = 16' \
+  'case remainingFraction = "remaining_fraction"'; do
+  rg -q -- "$invariant" "$ANTIGRAVITY_USAGE" \
+    || fail "Antigravity usage invariant missing: $invariant"
+done
+for invariant in \
+  'devIsland\.usage\.antigravityStatusLineEnabled' \
+  'antigravityEnabledKey: false'; do
+  rg -q -- "$invariant" "$USAGE_PREFERENCES" \
+    || fail "Antigravity usage must stay off by default: $invariant"
+done
+# The CLI's settings folder is never made by Dev Island, and each tool's
+# installer answers only for its own route.
+for invariant in \
+  'case toolMissing' \
+  'throw EditError\.toolMissing' \
+  'case \.antigravity: "/usage/antigravity"' \
+  '"stack_with_default": true'; do
+  rg -q -- "$invariant" "$STATUS_LINE_INSTALLER" \
+    || fail "Antigravity status line installer invariant missing: $invariant"
+done
+# The launcher's status line branch is written from the installer's list of
+# routes, and that list is exactly the two tools.
+rg -q -F -- 'case "$ROUTE" in \(StatusLineCommandInstaller.routes.joined(separator: "|"))) STATUS_LINE=1 ;; esac' \
+    "$LOCAL_HOOKS_INSTALLER" \
+  || fail "The launcher must take a status line only on the installer's usage routes"
+rg -q -F -- 'static let routes = [Tool.claudeCode, .antigravity].map' "$STATUS_LINE_INSTALLER" \
+  || fail "The status line routes must be exactly Claude Code's and Antigravity's"
+for regression in \
+  'testReadsOnlyTheQuotaBucketsAndWhatTellsANewResponseFromARepeat' \
+  'testOneUnusableBucketDoesNotCostTheRest' \
+  'testABucketNamedWeeklyIsTheWeekAndAnyOtherIsFiveHoursOnlyWhileItResetsWithinFive' \
+  'testOfTwoGroupsTheSnapshotShowsForEachLengthTheOneReachedFirst' \
+  'testOnlyABoundedNumberOfBucketsIsHeld' \
+  'testWhileItIsOffTheStoreKeepsNothingAndAnswersNothing' \
+  'testWhereTheCLIWasNeverSetUpNothingIsMade' \
+  'testWithNoStatusLineDevIslandsGoesBelowTheBuiltInOneAndRemovalLeavesNoTrace' \
+  'testAnExistingStatusLineIsWrappedWithEveryOtherKeyKeptAndComesBackExactly' \
+  'testAStatusLineDevIslandShouldNotTouchIsLeftByteForByte' \
+  'testEachToolsInstallerKnowsOnlyItsOwnLine' \
+  'testTheCLIsStatusLineReachesTheIslandThroughTheRealLauncher' \
+  'testTheLauncherRefusesACallOnTheCLIsRouteItWasNotBuiltFor'; do
+  rg -q "$regression" "$ANTIGRAVITY_USAGE_TESTS" \
+    || fail "Antigravity usage regression missing: $regression"
+done
+for regression in \
+  'testItHasItsOwnSwitchAndLeavesClaudeCodesAlone' \
+  'testWhereTheCLIIsNotSetUpTheSwitchStaysOffAndSettingsSaysWhy' \
+  'testItsAlertsFollowItsOwnSwitch'; do
+  rg -q "$regression" "$ANTIGRAVITY_USAGE_CONTROLLER_TESTS" \
+    || fail "Antigravity usage controller regression missing: $regression"
+done
+
+# The editor extension answers two questions over a socket only this user
+# can reach. Its whole source is embedded, and both sides must stay as
+# narrow as they are: nothing a terminal shows, no process started by the
+# extension, no network, and no answer taken on the editor's word alone.
+EDITOR_EXTENSION="IslandCore/Sources/IslandCore/Editors/EditorTerminalExtension.swift"
+EDITOR_NAVIGATOR="IslandCore/Sources/IslandCore/Editors/EditorTerminalNavigator.swift"
+EDITOR_INSTALLER="IslandCore/Sources/IslandCore/Editors/EditorExtensionInstaller.swift"
+EDITOR_TESTS="IslandCoreTests/Sources/IslandCoreTests/EditorTerminalJumpTests.swift"
+for file in "$EDITOR_EXTENSION" "$EDITOR_NAVIGATOR" "$EDITOR_INSTALLER" "$EDITOR_TESTS"; do
+  test -s "$file" || fail "Editor terminal jump artifact missing: $file"
+done
+if rg -n "child_process|require\('https?'\)|require\('dgram'\)|fetch\(|eval\(|new Function|sendText|onDidWriteTerminalData|shellIntegration|getConfiguration|clipboard|process\.env|readFile|writeFile" \
+  "$EDITOR_EXTENSION"; then
+  fail "The editor extension must not read terminals, files or settings, start processes, or reach the network"
+fi
+if rg -n 'URLSession|KeychainStore|SQLiteStore|IslandLogger' "$EDITOR_EXTENSION" "$EDITOR_NAVIGATOR" "$EDITOR_INSTALLER"; then
+  fail "Editor terminal jump must not log, persist or reach the network"
+fi
+for invariant in \
+  'LOCAL_PEERPID' \
+  'environment\.descends\(peer, hostProcessIdentifier\)' \
+  'environment\.controllingTerminal\(peer\) == nil' \
+  'utf8\.elementsEqual\(path\.utf8\)' \
+  'POSIX_SPAWN_SETPGROUP' \
+  'Date\.now\(\) - info\.ctimeMs > ABANDONED_AFTER_MS' \
+  'environment\.controllingTerminal\(\$0\) == device' \
+  '!window\.isRemote' \
+  '!context\.isInsideMultiplexer' \
+  'information\.st_uid == geteuid\(\)' \
+  '\(information\.st_mode & 0o022\) == 0' \
+  '\(info\.mode & 0o022\) !== 0' \
+  'info\.uid !== process\.getuid\(\)' \
+  'fs\.chmodSync\(candidate, 0o600\)' \
+  'resolved\.hasPrefix\(bundle \+ "/"\)' \
+  '"--install-extension", package\.path, "--force"'; do
+  rg -q -- "$invariant" "$EDITOR_EXTENSION" "$EDITOR_NAVIGATOR" "$EDITOR_INSTALLER" \
+    || fail "Editor terminal jump invariant missing: $invariant"
+done
+for regression in \
+  'testTheSourceReachesForNothingBeyondItsSocket' \
+  'testOnlyThisUsersSocketsInAFolderNobodyElseCanWriteToAreAsked' \
+  'testAWindowThatDoesNotAnswerProperlyIsGivenUpOn' \
+  'testTheWindowThatHasTheSessionsTerminalShowsIt' \
+  'testAWindowIsNotAskedForAnotherEditorOrASessionInsideAMultiplexer' \
+  'testTheExtensionStaysOutOfAFolderOthersCanWriteTo' \
+  'testAWorkspaceIsOpenedOnlyByItsRealPath' \
+  'testACrashedWindowsSocketIsClearedOnlyOnceItIsOld' \
+  'testGivingUpOnAToolEndsWhatItStarted' \
+  'testTheExtensionAnswersOnlyTheTwoRequestsItKnows' \
+  'testAnApplicationThatIsNotLaidOutAsExpectedIsNotAnEditor' \
+  'testInstallingAndRemovingAreAskedOfTheEditorsOwnTool'; do
+  rg -q "$regression" "$EDITOR_TESTS" \
+    || fail "Editor terminal jump regression missing: $regression"
 done
 
 for file in "$CLAUDE_PLAN_HOOK" "$CLAUDE_PLAN_TESTS" "$LOCAL_ACTION_TESTS"; do
@@ -3870,12 +4323,61 @@ done
 for invariant in \
   'actor LocalHookEventDelivery' \
   'static let maximumQueuedEventsPerSource = 256' \
-  'state.queue.lastIndex(where:' \
   'state.queue.count < maximumQueuedEventsPerSource' \
   'await eventDelivery.enqueuePassive(' \
   'await eventDelivery.deliverBeforeAction('; do
   rg -Fq "$invariant" "$LOCAL_HOOK_SERVER" \
     || fail "Bounded local lifecycle delivery invariant missing: $invariant"
+done
+LOCAL_PASSIVE_ENQUEUE_BODY="$(
+  extract_braced_region "$LOCAL_HOOK_SERVER" 'func enqueuePassive('
+)"
+for invariant in \
+  'if let previous = state.queue.last,' \
+  'previous.isReplaceableState, entry.isReplaceableState,' \
+  'previous.event?.sessionId == event.sessionId,' \
+  'previous.event?.cwd == event.cwd,' \
+  'previous.event?.jumpContext == event.jumpContext' \
+  'state.queue[state.queue.count - 1] = entry' \
+  'state.queue.count < maximumQueuedEventsPerSource'; do
+  printf '%s\n' "$LOCAL_PASSIVE_ENQUEUE_BODY" | rg -Fq "$invariant" \
+    || fail "Adjacent-only passive lifecycle replacement invariant missing: $invariant"
+done
+if printf '%s\n' "$LOCAL_PASSIVE_ENQUEUE_BODY" | rg -q 'state\.queue\.(firstIndex|lastIndex)'; then
+  fail "Passive coalescing must not search past an action, session or lifecycle boundary"
+fi
+LOCAL_REPLACEABLE_STATE_BODY="$(
+  extract_braced_region "$LOCAL_HOOK_SERVER" 'var isReplaceableState: Bool'
+)"
+rg -Fq 'var isPassive: Bool { completion == nil }' "$LOCAL_HOOK_SERVER" \
+  || fail "Action barrier entries must not be passive coalescing candidates"
+for invariant in \
+  'guard isPassive, receiptPermit == nil, let event,' \
+  'event.generationId == nil,' \
+  '!event.rejectsSupersededGenerationRestart,' \
+  'event.runtimeOrigin == nil,' \
+  'event.runObservation == nil,' \
+  'event.subagentActivity == nil,' \
+  'event.openClawSubagentObservation == nil,' \
+  'event.openClawLoadedStorage == nil,' \
+  'event.openClawPluginBuildLabel == nil,' \
+  'event.openClawPluginBuildStatus == .unversioned else { return false }' \
+  'case .running, .waiting, .completed, .failed: return true' \
+  'case .sessionEnd, .ignored: return false'; do
+  printf '%s\n' "$LOCAL_REPLACEABLE_STATE_BODY" | rg -Fq "$invariant" \
+    || fail "Passive lifecycle/receipt/child coalescing fence missing: $invariant"
+done
+for regression in \
+  'testQueuedParentStartAndMultipleChildrenReachRealConnectorInOrder' \
+  'testQueuedParentEndCannotBeReplacedByChildStop' \
+  'testQueuedChildStartMustArriveBeforeItsStop' \
+  'testIgnoredNotificationCannotEraseQueuedParentStart' \
+  'testPassiveStateCannotOvertakeActionBarrierForSameOwner' \
+  'testQueuedEndBeforeRestartClearsPreviousChildren' \
+  'testPassiveStateCannotOvertakeAnotherSession' \
+  'testVersionedStartsSurviveToRejectSupersededStop'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/ClaudePassiveHookDeliveryTests.swift \
+    || fail "Claude ordered passive-delivery regression missing: $regression"
 done
 for regression in \
   'testActionRequestCannotOvertakeEarlierPassiveLifecycleHTTPEvent' \
@@ -3941,7 +4443,7 @@ for invariant in \
   'static let maximumSessions = 128' \
   'enforceCapacity\(\)' \
   'lhs\.status == \.waiting' \
-  'pruneBookkeeping\(\)'; do
+  'pruneBookkeeping\(now: now\)'; do
   rg -q "$invariant" "$LOCAL_SESSION_TABLE" "$LOCAL_AGENT_CONNECTOR" \
     || fail "Local session-table resource bound missing: $invariant"
 done
@@ -4015,13 +4517,43 @@ done
 test -s "$KEYBOARD_CONTRACT_TESTS" \
   || fail "Window-level action-request keyboard contract tests are missing"
 for regression in \
-  'testPrimaryPermissionCommandReturnAllowsOnce' \
-  'testPrimaryPermissionCommandDDeniesButEscapeNeverDecides' \
+  'testPrimaryPermissionControlYAllowsOnce' \
+  'testPrimaryPermissionControlNDeniesButEscapeNeverDecides' \
   'testSecondaryPermissionDoesNotOwnPanelShortcuts' \
   'testPlanReviewRoutesApproveRejectAndContinueToDistinctCallbacks' \
-  'testQuestionCannotCommandReturnWithoutSelectionAndCanContinueInClaude'; do
+  'testQuestionCannotControlReturnWithoutSelectionAndCanContinueInClaude' \
+  'testTheFormerCommandKeysNoLongerDecide' \
+  'testThePrimaryCardHoldsTheKeysOnlyWhileItsTwoButtonsAreShowing' \
+  'testACardThatDoesNotOwnThePanelsKeysNeverClaimsThem' \
+  'testAPlanOrAQuestionNeverClaimsTheSystemWideKeys'; do
   rg -q "$regression" "$KEYBOARD_CONTRACT_TESTS" \
     || fail "Action-request keyboard regression missing: $regression"
+done
+# Control-Y and Control-N are editing keys in every other app. They are
+# registered system-wide only while a card that prints them is on screen in
+# the real panel, and a press is checked against the queue again.
+for invariant in \
+  'static let carbonModifiers = UInt32(controlKey)' \
+  'GlobalDecisionShortcutPolicy.registersKeys(' \
+  'isEnabled && owner != nil' \
+  'guard let owner, islandIsExpanded, !tourIsRunning else { return .stale }' \
+  'if pendingRequestIDs.first == id { return .request(id) }'; do
+  rg -Fq -- "$invariant" IslandAppLib/Shortcuts/GlobalDecisionShortcuts.swift \
+    || fail "Decision keys must be registered only while their buttons are on screen: $invariant"
+done
+rg -Fq '.environment(\.islandDecisionKeysLive, coordinator.tutorialDemo == nil)' "$ISLAND_ROOT_VIEW" \
+  || fail "Only the real panel, outside the Welcome tour, may claim the decision keys"
+rg -Fq 'static let defaultValue = false' IslandAppLib/Shortcuts/DecisionKeyClaim.swift \
+  || fail "A card outside the real panel must not claim the decision keys"
+rg -Fq '.modifier(DecisionKeyClaim(id: .action(request.id), isActive: isKeyboardPrimary && isLive))' \
+  IslandAppLib/Views/NotchPanel/ActionRequestSurface.swift \
+  || fail "The decision keys must go with the permission card's two buttons"
+for regression in \
+  'testTheKeysAreRegisteredOnlyWhileACardShowsItsDecisionButtons' \
+  'testAPressDecidesOnlyTheFrontRequestWhoseButtonsAreShowing' \
+  'testOnlyTheOwnerCanGiveTheKeysUp'; do
+  rg -q "$regression" IslandAppLibTests/Sources/IslandAppLibTests/GlobalDecisionShortcutPolicyTests.swift \
+    || fail "Decision-key claim regression missing: $regression"
 done
 if rg -n 'keyboardShortcut\(\.cancelAction\)' \
   IslandAppLib/Views/NotchPanel/ActionRequestSurface.swift; then
@@ -4030,6 +4562,7 @@ fi
 
 for file in \
   "$CODEX_TRUST_PROBE" \
+  "$CODEX_EXECUTABLE_DISCOVERY" \
   "$CODEX_TRUST_TESTS" \
   "$CODEX_TRUST_STABILITY_FIXTURE" \
   "$BOUNDED_STDIO_CHILD_PROCESS" \
@@ -4040,9 +4573,7 @@ done
 test -x "$CODEX_TRUST_STABILITY_FIXTURE" \
   || fail "Codex Hook trust process stability fixture must be executable"
 for invariant in \
-  'codexBundleIdentifier = "com\.openai\.codex"' \
-  'openAITeamIdentifier = "2DC432GLL2"' \
-  'SecStaticCodeCheckValidity' \
+  'CodexExecutableDiscovery\.verifiedExecutable\(\)' \
   'BoundedStdioChildProcess\.requestResponse' \
   'arguments: \["app-server", "--stdio"\]' \
   'currentDirectoryURL: cwd' \
@@ -4060,6 +4591,34 @@ for invariant in \
   rg -q "$invariant" "$CODEX_TRUST_PROBE" \
     || fail "Codex Hook trust invariant missing: $invariant"
 done
+# Both official layouts must validate the enclosing app and the executable.
+# The nested CLI also has its own bundle identity; a signed parent alone is
+# never permission to execute a replaced child or a linked PATH shim.
+for invariant in \
+  'applicationIdentifier = "com.openai.codex"' \
+  'cliBundleIdentifier = "com.openai.codex.cli"' \
+  'cliSigningIdentifier = "codex"' \
+  'openAITeamIdentifier = "2DC432GLL2"' \
+  'Contents/Resources/codex-cli/CodexCLI.app' \
+  'signatureVerifier(application, applicationIdentifier)' \
+  'signatureVerifier(legacy, cliSigningIdentifier)' \
+  'signatureVerifier(cliBundle, cliSigningIdentifier)' \
+  'signatureVerifier(nested, cliSigningIdentifier)' \
+  'hasNoSymbolicLinks(executable)' \
+  'fileType(at: executable) == S_IFREG' \
+  'type != S_IFLNK' \
+  'SecStaticCodeCheckValidity'; do
+  rg -Fq "$invariant" "$CODEX_EXECUTABLE_DISCOVERY" \
+    || fail "Codex executable discovery boundary missing: $invariant"
+done
+for regression in \
+  'testBothOfficialApplicationNamesSupportLegacyAndNestedLayouts' \
+  'testValidParentCannotAuthorizeReplacedChildBundleOrExecutable' \
+  'testEveryCandidatePathComponentAndBothMetadataFilesRejectSymbolicLinks' \
+  'testProductionVerifierRejectsUnsignedFixtureApplications'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/CodexExecutableDiscoveryTests.swift \
+    || fail "Codex executable discovery regression missing: $regression"
+done
 for invariant in \
   'POSIX_SPAWN_SETPGROUP' \
   'F_DUPFD_CLOEXEC' \
@@ -4076,14 +4635,14 @@ for invariant in \
   rg -q "$invariant" "$BOUNDED_STDIO_CHILD_PROCESS" \
     || fail "Codex stdio process boundary invariant missing: $invariant"
 done
-if rg -n 'Process\(\)|Thread\s*\{|DispatchSemaphore' "$CODEX_TRUST_PROBE"; then
+if rg -n 'Process\(\)|Thread\s*\{|DispatchSemaphore' "$CODEX_TRUST_PROBE" "$CODEX_EXECUTABLE_DISCOVERY"; then
   fail "Codex trust verification must not depend on Process, helper threads, or run-loop callbacks"
 fi
 if rg -n '/usr/local|/opt/homebrew|which codex|executableURL = URL\(fileURLWithPath:.*codex' \
-  "$CODEX_TRUST_PROBE"; then
+  "$CODEX_TRUST_PROBE" "$CODEX_EXECUTABLE_DISCOVERY"; then
   fail "Codex trust verification must not execute PATH or package-manager shims"
 fi
-if rg -n 'IslandLogger|Logger\(|os_log|NSLog|print\(' "$CODEX_TRUST_PROBE"; then
+if rg -n 'IslandLogger|Logger\(|os_log|NSLog|print\(' "$CODEX_TRUST_PROBE" "$CODEX_EXECUTABLE_DISCOVERY"; then
   fail "Codex trust verification must never log App Server output"
 fi
 for regression in \
@@ -4127,6 +4686,348 @@ rg -q 'testVerifiedVendorActivationPromotesOnlyItsConfiguredSource' \
   "$LOCAL_HOOK_DIAGNOSTIC_TESTS" \
   || fail "Codex trust promotion regression is missing"
 
+# Passive Codex visibility and explicitly reviewed trust are separate channels.
+CODEX_SESSION_DIR="IslandCore/Sources/IslandCore/Connectors/Codex"
+CODEX_AUTHORIZATION="$CODEX_SESSION_DIR/CodexHookAuthorization.swift"
+CODEX_AUTHORIZATION_TESTS="IslandCoreTests/Sources/IslandCoreTests/CodexHookAuthorizationTests.swift"
+for invariant in \
+  'fresh.entries == review.entries' \
+  'fresh.configVersion == review.configVersion' \
+  '"keyPath": "hooks.state"' \
+  '"expectedVersion": fresh.configVersion' \
+  '"mergeStrategy": "upsert"' \
+  'current.trustStatus == "trusted"' \
+  'return monitoredHome == installedHome' \
+  'guard monitorsInstalledHome else { return nil }' \
+  'CodexHookTrustProbe.verifiedCodexExecutable()'; do
+  rg -Fq "$invariant" "$CODEX_AUTHORIZATION" \
+    || fail "Reviewed Codex authorization boundary missing: $invariant"
+done
+for regression in \
+  'testReviewNeverWritesAndOnlyIncludesExactDevIslandDefinitions' \
+  'testChangedHashCommandOrConfigurationRequiresAnotherReviewWithoutWriting' \
+  'testVendorKeysWithDotsQuotesAndBackslashesRemainOpaqueObjectKeys' \
+  'testWriteAcknowledgementWithoutTrustedReadbackDoesNotClaimSuccess' \
+  'testUnsupportedVersionAndForeignConfigLayerNeverWrite'; do
+  rg -Fq "$regression" "$CODEX_AUTHORIZATION_TESTS" \
+    || fail "Reviewed Codex authorization regression missing: $regression"
+done
+if rg -n 'CodexHookAuthorization|config/batchWrite|URLSession|IslandLogger|os_log|NSLog|print\(' \
+  "$CODEX_SESSION_DIR/CodexSessionLogMonitor.swift" \
+  "$CODEX_SESSION_DIR/CodexSessionLogParser.swift" \
+  "$CODEX_SESSION_DIR/CodexToolActivity.swift" \
+  IslandCore/Sources/IslandCore/Models/CommandTextRedaction.swift; then
+  fail "Passive Codex monitoring must not authorize, network or log session records"
+fi
+# The trust writer obeys every prohibition the read-only probe obeys.
+if rg -n 'Process\(\)|Thread\s*\{|DispatchSemaphore' "$CODEX_AUTHORIZATION"; then
+  fail "Codex authorization must not depend on Process, helper threads, or run-loop callbacks"
+fi
+if rg -n '/usr/local|/opt/homebrew|which codex|executableURL = URL\(fileURLWithPath:.*codex' "$CODEX_AUTHORIZATION"; then
+  fail "Codex authorization must not execute PATH or package-manager shims"
+fi
+if rg -n 'IslandLogger|Logger\(|os_log|NSLog|print\(' \
+  "$CODEX_AUTHORIZATION" \
+  "IslandAppLib/Views/Settings/CodexHookAuthorizationSheet.swift" \
+  "IslandAppLib/Presentation/CodexTrustGuidance.swift"; then
+  fail "Codex authorization must never log App Server output, commands or hashes"
+fi
+for invariant in \
+  'outputLimit: CodexHookTrustProbe.responseLimitBytes, timeout: 3' \
+  '"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"' \
+  'supportedCLIVersions: Set<String> = ["0.153.4", "0.158.0-alpha.2"]' \
+  'Self.supportedCLIVersions.contains(where: { output == "codex-cli \($0)" })' \
+  'guard Self.monitorsInstalledHome else { throw CodexHookAuthorizationError.unsupportedHome }'; do
+  rg -Fq "$invariant" "$CODEX_AUTHORIZATION" \
+    || fail "Codex authorization process boundary missing: $invariant"
+done
+rg -Fq 'verifiedCodexVersions = CodexHookAuthorization.supportedCLIVersions' "$LOCAL_LIVE_READINESS" \
+  || fail "Readiness and authorization must share the exact Codex CLI allowlist"
+rg -Fq 'LocalCLIVersionProbe.probeCodex(' "$LOCAL_LIVE_READINESS" \
+  || fail "Codex readiness must use the exact vendor banner classifier"
+rg -Fq 'CodexHookAuthorization.supportsCLIVersionOutput(output)' "$LOCAL_LIVE_READINESS" \
+  || fail "Codex readiness must use the same reviewed banner as authorization"
+rg -Fq 'guard Self.supportsCLIVersionOutput(version)' "$CODEX_AUTHORIZATION" \
+  || fail "Codex authorization must use the shared exact banner classifier"
+for regression in \
+  'testReviewedEmbeddedCLIUsesTheSameExactDefinitionAndWriteGuards' \
+  'testNearbyAlphaStableAndMalformedVersionsStayUnsupported'; do
+  rg -Fq "$regression" "$CODEX_AUTHORIZATION_TESTS" \
+    || fail "Codex reviewed version regression missing: $regression"
+done
+rg -Fq 'testCodexReadinessAndAuthorizationShareOnlyReviewedVersions' "$LOCAL_LIVE_READINESS_TESTS" \
+  || fail "Readiness and authorization version parity regression missing"
+# Passive markers never reach a surface unlocalized.
+for invariant in \
+  'CodexSessionMonitoringPresentation.displayPhase(for: task) ?? task.title'; do
+  rg -Fq "$invariant" IslandAppLib/Views/Island/IslandRootView.swift \
+    || fail "Compact island must localize passive Codex phases: $invariant"
+done
+rg -Fq 'let phase = CodexSessionMonitoringPresentation.displayPhase(for: task)' IslandAppLib/Notifications/TaskNotifier.swift \
+  || fail "Notification bodies must localize passive Codex phases"
+rg -Fq '!CodexSessionPhase.isInterruption(transition.task.currentPhase)' IslandAppLib/Notifications/TaskNotifier.swift \
+  || fail "A user interruption of a Codex response must not raise an attention notification"
+if rg -n '"Response finished"|"Interrupted"|"Response failed"' "$CODEX_SESSION_DIR/CodexSessionLogParser.swift"; then
+  fail "The Codex transcript parser must store phase markers, not English copy"
+fi
+for regression in \
+  'testTerminalEventsStoreStablePhaseMarkersNotEnglishCopy' \
+  'testTimestampsWithAnyFractionalDigitCountParse'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/CodexSessionLogParserTests.swift \
+    || fail "Codex parser regression missing: $regression"
+done
+rg -Fq 'testCodexInterruptionIsQuietButAGenuineFailureStillAlerts' \
+  IslandAppLibTests/Sources/IslandAppLibTests/TaskNotificationPolicyTests.swift \
+  || fail "Codex interruption notification regression is missing"
+rg -Fq 'testDisplayPhaseNeverLeaksAMarkerAndLeavesOtherAgentsAlone' \
+  IslandAppLibTests/Sources/IslandAppLibTests/CodexSessionMonitoringPresentationTests.swift \
+  || fail "Codex phase presentation regression is missing"
+rg -Fq 'testRecentDayQuickScanCoversTheLocalDateFolder' \
+  IslandCoreTests/Sources/IslandCoreTests/CodexSessionLogMonitorTests.swift \
+  || fail "Codex local-date discovery regression is missing"
+for regression in \
+  'testPendingApprovalWinsEvenOverLaterTerminalLog' \
+  'testDelayedHistoricalDiscoveryIsQuietButNewResponseNotifies' \
+  'testCancelledApprovalReleasesCachedTerminalObservationWithoutAnotherPoll' \
+  'testTimedOutApprovalReleasesCachedTerminalObservationWithoutAnotherPoll' \
+  'testPassiveVisibilityDoesNotClaimHooksAreReporting' \
+  'testShutdownRejectsLatePassiveSnapshots'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/CodexSessionReconcilerTests.swift \
+    || fail "Independent Codex monitoring regression missing: $regression"
+done
+
+# Passive Codex monitoring is event-driven. One FSEvents subscription on the
+# sessions root (directory-level events), bounded discovered-file watches and
+# one combined expiry deadline decide when logs are read; no periodic timer.
+CODEX_WATCHER="$CODEX_SESSION_DIR/CodexSessionLogWatcher.swift"
+CODEX_SIGNAL="$CODEX_SESSION_DIR/CodexSessionChangeSignal.swift"
+CODEX_SCHEDULE="$CODEX_SESSION_DIR/CodexSessionMonitorSchedule.swift"
+for file in "$CODEX_WATCHER" "$CODEX_SIGNAL" "$CODEX_SCHEDULE"; do
+  [[ -f "$file" ]] || fail "Event-driven Codex monitoring source missing: $file"
+done
+if rg -n 'CodexHookAuthorization|config/batchWrite|URLSession|IslandLogger|os_log|NSLog|print\(|String\(cString|kFSEventStreamCreateFlagFileEvents|kFSEventStreamCreateFlagUseCFTypes|kFSEventStreamCreateFlagIgnoreSelf' \
+  "$CODEX_WATCHER" "$CODEX_SIGNAL" "$CODEX_SCHEDULE"; then
+  fail "Codex session watcher must not read event paths, log, network or authorize"
+fi
+for invariant in \
+  'kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot' \
+  'kFSEventStreamEventFlagRootChanged' \
+  'FSEventStreamEventId(kFSEventStreamEventIdSinceNow)' \
+  'weak var watcher: CodexSessionLogWatcher?' \
+  'FSEventStreamInvalidate(stream)' \
+  'let parent = root.deletingLastPathComponent()' \
+  'func refresh()'; do
+  rg -Fq "$invariant" "$CODEX_WATCHER" \
+    || fail "Codex session watcher invariant missing: $invariant"
+done
+# The external OpenClaw source monitor validates a loaded storage permit; it
+# does not poll Codex sessions. Exempt only this complete reviewed declaration,
+# retaining the original prohibition everywhere else in TaskStore.
+OPENCLAW_STORAGE_MONITOR="$(extract_braced_region "$TASK_STORE" 'private func monitorOpenClawStorage(')"
+[[ -n "$OPENCLAW_STORAGE_MONITOR" \
+   && "$(rg -Fc 'private func monitorOpenClawStorage(' "$TASK_STORE")" == "1" ]] \
+  || fail "OpenClaw storage monitor must have exactly one declaration"
+[[ "$(printf '%s\n' "$OPENCLAW_STORAGE_MONITOR" | rg -Fc 'Task.sleep(for: .seconds(1))')" == "1" ]] \
+  || fail "OpenClaw storage validation must use one bounded interval"
+[[ "$(printf '%s\n' "$OPENCLAW_STORAGE_MONITOR" | rg -oF 'Task.sleep' | wc -l | tr -d '[:space:]')" == "1" ]] \
+  || fail "OpenClaw storage monitor must not add another sleep"
+for invariant in \
+  'preceding?.cancel()' \
+  'await preceding?.value' \
+  'while !Task.isCancelled' \
+  '!self.shutdownRequested' \
+  '!self.isSystemSleeping' \
+  'self.openClawPluginStorageMutationID == nil' \
+  'self.openClawHookPipelineGeneration == generation' \
+  'self.openClawActivityStorage === snapshot' \
+  'Task.detached(priority: .utility)' \
+  'try snapshot.validate()' \
+  'self.withdrawOpenClawStorageAuthority()'; do
+  printf '%s\n' "$OPENCLAW_STORAGE_MONITOR" | rg -Fq "$invariant" \
+    || fail "OpenClaw storage monitor invariant missing: $invariant"
+done
+for regression in \
+  'testIdleVolumeCheckRevokesReceiptAndRowsWithoutAnotherEvent' \
+  'testExternalVolumeDriftWithdrawsWithoutCompletionAndPreservesOtherSources' \
+  'testLateOldGenerationCannotWithdrawValidSuccessor' \
+  'testShutdownJoinsLeaseAndSleepingOrCancelledStartCannotAcquireIt'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/TaskStoreOpenClawStorageTests.swift \
+    || fail "OpenClaw storage-monitor regression missing: $regression"
+done
+TASK_STORE_WITHOUT_OPENCLAW_MONITOR="$(/usr/bin/ruby -e '
+  source = File.read(ARGV.fetch(0))
+  declaration = STDIN.read
+  abort "storage monitor declaration missing or duplicated" unless
+    !declaration.empty? && source.scan(Regexp.new(Regexp.escape(declaration))).length == 1
+  print source.sub(declaration, "")
+' "$TASK_STORE" <<<"$OPENCLAW_STORAGE_MONITOR")"
+if printf '%s\n' "$TASK_STORE_WITHOUT_OPENCLAW_MONITOR" | rg -n 'Task\.sleep\(for: \.seconds\(active|Task\.sleep\(for: \.seconds\([13]\)\)'; then
+  fail "Codex session monitoring must not poll on a timer"
+fi
+CODEX_MONITOR_LOOP="$(extract_braced_region "$TASK_STORE" 'private func scheduleCodexSessionMonitor(' code)"
+CODEX_MONITOR_PASS="$(extract_braced_region "$TASK_STORE" 'private func readAndPublishCodexSessionMonitor(' code)"
+CODEX_MONITOR_PASS_VALUE="$(extract_braced_region "$TASK_STORE" 'private struct CodexSessionMonitorPass' code)"
+CODEX_MONITOR_PUBLICATION="$(extract_braced_region "$TASK_STORE" 'internal func applyCodexSessionObservations(' code)"
+for invariant in \
+  'await preceding?.value' \
+  'let monitor = CodexSessionLogMonitor(' \
+  'let signal = CodexSessionChangeSignal()' \
+  'let nudge: @Sendable () -> Void = { Task { await signal.signal() } }' \
+  'CodexSessionLogWatcher(root: CodexSessionLogMonitor.defaultRoot, onChange: nudge)' \
+  'watcher.start()' \
+  'watcher.stop()' \
+  'let monitoringStartedAt = Date.now' \
+  'var initial = true' \
+  'while !Task.isCancelled {' \
+  'guard let pass = await self?.readAndPublishCodexSessionMonitor(monitor,' \
+  'generation: generation, now: .now, forceDiscovery: forceDiscovery,' \
+  'isInitialSnapshot: initial, restoringBefore: monitoringStartedAt),' \
+  '!Task.isCancelled, self?.codexMonitorGeneration == generation,' \
+  'self?.shutdownRequested == false' \
+  'var status = pass.status' \
+  'if (!watching || !filesWatching), status == .available { status = .unavailable }' \
+  'let filesWatching = watcher.updateFiles(pass.fileWatchTargets)' \
+  'let continuityWatching = watching && filesWatching && status == .available' \
+  'self?.updateCodexContinuityFileWatching(continuityWatching)' \
+  'for: self?.codexSessionObservations ?? [],' \
+  'hasDeferredReads: pass.hasDeferredReads, now: .now)' \
+  'nextDeadline = [activity, pass.checklistExpiry].compactMap { $0 }.min()' \
+  'initial = false' \
+  'let wake = await signal.wait(until: nextDeadline)' \
+  'if wake == .cancelled { return }' \
+  'forceDiscovery = wake == .changed' \
+  'let watching = watcher.refresh()'; do
+  printf '%s\n' "$CODEX_MONITOR_LOOP" | rg -Fq "$invariant" \
+    || fail "Event-driven Codex monitoring loop invariant missing: $invariant"
+done
+rg -Fq 'if codexSessionMonitorStatus == .notFound { codexSessionMonitorNudge?() }' "$TASK_STORE" \
+  || fail "Codex Hook discovery must nudge a missing-root monitor"
+require_fixed_order "$CODEX_MONITOR_LOOP" 'let monitor = CodexSessionLogMonitor(' 'while !Task.isCancelled {' \
+  "Codex monitor ownership must outlive individual event-driven passes"
+require_fixed_order "$CODEX_MONITOR_LOOP" 'readAndPublishCodexSessionMonitor(monitor,' 'watcher.updateFiles(pass.fileWatchTargets)' \
+  "Codex file watches must use the completed reader pass"
+require_fixed_order "$CODEX_MONITOR_LOOP" 'watcher.updateFiles(pass.fileWatchTargets)' 'signal.wait(until: nextDeadline)' \
+  "Codex file watches must be refreshed before waiting on the same pass deadline"
+if printf '%s\n' "$CODEX_MONITOR_LOOP" | rg -n 'monitor\.poll\(|Task\.sleep|Timer\('; then
+  fail "The Codex loop must use its shared publication pass and event signal, not another read or timer"
+fi
+for invariant in \
+  'let configuration = codexTaskChecklistConfiguration' \
+  'let runningProof = codexQuestions.desktopRunningProof' \
+  'let observations = await monitor.poll(now: now, forceDiscovery: forceDiscovery,' \
+  'taskChecklistConfiguration: configuration,' \
+  'desktopRunningTurns: isSystemSleeping ? [] : runningProof.turns)' \
+  'let continuousTurns = await monitor.continuousRunningTurns' \
+  'let continuityCandidates = await monitor.continuousRunningCandidates' \
+  'continuousTurns.intersection(sourceTurns).filter(permitsCodexRunningContinuity)' \
+  'let status = await monitor.status' \
+  'let deferred = await monitor.hasDeferredReads' \
+  'let checklistExpiry = await monitor.nextTaskChecklistExpiry' \
+  'let fileTargets = await monitor.fileWatchTargets' \
+  'await applyCodexSessionObservations(publishable,' \
+  'isInitialSnapshot: isInitialSnapshot, restoringBefore: restoringBefore,' \
+  'taskChecklistRevision: configuration.revision, continuityNow: now)' \
+  'let activityDeadline = CodexSessionMonitorSchedule.nextDeadline(' \
+  'for: codexSessionObservations, hasDeferredReads: deferred, now: now,' \
+  'return CodexSessionMonitorPass(status: status, fileWatchTargets: fileTargets,' \
+  'nextDeadline: [activityDeadline, checklistExpiry].compactMap { $0 }.min(),'; do
+  printf '%s\n' "$CODEX_MONITOR_PASS" | rg -Fq "$invariant" \
+    || fail "Codex reader/publication pass invariant missing: $invariant"
+done
+require_fixed_order "$CODEX_MONITOR_PASS" 'let configuration = codexTaskChecklistConfiguration' 'await monitor.poll(' \
+  "Codex checklist configuration must be captured before the reader actor hop"
+require_fixed_order "$CODEX_MONITOR_PASS" 'let fileTargets = await monitor.fileWatchTargets' 'await applyCodexSessionObservations(' \
+  "Codex publication must follow completion of reader actor hops"
+require_fixed_order "$CODEX_MONITOR_PASS" 'taskChecklistRevision: configuration.revision, continuityNow: now)' 'return CodexSessionMonitorPass(' \
+  "Codex publication must carry its captured revision before returning a scheduling-only pass"
+[[ "$(printf '%s\n' "$CODEX_MONITOR_PASS" | rg -Fc 'guard !Task.isCancelled, generation == codexMonitorGeneration,')" == 3 ]] \
+  || fail "Codex reader pass must fence lifecycle before reading, before publication and after publication"
+[[ "$(printf '%s\n' "$CODEX_MONITOR_PASS" | rg -Fc 'codexSessionMonitoringEnabled, !shutdownRequested else { return nil }')" == 3 ]] \
+  || fail "Codex reader pass must reject disabled or shut-down owners at every lifecycle fence"
+for invariant in \
+  'let status: CodexSessionMonitorStatus' \
+  'let fileWatchTargets: [CodexSessionLogWatcher.FileTarget]' \
+  'let nextDeadline: Date?' \
+  'let hasDeferredReads: Bool' \
+  'let checklistExpiry: Date?'; do
+  printf '%s\n' "$CODEX_MONITOR_PASS_VALUE" | rg -Fq "$invariant" \
+    || fail "Codex sleeping-loop pass metadata missing: $invariant"
+done
+if printf '%s\n' "$CODEX_MONITOR_PASS_VALUE" | rg -n 'CodexSessionObservation|CodexCompletionRecap|CodexTaskChecklist|AgentTask|String|Data'; then
+  fail "Codex sleeping-loop pass must not retain task or response bodies"
+fi
+
+for invariant in \
+  'let nonRevertingObservations = observations.filter(followsCodexNeutralWithdrawal)' \
+  'codexContinuousRunningTurns.contains($0) && permitsCodexRunningContinuity($0)' \
+  'let currentObservations = continuityNow.map'; do
+  printf '%s\n' "$CODEX_MONITOR_PUBLICATION" | rg -Fq "$invariant" \
+    || fail "Codex continuous-running publication invariant missing: $invariant"
+done
+
+# A checklist display change is not a monitor/recap lifecycle change. Validate
+# the independent revision through the real helper and the publication body.
+CODEX_CHECKLIST_SETTER="$(extract_braced_region "$TASK_STORE" 'internal func setCodexTaskChecklistsEnabled(' code)"
+for invariant in \
+  'guard !shutdownRequested, enabled != codexTaskChecklistsEnabled else { return }' \
+  'codexChecklistConfigurationRevision &+= 1' \
+  'if enabled { codexEarliestPlanCallAt = now }' \
+  'clearCodexTaskChecklists()' \
+  'codexSessionMonitorNudge?()'; do
+  printf '%s\n' "$CODEX_CHECKLIST_SETTER" | rg -Fq "$invariant" \
+    || fail "Independent Codex checklist configuration invariant missing: $invariant"
+done
+if printf '%s\n' "$CODEX_CHECKLIST_SETTER" | rg -n 'codexMonitorGeneration|codexSessionMonitorTask|scheduleCodexSessionMonitor|CodexSessionLogMonitor\(|clearCodexCompletionRecaps'; then
+  fail "A checklist preference change must not replace the reader or revoke recap eligibility"
+fi
+require_fixed_order "$CODEX_MONITOR_PUBLICATION" \
+  'let observations = taskChecklistRevision.map({ $0 != codexChecklistConfigurationRevision }) == true' \
+  'codexTaskChecklists = Dictionary(' \
+  "Codex checklist publication must reject an old content revision before storing steps"
+CODEX_CHECKLIST_FILTER="$(extract_braced_region "$TASK_STORE" '? currentObservations.map { observation in' code)"
+if ! printf '%s\n' "$CODEX_CHECKLIST_FILTER" | rg -Uq \
+  '^\s*\? currentObservations\.map \{ observation in\s+var filtered = observation\s+filtered\.taskChecklist = nil\s+return filtered\s+\} : currentObservations\s*$'; then
+  fail "A stale checklist revision must strip only taskChecklist while retaining once-only recap and metadata"
+fi
+if printf '%s\n' "$CODEX_MONITOR_PUBLICATION" | awk '/codexTaskChecklists = Dictionary\(/ { exit } { print }' | rg -n 'await '; then
+  fail "Codex checklist revision validation and body storage must not be separated by suspension"
+fi
+CODEX_CHECKLIST_CONFIG="$(extract_braced_region "$TASK_STORE" 'internal var codexTaskChecklistConfiguration:' code)"
+printf '%s\n' "$CODEX_CHECKLIST_CONFIG" | rg -Fq 'earliestPlanCallAt: codexEarliestPlanCallAt)' \
+  || fail "New Codex reader passes must inherit the same-App checklist re-enable floor"
+CODEX_MONITOR_POLL="$(extract_braced_region "$CODEX_SESSION_DIR/CodexSessionLogMonitor.swift" 'func poll(now:' code)"
+require_fixed_order "$CODEX_MONITOR_POLL" 'files[key]?.parser.applyTaskChecklistConfiguration(configuration)' 'let rootFD = ' \
+  "Codex checklist reconfiguration must update existing parsers before file reading on the same actor lane"
+rg -Fq 'guard taskChecklistConfiguration.earliestPlanCallAt.map({ date >= $0 }) ?? true else { return }' \
+  "$CODEX_SESSION_DIR/CodexSessionLogParser.swift" \
+  || fail "Codex plan calls must honor the checklist re-enable time floor"
+rg -Fq 'hasDeferredReads = false' "$CODEX_SESSION_DIR/CodexSessionLogMonitor.swift" \
+  || fail "Codex session monitor must reset its deferred-read marker every pass"
+for regression in \
+  'testRootCreatedLaterIsPickedUpAndItsContentsThenNotify' \
+  'testRootRemovalNotifies' \
+  'testStopSuppressesLaterNotificationsAndIsIdempotent' \
+  'testFailedSubscriptionCanRecoverOnRefreshWithoutRetryLoop' \
+  'testRearmFailureIsReportedAndCanRecover' \
+  'testSuccessiveAppendsNotifyWhileTheWriterRemainsOpen' \
+  'testWatcherDeallocatesWhileStreamIsArmed'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/CodexSessionLogWatcherTests.swift \
+    || fail "Codex session watcher regression missing: $regression"
+done
+for regression in \
+  'testCancellationReleasesAWaiterWithoutDeadline' \
+  'testCancelledTaskDoesNotWait' \
+  'testSignalAfterDeadlineIsKeptForTheNextWait'; do
+  rg -Fq "$regression" IslandCoreTests/Sources/IslandCoreTests/CodexSessionChangeSignalTests.swift \
+    || fail "Codex change-signal regression missing: $regression"
+done
+rg -Fq 'testExhaustedBudgetReportsDeferredReadsUntilCaughtUp' \
+  IslandCoreTests/Sources/IslandCoreTests/CodexSessionLogMonitorTests.swift \
+  || fail "Codex deferred-read regression is missing"
+rg -Fq 'testChangeDiscoversAnUncachedOldSessionBeforeTheNextSweep' \
+  IslandCoreTests/Sources/IslandCoreTests/CodexSessionLogMonitorTests.swift \
+  || fail "Codex event-driven old-session discovery regression is missing"
+
 for file in \
   "$LOCAL_LIVE_READINESS" \
   "$BOUNDED_CHILD_PROCESS" \
@@ -4138,7 +5039,7 @@ for file in \
 done
 for invariant in \
   'verifiedClaudeCodeVersion = "2\.1\.197"' \
-  'verifiedCodexVersion = "0\.149\.0-alpha\.4\.3"' \
+  'verifiedCodexVersion = "0\.158\.0-alpha\.2"' \
   'case checkFailed = "check-failed"' \
   'outputLimitBytes = 4 \* 1_024' \
   'defaultTimeout: TimeInterval = 2' \
@@ -4262,27 +5163,24 @@ for file in \
   "$ONBOARDING_LAYOUT_TESTS"; do
   test -s "$file" || fail "Settings live-readiness artifact missing: $file"
 done
+# Welcome follows the 2026-09-20 "float" direction: one central column
+# under the island specimen replaced the 264pt editorial + 404pt specimen
+# split. Pin the constants, their use, and the geometry regression together.
 for invariant in \
   'static let width: CGFloat = 760' \
   'static let contentHorizontalPadding: CGFloat = 32' \
-  'static let editorialWidth: CGFloat = 264' \
-  'static let editorialSpacing: CGFloat = 28' \
-  'static let stageWidth: CGFloat = 404' \
-  'spacing: OnboardingMetrics.editorialSpacing' \
-  '.frame(width: OnboardingMetrics.editorialWidth)' \
+  'static let columnWidth: CGFloat = 520' \
+  '.frame(width: OnboardingMetrics.columnWidth)' \
   '.padding(.horizontal, OnboardingMetrics.contentHorizontalPadding)'; do
   rg -Fq "$invariant" "$ONBOARDING_VIEW" \
-    || fail "Welcome editorial geometry invariant missing: $invariant"
+    || fail "Welcome float geometry invariant missing: $invariant"
 done
 for invariant in \
-  'testEditorialColumnsConsumeTheFixedWindowWithoutImplicitSlack' \
-  '(OnboardingMetrics.contentHorizontalPadding * 2)' \
-  '+ OnboardingMetrics.editorialWidth' \
-  '+ OnboardingMetrics.editorialSpacing' \
-  '+ OnboardingMetrics.stageWidth' \
-  'XCTAssertEqual(occupiedWidth, OnboardingMetrics.width)'; do
+  'testFloatColumnSitsOnTheWindowAxisInsideTheChromeMargins' \
+  'OnboardingMetrics.columnWidth + (OnboardingMetrics.contentHorizontalPadding * 2)' \
+  'OnboardingMetrics.islandRequestWidth'; do
   rg -Fq "$invariant" "$ONBOARDING_LAYOUT_TESTS" \
-    || fail "Welcome editorial geometry regression missing: $invariant"
+    || fail "Welcome float geometry regression missing: $invariant"
 done
 for invariant in \
   'LocalLiveReadinessCard\(' \
@@ -4341,11 +5239,41 @@ rg -q 'testCaptureSettingsLiveReadinessAttention' "$VISUAL_SNAPSHOT_TESTS" \
 rg -q 'testCaptureSettingsLiveReadinessCheckFailed' "$VISUAL_SNAPSHOT_TESTS" \
   || fail "Settings live-readiness retry snapshot regression is missing"
 for invariant in \
-  'case \.retry:[[:space:]]+return Palette\.stateRunning' \
-  'case \.retry:[[:space:]]+return \.ring' \
-  'case \.retry:[[:space:]]+return 0\.90'; do
+  'case \.retry:[[:space:]]+return Palette\.Window\.stateNeutral' \
+  'case \.retry:[[:space:]]+return "arrow\.clockwise\.circle"'; do
   rg -q "$invariant" "$SETTINGS_VIEW" \
     || fail "Settings readiness retry visual invariant missing: $invariant"
+done
+# Settings › Agent groups rows by diagnostics state through one read-only pass;
+# the row never re-derives vendor trust on its own and never writes. The
+# leading tile takes the vendor mark from the registry descriptor
+# (2026-09-23): identity comes from the same read-only row input as the
+# state, never from a lookup the row performs itself.
+for invariant in \
+  'LocalAgentHookDiagnostics\.snapshotResolvingVendorActivation\(hookEventSources: hookEventSources,[[:space:]]+hasReceivedCurrentOpenClawPluginActivity: hasCurrentPluginActivity\)' \
+  'LocalAgentRowPresentation\.grouped\([[:space:]]+LocalAgentDirectoryPresentation\.ordered\(LocalAgentRegistry\.all\),[[:space:]]+states: connectionStates, detectedSources: detectedSources,[[:space:]]+awaitingActivitySources: awaitingActivitySources,[[:space:]]+desktopQuestionsReady: store\.codexQuestions\.desktopConnectionState == \.connected' \
+  'guard connectionSnapshotToken == token else \{ return \}' \
+  'AgentStateTile\(state: desktopQuestionsOnly \? \.connected : connectionState,[[:space:]]+isBusy: isBusy, source: descriptor\.source\)'; do
+  rg -U -q "$invariant" "$SETTINGS_VIEW" \
+    || fail "Settings grouped Agent rows invariant missing: $invariant"
+done
+for regression in \
+  'testEveryDiagnosticStateLandsInExactlyOneGroupWithOneAction' \
+  'testGroupsKeepRegistryOrderInsideAndReadingOrderBetween' \
+  'testIncompleteSnapshotKeepsRegistryOrderWhileAllRowsLoad' \
+  'testPreviewAgentsStayVisibleWithoutChangingTheirReleaseStage' \
+  'testConfigurationAndHistoricalTaskPresenceCannotClaimActivity' \
+  'testStatusLinesDescribeInstalledCapabilityWithoutLeakingTrustInternals'; do
+  rg -q "$regression" IslandAppLibTests/Sources/IslandAppLibTests/LocalAgentConnectionRowsPresentationTests.swift \
+    || fail "Settings grouped Agent rows regression missing: $regression"
+done
+for regression in \
+  'testPrimaryInkClearsAAAOnEveryGround' \
+  'testSupportingCopyClearsAAOnEveryGround' \
+  'testIncreaseContrastStrengthensQuietInkAndRulesInBothAppearances' \
+  'testSemanticInkReadsAsTextOnCanvasAndGroups'; do
+  rg -q "$regression" IslandAppLibTests/Sources/IslandAppLibTests/WindowPaletteTests.swift \
+    || fail "Window palette contrast regression missing: $regression"
 done
 
 for file in \
@@ -4419,7 +5347,7 @@ for regression in \
   'lock-hardlink' \
   'lock-mode' \
   'lock-content' \
-  'EXPECTED_SCRATCH="$ROOT/.build/tests-authoritative"' \
+  'EXPECTED_SCRATCH="$AUTHORITATIVE_FIXTURE_ROOT/.build/tests-authoritative"' \
   'executed an unexpected Swift command count' \
   '--skip-build --filter' \
   'sourceStatus") == "unsafe-file"' \
@@ -4503,6 +5431,7 @@ rg -Fq 'export LC_ALL=C' scripts/ci/verify-localizations.sh \
 ./scripts/ci/verify-legal-data-flows.sh
 ./scripts/ci/verify-ci-diagnostics.sh
 ./scripts/ci/verify-manus-live-acceptance-evidence.sh
+/usr/bin/ruby ./scripts/ci/verify-codex-live-metadata-compatibility.rb
 ./scripts/ci/verify-codex-live-approval-evidence.sh
 ./scripts/ci/verify-codex-live-decision-evidence.sh
 ./scripts/ci/verify-system-accessibility-evidence.sh

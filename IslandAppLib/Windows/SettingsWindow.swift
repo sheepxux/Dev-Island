@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import IslandCore
+import Observation
 
 /// Cross-module signal that the Settings window should open. The panel's
 /// gear button posts this, AppDelegate observes it. NotificationCenter
@@ -9,6 +10,42 @@ import IslandCore
 /// view tree.
 public extension Notification.Name {
     static let islandOpenSettingsRequested = Notification.Name("island.openSettingsRequested")
+}
+
+@Observable
+final class SettingsPresentation {
+    var showsHistory = false
+    private(set) var requestedAgentSource: String?
+    private(set) var agentRequestID: UInt64 = 0
+    private(set) var usageRequestID: UInt64 = 0
+    private(set) var requestedUsage = false
+
+    /// Repeated requests for the same row still reveal it after the user has
+    /// navigated elsewhere. A destination never performs a connection action.
+    @discardableResult
+    func requestAgent(_ source: String) -> Bool {
+        guard LocalAgentRegistry.descriptor(for: source) != nil else { return false }
+        requestedUsage = false
+        requestedAgentSource = source
+        showsHistory = false
+        agentRequestID &+= 1
+        return true
+    }
+
+    /// A usage destination invalidates any older agent-row reveal. Repeated
+    /// clicks still navigate after the user has selected another pane.
+    func requestUsage() {
+        requestedAgentSource = nil
+        requestedUsage = true
+        showsHistory = false
+        usageRequestID &+= 1
+    }
+
+    func requestHistory() {
+        requestedAgentSource = nil
+        requestedUsage = false
+        showsHistory = true
+    }
 }
 
 /// Standalone titled window hosting `SettingsView` (CLAUDE_CLIENT.md §6
@@ -20,25 +57,23 @@ public extension Notification.Name {
 public final class SettingsWindow: NSWindow {
     private let onDidClose: @MainActor () -> Void
     private var hasReportedClose = false
+    private let presentation = SettingsPresentation()
 
     public init(onDidClose: @escaping @MainActor () -> Void = {}) {
         self.onDidClose = onDidClose
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
-            styleMask: [.titled, .closable, .miniaturizable],
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
 
         title = "Dev Island"
-        appearance = NSAppearance(named: .darkAqua)
-        titlebarAppearsTransparent = true
-        backgroundColor = NSColor(
-            calibratedRed: 10 / 255,
-            green: 10 / 255,
-            blue: 10 / 255,
-            alpha: 1
-        )
+        // A System Settings–style window: the sidebar runs full height under
+        // a unified toolbar that carries the selected pane's title. Colors
+        // come from the system, so Light and Dark follow the Mac.
+        toolbarStyle = .unified
+        titlebarSeparatorStyle = .automatic
         isReleasedWhenClosed = false
         // .normal level so the user can put other windows on top while
         // they're working — settings is configuration, not a HUD.
@@ -47,13 +82,14 @@ public final class SettingsWindow: NSWindow {
         // need to follow the user across Spaces. Default behaviors.
         collectionBehavior = [.fullScreenAuxiliary]
 
-        let host = NSHostingView(
+        let host = NSHostingController(
             rootView: LocalizedAppRoot {
-                SettingsView()
+                SettingsView(presentation: presentation)
             }
         )
-        host.translatesAutoresizingMaskIntoConstraints = true
-        contentView = host
+        host.sceneBridgingOptions = [.title, .toolbars]
+        contentViewController = host
+        setContentSize(NSSize(width: 820, height: 600))
 
         // Center on the active screen the first time it's shown.
         center()
@@ -62,7 +98,10 @@ public final class SettingsWindow: NSWindow {
     /// Bring the window forward and make it the key window. Use this
     /// from gear-tap so a second tap on an already-open settings window
     /// just refocuses it instead of stacking.
-    public func bringToFront() {
+    public func bringToFront(showHistory: Bool = false, agentSource: String? = nil, showUsage: Bool = false) {
+        if showHistory { presentation.requestHistory() }
+        if let agentSource { presentation.requestAgent(agentSource) }
+        if showUsage { presentation.requestUsage() }
         // AppDelegate acquires the window's Dock lease before this method,
         // so activation always happens after the app becomes `.regular`.
         hasReportedClose = false

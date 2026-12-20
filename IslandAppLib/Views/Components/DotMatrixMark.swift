@@ -26,6 +26,9 @@ struct DotMatrixMark: View {
         case still
         case orbiting
         case attention
+        /// Each point pulses on its own pace and offset, so the grid shimmers
+        /// without a readable direction: work in progress, not a countdown.
+        case twinkle
     }
 
     let color: Color
@@ -177,6 +180,14 @@ struct DotMatrixMark: View {
             let dy = Double(row - 1)
             let offset = -sqrt(dx * dx + dy * dy) * 1.05
             return (sin(normalizedPhase - offset) + 1) / 2
+        case .twinkle:
+            // Whole cycles per period keep the loop seamless; the mix of
+            // paces and offsets keeps neighbours from pulsing together.
+            let index = row * 3 + column
+            let cycles: [Double] = [2, 3, 1, 3, 1, 2, 1, 2, 3]
+            let offsets: [Double] = [0.00, 0.55, 0.20, 0.80, 0.35, 0.10, 0.65, 0.45, 0.90]
+            let value = sin((Double(phase) * cycles[index] + offsets[index]) * 2 * Double.pi)
+            return (value + 1) / 2
         }
     }
 
@@ -195,7 +206,13 @@ struct DotMatrixMark: View {
             // what makes rotation legible at 14pt without hiding any point.
             return 0.34 + signal * 0.66
         case .attention:
-            return 0.48 + signal * 0.52
+            // The waiting ripple is the most urgent mark in the menu bar, so
+            // its trough stays well lit; depth comes from the travelling peak.
+            return 0.58 + signal * 0.42
+        case .twinkle:
+            // Deep troughs: a point that nearly goes out is what makes the
+            // shimmer read at 12pt beside a line of text.
+            return 0.22 + signal * 0.78
         }
     }
 }

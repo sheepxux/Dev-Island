@@ -4,6 +4,21 @@ import Foundation
 
 final class CodexConnectorTests: XCTestCase {
 
+    func testOnlyACodexSessionBeginningIsReportedAsStarting() throws {
+        func starts(_ json: String) throws -> Bool {
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            return try XCTUnwrap(decoder.decode(CodexEvent.self, from: Data(json.utf8)).normalized).startsSession
+        }
+        XCTAssertTrue(try starts(#"{"session_id":"s1","hook_event_name":"SessionStart","source":"startup"}"#))
+        XCTAssertTrue(try starts(#"{"session_id":"s1","hook_event_name":"SessionStart"}"#), "no reason given")
+        XCTAssertFalse(try starts(#"{"session_id":"s1","hook_event_name":"SessionStart","source":"resume"}"#),
+                       "a resume picks an old session up again")
+        XCTAssertTrue(try starts(#"{"session_id":"s1","hook_event_name":"SessionStart","source":7}"#),
+                      "a reason that is not a string does not drop the event")
+        XCTAssertFalse(try starts(#"{"session_id":"s1","hook_event_name":"UserPromptSubmit"}"#))
+    }
+
     // MARK: - Event decoding (same decoder config as LocalHookServer)
 
     private func decode(_ json: String) throws -> CodexEvent {

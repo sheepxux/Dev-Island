@@ -27,27 +27,35 @@ enum BoundedChildProcess {
         environment: [String: String],
         outputLimit: Int,
         timeout: TimeInterval,
-        terminationGrace: TimeInterval = 0.25
+        terminationGrace: TimeInterval = 0.25,
+        currentDirectoryURL: URL? = nil,
+        maximumEnvironmentValueBytes: Int = 4_096,
+        isCancelled: @Sendable () -> Bool = { false }
     ) -> Result? {
-        guard executableURL.isFileURL,
+        guard !isCancelled(), executableURL.isFileURL,
               executableURL.path.hasPrefix("/"),
               isSafeProcessString(executableURL.path, maximumBytes: 4_096),
               arguments.count <= 64,
               arguments.allSatisfy({ isSafeProcessString($0, maximumBytes: 4_096) }),
               environment.count <= 64,
+              (4_096...65_536).contains(maximumEnvironmentValueBytes),
+              environment.reduce(0, { $0 + $1.key.utf8.count + $1.value.utf8.count + 2 }) <= 262_144,
               environment.allSatisfy({ key, value in
                   isSafeEnvironmentKey(key)
-                      && isSafeProcessString(value, maximumBytes: 4_096)
+                      && isSafeProcessString(value, maximumBytes: maximumEnvironmentValueBytes)
               }),
               1...(2 * 1_024 * 1_024) ~= outputLimit,
               timeout.isFinite,
               0.05...10 ~= timeout,
               terminationGrace.isFinite,
               0.01...1 ~= terminationGrace,
+              currentDirectoryURL.map(isSafeCurrentDirectory) ?? true,
+              !isCancelled(),
               let spawned = spawn(
                   executablePath: executableURL.path,
                   arguments: arguments,
-                  environment: environment
+                  environment: environment,
+                  currentDirectoryPath: currentDirectoryURL?.path
               )
         else { return nil }
 
@@ -65,16 +73,18 @@ enum BoundedChildProcess {
         var output = Data()
         var exceededOutputLimit = false
         var readFailed = false
+        var cancelled = false
         var buffer = [UInt8](repeating: 0, count: 4 * 1_024)
         defer {
             erase(&buffer)
-            if readFailed {
+            if readFailed || cancelled {
                 erase(&output)
             }
         }
 
         func drainAvailableOutput() {
             while !readFailed, !exceededOutputLimit {
+                if isCancelled() { cancelled = true; return }
                 let byteCount = buffer.withUnsafeMutableBytes { rawBuffer in
                     Darwin.read(descriptor, rawBuffer.baseAddress, rawBuffer.count)
                 }
@@ -106,8 +116,9 @@ enum BoundedChildProcess {
         var timedOut = false
 
         while !didExit, !readFailed, !exceededOutputLimit {
+            if isCancelled() { cancelled = true; break }
             drainAvailableOutput()
-            if readFailed || exceededOutputLimit { break }
+            if readFailed || exceededOutputLimit || cancelled { break }
 
             let waitResult = Darwin.waitpid(spawned.pid, &status, WNOHANG)
             if waitResult == spawned.pid {
@@ -143,7 +154,8 @@ enum BoundedChildProcess {
             }
         }
 
-        if timedOut || exceededOutputLimit || readFailed {
+        cancelled = cancelled || isCancelled()
+        if timedOut || exceededOutputLimit || readFailed || cancelled {
             signalProcessGroup(spawned.pid, signal: SIGTERM)
             let graceNanoseconds = UInt64(terminationGrace * 1_000_000_000)
             let graceDeadline = DispatchTime.now().uptimeNanoseconds + graceNanoseconds
@@ -171,6 +183,8 @@ enum BoundedChildProcess {
         // to it, so this is a no-op for an ordinary completed command and
         // closes any background child that inherited the pipe.
         signalProcessGroup(spawned.pid, signal: SIGKILL)
+        cancelled = cancelled || isCancelled()
+        guard !cancelled else { return nil }
         let exitedNormally = (status & 0x7F) == 0
         let exitCode = exitedNormally ? (status >> 8) & 0xFF : nil
         return Result(
@@ -184,7 +198,8 @@ enum BoundedChildProcess {
     private static func spawn(
         executablePath: String,
         arguments: [String],
-        environment: [String: String]
+        environment: [String: String],
+        currentDirectoryPath: String?
     ) -> SpawnedProcess? {
         var descriptors = [Int32](repeating: -1, count: 2)
         guard Darwin.pipe(&descriptors) == 0 else { return nil }
@@ -201,6 +216,11 @@ enum BoundedChildProcess {
         var fileActions: posix_spawn_file_actions_t?
         guard posix_spawn_file_actions_init(&fileActions) == 0 else { return nil }
         defer { posix_spawn_file_actions_destroy(&fileActions) }
+        if let currentDirectoryPath {
+            guard posix_spawn_file_actions_addchdir_np(
+                &fileActions, currentDirectoryPath
+            ) == 0 else { return nil }
+        }
         guard posix_spawn_file_actions_adddup2(
             &fileActions,
             nullDescriptor,
@@ -329,6 +349,14 @@ enum BoundedChildProcess {
         maximumBytes: Int
     ) -> Bool {
         !value.contains("\0") && value.utf8.count <= maximumBytes
+    }
+
+    private static func isSafeCurrentDirectory(_ url: URL) -> Bool {
+        guard url.isFileURL, url.path.hasPrefix("/"),
+              isSafeProcessString(url.path, maximumBytes: 4_096) else { return false }
+        var information = stat()
+        return Darwin.lstat(url.path, &information) == 0
+            && (information.st_mode & S_IFMT) == S_IFDIR
     }
 
     private static func isSafeEnvironmentKey(_ key: String) -> Bool {

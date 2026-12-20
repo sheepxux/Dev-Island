@@ -7,8 +7,10 @@ public enum NotchMetrics {
 
     // MARK: - Geometry constants
 
-    /// Width of each black side extension flanking the notch.
-    public static let sideExtension: CGFloat = 90
+    /// Width of each black side extension flanking the notch: room for one
+    /// glyph and its inset, the Dynamic Island's compact leading/trailing
+    /// slots. Anything wordier belongs in the panel.
+    public static let sideExtension: CGFloat = 44
     /// Inner inset for content inside each side extension.
     public static let sideInset: CGFloat = 10
     /// Status point-field diameter.
@@ -16,19 +18,46 @@ public enum NotchMetrics {
     /// Outer-bottom corner radius for the hardware-notch bar extensions.
     public static let cornerRadius: CGFloat = 11
     /// Outer-bottom corner radius for the synthetic notch on non-notched Macs.
-    public static let syntheticCornerRadius: CGFloat = 12
-    /// Outer-bottom corner radius for the expanded panel (Task 2).
-    public static let panelCornerRadius: CGFloat = 14
-    /// Default panel width (synthetic-notch displays).
-    public static let panelWidth: CGFloat = 420
-    /// Maximum panel width on notched displays — never exceed this.
-    public static let panelMaxWidth: CGFloat = 440
+    /// 12.5, fitted against Vibe Island 1.0.56 on the same display on
+    /// 2026-11-23, edge row by edge row.
+    public static let syntheticCornerRadius: CGFloat = 12.5
+    /// The shoulders of the synthetic island: its top corners flare out
+    /// into the screen's top edge, as a notch's do into the menu bar.
+    /// Fitted to Vibe Island's the same day: a concave quarter circle of
+    /// 5 pt.
+    public static let syntheticShoulderRadius: CGFloat = 5
+    /// The same shoulders on the open panel: 16 pt, fitted to Vibe Island's
+    /// open panel on 2026-11-25, edge row by edge row.
+    public static let panelShoulderRadius: CGFloat = 16
+    /// Outer-bottom corner radius for the expanded panel: 21, continuous,
+    /// fitted the same day (22 before).
+    public static let panelCornerRadius: CGFloat = 21
+    /// Horizontal inset of the panel's rows and request cards.
+    public static let panelInset: CGFloat = 10
+    /// Under the last row of the session list.
+    public static let panelListBottomInset: CGFloat = 7
+    /// Rows and cards sit inside the panel's corner, so their radius is
+    /// derived rather than repeated: 21 − 10.
+    public static let panelRowRadius: CGFloat = panelCornerRadius - panelInset
+    /// Command and plan wells inside a request card.
+    public static let panelWellRadius: CGFloat = 8
+    /// Default panel width (synthetic-notch displays). 648, measured off
+    /// Vibe Island 1.0.56's open panel on the same display on 2026-11-25
+    /// (its "maximum panel width" is 640 there).
+    public static let panelWidth: CGFloat = 648
+    /// The widest the panel gets on any display; the island's window is
+    /// sized from it. Beside a hardware notch the panel stays at the notch
+    /// plus 240 (`panelWidth(for:)`): no notched Mac was here to measure.
+    public static let panelMaxWidth: CGFloat = 648
+    /// Ceiling beside a hardware notch, as before the panel was widened.
+    public static let notchedPanelMaxWidth: CGFloat = 440
     /// Vertical space the task list may occupy before it starts scrolling.
-    public static let panelTaskListMaxHeight: CGFloat = 320
-    /// Ceiling for the expanded panel. The silhouette clips its content, so
-    /// this must stay above the tallest layout the panel can produce:
-    /// header + a full `panelTaskListMaxHeight` list + panel padding.
-    public static let panelMaxHeight: CGFloat = 392
+    public static let panelTaskListMaxHeight: CGFloat = 488
+    /// Ceiling for the expanded panel: 560, Vibe Island's "maximum panel
+    /// height". The silhouette clips its content, so this must stay above
+    /// the tallest layout the panel can produce: header + a full
+    /// `panelTaskListMaxHeight` list + panel padding.
+    public static let panelMaxHeight: CGFloat = 560
     /// Floor for the expanded panel, so a transient zero/short measurement
     /// can't collapse the silhouette into a sliver mid-morph.
     public static let panelMinHeight: CGFloat = 104
@@ -43,7 +72,7 @@ public enum NotchMetrics {
     /// host root and panel content from drifting apart during future tuning.
     public static func panelWidth(for layout: Layout) -> CGFloat {
         layout.hasNotch
-            ? min(panelMaxWidth, layout.notchWidth + 240)
+            ? min(notchedPanelMaxWidth, layout.notchWidth + 240)
             : panelWidth
     }
 
@@ -63,17 +92,33 @@ public enum NotchMetrics {
 
     /// Padding around the bar inside the window so SwiftUI .shadow renders
     /// fully (the NSWindow content view clips otherwise).
-    public static let shadowPadding: CGFloat = 28
+    /// 36: the tallest panel (560) runs about 15 pt past its edge at the far
+    /// end of the spring, and the shadow reaches 17 pt below that.
+    public static let shadowPadding: CGFloat = 36
     /// Conservative default notch width (14" ≈ 200, 16" ≈ 220) used when
     /// the OS doesn't expose the real one.
     public static let defaultNotchWidth: CGFloat = 200
 
     // No-notch fallback (per CLAUDE_CLIENT.md §6 task 7)
-    /// Synthetic island width on displays without a hardware notch. Keep
-    /// enough room for the current task and the all-session count to coexist
-    /// without turning ordinary status copy into ellipses.
-    public static let fallbackWidth: CGFloat = 260
+    /// Synthetic island width on displays without a hardware notch: 194,
+    /// the width Vibe Island's simple layout keeps (measured 2026-11-23, at
+    /// the owner's request that the two islands coincide). It was 260. A
+    /// long status truncates rather than widening the island.
+    public static let fallbackWidth: CGFloat = 194
+    /// The same island in the detailed layout: 328, as Vibe Island's is on
+    /// this display (measured 2026-12-03 in ten captures, running and
+    /// waiting; it did not change with what the centre said).
+    public static let detailedFallbackWidth: CGFloat = 328
     public static let fallbackBarHeight: CGFloat = 28
+
+    // MARK: - Compact island
+
+    /// The light animation's default edge (`IslandLiveMark`).
+    public static let liveMarkSize: CGFloat = 13
+
+    /// Horizontal padding inside the synthetic capsule, shared by the bar's
+    /// layout and its width measurement (`IslandBarMetrics`).
+    public static let capsuleInset: CGFloat = 13
 
 
     // MARK: - Layout descriptor
@@ -99,12 +144,27 @@ public enum NotchMetrics {
         /// Extra width applied on top of the base extensions / fallback
         /// pill. Non-zero on hover.
         public var widthBoost: CGFloat = 0
+        /// Display › Layout is set to Detailed. Read `showsDetail`: beside
+        /// a hardware notch the setting changes nothing.
+        public var isDetailed = false
+
+        /// The wider island with the longer centre line: the detailed
+        /// layout, on a display without a notch.
+        public var showsDetail: Bool { isDetailed && !hasNotch }
 
         public var totalWidth: CGFloat {
             let base: CGFloat = hasNotch
                 ? notchWidth + 2 * NotchMetrics.sideExtension
-                : NotchMetrics.fallbackWidth
+                : (isDetailed ? NotchMetrics.detailedFallbackWidth : NotchMetrics.fallbackWidth)
             return base + widthBoost
+        }
+
+        /// Collapsed width. With no session and nothing pending, a notched
+        /// display shows only the hardware notch; the ears grow out of it
+        /// when there is something to report.
+        public func collapsedWidth(showsSession: Bool) -> CGFloat {
+            guard hasNotch, !showsSession else { return totalWidth }
+            return notchWidth + widthBoost
         }
 
         /// Hover-expanded variant. Wider + slightly taller; the cutout
@@ -119,7 +179,8 @@ public enum NotchMetrics {
                     menuBarHeight: menuBarHeight,
                     notchWidth: notchWidth,
                     topMargin: topMargin,
-                    widthBoost: NotchMetrics.hoverWidthBoostNotched
+                    widthBoost: NotchMetrics.hoverWidthBoostNotched,
+                    isDetailed: isDetailed
                 )
             } else {
                 // Drop slightly past the menu bar bottom on hover for a
@@ -131,7 +192,8 @@ public enum NotchMetrics {
                     menuBarHeight: menuBarHeight,
                     notchWidth: notchWidth,
                     topMargin: topMargin,
-                    widthBoost: NotchMetrics.hoverWidthBoostCapsule
+                    widthBoost: NotchMetrics.hoverWidthBoostCapsule,
+                    isDetailed: isDetailed
                 )
             }
         }
@@ -139,10 +201,11 @@ public enum NotchMetrics {
 
     // MARK: - Live measurement
 
-    /// Current layout for the main display. Falls back to sensible defaults
-    /// if `NSScreen.main` is unavailable (e.g. headless test).
+    /// Current layout for the island's display (Display › Display). Falls
+    /// back to sensible defaults if no screen is available (e.g. headless
+    /// test).
     public static func current() -> Layout {
-        guard let screen = NSScreen.main else {
+        guard let screen = IslandDisplays.screen() ?? NSScreen.main else {
             let thickness = NSStatusBar.system.thickness
             return Layout(
                 hasNotch: false,
@@ -150,13 +213,21 @@ public enum NotchMetrics {
                 notchHeight: 0,
                 menuBarHeight: thickness,
                 notchWidth: defaultNotchWidth,
-                topMargin: 0
+                topMargin: 0,
+                isDetailed: IslandBarLayoutStyle.stored() == .detailed
             )
         }
         return layout(for: screen)
     }
 
+    /// The screen's layout with Display › Layout applied.
     public static func layout(for screen: NSScreen) -> Layout {
+        var layout = measuredLayout(for: screen)
+        layout.isDetailed = IslandBarLayoutStyle.stored() == .detailed
+        return layout
+    }
+
+    private static func measuredLayout(for screen: NSScreen) -> Layout {
         let safeTop = screen.safeAreaInsets.top
         let hasNotch = safeTop > 20
 

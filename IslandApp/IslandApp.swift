@@ -17,7 +17,10 @@ struct IslandApp: App {
         //
         // Replacing the scene's default Command-, entry keeps the native
         // shortcut useful without letting SwiftUI create a second settings
-        // window beside that explicitly-owned surface.
+        // window beside that explicitly-owned surface. macOS 26 and later
+        // nevertheless present an app's only scene at launch; AppDelegate
+        // closes that empty window again right after the island is up
+        // (see `dismissInertSettingsScene`).
         Settings {
             EmptyView()
         }
@@ -47,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var screenChangeObserver: NSObjectProtocol?
     private var openSettingsObserver: NSObjectProtocol?
     private var openOnboardingObserver: NSObjectProtocol?
+    private var activationHandoffObserver: NSObjectProtocol?
 
     #if DEV_ISLAND_PERFORMANCE_QA
     /// A recursive main-queue work item drives the isolated transition
@@ -89,7 +93,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// the second gear tap brings the same window forward instead of
     /// stacking a new one.
     private var settingsWindow: SettingsWindow?
+    private var pendingUsageRequest = false
+    private var pendingHistoryRequest = false
+    private var pendingAgentSource: String?
     private var onboardingWindow: OnboardingWindow?
+    /// The tour was wanted while no display was connected.
+    private var onboardingAwaitingScreen = false
+    private var onboardingAwaitingDestination: OnboardingExitDestination?
 
     /// Welcome can outlive its own window while macOS presents the
     /// notification authorization sheet. Keep the eventual destination and
@@ -106,10 +116,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingAuthorizationInFlight = false
     private var reopenOnboardingAfterCurrentFlow = false
 
-    /// Conventional menu-bar icon (`NSStatusItem`): visible whenever the
-    /// app — and therefore the local hook backend — is running. Menu
-    /// carries live status lines plus panel/settings/quit shortcuts.
-    private var statusItemController: StatusItemController?
+    /// The status menu: live status lines plus panel/settings/quit
+    /// shortcuts. It has no menu-bar item of its own (v7.2.106); a usage
+    /// item's secondary click opens it.
+    private var statusMenuController: StatusMenuController?
+    /// Usage in the menu bar, one item for each provider; none unless the
+    /// user turned it on in Settings › Display.
+    private var menuBarUsageController: MenuBarUsageController?
 
     /// NSEvent monitors that are alive only while the panel is expanded.
     /// Global monitors fire for events going to OTHER apps (so clicks on
@@ -160,6 +173,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // click can enter the approval/question surface, while automatic
         // request expansion never steals focus from the user's editor.
         window.enableKeyboardInteraction()
+        // With a glass look the island holds the keyboard once, briefly,
+        // so macOS draws the glass in full from then on (contract v7.2.96).
+        window.primeKeyAppearance()
+
+        dismissInertSettingsScene()
+        DispatchQueue.main.async { [weak self] in
+            self?.dismissInertSettingsScene()
+        }
 
         #if DEBUG
         // Open the Debug Sandbox alongside the island so every dev launch
@@ -181,6 +202,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Bridge coordinator mode → AppKit-side concerns (event monitors).
         // The visual morph is driven entirely inside `IslandRootView` via
         // SwiftUI's withAnimation; AppDelegate no longer touches alpha.
+        IslandCoordinator.shared.onPointerOpenWantsKeyboard = { [weak self] in
+            self?.islandWindow?.engageForPointerOpen()
+        }
         IslandCoordinator.shared.onModeChange = { [weak self] mode in
             guard let self else { return }
             switch mode {
@@ -199,7 +223,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.islandWindow?.reposition()
+                guard let self else { return }
+                self.islandWindow?.reposition()
+                if self.onboardingAwaitingScreen {
+                    self.beginOnboarding(returningTo: self.onboardingAwaitingDestination)
+                }
             }
         }
 
@@ -211,9 +239,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: .islandOpenSettingsRequested,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] note in
+            let showUsage = note.userInfo?["showUsage"] as? Bool ?? false
+            let showHistory = note.userInfo?["showHistory"] as? Bool ?? false
+            let agentSource = note.userInfo?["agentSource"] as? String
             Task { @MainActor [weak self] in
-                self?.openSettings()
+                self?.openSettings(showHistory: showHistory, agentSource: agentSource, showUsage: showUsage)
+            }
+        }
+
+        // A row tap that reached its session's host app owns the activation
+        // hand-off; the collapse must not restore the previous app.
+        activationHandoffObserver = NotificationCenter.default.addObserver(
+            forName: .islandActivationHandedOff,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.islandWindow?.handOffActivation()
             }
         }
 
@@ -236,14 +279,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // loop; we just kick it off once.
         if !isHermeticLaunchSmoke {
             TaskNotifier.shared.start()
-            // System-wide ⌃⌥⌘Y / ⌃⌥⌘N for the front permission request. Carbon
-            // hot keys reach a background app without Accessibility access.
+            AgentUsageController.shared.start()
+            ClaudeUsageController.shared.start()
+            StatusLineUsageController.antigravity.start()
+            // ⌃Y / ⌃N for the front permission request, from any app, while
+            // its buttons are on screen. Carbon hot keys reach a background
+            // app without Accessibility access.
             GlobalDecisionShortcutService.shared.start()
+            // Control-G goes through the sessions; letting go of Control
+            // jumps to the highlighted one.
+            SessionSwitcherService.shared.start()
         }
         #endif
 
-        // Conventional status-bar presence: icon visible = backend running.
-        statusItemController = StatusItemController()
+        // No Dev Island logo in the menu bar (the owner's decision,
+        // v7.2.106): the status menu opens from the usage items.
+        statusMenuController = StatusMenuController()
+        if let statusMenuController {
+            menuBarUsageController = MenuBarUsageController(statusMenu: statusMenuController.menu)
+        }
 
         #if DEV_ISLAND_PERFORMANCE_QA
         // Emit one low-cardinality readiness timestamp only in the hermetic,
@@ -354,13 +408,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // mistaken for an interrupted startup on the next run.
         if !isHermeticLaunchSmoke {
             LaunchHealthTracker.shared.markStartupReady()
+            AgentUsageController.shared.stop()
+            ClaudeUsageController.shared.stop()
+            StatusLineUsageController.antigravity.stop()
             GlobalDecisionShortcutService.shared.stop()
+            SessionSwitcherService.shared.stop()
         }
         #endif
         if let observer = screenChangeObserver {
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = openSettingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = activationHandoffObserver {
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = openOnboardingObserver {
@@ -429,14 +490,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         afterLayingOut window: IslandWindow
     ) {
         // One main-runloop turn proves the real Production App constructed and
-        // laid out both the island and status item. Marker I/O stays off the
+        // laid out the island and built the status menu. Marker I/O stays off the
         // main actor; the verifier continuously drains its private App log.
         DispatchQueue.main.async { [weak self, weak window] in
             guard let self,
                   let window,
                   self.islandWindow === window,
                   window.isVisible,
-                  self.statusItemController != nil else { return }
+                  self.statusMenuController != nil else { return }
             window.contentView?.layoutSubtreeIfNeeded()
             window.contentView?.displayIfNeeded()
             let uptime = ProcessInfo.processInfo.systemUptime
@@ -456,7 +517,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   let window,
                   self.islandWindow === window,
                   window.isVisible,
-                  self.statusItemController != nil else { return }
+                  self.statusMenuController != nil else { return }
 
             // Flush the first AppKit/SwiftUI layout before recording ready.
             // If construction, rendering, or the first main-runloop work
@@ -533,7 +594,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Settings
 
-    private func openSettings() {
+    /// The SwiftUI `Settings` scene exists only to carry the Command-,
+    /// replacement; `SettingsWindow` is the real surface. macOS 26 and later
+    /// present an app's sole scene at launch, which left an empty
+    /// "Dev Island Settings" window behind the user's other apps — easy to
+    /// mistake for a broken Settings button. SwiftUI names that window with
+    /// its frame-autosave key; close it once the island is up, and again on
+    /// the next turn in case SwiftUI orders it in after launch completes.
+    private static let inertSettingsSceneAutosaveName = "com_apple_SwiftUI_Settings_window"
+
+    private func dismissInertSettingsScene() {
+        for window in NSApp.windows
+        where window.frameAutosaveName == Self.inertSettingsSceneAutosaveName
+            || window.identifier?.rawValue == Self.inertSettingsSceneAutosaveName {
+            window.close()
+        }
+    }
+
+    private func openSettings(showHistory: Bool = false, agentSource: String? = nil, showUsage: Bool = false) {
+        if showUsage {
+            pendingUsageRequest = true
+            pendingHistoryRequest = false
+            pendingAgentSource = nil
+        } else if let agentSource, LocalAgentRegistry.descriptor(for: agentSource) != nil {
+            pendingAgentSource = agentSource
+            pendingHistoryRequest = false
+            pendingUsageRequest = false
+        } else if showHistory {
+            pendingHistoryRequest = true
+            pendingAgentSource = nil
+            pendingUsageRequest = false
+        }
         // Keep one visual focal point. If Settings is requested while the
         // Welcome flow is up (including its notification-authorization gap),
         // make Settings the next destination. The finishing flow keeps its
@@ -550,15 +641,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         ensureSettingsDockLease()
 
+        let showUsage = pendingUsageRequest
+        let showHistory = pendingHistoryRequest
+        let agentSource = pendingAgentSource
+        pendingUsageRequest = false
+        pendingHistoryRequest = false
+        pendingAgentSource = nil
         if let existing = settingsWindow {
-            existing.bringToFront()
+            existing.bringToFront(showHistory: showHistory, agentSource: agentSource, showUsage: showUsage)
             return
         }
         let window = SettingsWindow { [weak self] in
             self?.releaseSettingsDockLease()
         }
         settingsWindow = window
-        window.bringToFront()
+        window.bringToFront(showHistory: showHistory, agentSource: agentSource, showUsage: showUsage)
     }
 
     private func openOnboarding() {
@@ -583,8 +680,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func beginOnboarding(
         returningTo destination: OnboardingExitDestination? = nil
     ) {
-        // Keep only one visual focal point. When the tour is reopened from
-        // the menu-bar item, collapse the island before raising the window.
+        // With no display connected there is nowhere to show the tour. Take
+        // nothing over (the Dock icon, Settings) until there is one.
+        guard let screen = islandWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first else {
+            onboardingAwaitingScreen = true
+            onboardingAwaitingDestination = destination
+            return
+        }
+        onboardingAwaitingScreen = false
+
+        // Keep only one visual focal point. When the tour is reopened,
+        // collapse the island before raising the window.
         IslandCoordinator.shared.collapse()
         ensureOnboardingDockLease()
 
@@ -598,7 +704,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindow?.orderOut(nil)
         }
 
-        let window = OnboardingWindow(screen: islandWindow?.screen) { [weak self] requestsAuthorization in
+        // The tour covers the island's screen and points at the real
+        // island, following it as it opens and closes.
+        let anchors = WelcomeTutorialAnchors(
+            screen: screen,
+            islandRect: islandWindow?.silhouetteScreenRect
+        )
+        islandWindow?.onSilhouetteScreenRectChanged = { [weak anchors] rect in
+            anchors?.islandRect = rect
+        }
+
+        let window = OnboardingWindow(screen: screen, anchors: anchors) { [weak self] requestsAuthorization in
             UserDefaults.standard.set(true, forKey: OnboardingWindow.completionKey)
             guard let self else { return }
             self.onboardingIsFinishing = true
@@ -635,6 +751,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let destination = onboardingExitDestination
         let shouldReopen = reopenOnboardingAfterCurrentFlow
 
+        islandWindow?.onSilhouetteScreenRectChanged = nil
+        // Whatever example the tour still had on the island ends with it.
+        IslandCoordinator.shared.endTutorialDemo()
         onboardingWindow = nil
         onboardingDockLease = nil
         onboardingIsFinishing = false
@@ -735,13 +854,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// trusted for Accessibility — see `InputPermissions`. The local one
     /// covers the case where our own app happens to be active, needs no
     /// authorization, and consumes the event so Esc doesn't also reach
-    /// whatever view is focused.
+    /// whatever view is focused. The one Esc it leaves alone is the one an
+    /// input method is waiting for: see `IslandEscapeKeyPolicy`.
     private func installPanelEventMonitors() {
         guard panelEventMonitors.isEmpty else { return }
 
-        // 53 = Escape (kVK_Escape).
         if let escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { event in
-            if event.keyCode == 53 {
+            if event.keyCode == IslandEscapeKeyPolicy.escapeKeyCode {
                 Task { @MainActor in IslandCoordinator.shared.collapse() }
             }
         }) {
@@ -749,9 +868,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         if let localEscMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { event in
-            guard event.keyCode == 53 else { return event }
-            Task { @MainActor in IslandCoordinator.shared.collapse() }
-            return nil
+            // Local monitors run on the main thread.
+            MainActor.assumeIsolated {
+                IslandEscapeKeyPolicy.localMonitorResult(for: event, keyWindow: NSApp.keyWindow) {
+                    Task { @MainActor in IslandCoordinator.shared.collapse() }
+                }
+            }
         }) {
             panelEventMonitors.append(localEscMonitor)
         }
@@ -759,7 +881,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let clickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown],
             handler: { _ in
-                Task { @MainActor in IslandCoordinator.shared.collapse() }
+                Task { @MainActor in IslandCoordinator.shared.collapseForOutsideClick() }
             }
         ) {
             panelEventMonitors.append(clickMonitor)

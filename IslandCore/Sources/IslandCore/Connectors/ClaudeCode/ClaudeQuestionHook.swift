@@ -6,6 +6,8 @@ import Foundation
 /// Source of truth (verified 2026-08-26):
 /// https://code.claude.com/docs/en/hooks#askuserquestion
 /// https://code.claude.com/docs/en/hooks#allow-with-updatedinput
+/// Free-text answer semantics verified 2026-10-06:
+/// https://code.claude.com/docs/en/agent-sdk/user-input#support-free-text-input
 enum ClaudeQuestionHook {
     private struct Payload: Decodable {
         let hookEventName: String
@@ -70,7 +72,7 @@ enum ClaudeQuestionHook {
 
     static func response(for response: AgentActionResponse?) -> String {
         guard case .question(let submission) = response,
-              isValid(submission) else {
+              let canonicalAnswers = canonicalizedAnswers(submission) else {
             return "{}"
         }
 
@@ -91,7 +93,7 @@ enum ClaudeQuestionHook {
             // documented question field, it belongs here and in the model.
             return value
         }
-        let answers = Dictionary(uniqueKeysWithValues: submission.answers.map {
+        let answers = Dictionary(uniqueKeysWithValues: canonicalAnswers.map {
             ($0.question, $0.wireValue)
         })
         let body: [String: Any] = [
@@ -168,29 +170,26 @@ enum ClaudeQuestionHook {
         )
     }
 
-    private static func isValid(_ submission: AgentQuestionSubmission) -> Bool {
+    private static func canonicalizedAnswers(_ submission: AgentQuestionSubmission) -> [AgentQuestionAnswer]? {
         guard !submission.questions.isEmpty,
+              Set(submission.questions.map(\.question)).count == submission.questions.count,
               submission.questions.count == submission.answers.count else {
-            return false
+            return nil
         }
 
         let answersByQuestion = Dictionary(
             grouping: submission.answers,
             by: \.question
         )
-        guard answersByQuestion.count == submission.questions.count else { return false }
+        guard answersByQuestion.count == submission.questions.count else { return nil }
 
-        return submission.questions.allSatisfy { question in
+        var canonical: [AgentQuestionAnswer] = []
+        for question in submission.questions {
             guard let answers = answersByQuestion[question.question],
-                  answers.count == 1 else { return false }
-            let selected = answers[0].selectedLabels
-            guard !selected.isEmpty,
-                  question.allowsMultipleSelection || selected.count == 1 else {
-                return false
-            }
-            let optionLabels = Set(question.options.map(\.label))
-            return Set(selected).count == selected.count
-                && selected.allSatisfy(optionLabels.contains)
+                  answers.count == 1,
+                  let answer = answers[0].canonicalized(for: question) else { return nil }
+            canonical.append(answer)
         }
+        return canonical
     }
 }

@@ -5,12 +5,38 @@ import IslandCore
 /// session list. A task that needs the user must never be displaced by
 /// background work, and a fresh result should surface before ongoing work.
 ///
-/// Priority: needs attention > failed > completed > running.
+/// Priority: needs attention > a fresh failure > a fresh completion >
+/// running > older results.
 enum TaskPresentationPolicy {
     /// A completion may briefly lead concurrent work so the result is seen,
     /// then yields back to live sessions. The completed row itself remains
     /// available until connector TTL pruning and in Session History.
     static let recentResultDuration: TimeInterval = 15
+    /// A failure leads longer than a completion, then yields too: a failed
+    /// row stays for up to two hours, and until this it kept the compact
+    /// island on "failed" all that time while other sessions worked unseen.
+    /// The compact island keeps a red dot for it instead (`ResultMark`).
+    static let recentFailureDuration: TimeInterval = 60
+
+    /// How long a result of this status leads live work; `nil` for a status
+    /// that is not a result.
+    static func leadDuration(for status: TaskStatus) -> TimeInterval? {
+        switch status {
+        case .completed: return recentResultDuration
+        case .failed:    return recentFailureDuration
+        case .running, .waiting: return nil
+        }
+    }
+
+    /// The next moment a result stops leading and the order changes merely
+    /// because time passed; `nil` when nothing is due. Views refresh then.
+    static func nextLeadExpiry(in tasks: [AgentTask], now: Date = .now) -> Date? {
+        tasks.compactMap { task -> Date? in
+            guard !task.isUserInterruption, let duration = leadDuration(for: task.status) else { return nil }
+            let expiry = task.updatedAt.addingTimeInterval(duration)
+            return expiry > now ? expiry : nil
+        }.min()
+    }
 
     static func rank(for status: TaskStatus) -> Int {
         switch status {
@@ -98,8 +124,12 @@ enum TaskPresentationPolicy {
         for task: AgentTask,
         now: Date
     ) -> Int {
-        guard task.status == .completed else { return rank(for: task.status) }
+        // The user's own stop is not news: below live work at once.
+        if task.isUserInterruption { return 4 }
+        guard let duration = leadDuration(for: task.status) else { return rank(for: task.status) }
+        // A result leads while it is fresh, then rests below live work with
+        // the older results, newest first.
         let age = now.timeIntervalSince(task.updatedAt)
-        return age <= recentResultDuration ? 2 : 4
+        return age <= duration ? rank(for: task.status) : 4
     }
 }

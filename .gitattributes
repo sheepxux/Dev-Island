@@ -1,0 +1,2 @@
+# Keep the upstream YAML fixture byte-for-byte, including blank-line spaces.
+IslandCoreTests/Fixtures/Hermes/config.yaml whitespace=-blank-at-eol

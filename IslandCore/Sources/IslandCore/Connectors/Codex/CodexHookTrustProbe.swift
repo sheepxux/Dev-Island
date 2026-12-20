@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import Security
 
 enum CodexHookTrustProbeOutcome: String, Equatable, Sendable {
     case unavailable
@@ -21,9 +20,6 @@ struct CodexHookTrustProbe: Sendable {
     static let requestID = 1
     static let responseLimitBytes = 2 * 1_024 * 1_024
     static let defaultTimeout: TimeInterval = 3
-
-    private static let codexBundleIdentifier = "com.openai.codex"
-    private static let openAITeamIdentifier = "2DC432GLL2"
 
     private let executableURL: URL?
 
@@ -182,40 +178,7 @@ struct CodexHookTrustProbe: Sendable {
     /// here ensures the version check and Hook trust check use the same
     /// OpenAI-signed executable rather than a PATH or package-manager shim.
     static func verifiedCodexExecutable() -> URL? {
-        let applicationRoots = [
-            URL(fileURLWithPath: "/Applications", isDirectory: true),
-            FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Applications", isDirectory: true),
-        ]
-        for root in applicationRoots {
-            for name in ["ChatGPT.app", "Codex.app"] {
-                let bundleURL = root.appendingPathComponent(name, isDirectory: true)
-                let executable = bundleURL.appendingPathComponent("Contents/Resources/codex")
-                guard Bundle(url: bundleURL)?.bundleIdentifier == codexBundleIdentifier,
-                      FileManager.default.isExecutableFile(atPath: executable.path),
-                      hasExpectedSignature(bundleURL) else { continue }
-                return executable
-            }
-        }
-        return nil
-    }
-
-    private static func hasExpectedSignature(_ bundleURL: URL) -> Bool {
-        var code: SecStaticCode?
-        guard SecStaticCodeCreateWithPath(bundleURL as CFURL, [], &code) == errSecSuccess,
-              let code else { return false }
-
-        let requirementText = #"anchor apple generic and identifier "\#(codexBundleIdentifier)" and certificate leaf[subject.OU] = "\#(openAITeamIdentifier)""#
-        var requirement: SecRequirement?
-        guard SecRequirementCreateWithString(
-            requirementText as CFString,
-            [],
-            &requirement
-        ) == errSecSuccess,
-        let requirement else { return false }
-
-        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures)
-        return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
+        CodexExecutableDiscovery.verifiedExecutable()
     }
 
     private static func childEnvironment() -> [String: String] {

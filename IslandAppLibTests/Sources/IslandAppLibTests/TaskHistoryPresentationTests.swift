@@ -4,6 +4,13 @@ import XCTest
 @testable import IslandCore
 
 final class TaskHistoryPresentationTests: XCTestCase {
+    func testCodexHistoryDescribesResponseBoundaries() {
+        let completed = task(id: "reply", source: "codex", title: "A", status: .completed)
+        let interrupted = task(id: "reply", source: "codex", title: "A", status: .failed)
+        XCTAssertEqual(TaskHistoryPresentation.statusLabel(for: completed, isLive: true, language: .english), "Response finished")
+        XCTAssertEqual(TaskHistoryPresentation.statusLabel(for: interrupted, isLive: false, language: .simplifiedChinese), "本轮回复已中断")
+    }
+
     func testFilteringUsesTitleAndAgentWithoutExposingSessionIDAsSearchSurface() {
         let tasks = [
             task(id: "secret-id", source: "codex", title: "Refine onboarding", status: .completed),
@@ -133,6 +140,34 @@ final class TaskHistoryPresentationTests: XCTestCase {
             ),
             "5 分钟前"
         )
+    }
+
+    func testDaySectionsKeepListOrderAndNameRecentDays() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_700_050_000)
+        func stamped(_ id: String, hoursAgo: Double) -> AgentTask {
+            var value = task(id: id, source: "codex", title: id, status: .completed)
+            value.updatedAt = now.addingTimeInterval(-hoursAgo * 3_600)
+            return value
+        }
+        let tasks = [
+            stamped("a", hoursAgo: 1),
+            stamped("b", hoursAgo: 2),
+            stamped("c", hoursAgo: 26),
+            stamped("d", hoursAgo: 75),
+        ]
+
+        let english = TaskHistoryPresentation.daySections(
+            tasks, relativeTo: now, calendar: calendar, language: .english
+        )
+        XCTAssertEqual(english.map(\.title).prefix(2), ["Today", "Yesterday"])
+        XCTAssertEqual(english.map { $0.tasks.map(\.id) }, [["a", "b"], ["c"], ["d"]])
+
+        let chinese = TaskHistoryPresentation.daySections(
+            tasks, relativeTo: now, calendar: calendar, language: .simplifiedChinese
+        )
+        XCTAssertEqual(chinese.map(\.title).prefix(2), ["今天", "昨天"])
     }
 
     private func task(

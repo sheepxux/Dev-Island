@@ -3,7 +3,7 @@ import XCTest
 import IslandCore
 
 final class OnboardingAgentSelectionTests: XCTestCase {
-    func testBoundedWelcomeSelectionNeverLetsPreviewDisplaceStableConnector() {
+    func testWelcomeDefaultsToStableConnectorsWithoutPromotingUndetectedPreviewTools() {
         let selection = OnboardingAgentSelection.descriptors(
             from: LocalAgentRegistry.all
         )
@@ -12,21 +12,60 @@ final class OnboardingAgentSelectionTests: XCTestCase {
             .filter { $0.releaseStage == .stable }
             .map(\.source)
 
-        XCTAssertEqual(selection.count, OnboardingAgentSelection.maximumLocalAgents)
+        XCTAssertLessThanOrEqual(selection.count, OnboardingAgentSelection.maximumLocalAgents)
+        XCTAssertTrue(selection.allSatisfy { $0.releaseStage == .stable })
         for source in stableSources {
             XCTAssertTrue(selectedSources.contains(source), source)
         }
         XCTAssertEqual(
             selectedSources,
             [
-                "claude-code", "codex", "cursor", "gemini-cli",
-                "qwen-code", "copilot-cli", "kimi-code",
+                "claude-code", "codex", "cursor",
             ]
         )
         XCTAssertFalse(
             selectedSources.contains("opencode"),
             "OpenCode remains discoverable in complete Settings while Preview"
         )
+    }
+
+    func testWelcomeShowsDetectedCorePreviewToolsWithoutInstallingThem() {
+        let selection = OnboardingAgentSelection.descriptors(
+            from: LocalAgentRegistry.all,
+            detectedSources: ["hermes", "openclaw", "opencode"]
+        )
+        XCTAssertEqual(selection.map(\.source), ["hermes", "openclaw", "claude-code", "codex", "cursor"])
+        XCTAssertTrue(selection.prefix(2).allSatisfy { $0.releaseStage == .preview })
+        XCTAssertTrue(OnboardingAgentSelection.opensSettings(for: .hermes))
+        XCTAssertTrue(OnboardingAgentSelection.opensSettings(for: .openClaw))
+        XCTAssertFalse(OnboardingAgentSelection.opensSettings(for: .claudeCode))
+        XCTAssertFalse(OnboardingAgentSelection.opensSettings(for: .codex))
+    }
+
+    func testWelcomeRetainsConfiguredCorePreviewToolsWithoutDiscovery() {
+        let selection = OnboardingAgentSelection.descriptors(
+            from: LocalAgentRegistry.all,
+            states: ["hermes": .configured, "openclaw": .updateRequired, "opencode": .connected]
+        )
+        XCTAssertEqual(selection.map(\.source), ["hermes", "openclaw", "claude-code", "codex", "cursor"])
+        XCTAssertLessThanOrEqual(selection.count, OnboardingAgentSelection.maximumLocalAgents)
+    }
+
+    func testExactAgentSettingsRequestCanRevealTheSameRowAgain() {
+        let presentation = SettingsPresentation()
+        presentation.showsHistory = true
+        XCTAssertTrue(presentation.requestAgent("hermes"))
+        XCTAssertEqual(presentation.requestedAgentSource, "hermes")
+        XCTAssertEqual(presentation.agentRequestID, 1)
+        XCTAssertFalse(presentation.showsHistory)
+        XCTAssertTrue(presentation.requestAgent("hermes"))
+        XCTAssertEqual(presentation.agentRequestID, 2)
+        XCTAssertTrue(presentation.requestAgent("openclaw"))
+        XCTAssertEqual(presentation.requestedAgentSource, "openclaw")
+        XCTAssertEqual(presentation.agentRequestID, 3)
+        XCTAssertFalse(presentation.requestAgent("not-an-agent"))
+        XCTAssertEqual(presentation.requestedAgentSource, "openclaw")
+        XCTAssertEqual(presentation.agentRequestID, 3)
     }
 
     func testBulkUpdatePlanIncludesOnlyShownAgentsThatNeedRefresh() {
@@ -46,7 +85,7 @@ final class OnboardingAgentSelectionTests: XCTestCase {
                 from: selection,
                 states: states
             ).map(\.source),
-            ["claude-code", "gemini-cli"]
+            ["claude-code"]
         )
     }
 
@@ -130,6 +169,26 @@ final class OnboardingAgentSelectionTests: XCTestCase {
             ["cursor", "gemini-cli", "missing"]
         )
         XCTAssertEqual(outcome.snapshot, snapshot)
+        XCTAssertEqual(outcome.pendingAuthorizationSources, ["codex"])
+    }
+
+    func testAuthorizationFollowsOnlyTheSuccessfulSelectedCodexConnection() {
+        let snapshot = hookSnapshot([("codex", .configured), ("claude-code", .connected)])
+        let otherAgent = OnboardingConnectionWorker.classifyMutation(
+            targetSources: ["claude-code"], writeFailedSources: [], snapshot: snapshot
+        )
+        XCTAssertTrue(otherAgent.pendingAuthorizationSources.isEmpty)
+
+        let failedCodex = OnboardingConnectionWorker.classifyMutation(
+            targetSources: ["codex"], writeFailedSources: ["codex"], snapshot: snapshot
+        )
+        XCTAssertTrue(failedCodex.pendingAuthorizationSources.isEmpty)
+
+        let authorizedCodex = OnboardingConnectionWorker.classifyMutation(
+            targetSources: ["codex"], writeFailedSources: [],
+            snapshot: hookSnapshot([("codex", .connected)])
+        )
+        XCTAssertTrue(authorizedCodex.pendingAuthorizationSources.isEmpty)
     }
 
     private func hookSnapshot(

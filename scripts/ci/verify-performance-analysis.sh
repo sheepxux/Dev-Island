@@ -23,6 +23,8 @@ ISLAND_PRESENTATION_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/IslandPre
 ISLAND_ROOT="IslandAppLib/Views/Island/IslandRootView.swift"
 MOTION="IslandAppLib/Theme/Animations.swift"
 PANEL_ACTIVITY_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/IslandPanelActivityTimingTests.swift"
+ISLAND_MORPH_SURFACE="IslandAppLib/Views/Island/IslandMorphSurface.swift"
+ISLAND_MORPH_FILMSTRIP_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/IslandMorphFilmstripTests.swift"
 ACTION_REQUEST_PRESENTATION="IslandAppLib/Presentation/ActionRequestPresentationPolicy.swift"
 ACTION_REQUEST_PRESENTATION_TESTS="IslandAppLibTests/Sources/IslandAppLibTests/ActionRequestPresentationPolicyTests.swift"
 NOTCH_PANEL="IslandAppLib/Views/NotchPanel/NotchPanelView.swift"
@@ -70,6 +72,8 @@ test -s "$ISLAND_PRESENTATION_TESTS" || fail "Root-island presentation snapshot 
 test -s "$ISLAND_ROOT" || fail "Root-island implementation is missing"
 test -s "$MOTION" || fail "Product motion tokens are missing"
 test -s "$PANEL_ACTIVITY_TESTS" || fail "Panel-activity timing regressions are missing"
+test -s "$ISLAND_MORPH_SURFACE" || fail "Island morph surface is missing"
+test -s "$ISLAND_MORPH_FILMSTRIP_TESTS" || fail "Island morph frame regressions are missing"
 test -s "$ACTION_REQUEST_PRESENTATION" || fail "Action-request presentation projection is missing"
 test -s "$ACTION_REQUEST_PRESENTATION_TESTS" || fail "Action-request projection regressions are missing"
 test -s "$NOTCH_PANEL" || fail "Expanded panel implementation is missing"
@@ -272,8 +276,30 @@ for invariant in \
   rg -q "$invariant" "$AGENT_INSTALLATION" \
     || fail "Agent configuration off-main invariant missing: $invariant"
 done
-[[ "$(rg -c 'LocalAgentConfigurationExecutor\.run\(' "$SETTINGS_VIEW")" -eq 4 ]] \
-  || fail "Settings must route all four Agent configuration scan/mutation/maintenance paths off-main"
+[[ "$(rg -c 'LocalAgentConfigurationExecutor\.run\(' "$SETTINGS_VIEW")" -eq 7 ]] \
+  || fail "Settings must route all seven Agent configuration and storage-result inspection paths off-main"
+for storage_agent in Hermes OpenClaw; do
+  STORAGE_PRESENTATION="IslandAppLib/Presentation/${storage_agent}PluginStoragePresentation.swift"
+  [[ "$(rg -c 'LocalAgentConfigurationExecutor\.run\(' "$STORAGE_PRESENTATION")" -eq 2 ]] \
+    || fail "$storage_agent storage preparation and commit must both use the off-main executor"
+  for invariant in \
+    'guard isCurrent(), !Task.isCancelled else { return .cancelled }' \
+    'guard let lease = await begin() else { return .cancelled }' \
+    'defer { finish(lease) }'; do
+    rg -Fq "$invariant" "$STORAGE_PRESENTATION" \
+      || fail "$storage_agent storage transaction ownership invariant missing: $invariant"
+  done
+  if rg -n "${storage_agent}PluginStorageMigration\.(prepare|prepareRecovery|commit)\(" "$SETTINGS_VIEW"; then
+    fail "Settings must not prepare or commit $storage_agent storage directly on the main actor"
+  fi
+  for regression in \
+    'testRowDepartureDuringPreparationPreventsLeaseAndCommit' \
+    'testLostOwnershipWhileWaitingForRuntimeSuspensionReleasesLeaseWithoutWriting' \
+    'testCancellationAfterCommitStartsLetsTransactionFinishAndReleasesLease'; do
+    rg -Fq "$regression" "IslandAppLibTests/Sources/IslandAppLibTests/${storage_agent}PluginStoragePresentationTests.swift" \
+      || fail "$storage_agent storage off-main and cancellation regression missing: $regression"
+  done
+done
 if rg -n 'installer\.(install|uninstall|isInstalled|requiresUpdate|hasManagedEntries)\(' \
     "$SETTINGS_VIEW"; then
   fail "Settings must not perform Agent configuration I/O directly on the main actor"
@@ -361,14 +387,17 @@ for regression in \
     || fail "Support diagnostics responsiveness regression missing: $regression"
 done
 
+# Welcome's final read-back now carries live receipts for untouched Agents and
+# drops receipts for the definitions just written. Keep requiring that fresh
+# inspection; install success alone must not imply a verified connection.
 for invariant in \
   'guard activeMutationID == nil else \{ return nil \}' \
   'activeRefreshID = nil' \
   'guard activeRefreshID == id else \{ return false \}' \
   'guard activeMutationID == id else \{ return false \}' \
-  'snapshot: inspect\(\)' \
+  'snapshot: inspect\(hookEventSources: hookEventSources\.subtracting\(descriptors\.map\(\\\.source\)\),[[:space:]]+hasReceivedCurrentOpenClawPluginActivity: hasReceivedCurrentOpenClawPluginActivity[[:space:]]+&& !descriptors\.contains \{ \$0\.source == "openclaw" \}\)' \
   'case \.connected\?, \.configured\?: return false'; do
-  rg -q "$invariant" "$ONBOARDING_CONNECTION" \
+  rg -U -q "$invariant" "$ONBOARDING_CONNECTION" \
     || fail "Welcome connection operation invariant missing: $invariant"
 done
 [[ "$(rg -c 'LocalAgentConfigurationExecutor\.run\(' "$ONBOARDING_VIEW")" -eq 2 ]] \
@@ -380,7 +409,8 @@ for regression in \
   'testConnectionRefreshIsLatestWins' \
   'testMutationSupersedesRefreshAndOwnsAllWorkingSources' \
   'testDepartedWelcomeRejectsLateMutationResult' \
-  'testMutationClassificationRequiresFinalReadBack'; do
+  'testMutationClassificationRequiresFinalReadBack' \
+  'testAuthorizationFollowsOnlyTheSuccessfulSelectedCodexConnection'; do
   rg -q "$regression" "$ONBOARDING_CONNECTION_TESTS" \
     || fail "Welcome connection operation regression missing: $regression"
 done
@@ -602,7 +632,7 @@ rg -q 'PerformanceFixture\.makeActionRequest\(\)' "$TASK_STORE" \
   || fail "Performance decision request must enter the production TaskStore queue"
 for invariant in \
   'PerformanceFixture\.signalActionQueued\(request\)' \
-  'PerformanceFixture\.signalActionFinished\(request, response: response\)'; do
+  'PerformanceFixture\.signalActionFinished\(request, response: admittedResponse\)'; do
   rg -q "$invariant" "$TASK_STORE" \
     || fail "Performance action marker boundary missing: $invariant"
 done
@@ -615,17 +645,38 @@ for invariant in \
   rg -q "$invariant" "$PERFORMANCE_FIXTURE" \
     || fail "Performance action marker invariant missing: $invariant"
 done
-[[ "$(rg -c 'let receipt = stageResponseReceipt' "$NOTCH_PANEL")" -eq 2 ]] \
-  || fail "Decision and question responses must both reserve their receipt before store mutation"
-decision_stage_line="$(rg -n 'let receipt = stageResponseReceipt' "$NOTCH_PANEL" | sed -n '1s/:.*//p')"
-answer_stage_line="$(rg -n 'let receipt = stageResponseReceipt' "$NOTCH_PANEL" | sed -n '2s/:.*//p')"
-decision_store_line="$(rg -n 'guard onActionDecision' "$NOTCH_PANEL" | sed -n '1s/:.*//p')"
-answer_store_line="$(rg -n 'guard onQuestionAnswer' "$NOTCH_PANEL" | sed -n '1s/:.*//p')"
-[[ -n "$decision_stage_line" && -n "$answer_stage_line" && \
-   -n "$decision_store_line" && -n "$answer_store_line" && \
-   "$decision_stage_line" -lt "$decision_store_line" && \
-   "$answer_stage_line" -lt "$answer_store_line" ]] \
-  || fail "Response receipts must be staged before TaskStore publishes request removal"
+# Every answer the panel sends reserves its receipt row first. TaskStore
+# publishes the request's removal synchronously, so a receipt written after
+# the store call lets SwiftUI build and throw away a whole TaskCard on the
+# interaction frame. The ways to answer are read from the panel's own
+# callback declarations (a decision, an accepted rule, a denial with a
+# reason, a question's answers), so a new one is held to the same order
+# rather than counted: this check used to pin two and went stale at three.
+/usr/bin/ruby -e '
+  lines = File.read(ARGV.fetch(0), encoding: "UTF-8").lines
+  stage = "let receipt = stageResponseReceipt("
+  callbacks = lines.map { |line| line[/^\s*var (on\w+): \(UUID, [^)]*\) -> Bool\b/, 1] }.compact
+  missing = %w[onActionDecision onActionAcceptRule onActionDenyWithReason onQuestionAnswer] - callbacks
+  abort "response callbacks are no longer declared: #{missing.join(", ")}" unless missing.empty?
+  sends = 0
+  callbacks.each do |name|
+    calls = lines.each_index.select { |index| lines[index] =~ /\b#{name}\(/ }
+    abort "#{name} is never sent from the panel" if calls.empty?
+    calls.each do |call|
+      first = call.downto(0).find { |index| lines[index] =~ /^    (private )?func / }
+      last = (call + 1...lines.size).find { |index| lines[index] =~ /^    \}\s*$/ }
+      abort "#{name} is sent outside a method of the panel" unless first && last
+      staged = (first...call).count { |index| lines[index].include?(stage) }
+      abort "#{name} is sent before its receipt is staged" unless staged == 1
+      rolled_back = (call..last).any? { |index| lines[index].include?("discardResponseReceipt(receipt)") }
+      abort "#{name} keeps its receipt when the store refuses the answer" unless rolled_back
+      sends += 1
+    end
+  end
+  staged_total = lines.count { |line| line.include?(stage) }
+  abort "#{staged_total} receipts are staged for #{sends} answers" unless staged_total == sends
+' "$NOTCH_PANEL" \
+  || fail "Every answer sent from the panel must reserve its receipt before TaskStore publishes the request's removal"
 for invariant in \
   'questionPageOpacity' \
   'withTransaction\(replacement\)' \
@@ -700,12 +751,59 @@ for regression in \
     || fail "Island-window tracking regression missing: $regression"
 done
 
+# Codex session monitoring wakes on filesystem events or one expiry deadline;
+# the first change after a quiet spell is delivered after a tenth of a second,
+# further bursts coalesce to at most one wakeup per second, and an idle Codex
+# costs none.
+CODEX_WATCHER="IslandCore/Sources/IslandCore/Connectors/Codex/CodexSessionLogWatcher.swift"
+CODEX_SCHEDULE="IslandCore/Sources/IslandCore/Connectors/Codex/CodexSessionMonitorSchedule.swift"
+CODEX_WATCHER_TESTS="IslandCoreTests/Sources/IslandCoreTests/CodexSessionLogWatcherTests.swift"
+CODEX_SCHEDULE_TESTS="IslandCoreTests/Sources/IslandCoreTests/CodexSessionMonitorScheduleTests.swift"
+CODEX_SIGNAL_TESTS="IslandCoreTests/Sources/IslandCoreTests/CodexSessionChangeSignalTests.swift"
+rg -q 'coalescingLatency: TimeInterval = 1\.0' "$CODEX_WATCHER" \
+  || fail "Codex session watcher coalescing latency must stay pinned at one second"
+rg -q 'settleDelay: TimeInterval = 0\.1' "$CODEX_WATCHER" \
+  || fail "Codex session watcher settle delay must stay pinned at a tenth of a second"
+for invariant in \
+  'runningRetention: TimeInterval = 30 \* 60' \
+  'endedRetention: TimeInterval = 2 \* 60 \* 60' \
+  'minimumDelay: TimeInterval = 1\.0' \
+  'if hasDeferredReads \{ return floor \}' \
+  'guard let earliest = expiries\.min\(\) else \{ return nil \}'; do
+  rg -q "$invariant" "$CODEX_SCHEDULE" \
+    || fail "Codex monitor schedule invariant missing: $invariant"
+done
+for regression in \
+  'testNoObservationsMeansNoDeadline' \
+  'testEarliestExpiryWinsAndNeverPrecedesTheMinimumDelay' \
+  'testDeferredReadsScheduleThePromptRetry'; do
+  rg -q "$regression" "$CODEX_SCHEDULE_TESTS" \
+    || fail "Codex monitor schedule regression missing: $regression"
+done
+for regression in \
+  'testTheFirstChangeIsDeliveredAfterTheSettleDelayNotAWholeWindow' \
+  'testAppendInsideExistingRootNotifies' \
+  'testNewDayDirectoryAndAtomicWriteNotify' \
+  'testDeeperMissingChainNeedsARefreshAndThenNotifies' \
+  'testRefreshIsANoOpWhileTheRootIsAlreadyWatched'; do
+  rg -q "$regression" "$CODEX_WATCHER_TESTS" \
+    || fail "Codex session watcher regression missing: $regression"
+done
+for regression in \
+  'testPendingSignalReturnsImmediatelyAndBurstsCoalesce' \
+  'testDeadlineWakesWithoutChanges' \
+  'testChangeWakesBeforeDeadline'; do
+  rg -q "$regression" "$CODEX_SIGNAL_TESTS" \
+    || fail "Codex change-signal regression missing: $regression"
+done
+
 [[ "$(rg -c 'TaskPresentationPolicy\.ordered' "$ISLAND_PRESENTATION")" -eq 1 ]] \
   || fail "Root-island snapshot must order sessions exactly once"
 for invariant in \
   'IslandPresentationSnapshot' \
-  'TaskStatusSummary\(tasks: orderedTasks\)' \
-  'fromPrimaryStatus: orderedTasks\.first\?\.status'; do
+  'TaskFamilyPresentation\(tasks: orderedTasks\)' \
+  'TaskStatusSummary\(tasks: families\.roots\)' \
+  'fromPrimaryStatus: families\.roots\.first\?\.presentedStatus'; do
   rg -q "$invariant" "$ISLAND_PRESENTATION" \
     || fail "Root-island single-snapshot invariant missing: $invariant"
 done
@@ -717,19 +815,122 @@ for regression in \
     || fail "Root-island presentation regression missing: $regression"
 done
 
+# The panel's content rides the surface from the first frame (IslandBloom),
+# so there is no delayed reveal any more; loops and clocks still wait for the
+# surface to come to rest, and the callback that starts them, like the one
+# that lets a closed panel go, must not act for a mode the island has left.
 for invariant in \
   'isLive: panelEffectsLive' \
   'panelEffectsLive = false' \
-  'IslandPanelActivityTiming\.contentRevealDelay' \
   'IslandPanelActivityTiming\.liveEffectsDelay'; do
   rg -q "$invariant" "$ISLAND_ROOT" \
     || fail "Panel-activity staging invariant missing: $invariant"
 done
-[[ "$(rg -c 'guard panelRevealID == revealID, mode == \.expanded' "$ISLAND_ROOT")" -eq 2 ]] \
-  || fail "Both delayed panel-activity callbacks must reject stale or collapsed generations"
+[[ "$(rg -c 'guard panelRevealID == revealID, mode == \.expanded' "$ISLAND_ROOT")" -eq 1 ]] \
+  || fail "The delayed live-effects callback must reject stale or collapsed generations"
+[[ "$(rg -c 'guard panelRevealID == revealID, mode == \.collapsed' "$ISLAND_ROOT")" -eq 1 ]] \
+  || fail "The delayed panel-hide callback must reject stale or re-expanded generations"
+
+# A click on the island must grow the surface, not swap it. From 2026-11-01
+# to 2026-11-17 the root passed `.animation(compact ? resize : nil, value:
+# compact)`: a click clears the hover widening in the update that opens the
+# panel, the value changed while the island was no longer compact, and the
+# nil switched the whole bar-to-panel morph off. The rule lives in one
+# modifier that only ever adds an animation, and a real-time test clicks.
+rg -q '\.islandCompactResize\(following: compact, isCompact: mode == \.collapsed' "$ISLAND_ROOT" \
+  || fail "The root must resize the compact island through islandCompactResize"
+if rg -n -U 'value:[[:space:]]*compact[[:space:]]*\)' "$ISLAND_ROOT"; then
+  fail "The root must not attach an animation to the compact geometry: a nil there switches the morph off"
+fi
+rg -U -q 'transaction\(value: value\) \{ transaction in[[:space:]]+guard isCompact else \{ return \}' "$ISLAND_MORPH_SURFACE" \
+  || fail "islandCompactResize must leave the transaction alone unless the island is compact"
+if rg -n -U 'func islandCompactResize[^}]*\banimation\(' "$ISLAND_MORPH_SURFACE"; then
+  fail "islandCompactResize must not use the animation modifier"
+fi
+rg -q 'IslandMorphSurface\(' "$ISLAND_ROOT" \
+  || fail "The root must draw the bar and the panel on the one morph surface"
+rg -q 'alignment: \.top\)' "$ISLAND_MORPH_SURFACE" \
+  || fail "The morph surface must pin its content to its top edge"
+# Liquid Glass is drawn only while the panel is open or opening; at rest
+# the bar's black covers it whole, so it would only cost compositing.
+rg -Fq 'if glass != nil, drawsGlass {' "$ISLAND_MORPH_SURFACE" \
+  || fail "The island's glass must have its own switch"
+rg -Fq 'drawsGlass: !panelContentHidden' "$ISLAND_ROOT" \
+  || fail "The island's glass must not be drawn while the panel is closed"
+# What the surface is made of takes the surface's own size. Left to the stack
+# it takes the size of the panel's content, which does not change during the
+# morph: the fade and the edge light then wait where the open panel ends.
+rg -Fq '.frame(width: surface.width, height: surface.height)' "$ISLAND_MORPH_SURFACE" \
+  || fail "The surface's own layers must take the surface's size"
+# The window server computes a window's shadow once, from the shape it has
+# when asked. The island's shape changes on every frame of the morph, so the
+# panel's shadow is cast inside the window by the surface and the window
+# never has one of its own.
+rg -q 'shadow\(' "$ISLAND_MORPH_SURFACE" \
+  || fail "The morph surface must cast the panel's shadow"
+if rg -n 'invalidateShadow|hasShadow = true|hasShadow = enabled' "$ISLAND_WINDOW"; then
+  fail "The island window must not use the system shadow: it does not follow the morph"
+fi
+rg -q 'testThePanelCastsAShadowThatGrowsWithIt' "$ISLAND_MORPH_FILMSTRIP_TESTS" \
+  || fail "Island morph frame regression missing: testThePanelCastsAShadowThatGrowsWithIt"
+for regression in \
+  'testAClickThatAlsoClearsTheHoverStillGrowsTheSurface' \
+  'testTheSurfaceGrowsFromTheBarToThePanelAndALittlePast' \
+  'testThePanelsContentStaysWhereItRestsWhileTheSurfaceGrows' \
+  'testThePanelsContentIsNotThereAtTheBarAndIsAllThereBeforeThePanelIs' \
+  'testTheBarsWordsAreGoneBeforeThePanelsContentCanBeReadThroughThem'; do
+  rg -q "$regression" "$ISLAND_MORPH_FILMSTRIP_TESTS" \
+    || fail "Island morph frame regression missing: $regression"
+done
+
+# A frame of the morph has about six milliseconds on a 160 Hz display, and
+# the morph is stepped on the main thread. Sampled with the
+# transition-running-20 fixture on 2026-11-17:
+# - A scale on the panel's content that changes every frame made SwiftUI
+#   rebuild the whole panel's display list every frame: the main thread
+#   worked for half of the run with it and a quarter without. The content
+#   stays the size it rests at.
+# - A fade or a blur on a subtree is handed down to every leaf unless the
+#   subtree is one compositing group.
+# - `Text("\(n)")` is a localization key. Under the app's locale override
+#   SwiftUI resolves every such key by parsing the whole strings file again;
+#   two counts in the panel's header were a tenth of the main thread's time.
+if rg -n 'scaleEffect|ProjectionTransform|GeometryEffect' "$MOTION" "$ISLAND_MORPH_SURFACE"; then
+  fail "The morph must not scale the island's live content: it rebuilds the panel's display list on every frame"
+fi
+[[ "$(rg -c '\.compositingGroup\(\)' "$MOTION")" -ge 2 ]] \
+  || fail "The morph's fade and blur must be applied to one layer for the panel and one for the bar, not to every leaf"
+if rg -n '(^|[^A-Za-z_])Text\("' \
+    IslandAppLib/Views/NotchPanel IslandAppLib/Views/NotchBar \
+    IslandAppLib/Views/Island IslandAppLib/Views/Components; then
+  fail "Text in the island must not be a literal localization key: use Text(verbatim:) or L10n.string"
+fi
+# The compact island opens when the pointer rests on it, only after a fresh
+# entry and only for as long as the pointer stays; a click always opens it
+# the same way. The open goes through the one pointer path, so the panel
+# folds again when the pointer leaves.
+for invariant in \
+  'guard hoverOpenID == id, isHovering, mode == .collapsed, visualPhase == .collapsed,' \
+  'coordinator.tutorialDemo == nil else { return }' \
+  'hoverOpenID = nil' \
+  'coordinator.expandFromPointer()'; do
+  rg -Fq -- "$invariant" "$ISLAND_ROOT" || fail "Hover-open invariant missing: $invariant"
+done
+[[ "$(rg -c 'coordinator\.expandFromPointer\(\)' "$ISLAND_ROOT")" -eq 1 ]] \
+  || fail "A click and a hover must open the island through one path"
+# Every button on the island answers a press (Vibe Island 1.0.56 did the
+# same). The plain style gives no response at all, which reads as "did that
+# register?". PressableButtonStyle respects Reduce Motion.
+if rg -n 'buttonStyle\(\.plain\)' \
+    IslandAppLib/Views/NotchPanel IslandAppLib/Views/NotchBar \
+    IslandAppLib/Views/Island IslandAppLib/Views/Components; then
+  fail "A button on the island must answer a press: use PressableButtonStyle or an island button style"
+fi
 for invariant in \
   'liveEffectsDelay: TimeInterval = Motion\.islandMorphDuration' \
-  'reduceMotion \? 0 : liveEffectsDelay'; do
+  'reduceMotion \? 0 : liveEffectsDelay' \
+  'islandMorphInteractiveDelay: TimeInterval' \
+  'static let islandMorph = Animation\.spring\(islandMorphSpring, blendDuration: islandMorphBlend\)'; do
   rg -q "$invariant" "$MOTION" \
     || fail "Panel-activity motion invariant missing: $invariant"
 done
@@ -763,10 +964,14 @@ fi
 if rg -n 'now: (context\.date|now)' "$NOTCH_PANEL"; then
   fail "The expanded panel must not inject one shared clock through every row"
 fi
+# Rows format time through `taskTimingLabel`, which keeps the m:ss duration
+# for per-turn Agents and switches Codex (whose task spans a whole
+# conversation) to a minute-granularity session age. The row still owns its
+# own clock; only the formatter entry point moved.
 for invariant in \
   'TimelineView\(' \
   'PanelClockPresentation\.taskNeedsLiveTick' \
-  'PanelClockPresentation\.taskDuration'; do
+  'PanelClockPresentation\.taskTimingLabel'; do
   rg -q "$invariant" "$TASK_CARD" \
     || fail "Task-row-local clock invariant missing: $invariant"
 done
@@ -782,9 +987,33 @@ for regression in \
   'testLiveDurationUsesNowAndFormatsHourBoundary' \
   'testTerminalDurationFreezesAtTaskUpdateTime' \
   'testDurationNeverBecomesNegativeForClockSkew' \
-  'testCountdownRoundsUpAndClampsAtZero'; do
+  'testCountdownRoundsUpAndClampsAtZero' \
+  'testLongRunningCodexConversationShowsSessionAgeInsteadOfExecutionStopwatch'; do
   rg -q "$regression" "$PANEL_CLOCK_TESTS" \
     || fail "Panel clock regression missing: $regression"
 done
+
+# An installed Codex app this build has not reviewed is refused from its
+# Info.plist before the socket is opened. Validating the whole 2 GB bundle
+# first cost about a second of CPU and a full read of it on every retry,
+# once a minute, for an app that could never be admitted. The full static
+# validation still guards every admission.
+CODEX_DESKTOP_CONNECTION=IslandCore/Sources/IslandCore/Connectors/Codex/CodexDesktopConnection.swift
+codex_open="$(awk '/static func openVerifiedEndpoint/,/^    }$/' "$CODEX_DESKTOP_CONNECTION")"
+precheck_line="$(grep -n 'CodexDesktopVersionPrecheck.refuses(' <<<"$codex_open" | head -1 | cut -d: -f1 || true)"
+open_line="$(grep -n 'CodexDesktopEndpointSelection.open(' <<<"$codex_open" | head -1 | cut -d: -f1 || true)"
+[[ -n "$precheck_line" && -n "$open_line" && "$precheck_line" -lt "$open_line" ]] \
+  || fail "An unreviewed Codex app must be refused before its socket is opened or its bundle validated"
+{ grep -A1 'CodexDesktopVersionPrecheck.refuses(' <<<"$codex_open" || true; } | rg -Fq 'throw CodexDesktopConnectionError.unsupportedDesktopVersion' \
+  || fail "The Codex version precheck may only refuse"
+for invariant in \
+  'SecStaticCodeCheckValidity(staticCode, SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures), requirement)' \
+  'CodexDesktopCompatibility.isReviewed(version: version, build: build) else {'; do
+  rg -Fq "$invariant" "$CODEX_DESKTOP_CONNECTION" \
+    || fail "Codex desktop admission must still validate the bundle in full: $invariant"
+done
+rg -q 'testAnUnreviewedInstalledVersionIsRefusedBeforeAnythingIsVerified' \
+  IslandCoreTests/Sources/IslandCoreTests/CodexDesktopConnectionTests.swift \
+  || fail "Codex version precheck regression missing"
 
 echo "Performance analysis invariants: PASS"

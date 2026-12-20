@@ -48,7 +48,7 @@ struct LocalHookServerRetryPolicy: Sendable {
 /// Passive Hook requests must return within their short fail-open budget, but
 /// spawning one unstructured task per request allows unbounded work and lets a
 /// later snapshot overtake an earlier one. This queue keeps at most one drain
-/// task per source, coalesces pending passive state for the same session, and
+/// task per source, coalesces adjacent ordinary state for the same session, and
 /// gives a synchronous action a barrier behind all earlier lifecycle events.
 actor LocalHookEventDelivery {
     static let maximumQueuedEventsPerSource = 256
@@ -61,8 +61,32 @@ actor LocalHookEventDelivery {
     private struct Entry {
         let event: LocalAgentEvent?
         let completion: CheckedContinuation<Bool, Never>?
+        let receiptPermit: LocalHookBuildReceiptAuthority.Permit?
 
         var isPassive: Bool { completion == nil }
+
+        /// Child activity, ordered observations, ownership receipts, and
+        /// session removal have effects beyond the visible owner state. So
+        /// does an event that titles its session: the title is taken once,
+        /// from the first prompt, and a later event cannot stand in for it.
+        var isReplaceableState: Bool {
+            guard isPassive, receiptPermit == nil, let event,
+                  event.sessionTitle == nil,
+                  event.latestPrompt == nil,
+                  event.generationId == nil,
+                  !event.rejectsSupersededGenerationRestart,
+                  event.runtimeOrigin == nil,
+                  event.runObservation == nil,
+                  event.subagentActivity == nil,
+                  event.openClawSubagentObservation == nil,
+                  event.openClawLoadedStorage == nil,
+                  event.openClawPluginBuildLabel == nil,
+                  event.openClawPluginBuildStatus == .unversioned else { return false }
+            switch event.action {
+            case .running, .waiting, .completed, .failed: return true
+            case .sessionEnd, .ignored: return false
+            }
+        }
     }
 
     private struct SourceState {
@@ -97,15 +121,19 @@ actor LocalHookEventDelivery {
     }
 
     /// Queue a passive event without waiting for MainActor or persistence.
-    /// A newer pending state for the same session replaces the older state in
-    /// place; cross-session arrival order remains stable.
-    func enqueuePassive(source: String, event: LocalAgentEvent) {
+    /// Only adjacent ordinary state for the same session can be replaced.
+    /// Never move a later state across an action, child, or lifecycle boundary.
+    func enqueuePassive(source: String, event: LocalAgentEvent,
+                        receiptPermit: LocalHookBuildReceiptAuthority.Permit? = nil) {
         guard isAcceptingEvents else { return }
         var state = states[source, default: SourceState()]
-        if let index = state.queue.lastIndex(where: {
-            $0.isPassive && $0.event?.sessionId == event.sessionId
-        }) {
-            state.queue[index] = Entry(event: event, completion: nil)
+        let entry = Entry(event: event, completion: nil, receiptPermit: receiptPermit)
+        if let previous = state.queue.last,
+           previous.isReplaceableState, entry.isReplaceableState,
+           previous.event?.sessionId == event.sessionId,
+           previous.event?.cwd == event.cwd,
+           previous.event?.jumpContext == event.jumpContext {
+            state.queue[state.queue.count - 1] = entry
             states[source] = state
             return
         }
@@ -115,7 +143,7 @@ actor LocalHookEventDelivery {
             )
             return
         }
-        state.queue.append(Entry(event: event, completion: nil))
+        state.queue.append(entry)
         states[source] = state
         startDrainIfNeeded(source: source)
     }
@@ -126,7 +154,8 @@ actor LocalHookEventDelivery {
     /// request; an all-action queue fails neutral instead of growing.
     func deliverBeforeAction(
         source: String,
-        event: LocalAgentEvent?
+        event: LocalAgentEvent?,
+        receiptPermit: LocalHookBuildReceiptAuthority.Permit? = nil
     ) async -> Bool {
         guard isAcceptingEvents else { return false }
         return await withCheckedContinuation { continuation in
@@ -141,7 +170,7 @@ actor LocalHookEventDelivery {
                     "Evicted passive local Hook event for bounded action delivery"
                 )
             }
-            state.queue.append(Entry(event: event, completion: continuation))
+            state.queue.append(Entry(event: event, completion: continuation, receiptPermit: receiptPermit))
             states[source] = state
             startDrainIfNeeded(source: source)
         }
@@ -228,7 +257,12 @@ actor LocalHookEventDelivery {
                 continue
             }
             if let event = entry.event {
-                await onEvent(source, event)
+                let context = entry.receiptPermit.map {
+                    LocalHookBuildReceiptContext.Delivery(source: source, event: event, permit: $0)
+                }
+                await LocalHookBuildReceiptContext.$current.withValue(context) {
+                    await onEvent(source, event)
+                }
             }
             entry.completion?.resume(returning: await canDeliver())
         }
@@ -370,12 +404,32 @@ public actor LocalHookServer {
     private struct EventDeliveryLifecycle {
         let token: UInt64
         let delivery: LocalHookEventDelivery
+        let receiptServe: LocalHookBuildReceiptAuthority.Serve
     }
 
     public let port: Int
+    nonisolated let buildReceiptAuthority: LocalHookBuildReceiptAuthority
+    private let expectedOpenClawBuildIdentifier: String
     private let retryPolicy: LocalHookServerRetryPolicy
     private let makeAuthorization: @Sendable () throws -> LocalHookAuthorization
+    /// Only the production listener repairs the on-disk Hook launcher. Test,
+    /// hermetic and QA listeners inject their authorization and must never
+    /// write product state into the user's home directory.
+    private let installsLauncher: Bool
+    /// Where Claude Code's status line limits are kept. The App's listener
+    /// shares one store with Settings and the island; every other listener
+    /// has its own, so a test never changes what the App shows.
+    nonisolated let claudeUsage: ClaudeStatusLineUsageStore
+    /// The same for the Antigravity CLI's status line.
+    nonisolated let antigravityUsage: AntigravityStatusLineUsageStore
     private let suppressFrameworkLogs: Bool
+    /// A connection that stops sending for this long is closed. The private
+    /// authorization header stops other local users from forging hooks, but
+    /// not from opening sockets; without a read deadline a half-sent body
+    /// would park its request forever. Managed Hooks send their whole request
+    /// at once, so a real agent never comes near this limit.
+    static let defaultIdleTimeoutMilliseconds: Int64 = 10_000
+    private let idleTimeoutMilliseconds: Int64
     /// Deterministic lifecycle seams used by strict-join tests. Production
     /// instances always execute the concrete Hummingbird/readiness paths.
     private let serveOperationOverride: (@Sendable () async throws -> Void)?
@@ -383,7 +437,11 @@ public actor LocalHookServer {
 
     private var agents: [LocalAgentDescriptor] = []
     private var onEvent: (@Sendable (String, LocalAgentEvent) async -> Void)?
-    private var onActionRequest: (@Sendable (AgentActionRequest) async -> AgentActionResponse?)?
+    private typealias ActionRequestHandler = @Sendable (
+        AgentActionRequest, LocalHookActionAdmission.Ticket?
+    ) async -> AgentActionResponse?
+    private var onActionRequest: ActionRequestHandler?
+    private var actionAdmission: LocalHookActionAdmission?
     private var onStatusChange: (@Sendable (LocalHookServiceStatus) -> Void)?
     private var serverOperation: LifecycleOperation?
     private var readinessOperation: LifecycleOperation?
@@ -404,10 +462,20 @@ public actor LocalHookServer {
     private var epoch = 0
 
     public init(port: Int = LocalHooksInstaller.defaultPort) {
+        self.init(port: port, buildReceiptAuthority: LocalHookBuildReceiptAuthority())
+    }
+
+    init(port: Int, buildReceiptAuthority: LocalHookBuildReceiptAuthority) {
         self.port = port
+        self.buildReceiptAuthority = buildReceiptAuthority
+        expectedOpenClawBuildIdentifier = OpenClawHookPack.buildIdentifier(port: port)
         retryPolicy = .production
         makeAuthorization = { try LocalHookAuthorizationStore.rotate() }
+        installsLauncher = true
+        claudeUsage = .shared
+        antigravityUsage = .shared
         suppressFrameworkLogs = false
+        idleTimeoutMilliseconds = Self.defaultIdleTimeoutMilliseconds
         serveOperationOverride = nil
         readinessOperationOverride = nil
     }
@@ -417,13 +485,22 @@ public actor LocalHookServer {
         retryPolicy: LocalHookServerRetryPolicy,
         authorization: LocalHookAuthorization,
         suppressFrameworkLogs: Bool = false,
+        idleTimeoutMilliseconds: Int64 = LocalHookServer.defaultIdleTimeoutMilliseconds,
+        claudeUsage: ClaudeStatusLineUsageStore = ClaudeStatusLineUsageStore(),
+        antigravityUsage: AntigravityStatusLineUsageStore = AntigravityStatusLineUsageStore(),
         serveOperation: (@Sendable () async throws -> Void)? = nil,
         readinessOperation: (@Sendable () async -> Void)? = nil
     ) {
         self.port = port
+        buildReceiptAuthority = LocalHookBuildReceiptAuthority()
+        expectedOpenClawBuildIdentifier = OpenClawHookPack.buildIdentifier(port: port)
         self.retryPolicy = retryPolicy
         makeAuthorization = { authorization }
+        installsLauncher = false
+        self.claudeUsage = claudeUsage
+        self.antigravityUsage = antigravityUsage
         self.suppressFrameworkLogs = suppressFrameworkLogs
+        self.idleTimeoutMilliseconds = idleTimeoutMilliseconds
         serveOperationOverride = serveOperation
         readinessOperationOverride = readinessOperation
     }
@@ -437,9 +514,15 @@ public actor LocalHookServer {
         readinessOperation: (@Sendable () async -> Void)? = nil
     ) {
         self.port = port
+        buildReceiptAuthority = LocalHookBuildReceiptAuthority()
+        expectedOpenClawBuildIdentifier = OpenClawHookPack.buildIdentifier(port: port)
         self.retryPolicy = retryPolicy
         makeAuthorization = authorizationProvider
+        installsLauncher = false
+        claudeUsage = ClaudeStatusLineUsageStore()
+        antigravityUsage = AntigravityStatusLineUsageStore()
         self.suppressFrameworkLogs = suppressFrameworkLogs
+        idleTimeoutMilliseconds = Self.defaultIdleTimeoutMilliseconds
         serveOperationOverride = serveOperation
         readinessOperationOverride = readinessOperation
     }
@@ -452,11 +535,49 @@ public actor LocalHookServer {
         onStatusChange: (@Sendable (LocalHookServiceStatus) -> Void)? = nil,
         onEvent: @escaping @Sendable (String, LocalAgentEvent) async -> Void
     ) {
+        let handler: ActionRequestHandler?
+        if let onActionRequest {
+            handler = { request, _ in await onActionRequest(request) }
+        } else {
+            handler = nil
+        }
+        startConfigured(agents: agents, actionAdmission: nil, onActionRequest: handler,
+            onStatusChange: onStatusChange, onEvent: onEvent)
+    }
+
+    /// The App's production entry point requires a process-issued ticket.
+    /// The public compatibility entry point cannot supply this handler.
+    func start(
+        agents: [LocalAgentDescriptor],
+        actionAdmission: LocalHookActionAdmission,
+        onActionRequest: @escaping @Sendable (
+            AgentActionRequest, LocalHookActionAdmission.Ticket
+        ) async -> AgentActionResponse?,
+        onStatusChange: (@Sendable (LocalHookServiceStatus) -> Void)? = nil,
+        onEvent: @escaping @Sendable (String, LocalAgentEvent) async -> Void
+    ) {
+        startConfigured(agents: agents, actionAdmission: actionAdmission,
+            onActionRequest: { request, ticket in
+                guard let ticket, actionAdmission.permits(ticket) else { return nil }
+                return await onActionRequest(request, ticket)
+            }, onStatusChange: onStatusChange, onEvent: onEvent)
+    }
+
+    private func startConfigured(
+        agents: [LocalAgentDescriptor],
+        actionAdmission: LocalHookActionAdmission?,
+        onActionRequest: ActionRequestHandler?,
+        onStatusChange: (@Sendable (LocalHookServiceStatus) -> Void)?,
+        onEvent: @escaping @Sendable (String, LocalAgentEvent) async -> Void
+    ) {
+        self.actionAdmission?.revokeTickets()
         epoch += 1
+        retireCurrentEventDelivery()
         retireCurrentServerOperation()
         retireCurrentReadinessOperation()
         self.agents = agents
         self.onActionRequest = onActionRequest
+        self.actionAdmission = actionAdmission
         self.onStatusChange = onStatusChange
         self.onEvent = onEvent
         consecutiveFailures = 0
@@ -468,6 +589,7 @@ public actor LocalHookServer {
     /// often gone by the time the machine wakes again).
     public func ensureRunning() {
         guard onEvent != nil, !isServing else { return }
+        actionAdmission?.revokeTickets()
         IslandLogger.webhook.info("LocalHookServer health check: serve loop dead — relaunching")
         epoch += 1
         consecutiveFailures = 0
@@ -478,8 +600,10 @@ public actor LocalHookServer {
     /// interrupts an in-flight retry backoff and starts a fresh bounded cycle.
     public func restart() {
         guard onEvent != nil else { return }
+        actionAdmission?.revokeTickets()
         IslandLogger.webhook.info("LocalHookServer manual restart requested")
         epoch += 1
+        retireCurrentEventDelivery()
         retireCurrentServerOperation()
         retireCurrentReadinessOperation()
         consecutiveFailures = 0
@@ -504,6 +628,7 @@ public actor LocalHookServer {
 
     public func stop() async {
         let callerServerToken = LocalHookDeliveryDrainContext.identity?.ownerServerToken
+        actionAdmission?.revokeTickets()
         epoch += 1
         retireCurrentEventDelivery()
         retireCurrentServerOperation()
@@ -518,6 +643,7 @@ public actor LocalHookServer {
         agents = []
         onEvent = nil
         onActionRequest = nil
+        actionAdmission = nil
         isServing = false
         publishStatus(.stopped)
         onStatusChange = nil
@@ -543,7 +669,9 @@ public actor LocalHookServer {
 
     // MARK: - Serve loop
 
-    private func currentEpoch() -> Int { epoch }
+    private func isCurrentServe(epoch: Int, serverToken: UInt64) -> Bool {
+        epoch == self.epoch && serverOperation?.token == serverToken && eventDelivery?.token == serverToken
+    }
 
     private func launchServeLoop(
         epoch: Int,
@@ -570,8 +698,16 @@ public actor LocalHookServer {
             )
             return
         }
+        // The launcher is Dev Island's own file, so repairing it needs no user
+        // action. It is deliberately outside the authorization boundary above:
+        // a launcher that cannot be written must never make the listener
+        // unavailable, because Hooks that cannot find it simply fail open.
+        if installsLauncher {
+            LocalHookLauncher.selfHeal()
+        }
         let agents = self.agents
         let onActionRequest = self.onActionRequest
+        let actionAdmission = self.actionAdmission
         let readinessToken = UUID().uuidString.lowercased()
         retireCurrentReadinessOperation()
         isServing = true
@@ -579,13 +715,15 @@ public actor LocalHookServer {
         // Route closures re-check this before delivering: a superseded serve
         // loop may still be draining in-flight requests after cancellation
         // (cancel is non-awaiting), and those must not reach the handlers.
+        let serverToken = takeOperationToken()
+        let receiptServe = buildReceiptAuthority.beginServe(serverToken: serverToken,
+            expectedBuildIdentifier: expectedOpenClawBuildIdentifier)
         let isLive: @Sendable () async -> Bool = { [weak self] in
             guard let self else { return false }
-            return await self.currentEpoch() == epoch
+            return await self.isCurrentServe(epoch: epoch, serverToken: serverToken)
         }
 
         let serveOperationOverride = self.serveOperationOverride
-        let serverToken = takeOperationToken()
         let gracefulShutdownControl = serveOperationOverride == nil
             ? LocalHookServeShutdownControl()
             : nil
@@ -596,7 +734,8 @@ public actor LocalHookServer {
         )
         self.eventDelivery = EventDeliveryLifecycle(
             token: serverToken,
-            delivery: eventDelivery
+            delivery: eventDelivery,
+            receiptServe: receiptServe
         )
         let serverTask = Task { [weak self] in
             guard let self else { return }
@@ -609,9 +748,15 @@ public actor LocalHookServer {
                         agents: agents,
                         readinessToken: readinessToken,
                         authorization: authorization,
+                        receiptAuthority: buildReceiptAuthority,
+                        receiptServe: receiptServe,
                         suppressFrameworkLogs: suppressFrameworkLogs,
+                        idleTimeoutMilliseconds: idleTimeoutMilliseconds,
                         onActionRequest: onActionRequest,
+                        actionAdmission: actionAdmission,
                         eventDelivery: eventDelivery,
+                        claudeUsage: claudeUsage,
+                        antigravityUsage: antigravityUsage,
                         isLive: isLive,
                         gracefulShutdownControl: gracefulShutdownControl!
                     )
@@ -673,6 +818,8 @@ public actor LocalHookServer {
     ) async {
         guard epoch == self.epoch,
               serverOperation?.token == serverToken else { return }
+        // Revoke before retry backoff, including replacement inside one epoch.
+        retireCurrentEventDelivery(ifMatching: serverToken)
         retireCurrentReadinessOperation()
         consecutiveFailures += 1
         guard consecutiveFailures < retryPolicy.maxConsecutiveFailures else {
@@ -771,6 +918,7 @@ public actor LocalHookServer {
     private func retireCurrentEventDelivery(ifMatching token: UInt64? = nil) {
         guard let current = eventDelivery,
               token == nil || current.token == token else { return }
+        buildReceiptAuthority.retireServe(current.receiptServe)
         eventDelivery = nil
         let task = Task { [weak self] in
             // This retained operation always joins the full delivery. A stop
@@ -818,9 +966,15 @@ public actor LocalHookServer {
         agents: [LocalAgentDescriptor],
         readinessToken: String,
         authorization: LocalHookAuthorization,
+        receiptAuthority: LocalHookBuildReceiptAuthority,
+        receiptServe: LocalHookBuildReceiptAuthority.Serve,
         suppressFrameworkLogs: Bool,
-        onActionRequest: (@Sendable (AgentActionRequest) async -> AgentActionResponse?)?,
+        idleTimeoutMilliseconds: Int64,
+        onActionRequest: ActionRequestHandler?,
+        actionAdmission: LocalHookActionAdmission?,
         eventDelivery: LocalHookEventDelivery,
+        claudeUsage: ClaudeStatusLineUsageStore,
+        antigravityUsage: AntigravityStatusLineUsageStore,
         isLive: @escaping @Sendable () async -> Bool,
         gracefulShutdownControl: LocalHookServeShutdownControl
     ) async throws {
@@ -846,6 +1000,37 @@ public actor LocalHookServer {
             return LocalHookListenerReadinessProbe.response(for: challenge)
         }
 
+        // A tool's status line. The same proof of origin as a Hook; the
+        // answer is the one line the launcher may print, or nothing. Nothing
+        // here waits on the main actor: the tool shows no status line until
+        // the command has its answer. Each tool has its own route and its
+        // own store, which answers nothing while that tool's switch is off.
+        let statusLines: [(route: String, usage: StatusLineUsageStore)] = [
+            (StatusLineCommandInstaller(.claudeCode).route, claudeUsage),
+            (StatusLineCommandInstaller(.antigravity).route, antigravityUsage),
+        ]
+        for statusLine in statusLines {
+            let usage = statusLine.usage
+            router.post(RouterPath(statusLine.route)) { request, _ -> String in
+                let originName = HTTPField.Name("Origin")
+                let hookHeaderName = HTTPField.Name(LocalHooksInstaller.requestHeaderName)
+                let authorizationHeaderName = HTTPField.Name(LocalHookAuthorization.headerName)
+                guard originName.flatMap({ request.headers[$0] }) == nil,
+                      let hookHeaderName,
+                      request.headers[hookHeaderName] == LocalHooksInstaller.requestHeaderValue,
+                      let authorizationHeaderName,
+                      authorization.matches(request.headers[authorizationHeaderName])
+                else {
+                    IslandLogger.webhook.warning("Rejected untrusted status line request")
+                    return ""
+                }
+                guard usage.isEnabled,
+                      let buffer = try? await request.body.collect(upTo: usage.maximumPayloadBytes),
+                      await isLive() else { return "" }
+                return usage.accept(payload: Data(buffer.readableBytesView))
+            }
+        }
+
         for descriptor in agents {
             router.post(RouterPath(descriptor.endpointPath)) { request, _ -> String in
                 // Browser-originated POSTs are never legitimate agent hooks.
@@ -864,18 +1049,50 @@ public actor LocalHookServer {
                     IslandLogger.webhook.warning("Rejected untrusted local hook request")
                     return "{}"
                 }
-                guard let data = await Self.readBody(of: request), await isLive() else {
+                // Capture the exact configuration/serve scope before the first
+                // body-read suspension. JSON cannot provide this permission.
+                let receiptPermit = receiptAuthority.issue(source: descriptor.source, serve: receiptServe)
+                let actionTicket = actionAdmission?.capture()
+                // A decision Hook that Dev Island cannot answer because the
+                // app is quitting is told it is coming back, not sent to the
+                // Agent's own prompt; every other unanswered case is neutral.
+                let wantsDecision = Self.header(
+                    LocalHooksInstaller.requestModeHeaderName, from: request.headers
+                ) == LocalHooksInstaller.actionRequestModeValue
+                let unanswered: @Sendable () -> String = {
+                    wantsDecision && actionAdmission?.isDeparting == true
+                        ? LocalHooksInstaller.departureResponse
+                        : "{}"
+                }
+                guard let (data, connection) = await Self.readBody(of: request) else {
                     return "{}"
                 }
+                guard await isLive() else { return unanswered() }
 
                 let decodedEvent = descriptor.decodeEvent(data).map {
                     $0.withJumpContext(
                         descriptor.usesTerminalFallback
                             ? Self.sessionJumpContext(from: request.headers)
                             : nil
-                    )
+                    ).withAgentProcess(
+                        // Read now, while the launcher and whatever started
+                        // it are still running.
+                        descriptor.usesTerminalFallback
+                            ? AgentProcessWitness.identity(
+                                forReportedParent: Self.header("X-Dev-Island-Agent-PID", from: request.headers)
+                            )
+                            : nil
+                    ).resolvingOpenClawPluginBuild(expected: receiptPermit?.expectedBuild)
                 }
-                let decodedActionRequest = descriptor.decodeActionRequest?(data)
+                // A passive catch-all group (Claude Code's tool-activity
+                // observer) can carry the very payload the matcher-scoped
+                // synchronous group answers. The launcher labels that copy
+                // passive; it must only refresh lifecycle state, never open a
+                // second decision nobody can answer.
+                let declaresPassiveMode = Self.header(
+                    LocalHooksInstaller.requestModeHeaderName, from: request.headers
+                ) == LocalHooksInstaller.passiveRequestModeValue
+                let decodedActionRequest = declaresPassiveMode ? nil : descriptor.decodeActionRequest?(data)
 
                 guard let actionRequest = decodedActionRequest,
                       let encodeActionResponse = descriptor.encodeActionResponse,
@@ -890,7 +1107,8 @@ public actor LocalHookServer {
                         )
                         await eventDelivery.enqueuePassive(
                             source: descriptor.source,
-                            event: event
+                            event: event,
+                            receiptPermit: receiptPermit
                         )
                     }
                     return "{}"
@@ -903,6 +1121,14 @@ public actor LocalHookServer {
                     )
                     return "{}"
                 }
+                guard actionAdmission?.permits(actionTicket) ?? true else { return unanswered() }
+                // Asked again after a restart: the launcher has less time
+                // than a fresh request, and says how much.
+                let boundedRequest = Self.header(
+                    LocalHooksInstaller.decisionSecondsHeaderName, from: request.headers
+                ).flatMap(Int.init).map {
+                    actionRequest.limited(toSeconds: TimeInterval($0))
+                } ?? actionRequest
 
                 if decodedEvent != nil {
                     IslandLogger.webhook.info(
@@ -915,12 +1141,17 @@ public actor LocalHookServer {
                 // preventing both same-request and cross-request rollback.
                 guard await eventDelivery.deliverBeforeAction(
                     source: descriptor.source,
-                    event: decodedEvent
-                ) else { return "{}" }
+                    event: decodedEvent,
+                    receiptPermit: receiptPermit
+                ) else { return unanswered() }
 
-                guard await isLive() else { return "{}" }
-                let response = await onActionRequest(actionRequest)
-                guard await isLive() else { return "{}" }
+                guard await isLive(), actionAdmission?.permits(actionTicket) ?? true else { return unanswered() }
+                let response = await Self.whileClientWaits(on: connection) {
+                    await onActionRequest(boundedRequest, actionTicket)
+                }
+                guard await isLive(), actionAdmission?.permits(actionTicket) ?? true else { return unanswered() }
+                // Cancelled because the app is quitting: come back for it.
+                if response == nil, actionAdmission?.isDeparting == true { return unanswered() }
                 return encodeActionResponse(response)
             }
         }
@@ -930,6 +1161,9 @@ public actor LocalHookServer {
             : nil
         let app = Application(
             router: router,
+            server: .http1(configuration: .init(
+                idleTimeout: .milliseconds(idleTimeoutMilliseconds)
+            )),
             configuration: .init(address: .hostname("127.0.0.1", port: port)),
             logger: frameworkLogger
         )
@@ -956,11 +1190,59 @@ public actor LocalHookServer {
         _ = gracefulShutdownControl.serviceGroupDidFinish()
     }
 
+    /// Where a hook's connection ends. A copy of the body's iterator, taken
+    /// before the body is read, so it does not know the body is over: what it
+    /// waits for next is the connection closing. (Hummingbird's own
+    /// `consumeWithInboundCloseHandler` traps when the body was already read.)
+    private struct HookConnectionEnd: @unchecked Sendable {
+        let iterator: RequestBody.AsyncIterator
+
+        func wait() async {
+            var iterator = iterator
+            _ = try? await iterator.next()
+        }
+    }
+
+    /// Wait for the user's answer only as long as somebody is there to take
+    /// it. When the Agent drops its hook (the user answered in the terminal,
+    /// or stopped the turn) the connection closes; cancelling withdraws the
+    /// card, which would otherwise look live and swallow a decision. Both
+    /// sides are joined before the response is written, so nothing else
+    /// reads the connection by then.
+    private static func whileClientWaits(
+        on connection: HookConnectionEnd,
+        _ operation: @escaping @Sendable () async -> AgentActionResponse?
+    ) async -> AgentActionResponse? {
+        await withTaskGroup(of: AgentActionResponse?.self) { group in
+            group.addTask { await operation() }
+            group.addTask {
+                await connection.wait()
+                return nil
+            }
+            var response: AgentActionResponse?
+            for await outcome in group {
+                response = response ?? outcome
+                group.cancelAll()
+            }
+            return response
+        }
+    }
+
     /// Read one bounded hook payload. Decoding happens per descriptor so the
     /// same bytes can drive both lifecycle state and a synchronous action.
-    private static func readBody(of request: Request) async -> Data? {
-        guard let buffer = try? await request.body.collect(upTo: 1_048_576) else { return nil }
-        return Data(buffer.readableBytesView)
+    private static func readBody(of request: Request) async -> (data: Data, connection: HookConnectionEnd)? {
+        var iterator = request.body.makeAsyncIterator()
+        let connection = HookConnectionEnd(iterator: iterator)
+        var data = Data()
+        do {
+            while let buffer = try await iterator.next() {
+                guard data.count + buffer.readableBytes <= 1_048_576 else { return nil }
+                data.append(contentsOf: buffer.readableBytesView)
+            }
+        } catch {
+            return nil
+        }
+        return (data, connection)
     }
 
     private static func sessionJumpContext(from headers: HTTPFields) -> SessionJumpContext? {
@@ -969,7 +1251,18 @@ public actor LocalHookServer {
             terminalProgram: header("X-Dev-Island-Terminal-Program", from: headers),
             tty: header("X-Dev-Island-TTY", from: headers),
             tmuxEnvironment: header("X-Dev-Island-Tmux", from: headers),
-            tmuxPane: header("X-Dev-Island-Tmux-Pane", from: headers)
+            tmuxPane: header("X-Dev-Island-Tmux-Pane", from: headers),
+            reportedTab: TerminalTabTarget.Reported(
+                iTermSessionID: header("X-Dev-Island-ITerm-Session", from: headers),
+                warpFocusURL: header("X-Dev-Island-Warp-Focus", from: headers),
+                wezTermPane: header("X-Dev-Island-WezTerm-Pane", from: headers),
+                wezTermSocket: header("X-Dev-Island-WezTerm-Socket", from: headers),
+                kittyWindow: header("X-Dev-Island-Kitty-Window", from: headers),
+                kittyListenOn: header("X-Dev-Island-Kitty-Listen", from: headers),
+                kittyProcess: header("X-Dev-Island-Kitty-PID", from: headers),
+                term: header("X-Dev-Island-Term", from: headers),
+                multiplexer: header("X-Dev-Island-Multiplexer", from: headers)
+            )
         )
     }
 

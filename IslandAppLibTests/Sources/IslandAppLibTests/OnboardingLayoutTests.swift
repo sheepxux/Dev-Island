@@ -2,19 +2,41 @@ import XCTest
 @testable import IslandAppLib
 
 final class OnboardingLayoutTests: XCTestCase {
-    func testEditorialColumnsConsumeTheFixedWindowWithoutImplicitSlack() {
-        let occupiedWidth =
-            (OnboardingMetrics.contentHorizontalPadding * 2)
-            + OnboardingMetrics.editorialWidth
-            + OnboardingMetrics.editorialSpacing
-            + OnboardingMetrics.stageWidth
-
-        XCTAssertEqual(occupiedWidth, OnboardingMetrics.width)
+    func testConnectionIsTheOnlySetupStepAndCanFinishWithoutLiveActivity() {
+        XCTAssertEqual(OnboardingView.Step.allCases, [.connect])
+        XCTAssertEqual(WelcomeTutorialCanvas.Step.allCases.compactMap(\.setupStep), [.connect])
+        XCTAssertEqual(WelcomeTutorialCanvas.Step.allCases.last, .connect)
+        XCTAssertFalse(WelcomeTutorialCanvas.Step.connect.showsExample)
+        XCTAssertEqual(WelcomeTutorialCanvas.initialStep, .connect)
+        XCTAssertEqual(WelcomeTutorialCanvas.tutorialStepCount, 3)
+        // No step points at the menu bar: Dev Island has no logo there
+        // (v7.2.106).
+        XCTAssertEqual(WelcomeTutorialCanvas.Step.allCases, [.island, .panel, .request, .connect])
     }
 
-    func testSurfaceRadiiCreateAQuietWindowToStageHierarchy() {
-        XCTAssertGreaterThanOrEqual(OnboardingMetrics.stageRadius, 14)
-        XCTAssertGreaterThan(OnboardingMetrics.windowRadius, OnboardingMetrics.stageRadius)
+    /// Every step lays out on one central axis: the column plus the chrome
+    /// margins must fit the fixed window, and the island specimen opens wider
+    /// than it rests without ever leaving the column.
+    func testFloatColumnSitsOnTheWindowAxisInsideTheChromeMargins() {
+        XCTAssertLessThanOrEqual(
+            OnboardingMetrics.columnWidth + (OnboardingMetrics.contentHorizontalPadding * 2),
+            OnboardingMetrics.width
+        )
+        XCTAssertGreaterThan(
+            OnboardingMetrics.islandRequestWidth,
+            OnboardingMetrics.islandCompactWidth
+        )
+        XCTAssertLessThanOrEqual(
+            OnboardingMetrics.islandRequestWidth,
+            OnboardingMetrics.columnWidth
+        )
+    }
+
+    /// The specimen is the island, not a lookalike: its open corner is the
+    /// real panel's corner, and the window's corner stays the largest radius.
+    func testSpecimenRadiiMirrorTheRealIslandInsideAQuieterWindow() {
+        XCTAssertEqual(OnboardingMetrics.islandRequestRadius, NotchMetrics.panelCornerRadius)
+        XCTAssertGreaterThan(OnboardingMetrics.windowRadius, Palette.Window.Radius.group)
     }
 
     func testCompactConnectionStatesDoNotLeakDiagnosticsIntoWelcomeGrid() {
@@ -23,7 +45,7 @@ final class OnboardingLayoutTests: XCTestCase {
                 state: .configured,
                 hasError: false
             ),
-            "Configured"
+            "Needs authorization"
         )
         XCTAssertEqual(
             OnboardingConnectionStatusPresentation.compactLabel(
@@ -39,14 +61,5 @@ final class OnboardingLayoutTests: XCTestCase {
             ),
             "Try again"
         )
-    }
-
-    func testSkipActionDisappearsWhenTheTourHasReachedItsDecisionStep() {
-        XCTAssertTrue(OnboardingNavigationPolicy.showsSkipAction(step: 0, stepCount: 4))
-        XCTAssertTrue(OnboardingNavigationPolicy.showsSkipAction(step: 1, stepCount: 4))
-        XCTAssertTrue(OnboardingNavigationPolicy.showsSkipAction(step: 2, stepCount: 4))
-        XCTAssertFalse(OnboardingNavigationPolicy.showsSkipAction(step: 3, stepCount: 4))
-        XCTAssertFalse(OnboardingNavigationPolicy.showsSkipAction(step: -1, stepCount: 4))
-        XCTAssertFalse(OnboardingNavigationPolicy.showsSkipAction(step: 0, stepCount: 1))
     }
 }

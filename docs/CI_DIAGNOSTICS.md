@@ -73,7 +73,15 @@ zero-byte `0600` `.build/tests-authoritative.lock`. A second invocation in the
 same checkout exits before Swift with one controlled error instead of waiting on
 or mutating the shared graph. The fixture pauses the first fake full-suite call,
 proves the contended wrapper executes no Swift command, then releases the first
-run and still requires the exact 66-command distribution.
+run and still requires the exact 67-command distribution: one full suite,
+65 `--skip-build` repetitions, and one `swift build --disable-keychain
+--scratch-path … -c debug --show-bin-path` query for the already-built CLI.
+The query supports both target-triple/debug and out/Products/Debug layouts;
+the returned directory must remain inside the authoritative scratch, with
+current-user-owned, non-writable-by-others, non-link directory components and
+a regular, executable, current-user-owned, single-link CLI. Isolated fixtures
+cover both layouts and reject escaped, multiline, traversing, linked and
+unsafe-permission product paths before executing a CLI.
 
 The ordinary Swift test graph is also hermetic with respect to the macOS login
 Keychain. Commercial-license and Manus API-key tests inject process-memory

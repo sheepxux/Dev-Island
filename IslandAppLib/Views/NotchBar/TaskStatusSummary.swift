@@ -22,8 +22,9 @@ struct TaskStatusSummary: Equatable {
         var waiting = 0
         var failed = 0
         var completed = 0
+        // A turn the user stopped rests with the finished ones.
         for task in tasks {
-            switch task.status {
+            switch task.presentedStatus {
             case .running:   running += 1
             case .waiting:   waiting += 1
             case .failed:    failed += 1
@@ -87,8 +88,9 @@ struct CompactTaskStatusSummary: View {
     var body: some View {
         if summary.total > 0 {
             Text(summary.compactLabel(language: language))
-                .foregroundStyle(.white.opacity(0.82))
-                .font(Typo.barBadge)
+                .foregroundStyle(Palette.textTertiary)
+                .font(Typo.barCount)
+                .fixedSize()
                 .monospacedDigit()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(summary.accessibilityLabel(language: language))

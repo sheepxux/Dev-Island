@@ -10,7 +10,8 @@
 2. 记录原生窗口截图，并保存同一时刻的 AX 树。AX 至少应包含 `Dev Island` 窗口名、
    Agent/本地会话指纹、请求正文、选项状态、可用动作和倒计时。
 3. 验证自动展开不改变前台编辑器；用户点击岛后，真实 key window 路由必须允许最早请求
-   接收 `⌘↩`、`⌘D` 或 `⌘O`。Escape 只收起岛。
+   接收面板快捷键（契约 v7.2.51 起为 `⌃Y`、`⌃N`、`⌃T`；此前为 `⌘↩`、`⌘D`、`⌘O`）。Escape 只收起岛。
+   权限请求的 `⌃Y` / `⌃N` 另外在两个按钮显示时从任何 App 生效，不需要先点岛。
 4. AskUserQuestion 逐项验证：未选时 Next disabled；单选替换；多选 toggle；Back 保留；
    缺任一答案不能提交；最终输出顺序与界面顺序一致。
 5. 分别在系统 Reduce Motion 和 Increase Contrast 下人工检查。Reduce Motion 不得出现
@@ -48,7 +49,8 @@ Reduce Motion / Increase Contrast 人工验收继续保留为明确未完成项�
 
 仓库 Security gate 现在把该约束扩大到整个可执行源码面：对 `.sh`、`.rb`、`.swift` 与 workflow
 YAML 做本地、有界 UTF-8 静态扫描，拒绝 `defaults` 写入/删除、进程级终止、`launchctl` 状态修改、
-AppleScript、全局 CFPreferences 写入以及直接修改 universal-access preference 文件。五类攻击
+`osascript` 命令、全局 CFPreferences 写入以及直接修改 universal-access preference 文件（App 在 Terminal 与
+Ghostty 中由用户开启的标签页选择在进程内运行两段固定脚本，不经该命令，不在此扫描之列）。五类攻击
 夹具证明这些入口会被拒绝；扫描不执行源码、不读取用户数据，也不把“静态未发现”冒充对外部
 自动化或人工操作的运行时沙箱。因此真实系统开关验收仍必须在隔离账户或 VM 中完成。
 

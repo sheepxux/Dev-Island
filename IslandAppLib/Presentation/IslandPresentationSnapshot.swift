@@ -9,6 +9,7 @@ import IslandCore
 /// status update.
 struct IslandPresentationSnapshot {
     let tasks: [AgentTask]
+    let families: TaskFamilyPresentation
     let summary: TaskStatusSummary
     let state: BarState
     let primaryTask: AgentTask?
@@ -24,10 +25,11 @@ struct IslandPresentationSnapshot {
             now: now
         )
         self.tasks = orderedTasks
-        summary = TaskStatusSummary(tasks: orderedTasks)
-        primaryTask = orderedTasks.first
+        families = TaskFamilyPresentation(tasks: orderedTasks)
+        summary = TaskStatusSummary(tasks: families.roots)
+        primaryTask = families.roots.first
         state = BarState.derive(
-            fromPrimaryStatus: orderedTasks.first?.status
+            fromPrimaryStatus: families.roots.first?.presentedStatus
         )
     }
 }

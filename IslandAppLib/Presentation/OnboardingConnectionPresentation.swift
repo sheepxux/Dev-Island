@@ -70,15 +70,20 @@ struct OnboardingConnectionOperationState: Equatable {
 struct OnboardingConnectionMutationOutcome: Equatable, Sendable {
     let snapshot: LocalAgentHookHealthSnapshot
     let failedSources: Set<String>
+    let pendingAuthorizationSources: Set<String>
 }
 
 enum OnboardingConnectionWorker {
-    static func inspect() -> LocalAgentHookHealthSnapshot {
-        LocalAgentHookDiagnostics.snapshotResolvingVendorActivation()
+    static func inspect(hookEventSources: Set<String> = [],
+                        hasReceivedCurrentOpenClawPluginActivity: Bool = false) -> LocalAgentHookHealthSnapshot {
+        LocalAgentHookDiagnostics.snapshotResolvingVendorActivation(hookEventSources: hookEventSources,
+            hasReceivedCurrentOpenClawPluginActivity: hasReceivedCurrentOpenClawPluginActivity)
     }
 
     static func install(
-        _ descriptors: [LocalAgentDescriptor]
+        _ descriptors: [LocalAgentDescriptor],
+        hookEventSources: Set<String> = [],
+        hasReceivedCurrentOpenClawPluginActivity: Bool = false
     ) -> OnboardingConnectionMutationOutcome {
         var writeFailedSources: Set<String> = []
 
@@ -93,7 +98,9 @@ enum OnboardingConnectionWorker {
         return classifyMutation(
             targetSources: Set(descriptors.map(\.source)),
             writeFailedSources: writeFailedSources,
-            snapshot: inspect()
+            snapshot: inspect(hookEventSources: hookEventSources.subtracting(descriptors.map(\.source)),
+                hasReceivedCurrentOpenClawPluginActivity: hasReceivedCurrentOpenClawPluginActivity
+                    && !descriptors.contains { $0.source == "openclaw" })
         )
     }
 
@@ -118,7 +125,10 @@ enum OnboardingConnectionWorker {
 
         return OnboardingConnectionMutationOutcome(
             snapshot: snapshot,
-            failedSources: failedSources
+            failedSources: failedSources,
+            pendingAuthorizationSources: Set(targetSources.filter {
+                $0 == "codex" && !failedSources.contains($0) && states[$0] == .configured
+            })
         )
     }
 }

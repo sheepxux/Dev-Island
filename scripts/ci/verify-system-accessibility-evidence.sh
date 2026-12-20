@@ -113,8 +113,10 @@ RUBY
 
 # System-level QA is allowed to inspect current state, but no executable App,
 # QA, CI, or Release source may mutate the maintainer's login-session
-# preferences, invoke AppleScript, or terminate unrelated processes. System
-# toggles belong only in an isolated macOS test account or VM.
+# preferences, run the AppleScript command-line tool, or terminate unrelated
+# processes. System toggles belong only in an isolated macOS test account or
+# VM. The App's opt-in tab selection in Terminal and Ghostty runs two fixed
+# scripts in-process (TerminalAutomationNavigator) and is not this command.
 scan_user_environment_mutations "$PWD" \
   || fail "repository executable surface can mutate the maintainer macOS environment"
 

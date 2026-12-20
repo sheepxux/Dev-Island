@@ -832,6 +832,81 @@ final class LocalHookServerActionTests: XCTestCase {
         await server.stop()
     }
 
+    func testLauncherDeclaredPassiveRequestNeverOpensADecision() async throws {
+        // Claude Code's catch-all tool-activity group delivers the same
+        // AskUserQuestion payload the matcher-scoped synchronous group answers.
+        // The launcher labels that copy passive; it must only reach the
+        // lifecycle queue and must return at once instead of waiting 90 s on a
+        // decision nobody is shown.
+        let deliveredEvents = LocalEventProbe()
+        let descriptor = LocalAgentDescriptor(
+            source: "passive-mode-fixture",
+            displayName: "Passive Mode Fixture",
+            settingsSubtitle: "Test only",
+            configPath: "/tmp/dev-island-passive-mode-fixture.json",
+            hookEvents: ["PreToolUse"],
+            hookEntryStyle: .nested,
+            appCandidates: [],
+            usesTerminalFallback: false,
+            capabilities: AgentCapabilities(questionRequests: .bidirectional),
+            actionHookEvents: ["PreToolUse"],
+            decodeActionRequest: { _ in
+                AgentActionRequest(
+                    source: "passive-mode-fixture",
+                    sessionId: "shared-session",
+                    kind: .permission,
+                    title: "Would block",
+                    message: "Must not be asked"
+                )
+            },
+            encodeActionResponse: { _ in "unexpected" },
+            decodeEvent: { _ in
+                LocalAgentEvent(sessionId: "shared-session", action: .ignored)
+            }
+        )
+        let port = try availableLoopbackPort()
+        let server = makeLocalHookServer(port: port)
+        await server.start(
+            agents: [descriptor],
+            onActionRequest: { _ in
+                XCTFail("A passive-mode request must never reach the decision handler")
+                return .permission(.allow)
+            },
+            onEvent: { source, event in
+                await deliveredEvents.record(source: source, event: event)
+            }
+        )
+
+        do {
+            let deadline = Date().addingTimeInterval(2)
+            var response: String?
+            repeat {
+                do {
+                    response = try curlPost(
+                        port: port,
+                        source: descriptor.source,
+                        payload: Data("{}".utf8),
+                        headers: [LocalHooksInstaller.requestModeHeaderName: LocalHooksInstaller.passiveRequestModeValue]
+                    )
+                } catch {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+            } while response == nil && Date() < deadline
+            XCTAssertEqual(response, "{}")
+            let eventDeadline = Date().addingTimeInterval(1)
+            while await deliveredEvents.count == 0 && Date() < eventDeadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let delivered = await deliveredEvents.last
+            XCTAssertEqual(delivered?.source, descriptor.source)
+            XCTAssertEqual(delivered?.event.sessionId, "shared-session")
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+
     @MainActor
     func testSynchronousActionCommitsWaitingEventBeforeQueueAndReturnsDecisionEndToEnd() async throws {
         let store = TaskStore.mock(tasks: [])
@@ -939,6 +1014,113 @@ final class LocalHookServerActionTests: XCTestCase {
             XCTAssertEqual(delivered.event.jumpContext?.terminalProgram, "WezTerm")
             XCTAssertEqual(delivered.event.jumpContext?.tmuxSocketPath, "/private/tmp/tmux-501/default")
             XCTAssertEqual(delivered.event.jumpContext?.tmuxPane, "%9")
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+
+    /// Variables the test runner may itself carry, cleared so the launcher
+    /// sees only what a test sets.
+    private var noMultiplexerOrTerminalHints: [String: String] {
+        ["TMUX": "", "TMUX_PANE": "", "STY": "", "ZELLIJ": "", "TERM": "xterm-256color",
+         "ITERM_SESSION_ID": "", "WARP_FOCUS_URL": "", "WEZTERM_PANE": "", "WEZTERM_UNIX_SOCKET": "",
+         "KITTY_WINDOW_ID": "", "KITTY_LISTEN_ON": "", "KITTY_PID": ""]
+    }
+
+    func testManagedHookCommandCarriesTheTerminalsOwnTabIdentifierEndToEnd() async throws {
+        let probe = LocalEventProbe()
+        let port = try availableLoopbackPort()
+        let server = makeLocalHookServer(port: port)
+        await server.start(agents: [.geminiCLI], onEvent: { source, event in
+            Task { await probe.record(source: source, event: event) }
+        })
+        do {
+            let deadline = Date().addingTimeInterval(4)
+            while await server.statusSnapshot() != .listening && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let session = "w0t2p1:1B2C3D4E-5F60-4789-A0B1-C2D3E4F5A6B7"
+            try runManagedHookCommand(
+                LocalHooksInstaller(.geminiCLI).hookCommand(port: port),
+                payload: geminiPermissionPayload(),
+                environment: noMultiplexerOrTerminalHints.merging([
+                    "__CFBundleIdentifier": "com.googlecode.iterm2",
+                    "TERM_PROGRAM": "iTerm.app",
+                    "ITERM_SESSION_ID": session,
+                ]) { _, new in new }
+            )
+            while await probe.count == 0 && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let lastInITerm = await probe.last
+            let inITerm = try XCTUnwrap(lastInITerm)
+            XCTAssertEqual(inITerm.event.jumpContext?.terminalTab, .iTermSession(session))
+
+            // The same shell inside GNU screen: the identifier is stale.
+            try runManagedHookCommand(
+                LocalHooksInstaller(.geminiCLI).hookCommand(port: port),
+                payload: geminiPermissionPayload(),
+                environment: noMultiplexerOrTerminalHints.merging([
+                    "__CFBundleIdentifier": "com.googlecode.iterm2",
+                    "TERM_PROGRAM": "iTerm.app",
+                    "ITERM_SESSION_ID": session,
+                    "STY": "4242.pts-0.host",
+                ]) { _, new in new }
+            )
+            while await probe.count < 2 && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let lastInScreen = await probe.last
+            let inScreen = try XCTUnwrap(lastInScreen)
+            XCTAssertEqual(inScreen.event.jumpContext?.terminalBundleIdentifier, "com.googlecode.iterm2")
+            XCTAssertNil(inScreen.event.jumpContext?.terminalTab)
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+
+    func testAHintHoldingALineBreakCannotForgeARequest() async throws {
+        let probe = LocalEventProbe()
+        let port = try availableLoopbackPort()
+        let server = makeLocalHookServer(port: port)
+        await server.start(agents: [.geminiCLI], onEvent: { source, event in
+            Task { await probe.record(source: source, event: event) }
+        })
+        do {
+            let deadline = Date().addingTimeInterval(4)
+            while await server.statusSnapshot() != .listening && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            // curl sends -H text byte for byte: without the launcher's guard
+            // this value would end the header block and carry a body of its own.
+            let forged = #"{"session_id":"forged-session","hook_event_name":"Notification","notification_type":"ToolPermission","message":"x"}"#
+            try runManagedHookCommand(
+                LocalHooksInstaller(.geminiCLI).hookCommand(port: port),
+                payload: geminiPermissionPayload(),
+                environment: noMultiplexerOrTerminalHints.merging([
+                    "__CFBundleIdentifier": "com.github.wez.wezterm",
+                    "TERM_PROGRAM": "WezTerm",
+                    "WEZTERM_PANE": "7\r\nContent-Length: \(forged.utf8.count)\r\n\r\n\(forged)",
+                    "WEZTERM_UNIX_SOCKET": "/tmp/gui-sock-1",
+                    "TMUX_PANE": "%9\rX-Dev-Island-Tmux: /tmp/x,1,0",
+                ]) { _, new in new }
+            )
+            while await probe.count == 0 && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            let count = await probe.count
+            XCTAssertEqual(count, 1, "one hook, one request")
+            let lastDelivered = await probe.last
+            let delivered = try XCTUnwrap(lastDelivered)
+            XCTAssertEqual(delivered.event.sessionId, "gemini-http", "the real payload, not the smuggled one")
+            XCTAssertNil(delivered.event.jumpContext?.tmuxPane)
+            XCTAssertNil(delivered.event.jumpContext?.terminalTab, "a hint with a control character is dropped whole")
+            XCTAssertEqual(delivered.event.jumpContext?.terminalBundleIdentifier, "com.github.wez.wezterm")
         } catch {
             await server.stop()
             throw error
@@ -1177,6 +1359,33 @@ final class LocalHookServerActionTests: XCTestCase {
             await server.stop()
             throw error
         }
+        await server.stop()
+    }
+
+    /// The Agent kills its hook when the user answers in the terminal or
+    /// stops the turn. The card must go then, not at its timeout.
+    func testACardIsWithdrawnWhenTheAgentStopsWaiting() async throws {
+        let port = try availableLoopbackPort()
+        let server = makeLocalHookServer(port: port)
+        let shown = expectation(description: "shown")
+        let withdrawn = expectation(description: "withdrawn")
+        await server.start(
+            agents: [.qwenCode],
+            onActionRequest: { _ in
+                shown.fulfill()
+                try? await Task.sleep(for: .seconds(30))
+                if Task.isCancelled { withdrawn.fulfill() }
+                return nil
+            },
+            onEvent: { _, _ in }
+        )
+        for _ in 0..<100 {
+            if (try? curlPost(port: port, source: "qwen-code", payload: Data("{}".utf8))) != nil { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // This client gives up after a second, as a killed hook would.
+        XCTAssertThrowsError(try curlPost(port: port, source: "qwen-code", payload: qwenPermissionPayload()))
+        await fulfillment(of: [shown, withdrawn], timeout: 5)
         await server.stop()
     }
 
@@ -1671,6 +1880,11 @@ final class LocalHookServerActionTests: XCTestCase {
         let input = Pipe()
         var mergedEnvironment = ProcessInfo.processInfo.environment
         mergedEnvironment.merge(environment) { _, new in new }
+        // The managed line runs the launcher from this HOME, exactly as a
+        // vendor would after Dev Island installed it.
+        try LocalHookLauncher.ensureInstalled(
+            at: LocalHookLauncher.url(homeDirectory: isolatedHome)
+        )
         mergedEnvironment["HOME"] = isolatedHome.path
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
         process.arguments = ["-c", command]

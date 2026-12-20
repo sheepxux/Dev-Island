@@ -17,6 +17,8 @@ public enum LocalAgentRegistry {
         .copilotCLI,
         .kimiCode,
         .openCode,
+        .hermes,
+        .openClaw,
         .cursor,
     ]
 

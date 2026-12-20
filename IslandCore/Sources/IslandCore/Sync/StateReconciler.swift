@@ -44,6 +44,23 @@ enum StateReconciler {
         return result
     }
 
+    /// `reconcile`, for a connector's own snapshot: the newer row still
+    /// wins, but notes the connector makes without counting as activity
+    /// (`compactingSince`, which leaves `updatedAt` alone) are the
+    /// connector's to say, so they are carried onto whichever row was kept.
+    static func reconcileKeepingAnnotations(local: [AgentTask], incoming: [AgentTask]) -> [AgentTask] {
+        let noted = Dictionary(coalesced(incoming).map { ($0.identity, $0.compactingSince) },
+                               uniquingKeysWith: { first, _ in first })
+        return reconcile(local: local, incoming: incoming).map { task in
+            guard let compactingSince = noted[task.identity], task.compactingSince != compactingSince else {
+                return task
+            }
+            var updated = task
+            updated.compactingSince = compactingSince
+            return updated
+        }
+    }
+
     /// Apply a single webhook event to the current task list.
     static func apply(event: WebhookPayload, to tasks: [AgentTask]) -> [AgentTask] {
         switch event.data {

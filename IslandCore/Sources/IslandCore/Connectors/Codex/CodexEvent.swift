@@ -26,16 +26,21 @@ public struct CodexEvent: Decodable, Sendable {
     public let cwd: String?
     /// Tool awaiting approval — set on `PermissionRequest` events.
     public let toolName: String?
+    /// Why a `SessionStart` fired (`startup`, `resume`, …), when Codex says.
+    /// A value that is not a string never drops the event.
+    let source: LenientHookText?
 
     public init(
         hookEventName: Kind,
         sessionId: String,
         cwd: String? = nil,
-        toolName: String? = nil
+        toolName: String? = nil,
+        source: String? = nil
     ) {
         self.hookEventName = hookEventName
         self.sessionId = sessionId
         self.cwd = cwd
         self.toolName = toolName
+        self.source = source.map(LenientHookText.init)
     }
 }

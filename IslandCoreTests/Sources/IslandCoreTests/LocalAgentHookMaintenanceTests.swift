@@ -314,6 +314,33 @@ final class LocalAgentHookMaintenanceTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: pluginTarget), targetOriginal)
     }
 
+    func testUnsafeConfigWithoutManagedEntriesDoesNotStopDisconnectAll() throws {
+        let directory = temporaryDirectory("unrelated-unsafe-config")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let claudeURL = directory.appendingPathComponent("claude.json")
+        let geminiTarget = directory.appendingPathComponent("dotfiles-gemini-settings.json")
+        let geminiLink = directory.appendingPathComponent("gemini.json")
+        let urls = ["claude-code": claudeURL, "gemini-cli": geminiLink]
+
+        try LocalHooksInstaller(.claudeCode).install(configURL: claudeURL)
+        // A user's own symlinked settings for an Agent that was never
+        // connected. Only files carrying our marker join the transaction.
+        let geminiOriginal = Data(#"{"theme":"Default","hooks":{"Stop":[{"command":"say done"}]}}"#.utf8)
+        try geminiOriginal.write(to: geminiTarget)
+        try FileManager.default.createSymbolicLink(at: geminiLink, withDestinationURL: geminiTarget)
+
+        let result = try LocalAgentHookMaintenance.removeAllManagedHooks(
+            descriptors: [.claudeCode, .geminiCLI],
+            configURLsBySource: urls
+        )
+
+        XCTAssertEqual(result.removedSources, ["claude-code"])
+        XCTAssertFalse(LocalHooksInstaller(.claudeCode).hasManagedEntries(configURL: claudeURL))
+        XCTAssertEqual(try Data(contentsOf: geminiTarget), geminiOriginal)
+        let attributes = try FileManager.default.attributesOfItem(atPath: geminiLink.path)
+        XCTAssertEqual(attributes[.type] as? FileAttributeType, .typeSymbolicLink)
+    }
+
     func testNoManagedFilesIsANoOp() throws {
         let directory = temporaryDirectory("noop")
         defer { try? FileManager.default.removeItem(at: directory) }

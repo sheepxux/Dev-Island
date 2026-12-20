@@ -19,15 +19,37 @@ struct ActionRequestSurface: View {
     /// shortcuts deterministic when several Agent sessions need attention.
     var isKeyboardPrimary: Bool = false
     let onDecision: (AgentActionDecision) -> Void
+    /// Allow, accepting the request's own suggested rule.
+    var onAcceptSuggestedRule: (AgentPermissionRule) -> Void = { _ in }
     var onAnswer: ([AgentQuestionAnswer]) -> Void = { _ in }
     var onDeferToAgent: () -> Void = {}
+    var onQuestionDraftChange: (QuestionAnswerDraft) -> Void = { _ in }
+    /// Deny, or reject the plan, with the user's reason for the Agent.
+    var onDenyWithReason: (AgentDenialReason) -> Void = { _ in }
+    var onDenialDraftChange: (String?) -> Void = { _ in }
+    /// Brings the Agent's app forward at this session (contract v7.2.88);
+    /// `nil` while the island has no session row to go to.
+    var onOpenSession: (() -> Void)? = nil
+    private let initialQuestionDraft: QuestionAnswerDraft?
 
     @State private var questionDraft: QuestionAnswerDraft
     @State private var questionPageOpacity = 1.0
+    @State private var isComposingAnswer = false
+    @State private var answerFocusRequestID: UUID?
     @State private var planRenderingState = PlanMarkdownRenderingOperationState()
+    /// The reason being written; `nil` while the decision row shows.
+    @State private var denialDraft: String?
+    @State private var denialFocusRequestID: UUID?
+    @State private var isComposingDenial = false
+    /// How tall the reading area may be so that the whole card, decisions
+    /// included, fits the session list. Everything else on the card is
+    /// measured and the reading area gets what is left.
+    @State private var readingCap = ActionRequestReadingMetrics.maximumHeight
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var accessibilityContrast
+    @Environment(\.islandExpandedTextSize) private var textSize
+    @Environment(\.islandPanelListMaxHeight) private var listMaxHeight
     @Environment(\.devIslandLanguage) private var language
 
     init(
@@ -38,9 +60,16 @@ struct ActionRequestSurface: View {
         isLive: Bool = true,
         isKeyboardPrimary: Bool = false,
         initialPlanDocument: PlanMarkdownDocument? = nil,
+        initialQuestionDraft: QuestionAnswerDraft? = nil,
+        initialDenialDraft: String? = nil,
         onDecision: @escaping (AgentActionDecision) -> Void,
+        onAcceptSuggestedRule: @escaping (AgentPermissionRule) -> Void = { _ in },
         onAnswer: @escaping ([AgentQuestionAnswer]) -> Void = { _ in },
-        onDeferToAgent: @escaping () -> Void = {}
+        onDeferToAgent: @escaping () -> Void = {},
+        onQuestionDraftChange: @escaping (QuestionAnswerDraft) -> Void = { _ in },
+        onDenyWithReason: @escaping (AgentDenialReason) -> Void = { _ in },
+        onDenialDraftChange: @escaping (String?) -> Void = { _ in },
+        onOpenSession: (() -> Void)? = nil
     ) {
         self.request = request
         self.contextTitle = contextTitle
@@ -49,10 +78,17 @@ struct ActionRequestSurface: View {
         self.isLive = isLive
         self.isKeyboardPrimary = isKeyboardPrimary
         self.onDecision = onDecision
+        self.onAcceptSuggestedRule = onAcceptSuggestedRule
         self.onAnswer = onAnswer
         self.onDeferToAgent = onDeferToAgent
+        self.onQuestionDraftChange = onQuestionDraftChange
+        self.onDenyWithReason = onDenyWithReason
+        self.onDenialDraftChange = onDenialDraftChange
+        self.onOpenSession = onOpenSession
+        self.initialQuestionDraft = initialQuestionDraft
+        _denialDraft = State(initialValue: request.kind == .question ? nil : initialDenialDraft)
         _questionDraft = State(
-            initialValue: QuestionAnswerDraft(questions: request.questions)
+            initialValue: QuestionAnswerDraft(questions: request.questions, restoring: initialQuestionDraft)
         )
         _planRenderingState = State(
             initialValue: PlanMarkdownRenderingOperationState(
@@ -63,10 +99,10 @@ struct ActionRequestSurface: View {
     }
 
     var body: some View {
+        let card = RoundedRectangle(cornerRadius: NotchMetrics.panelRowRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 10) {
             header
                 .opacity(request.kind == .question ? questionPageOpacity : 1)
-            contextLabel
 
             switch request.kind {
             case .permission:
@@ -78,18 +114,32 @@ struct ActionRequestSurface: View {
                 planReviewContent
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 9)
+        .padding(.horizontal, TaskCardMetrics.horizontalPadding)
+        .padding(.top, 11)
         .padding(.bottom, 12)
-        .background(alignment: .bottom) {
-            Rectangle()
-                .fill(
-                    usesIncreasedContrast
-                        ? Color.white.opacity(0.22)
-                        : Palette.hairline
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: ActionRequestLayoutKey.self,
+                    value: ActionRequestLayout(card: proxy.size.height, reader: 0)
                 )
-                .frame(height: usesIncreasedContrast ? 1 : 0.5)
-                .padding(.horizontal, 2)
+            }
+        }
+        .onPreferenceChange(ActionRequestLayoutKey.self) { layout in
+            let cap = ActionRequestReadingMetrics.cap(for: layout, listHeight: listMaxHeight)
+            if abs(cap - readingCap) > 0.5 { readingCap = cap }
+        }
+        // The one thing in the panel that asks for something is raised off
+        // it: a lighter step plus a ring, since shadows vanish on black.
+        .background { card.fill(Palette.islandRaised) }
+        .overlay {
+            card.strokeBorder(
+                Palette.hairline,
+                lineWidth: InterfaceContrastPolicy.borderWidth(
+                    increased: usesIncreasedContrast,
+                    standard: 0.75
+                )
+            )
         }
         .transition(.opacity)
         .accessibilityElement(children: .contain)
@@ -97,171 +147,204 @@ struct ActionRequestSurface: View {
         .accessibilityHint(accessibilityHint)
         .accessibilitySortPriority(isKeyboardPrimary ? 100 : 0)
         .onChange(of: request.id) { _, _ in
-            questionDraft = QuestionAnswerDraft(questions: request.questions)
+            answerFocusRequestID = nil
+            denialDraft = nil
+            denialFocusRequestID = nil
+            isComposingDenial = false
+            questionDraft = QuestionAnswerDraft(questions: request.questions, restoring: initialQuestionDraft)
             questionPageOpacity = 1
+            isComposingAnswer = false
             planRenderingState.invalidate()
         }
+        .onChange(of: request.questions) { _, questions in
+            answerFocusRequestID = nil
+            questionDraft = QuestionAnswerDraft(questions: questions, restoring: questionDraft)
+            questionPageOpacity = 1
+            isComposingAnswer = false
+        }
+        .onChange(of: questionDraft) { _, draft in
+            guard request.kind == .question, draft.questions == request.questions else { return }
+            onQuestionDraftChange(draft)
+        }
+        .onChange(of: currentQuestion) { _, _ in
+            isComposingAnswer = false
+            answerFocusRequestID = nil
+        }
+        .onChange(of: isLive) { _, live in
+            if !live {
+                answerFocusRequestID = nil
+                denialFocusRequestID = nil
+                // An editor opened and left empty closes with the panel.
+                if denialDraft?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
+                    denialDraft = nil
+                }
+            }
+        }
+        .onChange(of: denialDraft) { _, draft in
+            guard request.kind != .question else { return }
+            onDenialDraftChange(draft)
+        }
         .task(id: request.id) { await renderPlanIfNeeded() }
-        .onDisappear { planRenderingState.invalidate() }
-    }
-
-    @ViewBuilder
-    private var contextLabel: some View {
-        if let contextTitle, !contextTitle.isEmpty {
-            Text(contextTitle)
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(
-                    Palette.textSecondary.opacity(usesIncreasedContrast ? 1 : 0.78)
-                )
-                .lineLimit(1)
-                .truncationMode(.tail)
-                // The containing decision group already includes this title
-                // in its label; suppress a duplicate VoiceOver stop.
-                .accessibilityHidden(true)
+        .onDisappear {
+            answerFocusRequestID = nil
+            denialFocusRequestID = nil
+            planRenderingState.invalidate()
+            // Switching to a Codex form destroys this list row. Flush any
+            // selection made in the same render cycle to its stable owner.
+            if request.kind == .question, questionDraft.questions == request.questions {
+                onQuestionDraftChange(questionDraft)
+            }
         }
     }
 
     @ViewBuilder
     private var planReviewContent: some View {
         if request.planReview != nil {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(request.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.warmWhite.opacity(usesIncreasedContrast ? 1 : 0.94))
+            ActionRequestReadingArea(maximumHeight: readingCap) {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(request.title)
+                            .font(Typo.islandHeadline(textSize))
+                            .foregroundStyle(Palette.textPrimary)
 
-                Text(request.message)
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(Palette.textSecondary.opacity(usesIncreasedContrast ? 1 : 0.9))
-            }
-
-            ScrollView {
-                if let document = planRenderingState.document {
-                    if document.blocks.isEmpty {
-                        Text(L10n.string(
-                            "This plan cannot be rendered safely.",
-                            language: language
-                        ))
-                            .font(.system(size: 11))
+                        Text(request.message)
+                            .font(Typo.islandBody(textSize))
                             .foregroundStyle(Palette.textSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 10)
-                    } else {
-                        PlanMarkdownView(document: document)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 10)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                } else {
-                    HStack(spacing: 7) {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .accessibilityHidden(true)
-                        Text(L10n.string("Preparing plan…", language: language))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Palette.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 11)
-                    .padding(.vertical, 10)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(
-                        L10n.string("Preparing Claude Code plan", language: language)
-                    )
+                    .padding(.top, 10)
+                    if let document = planRenderingState.document {
+                        if document.blocks.isEmpty {
+                            Text(L10n.string(
+                                "This plan cannot be rendered safely.",
+                                language: language
+                            ))
+                                .font(Typo.islandMeta(textSize))
+                                .foregroundStyle(Palette.textSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 10)
+                        } else {
+                            PlanMarkdownView(document: document)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 10)
+                        }
+                    } else {
+                        HStack(spacing: 7) {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .accessibilityHidden(true)
+                            Text(L10n.string("Preparing plan…", language: language))
+                                .font(Typo.islandMeta(textSize))
+                                .foregroundStyle(Palette.textSecondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 10)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(
+                            L10n.string("Preparing Claude Code plan", language: language)
+                        )
+                    }
                 }
             }
-            .scrollIndicators(.visible)
-            .frame(minHeight: 96, maxHeight: 210)
-            .background {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.black.opacity(usesIncreasedContrast ? 0.52 : 0.24))
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(
-                        Color.white.opacity(usesIncreasedContrast ? 0.18 : 0.06),
-                        lineWidth: usesIncreasedContrast ? 1 : 0.5
-                    )
-            }
+            .modifier(IslandWell(increasedContrast: usesIncreasedContrast))
             .accessibilityLabel(
                 L10n.string("Claude Code plan", language: language)
             )
 
-            HStack(spacing: 7) {
-                queuedLabel
+            queuedLabel
 
-                Button(L10n.string("Continue in Claude", language: language)) {
-                    onDeferToAgent()
+            if denialDraft != nil {
+                denialComposer
+            } else {
+                HStack(spacing: 7) {
+                    Button(L10n.string("Continue in Claude", language: language)) {
+                        onDeferToAgent()
+                    }
+                        .buttonStyle(IslandPillButtonStyle(role: .secondary))
+                        .help(actionHelp(
+                            "Continue reviewing this plan in Claude Code",
+                            shortcut: "⌃T"
+                        ))
+                        .accessibilityLabel(
+                            L10n.string("Continue plan review in Claude Code", language: language)
+                        )
+                        .accessibilityHint(
+                            L10n.string(
+                                "Returns this review to Claude Code without deciding it here",
+                                language: language
+                            )
+                        )
+                        .actionRequestKeyboardShortcut(
+                            "t",
+                            modifiers: [.control],
+                            enabled: isKeyboardPrimary
+                        )
+
+                    Spacer(minLength: 5)
+
+                    Button { onDecision(.deny) } label: {
+                        ActionDecisionLabel(
+                            title: L10n.string("Reject", language: language),
+                            shortcut: isKeyboardPrimary ? "⌃N" : nil
+                        )
+                    }
+                        .buttonStyle(IslandPillButtonStyle(role: .secondary))
+                        .disabled(!isPlanDecisionReady)
+                        .help(actionHelp("Reject this plan", shortcut: "⌃N"))
+                        .accessibilityHint(
+                            L10n.string(
+                                "Rejects this plan and lets Claude Code continue",
+                                language: language
+                            )
+                        )
+                        .actionRequestKeyboardShortcut(
+                            "n",
+                            modifiers: [.control],
+                            enabled: isKeyboardPrimary && isPlanDecisionReady
+                        )
+
+                    Button { onDecision(.allow) } label: {
+                        ActionDecisionLabel(
+                            title: L10n.string("Approve plan", language: language),
+                            shortcut: isKeyboardPrimary ? "⌃Y" : nil,
+                            isPrimary: true
+                        )
+                    }
+                        .buttonStyle(IslandPillButtonStyle(role: .primary))
+                        .disabled(!isPlanDecisionReady)
+                        .help(actionHelp(
+                            "Approve this plan and let Claude Code continue",
+                            shortcut: "⌃Y"
+                        ))
+                        .accessibilityHint(
+                            L10n.string(
+                                "Approves this plan and lets Claude Code continue",
+                                language: language
+                            )
+                        )
+                        .actionRequestKeyboardShortcut(
+                            "y",
+                            modifiers: [.control],
+                            enabled: isKeyboardPrimary && isPlanDecisionReady
+                        )
                 }
-                    .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
-                    .help(actionHelp(
-                        "Continue reviewing this plan in Claude Code",
-                        shortcut: "⌘O"
-                    ))
-                    .accessibilityLabel(
-                        L10n.string("Continue plan review in Claude Code", language: language)
-                    )
-                    .accessibilityHint(
-                        L10n.string(
-                            "Returns this review to Claude Code without deciding it here",
-                            language: language
-                        )
-                    )
-                    .actionRequestKeyboardShortcut(
-                        "o",
-                        modifiers: [.command],
-                        enabled: isKeyboardPrimary
-                    )
 
-                Spacer(minLength: 5)
-
-                Button(L10n.string("Reject", language: language)) { onDecision(.deny) }
-                    .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
-                    .disabled(!isPlanDecisionReady)
-                    .help(actionHelp("Reject this plan", shortcut: "⌘D"))
-                    .accessibilityHint(
-                        L10n.string(
-                            "Rejects this plan and lets Claude Code continue",
-                            language: language
-                        )
-                    )
-                    .actionRequestKeyboardShortcut(
-                        "d",
-                        modifiers: [.command],
-                        enabled: isKeyboardPrimary && isPlanDecisionReady
-                    )
-
-                Button(L10n.string("Approve plan", language: language)) {
-                    onDecision(.allow)
-                }
-                    .buttonStyle(ActionDecisionButtonStyle(role: .primary))
-                    .disabled(!isPlanDecisionReady)
-                    .help(actionHelp(
-                        "Approve this plan and let Claude Code continue",
-                        shortcut: "⌘↩"
-                    ))
-                    .accessibilityHint(
-                        L10n.string(
-                            "Approves this plan and lets Claude Code continue",
-                            language: language
-                        )
-                    )
-                    .actionRequestKeyboardShortcut(
-                        .return,
-                        modifiers: [.command],
-                        enabled: isKeyboardPrimary && isPlanDecisionReady
-                    )
+                denialEntry(enabled: isPlanDecisionReady)
             }
         } else {
             Text(L10n.string("This plan cannot be rendered safely.", language: language))
-                .font(.system(size: 11))
+                .font(Typo.islandMeta(textSize))
                 .foregroundStyle(Palette.textSecondary)
             Button(L10n.string("Continue in Claude", language: language)) {
                 onDeferToAgent()
             }
-                .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                .buttonStyle(IslandPillButtonStyle(role: .secondary))
                 .help(actionHelp(
                     "Continue reviewing this plan in Claude Code",
-                    shortcut: "⌘O"
+                    shortcut: "⌃T"
                 ))
                 .accessibilityLabel(
                     L10n.string("Continue plan review in Claude Code", language: language)
@@ -273,8 +356,8 @@ struct ActionRequestSurface: View {
                     )
                 )
                 .actionRequestKeyboardShortcut(
-                    "o",
-                    modifiers: [.command],
+                    "t",
+                    modifiers: [.control],
                     enabled: isKeyboardPrimary
                 )
         }
@@ -304,60 +387,81 @@ struct ActionRequestSurface: View {
 
     @ViewBuilder
     private var permissionContent: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(request.title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.warmWhite.opacity(usesIncreasedContrast ? 1 : 0.94))
-                .lineLimit(1)
+        ActionRequestReadingArea(maximumHeight: readingCap) {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(request.title)
+                        .font(Typo.islandHeadline(textSize))
+                        .foregroundStyle(Palette.textPrimary)
 
-            Text(request.message)
-                .font(.system(size: 11.5, weight: .regular))
-                .foregroundStyle(Palette.textSecondary.opacity(usesIncreasedContrast ? 1 : 0.9))
-                .fixedSize(horizontal: false, vertical: true)
+                    Text(request.message)
+                        .font(Typo.islandBody(textSize))
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                // A file edit shows what would change; anything else shows
+                // the command being approved, at full strength rather than as
+                // muted decoration.
+                if let change = request.fileChange {
+                    FileChangePreview(change: change, increasedContrast: usesIncreasedContrast)
+                } else if let detail = request.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(Typo.islandCode(textSize))
+                        .foregroundStyle(Palette.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .modifier(IslandWell(increasedContrast: usesIncreasedContrast))
+                }
+            }
         }
 
-        if let detail = request.detail, !detail.isEmpty {
-            Text(detail)
-                .font(.system(size: 10.5, weight: .regular, design: .monospaced))
-                .foregroundStyle(Palette.warmWhite.opacity(usesIncreasedContrast ? 0.9 : 0.72))
-                .lineLimit(4)
-                .truncationMode(.tail)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 8)
-                .background {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.black.opacity(usesIncreasedContrast ? 0.52 : 0.24))
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .stroke(
-                            Color.white.opacity(usesIncreasedContrast ? 0.18 : 0.055),
-                            lineWidth: usesIncreasedContrast ? 1 : 0.5
-                        )
-                }
+        queuedLabel
+
+        if denialDraft != nil {
+            denialComposer
+        } else {
+            permissionDecisions
+            denialEntry(enabled: true)
+        }
+    }
+
+    @ViewBuilder
+    private var permissionDecisions: some View {
+        if let rule = request.suggestedAllowRule {
+            suggestedRuleAction(rule)
         }
 
-        HStack(spacing: 8) {
-            queuedLabel
-            Spacer(minLength: 8)
-
-            Button(L10n.string("Deny", language: language)) { onDecision(.deny) }
-                .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
-                .help(actionHelp("Deny this request", shortcut: "⌘D"))
+        HStack(spacing: IslandPillMetrics.pairSpacing) {
+            Button { onDecision(.deny) } label: {
+                ActionDecisionLabel(
+                    title: L10n.string("Deny", language: language),
+                    shortcut: isKeyboardPrimary ? "⌃N" : nil
+                )
+            }
+                .buttonStyle(IslandPillButtonStyle(role: .secondary, fillsWidth: true))
+                .help(actionHelp("Deny this request", shortcut: "⌃N"))
                 .accessibilityHint(
                     L10n.string("Denies this permission request", language: language)
                 )
                 .actionRequestKeyboardShortcut(
-                    "d",
-                    modifiers: [.command],
+                    "n",
+                    modifiers: [.control],
                     enabled: isKeyboardPrimary
                 )
 
-            Button(L10n.string("Allow once", language: language)) { onDecision(.allow) }
-                .buttonStyle(ActionDecisionButtonStyle(role: .primary))
-                .help(actionHelp("Allow this request once", shortcut: "⌘↩"))
+            Button { onDecision(.allow) } label: {
+                ActionDecisionLabel(
+                    title: L10n.string("Allow once", language: language),
+                    shortcut: isKeyboardPrimary ? "⌃Y" : nil,
+                    isPrimary: true
+                )
+            }
+                .buttonStyle(IslandPillButtonStyle(role: .primary, fillsWidth: true))
+                .help(actionHelp("Allow this request once", shortcut: "⌃Y"))
                 .accessibilityHint(
                     L10n.string(
                         "Allows this permission for this request only",
@@ -365,99 +469,215 @@ struct ActionRequestSurface: View {
                     )
                 )
                 .actionRequestKeyboardShortcut(
-                    .return,
-                    modifiers: [.command],
+                    "y",
+                    modifiers: [.control],
                     enabled: isKeyboardPrimary
                 )
+        }
+        // The two keys are Dev Island's, from any app, for exactly as long
+        // as these two buttons are on screen on the card that owns the
+        // panel's keys. The modifiers above cover the case where the
+        // system-wide keys are switched off and the panel has the keyboard.
+        .modifier(DecisionKeyClaim(id: .action(request.id), isActive: isKeyboardPrimary && isLive))
+    }
+
+    /// The aside under a decision row that opens the reason editor.
+    private func denialEntry(enabled: Bool) -> some View {
+        DenialReasonEntryButton(
+            title: DenialReasonPresentation.entryTitle(for: request.kind, agent: agentName, language: language),
+            shortcut: isKeyboardPrimary ? "⌃R" : nil
+        ) {
+            guard isLive else { return }
+            denialDraft = ""
+            denialFocusRequestID = UUID()
+        }
+            .disabled(!isLive || !enabled)
+            .help(actionHelp(DenialReasonPresentation.entryHelpKey(for: request.kind), shortcut: "⌃R"))
+            // Control-R, for "reason": the panel's keys share one modifier,
+            // as Vibe Island's do. It is bound only while the decision row
+            // is showing, so never while a reason is being typed.
+            .actionRequestKeyboardShortcut(
+                "r",
+                modifiers: [.control],
+                enabled: isKeyboardPrimary && isLive && enabled
+            )
+    }
+
+    private var denialComposer: some View {
+        DenialReasonComposer(
+            kind: request.kind,
+            agent: agentName,
+            draft: Binding(
+                get: { denialDraft ?? "" },
+                set: { if isLive { denialDraft = $0 } }
+            ),
+            focusRequestID: $denialFocusRequestID,
+            isLive: isLive,
+            onCompositionChange: { isComposingDenial = $0 },
+            onCancel: {
+                denialFocusRequestID = nil
+                denialDraft = nil
+            },
+            onSend: { reason in
+                guard isLive, !isComposingDenial else { return }
+                denialFocusRequestID = nil
+                onDenyWithReason(reason)
+            }
+        )
+    }
+
+    /// Allow this and every later request the rule matches. The rule and
+    /// where it is saved are printed beside the action, because the choice
+    /// outlives this request and the card is the only place it is shown.
+    private func suggestedRuleAction(_ rule: AgentPermissionRule) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Button { onAcceptSuggestedRule(rule) } label: {
+                ActionDecisionLabel(
+                    title: L10n.string("Always allow", language: language),
+                    shortcut: isKeyboardPrimary ? "⌃A" : nil
+                )
+            }
+                .buttonStyle(IslandPillButtonStyle(role: .secondary, fillsWidth: true))
+                .help(actionHelp("Allow this and later matching requests", shortcut: "⌃A"))
+                .accessibilityLabel(SuggestedRulePresentation.accessibilityLabel(rule, language: language))
+                .accessibilityHint(L10n.string("Allow this and later matching requests", language: language))
+                .actionRequestKeyboardShortcut(
+                    "a",
+                    modifiers: [.control],
+                    enabled: isKeyboardPrimary
+                )
+
+            // The rule is shown whole, never shortened; a long one scrolls
+            // in place so it cannot push the decisions out of the list.
+            ActionRequestReadingArea(
+                maximumHeight: ActionRequestReadingMetrics.captionMaximumHeight,
+                countsTowardReadingCap: false
+            ) {
+                Text(SuggestedRulePresentation.caption(rule, language: language))
+                    .font(Typo.islandMeta(textSize))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .accessibilityHidden(true)
+            }
         }
     }
 
     @ViewBuilder
     private var questionContent: some View {
         if let question = currentQuestion {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(question.header)
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .tracking(0.45)
-                    .foregroundStyle(
-                        Palette.stateWaiting.opacity(usesIncreasedContrast ? 1 : 0.9)
-                    )
-                    .textCase(.uppercase)
+            ActionRequestReadingArea(identity: question.id, maximumHeight: readingCap) {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        // Amber already marks the card once, in its header.
+                        Text(question.header)
+                            .font(Typo.islandLabel(textSize))
+                            .foregroundStyle(Palette.textSecondary)
 
-                Text(question.question)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Palette.warmWhite.opacity(usesIncreasedContrast ? 1 : 0.94))
-                    .fixedSize(horizontal: false, vertical: true)
+                        Text(question.question)
+                            .font(Typo.islandHeadline(textSize))
+                            .foregroundStyle(Palette.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
 
-                if question.allowsMultipleSelection {
-                    Text(L10n.string("Select one or more", language: language))
-                        .font(.system(size: 9.5, weight: .regular))
-                        .foregroundStyle(Palette.textTertiary)
-                }
-            }
-
-            VStack(spacing: 5) {
-                ForEach(question.options) { option in
-                    Button {
-                        toggle(option: option, in: question)
-                    } label: {
-                        HStack(alignment: .top, spacing: 9) {
-                            QuestionSelectionMark(
-                                selected: isSelected(option, in: question),
-                                allowsMultipleSelection: question.allowsMultipleSelection
-                            )
-                            .frame(width: 15, height: 16)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(option.label)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(
-                                        Palette.warmWhite.opacity(usesIncreasedContrast ? 1 : 0.9)
-                                    )
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                if let description = option.description {
-                                    Text(description)
-                                        .font(.system(size: 9.5))
-                                        .foregroundStyle(
-                                            usesIncreasedContrast
-                                                ? Palette.textSecondary
-                                                : Palette.textTertiary
-                                        )
-                                        .lineLimit(2)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
+                        if question.allowsMultipleSelection {
+                            Text(L10n.string("Select one or more", language: language))
+                                .font(Typo.islandMeta(textSize))
+                                .foregroundStyle(Palette.textTertiary)
                         }
                     }
-                    .buttonStyle(QuestionOptionButtonStyle(
-                        isSelected: isSelected(option, in: question)
-                    ))
-                    .accessibilityLabel(option.label)
-                    .accessibilityValue(
-                        L10n.string(
-                            isSelected(option, in: question) ? "Selected" : "Not selected",
+
+                    VStack(spacing: 5) {
+                        ForEach(question.options) { option in
+                            Button {
+                                toggle(option: option, in: question)
+                            } label: {
+                                HStack(alignment: .top, spacing: 9) {
+                                    QuestionSelectionMark(
+                                        selected: isSelected(option, in: question),
+                                        allowsMultipleSelection: question.allowsMultipleSelection
+                                    )
+                                    .frame(width: 15, height: 16)
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(option.label)
+                                            .font(Typo.islandBody(textSize).weight(.medium))
+                                            .foregroundStyle(Palette.textPrimary)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        if let description = option.description {
+                                            Text(description)
+                                                .font(Typo.islandMeta(textSize))
+                                                .foregroundStyle(Palette.textSecondary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                    }
+                                }
+                            }
+                            .buttonStyle(QuestionOptionButtonStyle(
+                                isSelected: isSelected(option, in: question)
+                            ))
+                            .disabled(!isLive || isComposingAnswer)
+                            .accessibilityLabel(option.label)
+                            .accessibilityValue(
+                                L10n.string(
+                                    isSelected(option, in: question) ? "Selected" : "Not selected",
+                                    language: language
+                                )
+                            )
+                            .accessibilityHint(
+                                option.description
+                                    ?? L10n.string("Select this answer", language: language)
+                            )
+                            .accessibilitySelected(isSelected(option, in: question))
+                        }
+
+                        Button {
+                            guard isLive, !isComposingAnswer, currentQuestion == question else { return }
+                            questionDraft.useFreeText(in: question)
+                            answerFocusRequestID = UUID()
+                        } label: {
+                            HStack(alignment: .top, spacing: 9) {
+                                QuestionSelectionMark(
+                                    selected: questionDraft.isFreeText(for: question),
+                                    allowsMultipleSelection: false
+                                )
+                                .frame(width: 15, height: 16)
+                                Text(L10n.string("Write your own reply", language: language))
+                                    .font(Typo.islandBody(textSize).weight(.medium))
+                                    .foregroundStyle(Palette.textPrimary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .buttonStyle(QuestionOptionButtonStyle(
+                            isSelected: questionDraft.isFreeText(for: question)
+                        ))
+                        .disabled(!isLive || isComposingAnswer)
+                        .accessibilityValue(L10n.string(
+                            questionDraft.isFreeText(for: question) ? "Selected" : "Not selected",
                             language: language
-                        )
-                    )
-                    .accessibilityHint(
-                        option.description
-                            ?? L10n.string("Select this answer", language: language)
-                    )
-                    .accessibilitySelected(isSelected(option, in: question))
+                        ))
+                        .accessibilitySelected(questionDraft.isFreeText(for: question))
+                    }
+
+                    if questionDraft.isFreeText(for: question) {
+                        freeTextAnswer(for: question)
+                    }
                 }
             }
 
-            HStack(spacing: 7) {
-                queuedLabel
+            queuedLabel
 
+            HStack(spacing: 7) {
                 Button(L10n.string("Continue in Claude", language: language)) {
                     onDeferToAgent()
                 }
-                    .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
-                    .help(actionHelp(
-                        "Continue answering this question in Claude Code",
-                        shortcut: "⌘O"
-                    ))
+                    .buttonStyle(IslandPillButtonStyle(role: .secondary))
+                    .disabled(!isLive || isComposingAnswer)
+                    .help(
+                        questionDraft.isFreeText(for: question)
+                            ? L10n.string("Continue answering this question in Claude Code", language: language)
+                            : actionHelp("Continue answering this question in Claude Code", shortcut: "⌃T")
+                    )
                     .accessibilityLabel(
                         L10n.string("Continue answering in Claude Code", language: language)
                     )
@@ -467,10 +687,13 @@ struct ActionRequestSurface: View {
                             language: language
                         )
                     )
+                    // Not while the answer is being typed: in a text editor
+                    // Control-T is an editing key (it swaps two characters),
+                    // and handing the question back would drop the draft.
                     .actionRequestKeyboardShortcut(
-                        "o",
-                        modifiers: [.command],
-                        enabled: isKeyboardPrimary
+                        "t",
+                        modifiers: [.control],
+                        enabled: isKeyboardPrimary && !questionDraft.isFreeText(for: question)
                     )
 
                 Spacer(minLength: 5)
@@ -479,38 +702,43 @@ struct ActionRequestSurface: View {
                     Button(L10n.string("Back", language: language)) {
                         goBackOneQuestion()
                     }
-                    .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                    .buttonStyle(IslandPillButtonStyle(role: .secondary))
+                    .disabled(!isLive || isComposingAnswer)
                     .accessibilityHint(
                         L10n.string("Returns to the previous question", language: language)
                     )
                 }
 
-                Button(
-                    L10n.string(
-                        isLastQuestion ? "Submit" : "Next",
-                        language: language
-                    )
-                ) {
+                Button {
                     advanceOrSubmit()
+                } label: {
+                    ActionDecisionLabel(
+                        title: L10n.string(
+                            isLastQuestion ? "Submit" : "Next",
+                            language: language
+                        ),
+                        shortcut: isKeyboardPrimary ? questionSubmitKey(for: question) : nil,
+                        isPrimary: true
+                    )
                 }
-                .buttonStyle(ActionDecisionButtonStyle(role: .primary))
-                .disabled(!hasSelection(for: question))
+                .buttonStyle(IslandPillButtonStyle(role: .primary))
+                .disabled(!isLive || isComposingAnswer || !questionDraft.hasAnswer(for: question))
                 .help(actionHelp(
                     isLastQuestion ? "Submit answers" : "Next question",
-                    shortcut: "⌘↩"
+                    shortcut: questionSubmitKey(for: question)
                 ))
                 .accessibilityHint(
                     L10n.string(
                         isLastQuestion
-                            ? "Submits all selected answers to Claude Code"
+                            ? "Submits all answers to Claude Code"
                             : "Moves to the next question",
                         language: language
                     )
                 )
                 .actionRequestKeyboardShortcut(
                     .return,
-                    modifiers: [.command],
-                    enabled: isKeyboardPrimary
+                    modifiers: [.control],
+                    enabled: isKeyboardPrimary && !questionDraft.isFreeText(for: question)
                 )
             }
         } else {
@@ -518,15 +746,15 @@ struct ActionRequestSurface: View {
                 "This question cannot be rendered safely.",
                 language: language
             ))
-                .font(.system(size: 11))
+                .font(Typo.islandMeta(textSize))
                 .foregroundStyle(Palette.textSecondary)
             Button(L10n.string("Continue in Claude", language: language)) {
                 onDeferToAgent()
             }
-                .buttonStyle(ActionDecisionButtonStyle(role: .secondary))
+                .buttonStyle(IslandPillButtonStyle(role: .secondary))
                 .help(actionHelp(
                     "Continue answering this question in Claude Code",
-                    shortcut: "⌘O"
+                    shortcut: "⌃T"
                 ))
                 .accessibilityLabel(
                     L10n.string("Continue answering in Claude Code", language: language)
@@ -538,8 +766,8 @@ struct ActionRequestSurface: View {
                     )
                 )
                 .actionRequestKeyboardShortcut(
-                    "o",
-                    modifiers: [.command],
+                    "t",
+                    modifiers: [.control],
                     enabled: isKeyboardPrimary
                 )
         }
@@ -553,7 +781,7 @@ struct ActionRequestSurface: View {
                 language: language,
                 Int64(additionalQueuedCount)
             ))
-                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .font(Typo.islandNumeric)
                 .foregroundStyle(Palette.textTertiary)
                 .monospacedDigit()
                 .accessibilityLabel(
@@ -584,44 +812,25 @@ struct ActionRequestSurface: View {
             expiresAt: request.expiresAt,
             at: referenceDate
         )
-        return HStack(spacing: 7) {
-            DotMatrixMark(
-                color: Palette.stateWaiting,
-                size: 9,
-                phase: 0.7,
-                motion: .attention,
-                pattern: .ring,
-                intensity: 1
+        // The session title keeps a line of its own, so two sessions of the
+        // same Agent stay distinguishable however long the title is.
+        return HStack(spacing: 11) {
+            AgentStatusTile(
+                source: request.source,
+                status: .waiting,
+                isLive: isLive,
+                ringColor: Palette.islandRaised
             )
-
-            Text(headerLabel)
-                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                .tracking(0.8)
-                .foregroundStyle(Palette.stateWaiting.opacity(0.96))
-
-            Text("·")
-                .font(.system(size: 9))
-                .foregroundStyle(Palette.textTertiary.opacity(0.7))
-
-            Text(agentAndSession)
-                .font(.system(size: 9.5, weight: .regular, design: .monospaced))
-                .foregroundStyle(
-                    usesIncreasedContrast ? Palette.textSecondary : Palette.textTertiary
-                )
-                .lineLimit(1)
-
-            Spacer(minLength: 6)
-
-            Text(expiresIn)
-                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(
-                    usesIncreasedContrast ? Palette.textSecondary : Palette.textTertiary
-                )
-                .monospacedDigit()
-                .accessibilityLabel(
-                    L10n.format("Expires in %@", language: language, expiresIn)
-                )
+            VStack(alignment: .leading, spacing: 2) {
+                headerLine(expiresIn: expiresIn)
+                Text(sessionContext)
+                    .font(Typo.islandMeta(textSize))
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
         }
+        .help(sessionContext)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             L10n.format(
@@ -632,19 +841,11 @@ struct ActionRequestSurface: View {
                 expiresIn
             )
         )
+        .accessibilityAction(named: L10n.string("Go to session", language: language), ifPresent: onOpenSession)
     }
 
     private var accessibilityLabel: String {
-        if let contextTitle, !contextTitle.isEmpty {
-            return L10n.format(
-                "%@ for %@, %@",
-                language: language,
-                headerLabel,
-                agentAndSession,
-                contextTitle
-            )
-        }
-        return L10n.format(
+        L10n.format(
             "%@ for %@",
             language: language,
             headerLabel,
@@ -667,13 +868,65 @@ struct ActionRequestSurface: View {
         let key: String
         switch request.kind {
         case .permission:
-            key = "Oldest pending request. Command Return allows once and Command D denies. Escape only closes Dev Island."
+            key = "Oldest pending request. Control Y allows once and Control N denies. Escape only closes Dev Island."
         case .planReview:
-            key = "Oldest pending request. Command Return approves, Command D rejects, and Command O continues in Claude Code. Escape only closes Dev Island."
+            key = "Oldest pending request. Control Y approves, Control N rejects, and Control T continues in Claude Code. Escape only closes Dev Island."
         case .question:
-            key = "Oldest pending request. Command Return advances or submits after an answer is selected, and Command O continues in Claude Code. Escape only closes Dev Island."
+            key = "Oldest pending request. Control Return advances or submits after an answer is ready, and Control T continues in Claude Code. While you type an answer, Command Return continues instead. Escape only closes Dev Island."
         }
         return L10n.string(key, language: language)
+    }
+
+    private func headerLine(expiresIn: String) -> some View {
+        HStack(spacing: 6) {
+            Text(headerLabel)
+                .font(Typo.islandLabel(textSize))
+                .foregroundStyle(Palette.stateWaiting)
+                .fixedSize()
+
+            Text(verbatim: "·")
+                .font(Typo.islandMeta(textSize))
+                .foregroundStyle(Palette.textTertiary)
+
+            Text(agentName)
+                .font(Typo.islandMeta(textSize))
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 6)
+
+            Text(expiresIn)
+                .font(Typo.islandNumeric)
+                .foregroundStyle(Palette.textTertiary)
+                .monospacedDigit()
+                .fixedSize()
+                .accessibilityLabel(
+                    L10n.format("Expires in %@", language: language, expiresIn)
+                )
+
+            if let onOpenSession {
+                // As in Vibe Island, the way to the session sits beside the
+                // time left: the same jump as the session row, into the
+                // Agent's own app or terminal tab.
+                Button(action: onOpenSession) {
+                    Image(systemName: "arrow.up.forward")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .buttonStyle(IslandQuietActionButtonStyle(compact: true))
+                // Drawn at full size but laid out no taller than the text
+                // beside it, so the card does not move when it appears.
+                .padding(.vertical, -IslandQuietActionMetrics.compactLineOverhang)
+                .help(L10n.string("Go to session", language: language))
+            }
+        }
+    }
+
+    /// The key printed on Next and Submit. While an answer is being typed
+    /// the key is the editor's own Command-Return; otherwise it is the
+    /// panel's Control-Return.
+    private func questionSubmitKey(for question: AgentQuestion) -> String {
+        questionDraft.isFreeText(for: question) ? "⌘↩" : "⌃↩"
     }
 
     private func actionHelp(_ message: String, shortcut: String) -> String {
@@ -684,15 +937,15 @@ struct ActionRequestSurface: View {
     private var headerLabel: String {
         switch request.kind {
         case .permission:
-            return L10n.string("APPROVAL", language: language)
+            return L10n.string("Approval", language: language)
         case .planReview:
-            return L10n.string("PLAN REVIEW", language: language)
+            return L10n.string("Plan review", language: language)
         case .question:
-            guard !request.questions.isEmpty else {
-                return L10n.string("QUESTION", language: language)
+            guard request.questions.count > 1 else {
+                return L10n.string("Question", language: language)
             }
             return L10n.format(
-                "QUESTION %lld/%lld",
+                "Question %lld of %lld",
                 language: language,
                 Int64(min(questionDraft.currentIndex + 1, request.questions.count)),
                 Int64(request.questions.count)
@@ -708,8 +961,53 @@ struct ActionRequestSurface: View {
         questionDraft.isLastQuestion
     }
 
-    private func hasSelection(for question: AgentQuestion) -> Bool {
-        questionDraft.hasSelection(for: question)
+    private func freeTextAnswer(for question: AgentQuestion) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(L10n.string("Your reply", language: language))
+                .font(Typo.islandMeta(textSize))
+                .foregroundStyle(Palette.textSecondary)
+            NativeQuestionTextEditor(
+                text: Binding(
+                    get: { questionDraft.text(for: question) },
+                    set: {
+                        guard isLive, currentQuestion == question else { return }
+                        questionDraft.setText($0, in: question)
+                    }
+                ),
+                focusRequestID: $answerFocusRequestID,
+                isEditable: isLive,
+                // The focused editor continues or sends for its own card,
+                // whichever card owns the panel's other shortcuts. The panel
+                // unbinds those while this editor is open, because SwiftUI
+                // resolves a bound shortcut before the editor is asked.
+                submissionEnabled: isLive && questionDraft.hasAnswer(for: question),
+                shortcutEnabled: isLive,
+                accessibilityLabel: L10n.string("Your reply", language: language),
+                accessibilityHelp: L10n.string(
+                    "Return adds a new line. Command Return continues or sends.", language: language
+                ),
+                onCompositionChange: {
+                    guard currentQuestion == question else { return }
+                    isComposingAnswer = $0
+                },
+                onSubmit: {
+                    guard currentQuestion == question else { return }
+                    advanceOrSubmit()
+                }
+            )
+            .id(question)
+            .id(request.id)
+            Text(L10n.string("Return for a new line · ⌘Return to continue", language: language))
+                .font(Typo.islandMeta(textSize))
+                .foregroundStyle(Palette.textTertiary)
+            let text = questionDraft.text(for: question)
+            if text.count > AgentQuestionAnswer.maximumFreeTextCharacters
+                || text.utf8.count > AgentQuestionAnswer.maximumFreeTextBytes {
+                Text(L10n.string("Your reply is too long. Shorten it before sending.", language: language))
+                    .font(Typo.islandMeta(textSize))
+                    .foregroundStyle(Palette.stateFailed)
+            }
+        }
     }
 
     private func isSelected(
@@ -720,10 +1018,13 @@ struct ActionRequestSurface: View {
     }
 
     private func toggle(option: AgentQuestionOption, in question: AgentQuestion) {
+        answerFocusRequestID = nil
         questionDraft.toggle(option, in: question)
     }
 
     private func advanceOrSubmit() {
+        guard isLive, !isComposingAnswer else { return }
+        answerFocusRequestID = nil
         let outcome: QuestionAnswerDraft.Outcome
         if reduceMotion || isLastQuestion {
             outcome = questionDraft.advanceOrSubmit()
@@ -751,6 +1052,7 @@ struct ActionRequestSurface: View {
     }
 
     private func goBackOneQuestion() {
+        answerFocusRequestID = nil
         guard !reduceMotion else {
             _ = questionDraft.goBack()
             return
@@ -772,30 +1074,38 @@ struct ActionRequestSurface: View {
         }
     }
 
-    private var agentAndSession: String {
-        let agent = LocalAgentRegistry.descriptor(for: request.source)?.displayName
+    private var agentName: String {
+        LocalAgentRegistry.descriptor(for: request.source)?.displayName
             ?? request.source.capitalized
-        let reference = ActionRequestPresentationPolicy.sessionReference(
+    }
+
+    /// The session in words the user already knows: its own title. A short
+    /// fingerprint stands in only when the request's session row is not in
+    /// the panel to borrow a title from.
+    private var sessionContext: String {
+        if let contextTitle, !contextTitle.isEmpty {
+            return contextTitle
+        }
+        return ActionRequestPresentationPolicy.sessionReference(
             for: request.sessionId,
             language: language
         )
-        return "\(agent) · \(reference)"
+    }
+
+    /// Who is asking: the Agent, then the session.
+    private var agentAndSession: String {
+        "\(agentName) · \(sessionContext)"
     }
 
 }
 
 private extension View {
-    @ViewBuilder
     func actionRequestKeyboardShortcut(
         _ key: KeyEquivalent,
         modifiers: EventModifiers,
         enabled: Bool
     ) -> some View {
-        if enabled {
-            keyboardShortcut(key, modifiers: modifiers)
-        } else {
-            self
-        }
+        modifier(ActionRequestKeyboardShortcut(key: key, modifiers: modifiers, enabled: enabled))
     }
 
     @ViewBuilder
@@ -808,10 +1118,108 @@ private extension View {
     }
 }
 
-private struct PlanMarkdownView: View {
+struct ActionRequestKeyboardShortcut: ViewModifier {
+    let key: KeyEquivalent
+    let modifiers: EventModifiers
+    let enabled: Bool
+    @Environment(\.islandDecisionRowInView) private var isInView
+
+    func body(content: Content) -> some View {
+        // Nil takes the shortcut away without rebuilding the button.
+        content.keyboardShortcut(enabled && isInView ? KeyboardShortcut(key, modifiers: modifiers) : nil)
+    }
+}
+
+/// Short requests keep their natural height; long prose, options and commands
+/// scroll together inside the card while its action row remains stationary.
+/// Heights that keep a request card inside the session list.
+enum ActionRequestReadingMetrics {
+    /// The reading area on a card with nothing unusual below it.
+    static let maximumHeight: CGFloat = 210
+    /// Below this the request can no longer be read; the list scrolls instead.
+    static let minimumHeight: CGFloat = 60
+    /// About three lines of rule text under Always allow.
+    static let captionMaximumHeight: CGFloat = 46
+
+    /// What is left for the reading area once the rest of the card (header,
+    /// decisions, a rule, a reason being written) has taken its share of
+    /// the list's height.
+    static func cap(for layout: ActionRequestLayout,
+                    listHeight: CGFloat = NotchMetrics.panelTaskListMaxHeight) -> CGFloat {
+        guard layout.card > 0, layout.reader > 0, layout.card >= layout.reader else { return maximumHeight }
+        let rest = layout.card - layout.reader
+        return min(maximumHeight, max(minimumHeight, listHeight - 4 - rest))
+    }
+}
+
+/// The measured height of a request card and of the reading area inside it.
+struct ActionRequestLayout: Equatable {
+    var card: CGFloat
+    var reader: CGFloat
+}
+
+struct ActionRequestLayoutKey: PreferenceKey {
+    static var defaultValue = ActionRequestLayout(card: 0, reader: 0)
+    static func reduce(value: inout ActionRequestLayout, nextValue: () -> ActionRequestLayout) {
+        let next = nextValue()
+        value = ActionRequestLayout(card: max(value.card, next.card), reader: max(value.reader, next.reader))
+    }
+}
+
+struct ActionRequestReadingArea<Content: View>: View {
+    var identity: String? = nil
+    var maximumHeight: CGFloat = ActionRequestReadingMetrics.maximumHeight
+    /// False for a small scrolling aside that is part of the card's fixed
+    /// footer rather than the request being read.
+    var countsTowardReadingCap = true
+    @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat?
+
+    var body: some View {
+        ScrollView(.vertical) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: ActionRequestReadingHeightKey.self, value: proxy.size.height)
+                    }
+                }
+        }
+        .scrollIndicators(.visible)
+        .frame(height: min(contentHeight ?? maximumHeight, maximumHeight))
+        .onPreferenceChange(ActionRequestReadingHeightKey.self) {
+            if $0 > 0 { contentHeight = $0 }
+        }
+        .background {
+            if countsTowardReadingCap {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: ActionRequestLayoutKey.self,
+                        value: ActionRequestLayout(card: 0, reader: proxy.size.height)
+                    )
+                }
+            }
+        }
+        // A question owns its reading position, while its selections live in
+        // the outer draft. Both Next and Back begin with the whole new prompt.
+        .id(identity)
+    }
+}
+
+private struct ActionRequestReadingHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+struct PlanMarkdownView: View {
     let document: PlanMarkdownDocument
+    var showsCodeScrollIndicators = false
 
     @Environment(\.colorSchemeContrast) private var accessibilityContrast
+    @Environment(\.islandExpandedTextSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -829,13 +1237,13 @@ private struct PlanMarkdownView: View {
         case .heading(let level, let text):
             Text(text)
                 .font(headingFont(level: level))
-                .foregroundStyle(Palette.warmWhite.opacity(usesIncreasedContrast ? 1 : 0.94))
+                .foregroundStyle(Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
         case .paragraph(let text):
             Text(text)
-                .font(.system(size: 11.25, weight: .regular))
-                .foregroundStyle(Palette.warmWhite.opacity(usesIncreasedContrast ? 0.96 : 0.82))
+                .font(Typo.islandBody(textSize))
+                .foregroundStyle(Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
         case .unorderedListItem(let text):
@@ -845,17 +1253,17 @@ private struct PlanMarkdownView: View {
             listRow(marker: marker, text: text)
 
         case .code(let code):
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal, showsIndicators: showsCodeScrollIndicators) {
                 Text(code)
-                    .font(.system(size: 10, weight: .regular, design: .monospaced))
-                    .foregroundStyle(Palette.warmWhite.opacity(usesIncreasedContrast ? 0.94 : 0.76))
+                    .font(Typo.islandCode(textSize))
+                    .foregroundStyle(Palette.textPrimary)
                     .fixedSize(horizontal: true, vertical: true)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 8)
             }
             .background {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(Color.white.opacity(usesIncreasedContrast ? 0.075 : 0.035))
+                    .fill(Palette.textPrimary.opacity(usesIncreasedContrast ? 0.075 : 0.035))
             }
         }
     }
@@ -863,23 +1271,19 @@ private struct PlanMarkdownView: View {
     private func listRow(marker: String, text: AttributedString) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Text(marker)
-                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(Palette.stateWaiting.opacity(usesIncreasedContrast ? 1 : 0.84))
+                .font(Typo.islandNumeric)
+                .foregroundStyle(Palette.stateWaiting)
                 .frame(width: 19, alignment: .trailing)
 
             Text(text)
-                .font(.system(size: 11.25, weight: .regular))
-                .foregroundStyle(Palette.warmWhite.opacity(usesIncreasedContrast ? 0.96 : 0.82))
+                .font(Typo.islandBody(textSize))
+                .foregroundStyle(Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func headingFont(level: Int) -> Font {
-        switch level {
-        case 1: return .system(size: 13.5, weight: .semibold)
-        case 2: return .system(size: 13, weight: .semibold)
-        default: return .system(size: 12, weight: .semibold)
-        }
+        level <= 2 ? Typo.islandHeadline(textSize) : Typo.islandBody(textSize).weight(.semibold)
     }
 
     private var usesIncreasedContrast: Bool {
@@ -887,103 +1291,74 @@ private struct PlanMarkdownView: View {
     }
 }
 
-private struct ActionDecisionButtonStyle: ButtonStyle {
-    enum Role { case primary, secondary }
+/// A decision's title with its key equivalent. Only the oldest pending
+/// request owns shortcuts, so only it shows them. As Vibe Island places it,
+/// a button that spans its row keeps the title centred and the key at its
+/// far end; the key rests faint, so it stays discoverable, and comes up
+/// fully under the pointer.
+struct ActionDecisionLabel: View {
+    let title: String
+    let shortcut: String?
+    var isPrimary = false
 
-    let role: Role
-
-    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.islandPillHovered) private var isHovered
+    @Environment(\.islandPillFillsWidth) private var fillsWidth
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var accessibilityContrast
 
-    func makeBody(configuration: Configuration) -> some View {
-        ActionDecisionButtonBody(
-            configuration: configuration,
-            role: role,
-            isEnabled: isEnabled,
-            reduceMotion: reduceMotion,
-            increasedContrast: InterfaceContrastPolicy.usesIncreasedContrast(accessibilityContrast)
-        )
-    }
-}
-
-private struct ActionDecisionButtonBody: View {
-    let configuration: ButtonStyle.Configuration
-    let role: ActionDecisionButtonStyle.Role
-    let isEnabled: Bool
-    let reduceMotion: Bool
-    let increasedContrast: Bool
-
-    @State private var isHovering = false
+    /// How present the key is: faint at rest, full under the pointer.
+    static func shortcutOpacity(hovered: Bool) -> Double { hovered ? 1 : 0.45 }
 
     var body: some View {
-        configuration.label
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(foreground.opacity(configuration.isPressed ? 0.72 : 1))
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(background.opacity(configuration.isPressed ? 0.78 : 1))
+        if let shortcut, fillsWidth {
+            HStack(spacing: 6) {
+                key(shortcut).hidden()
+                Spacer(minLength: 0)
+                Text(title)
+                Spacer(minLength: 0)
+                key(shortcut)
             }
-            .overlay {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(border, lineWidth: increasedContrast ? 1 : 0.6)
+        } else {
+            HStack(spacing: 6) {
+                Text(title)
+                if let shortcut { key(shortcut) }
             }
-            .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.985 : 1))
-            .opacity(isEnabled ? 1 : 0.38)
-            .animation(Motion.press, value: configuration.isPressed)
-            .animation(
-                Motion.respectingReducedMotion(
-                    reduceMotion,
-                    preferred: Motion.hover
-                ),
-                value: isHovering
-            )
-            .contentShape(Rectangle())
-            .onHover { isHovering = isEnabled && $0 }
-            .pointingHandCursor(enabled: isEnabled)
-    }
-
-    private var foreground: Color {
-        switch role {
-        case .primary:
-            return Palette.islandTop
-        case .secondary:
-            return Palette.warmWhite.opacity(
-                increasedContrast ? 1 : (isHovering ? 0.9 : 0.76)
-            )
         }
     }
 
-    private var background: Color {
-        switch role {
-        case .primary:
-            return isHovering ? Color.white.opacity(0.98) : Palette.warmWhite.opacity(0.92)
-        case .secondary:
-            return Color.white.opacity(
-                increasedContrast ? (isHovering ? 0.14 : 0.075) : (isHovering ? 0.06 : 0)
-            )
-        }
-    }
-
-    private var border: Color {
-        switch role {
-        case .primary: return Color.clear
-        case .secondary:
-            return Color.white.opacity(
-                increasedContrast ? (isHovering ? 0.34 : 0.2) : (isHovering ? 0.13 : 0)
-            )
-        }
+    private func key(_ shortcut: String) -> some View {
+        Text(verbatim: shortcut)
+            .font(Typo.islandNumeric)
+            .foregroundStyle(isPrimary ? Palette.islandActionShortcut : Palette.textSecondary)
+            .opacity(Self.shortcutOpacity(hovered: isHovered))
+            .animation(Motion.respectingReducedMotion(reduceMotion, preferred: Motion.hoverHighlight),
+                       value: isHovered)
+            .accessibilityHidden(true)
     }
 }
 
-/// One stable nine-point selection language for every question answer.
-///
-/// The geometry never changes when selection changes: two equal-sized grids
-/// cross-fade in place. Single selection focuses inward; multiple selection
-/// lights the centre and cardinals, keeping the two interaction models
-/// distinguishable without falling back to generic radio/checkmark symbols.
+/// Sunken wells for commands and plan text inside a request card.
+struct IslandWell: ViewModifier {
+    let increasedContrast: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: NotchMetrics.panelWellRadius, style: .continuous)
+        content
+            .background { shape.fill(Palette.islandWell) }
+            .overlay {
+                shape.strokeBorder(
+                    Palette.hairline,
+                    lineWidth: InterfaceContrastPolicy.borderWidth(
+                        increased: increasedContrast,
+                        standard: 0.75
+                    )
+                )
+            }
+    }
+}
+
+/// The system's selection marks: a circle for one-of-many, a square for
+/// any-of-many, filled with a checkmark once chosen. The two states share
+/// one frame and cross-fade in place, so selecting never shifts the label.
 enum QuestionSelectionPresentation {
     enum Tone: Equatable {
         case quiet
@@ -991,23 +1366,19 @@ enum QuestionSelectionPresentation {
     }
 
     struct Style: Equatable {
-        let pattern: DotMatrixMark.Pattern
+        let symbolName: String
         let tone: Tone
-        let intensity: Double
     }
 
     static func style(
         selected: Bool,
         allowsMultipleSelection: Bool
     ) -> Style {
+        let shape = allowsMultipleSelection ? "square" : "circle"
         guard selected else {
-            return Style(pattern: .field, tone: .quiet, intensity: 1)
+            return Style(symbolName: shape, tone: .quiet)
         }
-        return Style(
-            pattern: allowsMultipleSelection ? .plus : .ring,
-            tone: .attention,
-            intensity: 1
-        )
+        return Style(symbolName: "checkmark.\(shape).fill", tone: .attention)
     }
 }
 
@@ -1042,12 +1413,13 @@ struct QuestionSelectionMark: View {
     private func mark(
         for style: QuestionSelectionPresentation.Style
     ) -> some View {
-        DotMatrixMark(
-            color: color(for: style.tone),
-            size: 15,
-            pattern: style.pattern,
-            intensity: style.intensity
-        )
+        Image(systemName: style.symbolName)
+            .font(.system(size: 14, weight: .medium))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(
+                style.tone == .attention ? Palette.notchBlack : color(for: style.tone),
+                color(for: style.tone)
+            )
     }
 
     private func color(
@@ -1090,10 +1462,10 @@ private struct QuestionOptionButtonBody: View {
 
     var body: some View {
         configuration.label
-            .padding(.horizontal, 9)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(
                         isSelected
                             ? Palette.stateWaiting.opacity(
@@ -1101,7 +1473,7 @@ private struct QuestionOptionButtonBody: View {
                                     ? (configuration.isPressed ? 0.22 : (isHovering ? 0.19 : 0.16))
                                     : (configuration.isPressed ? 0.14 : (isHovering ? 0.12 : 0.085))
                             )
-                            : Color.white.opacity(
+                            : Palette.textPrimary.opacity(
                                 increasedContrast
                                     ? (configuration.isPressed ? 0.12 : (isHovering ? 0.1 : 0.07))
                                     : (configuration.isPressed ? 0.065 : (isHovering ? 0.055 : 0.032))
@@ -1109,19 +1481,25 @@ private struct QuestionOptionButtonBody: View {
                     )
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(
                         isSelected
                             ? Palette.stateWaiting.opacity(
                                 increasedContrast ? (isHovering ? 0.72 : 0.62) : (isHovering ? 0.48 : 0.34)
                             )
-                            : Color.white.opacity(
+                            : Palette.textPrimary.opacity(
                                 increasedContrast ? (isHovering ? 0.3 : 0.22) : (isHovering ? 0.13 : 0.065)
                             ),
                         lineWidth: increasedContrast ? 1 : 0.6
                     )
             }
-            .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.992 : 1))
+            .scaleEffect(
+                InteractionFeedbackPolicy.pressScale(
+                    isPressed: configuration.isPressed,
+                    pressedScale: 0.98,
+                    reduceMotion: reduceMotion
+                )
+            )
             .animation(Motion.press, value: configuration.isPressed)
             .animation(
                 Motion.respectingReducedMotion(
@@ -1133,5 +1511,18 @@ private struct QuestionOptionButtonBody: View {
             .contentShape(Rectangle())
             .onHover { isHovering = $0 }
             .pointingHandCursor()
+    }
+}
+
+private extension View {
+    /// The header is one VoiceOver element, so its button is offered as the
+    /// element's own named action.
+    @ViewBuilder
+    func accessibilityAction(named name: String, ifPresent action: (() -> Void)?) -> some View {
+        if let action {
+            accessibilityAction(named: Text(name), action)
+        } else {
+            self
+        }
     }
 }

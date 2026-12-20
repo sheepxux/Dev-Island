@@ -41,6 +41,24 @@ enum ActionResponseReceiptPresentation {
         )
     }
 
+    static func ruleAccepted(
+        for request: AgentActionRequest,
+        language: DevIslandLanguage
+    ) -> ActionResponseReceiptSnapshot {
+        snapshot(titleKey: "Always allowed", source: request.source, language: language)
+    }
+
+    /// A denial that carried the user's words: the receipt says they went.
+    static func denialWithReason(
+        for request: AgentActionRequest,
+        language: DevIslandLanguage
+    ) -> ActionResponseReceiptSnapshot {
+        ActionResponseReceiptSnapshot(
+            title: L10n.string(request.kind == .planReview ? "Plan rejected" : "Request denied", language: language),
+            detail: L10n.format("Your reason was sent to %@", language: language, agentDisplayName(for: request.source))
+        )
+    }
+
     static func answersSent(
         for request: AgentActionRequest,
         language: DevIslandLanguage
@@ -71,5 +89,26 @@ enum ActionResponseReceiptPresentation {
         if source == "manus" { return "Manus" }
         return LocalAgentRegistry.descriptor(for: source)?.displayName
             ?? source.replacingOccurrences(of: "-", with: " ").capitalized
+    }
+}
+
+/// The words around an accepted-rule action: which rule, and where Claude
+/// Code will keep it.
+enum SuggestedRulePresentation {
+    /// "Saves Bash(npm run lint:*) to this project's local settings"
+    static func caption(_ rule: AgentPermissionRule, language: DevIslandLanguage = .current) -> String {
+        let key: String
+        switch rule.destination {
+        case .session: key = "Saves %@ for this session"
+        case .localSettings: key = "Saves %@ to this project's local settings"
+        case .projectSettings: key = "Saves %@ to this project's shared settings"
+        case .userSettings: key = "Saves %@ for all your projects"
+        }
+        return L10n.format(key, language: language, rule.displayText)
+    }
+
+    static func accessibilityLabel(_ rule: AgentPermissionRule, language: DevIslandLanguage = .current) -> String {
+        [L10n.string("Always allow", language: language), caption(rule, language: language)]
+            .joined(separator: L10n.string(", ", language: language))
     }
 }

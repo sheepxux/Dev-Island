@@ -41,12 +41,21 @@ enum HookConfigEditor {
         }
     }
 
+    /// One handler Dev Island expects to find in the config. `matcher`,
+    /// `timeout` and `statusMessage` are verified only when given, so passive
+    /// groups keep tolerating user-added keys while synchronous groups must
+    /// carry their exact decision timeout.
+    struct ExpectedHandler: Hashable {
+        let event: String
+        let command: String
+        var matcher: String? = nil
+        var timeout: Int? = nil
+        var statusMessage: String? = nil
+    }
+
     static func isInstalled(
         at url: URL,
-        commandsByEvent: [String: String],
-        matchersByEvent: [String: String] = [:],
-        handlerTimeoutsByEvent: [String: Int] = [:],
-        handlerStatusMessagesByEvent: [String: String] = [:],
+        expectedHandlers: [ExpectedHandler],
         requiredRootValues: [String: Any] = [:],
         marker: String
     ) -> Bool {
@@ -56,33 +65,33 @@ enum HookConfigEditor {
             guard let existing = root[key] else { return false }
             return jsonValuesEqual(existing, expected)
         }) else { return false }
-        // Installed = every event carries the current exact command. This
-        // intentionally marks an older passive PermissionRequest hook stale
-        // so Settings can reinstall the new bidirectional form.
-        return commandsByEvent.allSatisfy { event, expectedCommand in
-            guard let groups = hooks[event] as? [[String: Any]] else { return false }
+        // Installed = every expected handler is present with its current exact
+        // command. This intentionally marks an older passive PermissionRequest
+        // hook stale so Settings can reinstall the new bidirectional form.
+        return expectedHandlers.allSatisfy { expected in
+            guard let groups = hooks[expected.event] as? [[String: Any]] else { return false }
             return groups.contains { group in
-                guard matchersByEvent[event].map({
+                guard expected.matcher.map({
                     group["matcher"] as? String == $0
                 }) != false else { return false }
 
                 if let handlers = group["hooks"] as? [[String: Any]] {
                     return handlers.contains { handler in
-                        guard handler["command"] as? String == expectedCommand else {
+                        guard handler["command"] as? String == expected.command else {
                             return false
                         }
-                        if let timeout = handlerTimeoutsByEvent[event],
+                        if let timeout = expected.timeout,
                            handler["timeout"] as? Int != timeout {
                             return false
                         }
-                        if let message = handlerStatusMessagesByEvent[event],
+                        if let message = expected.statusMessage,
                            handler["statusMessage"] as? String != message {
                             return false
                         }
                         return true
                     }
                 }
-                return group["command"] as? String == expectedCommand
+                return group["command"] as? String == expected.command
             }
         }
     }
@@ -101,7 +110,7 @@ enum HookConfigEditor {
                     return containsMarker(in: value, marker: marker)
                 }
                 return groups.contains {
-                    commands(in: $0).contains(where: { $0.contains(marker) })
+                    commands(in: $0).contains(where: { isManagedCommand($0, marker: marker) })
                 }
             }
         }
@@ -114,9 +123,12 @@ enum HookConfigEditor {
     /// `rootDefaults` are top-level keys written only when absent — e.g.
     /// Cursor's hooks file requires `"version": 1`, but a user-set value
     /// must never be overwritten.
+    /// Several managed groups may share one event (a matcher-scoped
+    /// synchronous group beside a passive catch-all). They are appended in
+    /// the given order after every previous managed handler has been removed.
     static func install(
         at url: URL,
-        groupsByEvent: [String: [String: Any]],
+        groupListsByEvent: [String: [[String: Any]]],
         marker: String,
         rootDefaults: [String: Any] = [:]
     ) throws {
@@ -125,7 +137,14 @@ enum HookConfigEditor {
         // byte-for-byte untouched; treating it as empty would destroy user
         // settings merely because one integration could not understand them.
         let original = try ManagedConfigFile.snapshotIfExists(at: url)
-        var root = try rootForInstall(from: original?.data, at: url)
+        // Strip every managed handler first — including legacy lines under
+        // events this release no longer installs — so an install is always
+        // "remove ours everywhere, then add the current set" and stale
+        // commands can never linger next to current ones.
+        let base: Data? = try original.map { snapshot in
+            try preparedUninstall(from: snapshot.data, at: url, marker: marker) ?? snapshot.data
+        }
+        var root = try rootForInstall(from: base, at: url)
         for (key, value) in rootDefaults {
             if let existing = root[key] {
                 guard jsonValuesEqual(existing, value) else {
@@ -141,8 +160,8 @@ enum HookConfigEditor {
         }
         var hooks = hooksValue as? [String: Any] ?? [:]
 
-        for event in groupsByEvent.keys.sorted() {
-            guard let group = groupsByEvent[event] else { continue }
+        for event in groupListsByEvent.keys.sorted() {
+            guard let managedGroups = groupListsByEvent[event], !managedGroups.isEmpty else { continue }
             let eventValue = hooks[event]
             guard eventValue == nil || eventValue is [[String: Any]] else {
                 throw EditError.incompatibleEvent(url, event)
@@ -151,7 +170,7 @@ enum HookConfigEditor {
             groups = groups.compactMap {
                 removingManagedCommands(from: $0, marker: marker).group
             }
-            groups.append(group)
+            groups.append(contentsOf: managedGroups)
             hooks[event] = groups
         }
 
@@ -159,6 +178,7 @@ enum HookConfigEditor {
         try writeRoot(
             root,
             to: url,
+            matching: original?.data,
             expecting: original.map(ManagedConfigFile.ExpectedState.snapshot) ?? .absent
         )
     }
@@ -235,7 +255,31 @@ enum HookConfigEditor {
         } else {
             root["hooks"] = hooks
         }
-        return try serializedRoot(root)
+        return try serializedRoot(root, matching: original)
+    }
+
+    /// Whether Dev Island wrote this command line. The route alone proves
+    /// nothing: `~/.claude/hooks/claude-code-notify.sh` is a user's own script
+    /// and contains `/hooks/claude-code` too. Every command Dev Island has
+    /// ever installed names the route in one of two places, the launcher's
+    /// `--route` argument or (through v0.3.0) the loopback address an inline
+    /// curl posted to, and ends it there.
+    static func isManagedCommand(_ command: String, marker: String) -> Bool {
+        var searchStart = command.startIndex
+        while let range = command.range(of: marker, range: searchStart..<command.endIndex) {
+            searchStart = range.upperBound
+            if range.upperBound < command.endIndex {
+                let next = command[range.upperBound]
+                guard next.isWhitespace || next == "\"" || next == "'" else { continue }
+            }
+            let before = command[..<range.lowerBound]
+            if before.hasSuffix("--route ") { return true }
+            let address = before.reversed().drop(while: { $0.isASCII && $0.isNumber })
+            if address.count < before.count, String(address.reversed()).hasSuffix("http://127.0.0.1:") {
+                return true
+            }
+        }
+        return false
     }
 
     // MARK: - Private
@@ -247,7 +291,7 @@ enum HookConfigEditor {
         if let handlers = group["hooks"] as? [[String: Any]] {
             let kept = handlers.filter { handler in
                 guard let command = handler["command"] as? String else { return true }
-                return !command.contains(marker)
+                return !isManagedCommand(command, marker: marker)
             }
             guard kept.count != handlers.count else { return (group, false) }
             guard !kept.isEmpty else { return (nil, true) }
@@ -255,7 +299,7 @@ enum HookConfigEditor {
             edited["hooks"] = kept
             return (edited, true)
         }
-        if let command = group["command"] as? String, command.contains(marker) {
+        if let command = group["command"] as? String, isManagedCommand(command, marker: marker) {
             return (nil, true)
         }
         return (group, false)
@@ -284,7 +328,7 @@ enum HookConfigEditor {
     }
 
     private static func containsMarker(in value: Any, marker: String) -> Bool {
-        if let string = value as? String { return string.contains(marker) }
+        if let string = value as? String { return isManagedCommand(string, marker: marker) }
         if let array = value as? [Any] {
             return array.contains { containsMarker(in: $0, marker: marker) }
         }
@@ -322,9 +366,10 @@ enum HookConfigEditor {
     private static func writeRoot(
         _ root: [String: Any],
         to url: URL,
+        matching original: Data?,
         expecting expected: ManagedConfigFile.ExpectedState
     ) throws {
-        try writeData(serializedRoot(root), to: url, expecting: expected)
+        try writeData(serializedRoot(root, matching: original), to: url, expecting: expected)
     }
 
     @discardableResult
@@ -344,10 +389,21 @@ enum HookConfigEditor {
         )
     }
 
-    private static func serializedRoot(_ root: [String: Any]) throws -> Data {
-        try JSONSerialization.data(
+    /// JSONSerialization cannot edit in place, so the whole document is
+    /// re-emitted. Keep the user's `/` characters literal (the default would
+    /// turn every path into `\/`) and keep the file's final newline the way
+    /// the user's editor left it; sorted keys make the rewrite deterministic.
+    static func serializedRoot(
+        _ root: [String: Any],
+        matching original: Data?
+    ) throws -> Data {
+        var data = try JSONSerialization.data(
             withJSONObject: root,
-            options: [.prettyPrinted, .sortedKeys]
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         )
+        if original?.last == UInt8(ascii: "\n") {
+            data.append(UInt8(ascii: "\n"))
+        }
+        return data
     }
 }

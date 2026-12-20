@@ -149,6 +149,14 @@ ARCH_NAME="$(uname -m)"
 [[ "$ARCH_NAME" == arm64 || "$ARCH_NAME" == x86_64 ]] \
   || fail "unsupported live-gate architecture"
 
+# Sparkle 2.9.6 sets MACOSX_DEPLOYMENT_TARGET = 10.13 in its own xcconfig.
+# Xcode 27 refuses anything below 12.0 ("the range of supported deployment
+# target versions is 12.0 to 27.0.x"), so this disposable source build names
+# the same floor as the disposable CLI host and fixture Apps below (13.0).
+# The framework the App ships is Sparkle's prebuilt XCFramework and is not
+# affected.
+DISPOSABLE_DEPLOYMENT_TARGET='13.0'
+
 /usr/bin/ditto --norsrc "$SPARKLE_CHECKOUT" "$SOURCE_COPY"
 chmod -R go-rwx,u+rwX "$SOURCE_COPY"
 "$DISPOSABLE_SOURCE_PREPARER" \
@@ -170,6 +178,7 @@ env -i \
     -configuration Release \
     -arch "$ARCH_NAME" \
     ONLY_ACTIVE_ARCH=YES \
+    MACOSX_DEPLOYMENT_TARGET="$DISPOSABLE_DEPLOYMENT_TARGET" \
     CODE_SIGN_IDENTITY=- \
     SYMROOT="$SOURCE_PRODUCTS" \
     OBJROOT="$SOURCE_INTERMEDIATES" \

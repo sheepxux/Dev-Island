@@ -77,8 +77,10 @@ private let expectedBrandIDs: Set<String> = [
     "copilot-cli",
     "cursor",
     "gemini-cli",
+    "hermes",
     "kimi-code",
     "manus",
+    "openclaw",
     "opencode",
     "qwen-code",
 ]

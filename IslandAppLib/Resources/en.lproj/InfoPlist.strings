@@ -1,0 +1,2 @@
+/* Shown by macOS when it asks whether Dev Island may control Terminal or Ghostty. Keep equal to Info.plist. */
+"NSAppleEventsUsageDescription" = "Dev Island selects the terminal tab of the session you click. It reads each tab's device and folder to find that tab, and nothing else.";

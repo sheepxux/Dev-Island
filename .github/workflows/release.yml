@@ -59,13 +59,20 @@ permissions:
 jobs:
   build-sign-release:
     name: Build, sign, notarize, release
-    # macos-15 = Sequoia, ships Xcode 16 with Swift 6. We need Swift 6
-    # specifically because Hummingbird 2.16's transitive dep
-    # swift-async-algorithms 1.1.3 uses typed throws (`throws(Failure)`)
-    # and the `#isolation` macro, both Swift 6 features. Xcode 15.4 /
-    # Swift 5.10 chokes on these — see the v0.1.0 attempt that failed
-    # at AsyncFlatMapLatestSequence.swift:85.
-    runs-on: macos-15
+    # xcode-27 = GitHub's macOS 27 image with Xcode 27 (Swift 6.4). Two
+    # things need it:
+    # - the island's glass looks call SwiftUI's glassEffect, which exists
+    #   only in the macOS 26 SDK and later, so Xcode 16 (macos-15) cannot
+    #   compile the app at all;
+    # - Package.resolved is the resolution SwiftPM 6.4 writes. SwiftPM 6.1
+    #   on macos-15 resolves the same manifest to a different pin set
+    #   (it keeps two unused SQLite pins and drops swift-configuration),
+    #   so `swift package resolve && git diff --exit-code` fails there.
+    # Local builds and every hands-on check of 0.4.0 used Xcode 27.2.
+    # Swift 6 was already required: swift-async-algorithms 1.1.3 uses typed
+    # throws and the `#isolation` macro (the v0.1.0 attempt on Swift 5.10
+    # failed at AsyncFlatMapLatestSequence.swift:85).
+    runs-on: xcode-27
     # 90 not 30 because notarytool's wait can take 20-40 minutes when
     # Apple's queue is busy (we hit a 20m timeout on the first valid
     # v0.1.0 attempt with submission still "In Progress") — and we now
@@ -83,13 +90,14 @@ jobs:
           # from checkout while they execute code from the tagged revision.
           persist-credentials: false
 
-      # macos-15 default Xcode at the time of writing is 16.x (Swift 6).
-      # We deliberately do NOT pin a specific Xcode_X.Y.app path because
-      # GitHub rotates point releases on the runner image and the path
-      # `Xcode_16.4.app` may disappear without notice. The fast-moving
-      # Swift 6 toolchain version isn't load-bearing for us as long as
-      # it's >=6.0; if we ever need an exact pin, drop a `.swift-version`
-      # file at repo root.
+      # The xcode-27 image's default Xcode at the time of writing is 27.1
+      # (Swift 6.4). We deliberately do NOT pin a specific Xcode_X.Y.app
+      # path because GitHub rotates point releases on the runner image and
+      # a path such as `Xcode_27.2.app` may disappear without notice. What
+      # is load-bearing is the major version: the macOS 26+ SDK for
+      # glassEffect and SwiftPM 6.4's resolution of Package.resolved, which
+      # the "Resolve dependencies" gate checks. If we ever need an exact
+      # pin, drop a `.swift-version` file at repo root.
       - name: Verify Xcode + Swift
         run: |
           set -euo pipefail
@@ -319,10 +327,24 @@ jobs:
             --sign "${SIGNING_IDENTITY}" --timestamp "${SPARKLE}"
 
           codesign --force --options runtime \
+            --sign "${SIGNING_IDENTITY}" --timestamp \
+            -i app.devisland.Island.HookPayload \
+            "${APP}/Contents/Helpers/IslandHookPayload"
+
+          # Only the main executable carries an entitlement, and only this
+          # one: without it the hardened runtime keeps macOS from even asking
+          # the user whether Dev Island may select a tab in Terminal or
+          # Ghostty. It grants nothing by itself. The file holds no XML
+          # comment on purpose; signed entitlements are parsed strictly.
+          codesign --force --options runtime \
+            --entitlements scripts/release/DevIsland.entitlements \
             --sign "${SIGNING_IDENTITY}" \
             -i app.devisland.Island \
             --timestamp \
             "${APP}"
+          SIGNED_ENTITLEMENTS="$(codesign -d --entitlements :- "${APP}" 2>/dev/null)"
+          grep -Fq 'com.apple.security.automation.apple-events' <<<"${SIGNED_ENTITLEMENTS}" \
+            || { echo "::error::Signed App is missing the Apple Events entitlement"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "${APP}"
           codesign -dv --verbose=4 "${APP}" 2>build/app-signature-metadata.txt
           if ! grep -Fqx "TeamIdentifier=${APPLE_TEAM_ID}" build/app-signature-metadata.txt; then

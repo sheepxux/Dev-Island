@@ -357,14 +357,14 @@ rescue JSON::ParserError
   fail("reviewed brand asset manifest is not valid JSON")
 end
 brand_assets = brand_manifest["assets"]
-fail("reviewed brand asset manifest contract is invalid") unless brand_manifest["schemaVersion"] == 3 && brand_assets.is_a?(Array) && brand_assets.length == 9
-expected_brand_ids = brand_assets.map { |asset| asset["id"] }
-fail("reviewed brand asset manifest IDs are invalid") unless expected_brand_ids == expected_brand_ids.sort && expected_brand_ids.uniq.length == 9
+expected_brand_ids = %w[claude-code codex copilot-cli cursor gemini-cli hermes kimi-code manus openclaw opencode qwen-code]
+fail("reviewed brand asset manifest contract is invalid") unless brand_manifest["schemaVersion"] == 3 && brand_assets.is_a?(Array) && brand_assets.length == expected_brand_ids.length
+fail("reviewed brand asset manifest IDs are invalid") unless brand_assets.all? { |asset| asset.is_a?(Hash) } && brand_assets.map { |asset| asset["id"] } == expected_brand_ids
 expected_brand_package_ids = brand_assets.map do |asset|
   asset["id"] == "opencode" ? "SPDXRef-Package-opencode-brand-square" : "SPDXRef-Package-agent-brand-#{asset["id"]}"
 end
 actual_brand_packages = packages.select { |package| expected_brand_package_ids.include?(package["SPDXID"]) }
-fail("SPDX SBOM must inventory all nine reviewed Agent brand assets exactly once") unless actual_brand_packages.length == 9
+fail("SPDX SBOM must inventory all eleven reviewed Agent brand assets exactly once") unless actual_brand_packages.length == expected_brand_ids.length
 
 brand_assets.each do |asset|
   id = asset.fetch("id")

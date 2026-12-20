@@ -11,6 +11,7 @@ fail() {
 }
 
 SOUND_NAMES=(
+  DevIsland-Started.wav
   DevIsland-Attention.wav
   DevIsland-Failure.wav
   DevIsland-Completed.wav
@@ -35,11 +36,11 @@ for name in "${SOUND_NAMES[@]}"; do
   committed_paths+=("IslandApp/Resources/${name}")
 done
 hash_count="$(shasum -a 256 "${committed_paths[@]}" | awk '{print $1}' | sort -u | wc -l | tr -d ' ')"
-[[ "$hash_count" == "3" ]] || fail "Semantic signal sounds must remain distinct"
+[[ "$hash_count" == "${#SOUND_NAMES[@]}" ]] || fail "Semantic signal sounds must remain distinct"
 
 for name in "${SOUND_NAMES[@]}"; do
-  rg -Fq "$name" IslandAppLib/Notifications/TaskNotifier.swift \
-    || fail "TaskNotifier does not reference bundled signal sound: $name"
+  rg -Fq "$name" IslandAppLib/Notifications/TaskNotifier.swift IslandAppLib/Notifications/TaskCues.swift \
+    || fail "The notifier does not reference bundled signal sound: $name"
 done
 rg -q 'DevIsland-\*\.wav' scripts/build-app.sh \
   || fail "App bundling must copy semantic signal sounds"

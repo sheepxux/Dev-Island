@@ -88,6 +88,7 @@ struct ActionRequestPresentationSnapshot {
 
         for request in requests {
             let identity = request.taskIdentity
+            requestCountByIdentity[identity, default: 0] += 1
             guard visibleIdentities.contains(identity) else {
                 orphanedRequests.append(request)
                 continue
@@ -96,7 +97,6 @@ struct ActionRequestPresentationSnapshot {
             if primaryByIdentity[identity] == nil {
                 primaryByIdentity[identity] = request
             }
-            requestCountByIdentity[identity, default: 0] += 1
         }
 
         self.primaryByIdentity = primaryByIdentity

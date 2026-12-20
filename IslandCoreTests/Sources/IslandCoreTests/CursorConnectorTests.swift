@@ -158,6 +158,17 @@ final class CursorConnectorTests: XCTestCase {
         XCTAssertEqual(tasks[0].status, .completed)
     }
 
+    func testPreviouslySeenGenerationCanStillRestartUnderCursorBestEffortPolicy() async {
+        // Hermes' immutable turn policy must not change Cursor's existing
+        // treatment of a previously seen generation that has not stopped.
+        let connector = LocalAgentConnector(descriptor: .cursor)
+        _ = await connector.apply(event(.beforeSubmitPrompt, generation: "g1"))
+        _ = await connector.apply(event(.beforeSubmitPrompt, generation: "g2"))
+        _ = await connector.apply(event(.beforeSubmitPrompt, generation: "g1"))
+        let lateOtherStop = await connector.apply(event(.stop, generation: "g2", status: "completed"))
+        XCTAssertEqual(lateOtherStop.first?.status, .running)
+    }
+
     func testSessionEndClearsGenerationBookkeeping() async {
         let connector = LocalAgentConnector(descriptor: .cursor)
         _ = await connector.apply(event(.beforeSubmitPrompt, generation: "g1"))

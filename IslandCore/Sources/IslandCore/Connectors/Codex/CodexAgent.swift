@@ -41,7 +41,15 @@ extension CodexEvent {
     /// payload carries no usable session identifier.
     public var normalized: LocalAgentEvent? {
         guard let id = LocalAgentEvent.validSessionId(sessionId) else { return nil }
-        return LocalAgentEvent(sessionId: id, cwd: cwd, action: action)
+        return LocalAgentEvent(sessionId: id, cwd: cwd, startsSession: startsNewSession, action: action)
+    }
+
+    /// A session beginning, as for Claude Code: a resume picks an old one
+    /// up again. A version of Codex that gives no reason counts as a start.
+    private var startsNewSession: Bool {
+        guard hookEventName == .sessionStart else { return false }
+        guard let reason = source?.value else { return true }
+        return ["startup", "clear", "fork"].contains(reason)
     }
 
     private var action: LocalAgentEvent.Action {

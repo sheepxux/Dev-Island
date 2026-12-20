@@ -46,33 +46,143 @@ public struct LocalAgentEvent: Sendable, Equatable {
     /// agents with synchronous delivery leave it `nil` and every event
     /// applies directly.
     public let generationId: String?
+    /// Some native observers use an immutable turn identity for both starts
+    /// and approval resumes. Such a resume must not restart an older turn
+    /// after a newer turn has superseded it. Other agents retain their
+    /// existing best-effort generation behavior.
+    public let rejectsSupersededGenerationRestart: Bool
+    /// Reviewed observer process identity, used only for in-memory native
+    /// read correlation. Its absence preserves the legacy Hook behavior.
+    public let runtimeOrigin: LocalAgentRuntimeOrigin?
     /// Validated terminal host / tmux metadata attached by LocalHookServer.
     /// Vendor payload decoders never read the process environment directly.
     public let jumpContext: SessionJumpContext?
+    /// Strict observer ordering, separate from best-effort generation IDs.
+    /// Terminal observations may only change runs whose start was received.
+    public let runObservation: LocalRunObservation?
+    /// Explicit vendor child activity, scoped by sessionId to a live owner.
+    /// It never changes the owner's lifecycle or carries a decision reply.
+    public let subagentActivity: LocalSubagentActivity?
+    public let openClawSubagentObservation: OpenClawSubagentObservation?
+    /// The tool call behind a `.running` event, when the vendor reports one.
+    /// Display-only session state; it never changes lifecycle, never carries
+    /// a decision, and is dropped with the live session.
+    public let toolActivity: AgentToolActivity?
+    /// A session name or prompt line for a `.running` event. Display-only
+    /// and memory-only, like `toolActivity`.
+    public let sessionTitle: AgentSessionTitle?
+    /// The first line of the prompt behind a `.running` event, when the
+    /// vendor reports the prompt. Display-only and memory-only, like
+    /// `sessionTitle`; the rest of the prompt is never kept.
+    public let latestPrompt: String?
+    /// The Agent started or finished compacting the session's context.
+    /// Display-only, like `toolActivity`: it travels with an `.ignored`
+    /// action, never changes the session's lifecycle, and applies only to
+    /// a session that is already known.
+    public enum Compaction: Sendable, Equatable {
+        case started
+        case finished
+    }
+    public let compaction: Compaction?
+    /// The Agent reported that this session is starting (not a new turn of
+    /// a session, a resume or a restart after compaction). Display-only:
+    /// it stamps `AgentTask.sessionStartedAt` on a `.running` event.
+    public let startsSession: Bool
     public let action: Action
+    /// The Agent process the managed launcher ran under, resolved by the
+    /// listener while the hook was still in flight. Memory-only evidence for
+    /// the terminal-liveness sweep, which is the only thing that acts on it.
+    var agentProcess: AgentProcessIdentity?
+    var openClawLoadedStorage: OpenClawLoadedStorageIdentity?
+    var openClawPluginBuildLabel: OpenClawPluginBuildLabel?
+    var openClawPluginBuildStatus: OpenClawPluginBuildStatus = .unversioned
 
     public init(
         sessionId: String,
         cwd: String? = nil,
         generationId: String? = nil,
+        rejectsSupersededGenerationRestart: Bool = false,
+        runtimeOrigin: LocalAgentRuntimeOrigin? = nil,
         jumpContext: SessionJumpContext? = nil,
+        runObservation: LocalRunObservation? = nil,
+        subagentActivity: LocalSubagentActivity? = nil,
+        openClawSubagentObservation: OpenClawSubagentObservation? = nil,
+        toolActivity: AgentToolActivity? = nil,
+        sessionTitle: AgentSessionTitle? = nil,
+        latestPrompt: String? = nil,
+        compaction: Compaction? = nil,
+        startsSession: Bool = false,
         action: Action
     ) {
         self.sessionId = sessionId
         self.cwd = Self.validCWD(cwd)
         self.generationId = Self.validGenerationID(generationId)
+        self.rejectsSupersededGenerationRestart = rejectsSupersededGenerationRestart
+        self.runtimeOrigin = runtimeOrigin
         self.jumpContext = jumpContext
+        self.runObservation = runObservation
+        self.subagentActivity = subagentActivity
+        self.openClawSubagentObservation = openClawSubagentObservation
+        self.toolActivity = toolActivity
+        self.sessionTitle = sessionTitle
+        self.latestPrompt = latestPrompt
+        self.compaction = compaction
+        self.startsSession = startsSession
         self.action = Self.bounded(action)
     }
 
     func withJumpContext(_ jumpContext: SessionJumpContext?) -> Self {
-        Self(
+        var result = Self(
             sessionId: sessionId,
             cwd: cwd,
             generationId: generationId,
+            rejectsSupersededGenerationRestart: rejectsSupersededGenerationRestart,
+            runtimeOrigin: runtimeOrigin,
             jumpContext: jumpContext,
+            runObservation: runObservation,
+            subagentActivity: subagentActivity,
+            openClawSubagentObservation: openClawSubagentObservation,
+            toolActivity: toolActivity,
+            sessionTitle: sessionTitle,
+            latestPrompt: latestPrompt,
+            compaction: compaction,
+            startsSession: startsSession,
             action: action
         )
+        result.agentProcess = agentProcess
+        result.openClawLoadedStorage = openClawLoadedStorage
+        result.openClawPluginBuildLabel = openClawPluginBuildLabel
+        result.openClawPluginBuildStatus = openClawPluginBuildStatus
+        return result
+    }
+
+    func withAgentProcess(_ process: AgentProcessIdentity?) -> Self {
+        var result = self
+        result.agentProcess = process
+        return result
+    }
+
+    func withOpenClawLoadedStorage(_ identity: OpenClawLoadedStorageIdentity?) -> Self {
+        var result = self
+        result.openClawLoadedStorage = identity
+        return result
+    }
+
+    func withOpenClawPluginBuildLabel(_ label: OpenClawPluginBuildLabel?) -> Self {
+        var result = self
+        result.openClawPluginBuildLabel = label
+        return result
+    }
+
+    func resolvingOpenClawPluginBuild(expected: OpenClawPluginBuildLabel?) -> Self {
+        var result = self
+        if let label = openClawPluginBuildLabel {
+            result.openClawPluginBuildStatus = label.digest != nil && label == expected ? .current : .other
+        } else {
+            result.openClawPluginBuildStatus = .unversioned
+        }
+        result.openClawPluginBuildLabel = nil
+        return result
     }
 
     /// Session-id hygiene for payload mappings: a malformed local request

@@ -103,6 +103,14 @@ final class ActionRequestPresentationPolicyTests: XCTestCase {
         XCTAssertEqual(snapshot.orphanedRequests.map(\.id), [orphan.id])
     }
 
+    func testOrphanSessionStillCountsItsQueuedSiblingWithoutAVisibleTaskRow() {
+        let first = request(session: "orphan")
+        let second = request(session: "orphan")
+        let snapshot = ActionRequestPresentationSnapshot(requests: [first, second], tasks: [])
+        XCTAssertEqual(snapshot.additionalCount(for: first.taskIdentity), 1)
+        XCTAssertEqual(snapshot.orphanedRequests.map(\.id), [first.id, second.id])
+    }
+
     func testSessionReferenceIsStableCompactAndDoesNotExposeRawIdentifier() {
         let identifier = "permission-session-4f553cf7-bab2-45b3"
         let reference = ActionRequestPresentationPolicy.sessionReference(
@@ -214,7 +222,7 @@ final class ActionRequestPresentationPolicyTests: XCTestCase {
         )
     }
 
-    func testQuestionSelectionUsesDistinctStableNinePointStates() {
+    func testQuestionSelectionUsesSystemRadioAndCheckboxMarks() {
         let unselectedSingle = QuestionSelectionPresentation.style(
             selected: false,
             allowsMultipleSelection: false
@@ -232,16 +240,14 @@ final class ActionRequestPresentationPolicyTests: XCTestCase {
             allowsMultipleSelection: true
         )
 
-        XCTAssertEqual(unselectedSingle.pattern, .field)
-        XCTAssertEqual(unselectedMultiple.pattern, .field)
+        XCTAssertEqual(unselectedSingle.symbolName, "circle")
+        XCTAssertEqual(unselectedMultiple.symbolName, "square")
         XCTAssertEqual(unselectedSingle.tone, .quiet)
         XCTAssertEqual(unselectedMultiple.tone, .quiet)
-        XCTAssertEqual(selectedSingle.pattern, .ring)
-        XCTAssertEqual(selectedMultiple.pattern, .plus)
+        XCTAssertEqual(selectedSingle.symbolName, "checkmark.circle.fill")
+        XCTAssertEqual(selectedMultiple.symbolName, "checkmark.square.fill")
         XCTAssertEqual(selectedSingle.tone, .attention)
         XCTAssertEqual(selectedMultiple.tone, .attention)
-        XCTAssertEqual(selectedSingle.intensity, 1)
-        XCTAssertEqual(selectedMultiple.intensity, 1)
     }
 
     private func request(session: String) -> AgentActionRequest {

@@ -106,6 +106,14 @@
     </dict>
 
     <!--
+        Shown by macOS when it asks whether Dev Island may control a
+        terminal. That only happens after the user turns on exact tab jump
+        in Settings; without it no Apple event is ever sent.
+    -->
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Dev Island selects the terminal tab of the session you click. It reads each tab's device and folder to find that tab, and nothing else.</string>
+
+    <!--
         Don't restore windows on relaunch — we manage all windows
         programmatically (IslandWindow, SettingsWindow, debug sandbox)
         and a state-restoration attempt would race against

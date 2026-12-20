@@ -53,7 +53,7 @@ enum TomlHookConfigEditor {
               let config = try? parsedConfig(from: data, at: url) else {
             return false
         }
-        let managed = (config.hooks ?? []).filter { $0.command.contains(marker) }
+        let managed = (config.hooks ?? []).filter { HookConfigEditor.isManagedCommand($0.command, marker: marker) }
         guard managed.count == definitions.count else { return false }
         return definitions.allSatisfy { expected in
             managed.contains { $0.definition == expected }
@@ -66,7 +66,7 @@ enum TomlHookConfigEditor {
         }
         do {
             let config = try parsedConfig(from: data, at: url)
-            return (config.hooks ?? []).contains { $0.command.contains(marker) }
+            return (config.hooks ?? []).contains { HookConfigEditor.isManagedCommand($0.command, marker: marker) }
                 || ((try? managedBlockRanges(in: data, at: url, marker: marker).isEmpty) == false)
         } catch {
             // Match the JSON editor's fail-closed maintenance behavior: a
@@ -130,7 +130,7 @@ enum TomlHookConfigEditor {
             throw error
         }
 
-        let managedHooks = (config.hooks ?? []).filter { $0.command.contains(marker) }
+        let managedHooks = (config.hooks ?? []).filter { HookConfigEditor.isManagedCommand($0.command, marker: marker) }
         let ranges = try managedBlockRanges(in: original, at: url, marker: marker)
         guard !managedHooks.isEmpty || !ranges.isEmpty else { return nil }
         guard managedHooks.count == ranges.count else {
@@ -142,7 +142,7 @@ enum TomlHookConfigEditor {
             let parsed = try parsedConfig(from: body, at: url)
             guard let hooks = parsed.hooks,
                   hooks.count == 1,
-                  hooks[0].command.contains(marker) else {
+                  HookConfigEditor.isManagedCommand(hooks[0].command, marker: marker) else {
                 throw EditError.malformedManagedBlock(url)
             }
         }
@@ -152,7 +152,7 @@ enum TomlHookConfigEditor {
             updated.removeSubrange(range.full)
         }
         let result = try parsedConfig(from: updated, at: url)
-        guard !(result.hooks ?? []).contains(where: { $0.command.contains(marker) }) else {
+        guard !(result.hooks ?? []).contains(where: { HookConfigEditor.isManagedCommand($0.command, marker: marker) }) else {
             throw EditError.unrecognizedManagedEntry(url)
         }
         return updated
@@ -234,7 +234,7 @@ enum TomlHookConfigEditor {
         marker: String
     ) -> Bool {
         guard let config = try? parsedConfig(from: data, at: url) else { return false }
-        let managed = (config.hooks ?? []).filter { $0.command.contains(marker) }
+        let managed = (config.hooks ?? []).filter { HookConfigEditor.isManagedCommand($0.command, marker: marker) }
         guard managed.count == definitions.count else { return false }
         return definitions.allSatisfy { expected in
             managed.contains { $0.definition == expected }

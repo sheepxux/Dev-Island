@@ -147,7 +147,10 @@ public struct LocalHookListenerReadinessProbe: Sendable {
 /// local installation path and the already bounded OpenAI-signed Codex probes.
 public struct LocalLiveReadinessProbe: Sendable {
     public static let verifiedClaudeCodeVersion = "2.1.197"
-    public static let verifiedCodexVersion = "0.149.0-alpha.4.3"
+    public static let verifiedCodexVersion = "0.158.0-alpha.2"
+    /// The same exact allowlist drives the read-only check and explicit
+    /// authorization, including the previously reviewed standalone build.
+    public static let verifiedCodexVersions = CodexHookAuthorization.supportedCLIVersions
 
     public init() {}
 
@@ -180,9 +183,8 @@ public struct LocalLiveReadinessProbe: Sendable {
             executableURL: LocalCLIVersionProbe.claudeExecutableURL(),
             expectedVersion: Self.verifiedClaudeCodeVersion
         )
-        let codexCLI = LocalCLIVersionProbe.probe(
-            executableURL: CodexHookTrustProbe.verifiedCodexExecutable(),
-            expectedVersion: Self.verifiedCodexVersion
+        let codexCLI = LocalCLIVersionProbe.probeCodex(
+            executableURL: CodexHookTrustProbe.verifiedCodexExecutable()
         )
         let listener = await LocalHookListenerReadinessProbe().probe()
 
@@ -241,14 +243,35 @@ enum LocalCLIVersionProbe {
         expectedVersion: String,
         timeout: TimeInterval = defaultTimeout
     ) -> LocalAgentCLIReadinessState {
+        guard versionToken(from: Data(expectedVersion.utf8)) == expectedVersion else { return .checkFailed }
+        return probe(executableURL: executableURL, timeout: timeout) {
+            compatibilityState(output: $0, expectedVersion: expectedVersion)
+        }
+    }
+
+    static func probeCodex(
+        executableURL: URL?,
+        timeout: TimeInterval = defaultTimeout
+    ) -> LocalAgentCLIReadinessState {
+        probe(executableURL: executableURL, timeout: timeout, classify: codexCompatibilityState)
+    }
+
+    static func codexCompatibilityState(output: Data) -> LocalAgentCLIReadinessState {
+        guard output.count <= outputLimitBytes else { return .checkFailed }
+        return CodexHookAuthorization.supportsCLIVersionOutput(output) ? .verified : .reviewRequired
+    }
+
+    private static func probe(
+        executableURL: URL?,
+        timeout: TimeInterval,
+        classify: (Data) -> LocalAgentCLIReadinessState
+    ) -> LocalAgentCLIReadinessState {
         guard let executableURL,
               executableURL.isFileURL,
               executableURL.path.hasPrefix("/"),
               FileManager.default.isExecutableFile(atPath: executableURL.path)
         else { return .unavailable }
-        guard timeout.isFinite,
-              0.05...5 ~= timeout,
-              versionToken(from: Data(expectedVersion.utf8)) == expectedVersion
+        guard timeout.isFinite, 0.05...5 ~= timeout
         else { return .checkFailed }
 
         guard var result = BoundedChildProcess.run(
@@ -267,10 +290,7 @@ enum LocalCLIVersionProbe {
               !result.exceededOutputLimit,
               result.exitCode == 0
         else { return .checkFailed }
-        return compatibilityState(
-            output: result.output,
-            expectedVersion: expectedVersion
-        )
+        return classify(result.output)
     }
 
     static func compatibilityState(

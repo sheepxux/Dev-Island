@@ -17,7 +17,7 @@ PINNED_RUN_SHA256 = {
   "Verify app dependency closure" =>
     "d8d81ea616fa4cb6df7a3b70095acc76fc18036f6389c2b5426980169eb2e229",
   "Codesign with Developer ID" =>
-    "42a34d84a9dbff696e67b9e5ead0b6842d4c94dc31217081f78a2318dbb3c9d9",
+    "a819ab588a27f191802c78c765638b4b06425ff83a3a76b89b3a18c003afb8c8",
   "Notarize" =>
     "5061027e02dfb55858bcc8a98e5eb59808d94075669c4a90369db251970e0c5d",
   "Hermetically launch notarized production app" =>

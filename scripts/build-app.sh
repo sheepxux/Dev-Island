@@ -50,6 +50,7 @@ BUILD_DIR="${BUILD_DIR:-${ROOT}/build}"
 # The Cask formula's `app "Dev Island.app"` line and the Info.plist
 # CFBundleDisplayName must all agree on this name.
 EXEC_NAME="IslandApp"
+HOOK_PAYLOAD_NAME="IslandHookPayload"
 # Bundle identifier in reverse-DNS form. The product domain is
 # devisland.app, so the reverse is `app.devisland.X` where X is the
 # stable product code. We use `Island` for X to match the Swift
@@ -183,6 +184,24 @@ echo "==> Building IslandApp (${CONFIG}, universal)"
 echo "==> SwiftPM scratch: ${SWIFT_SCRATCH_DIR}"
 cd "${ROOT}"
 
+# The App is assembled in a private sibling of its final destination and only
+# published through the output boundary once it is signed and verified. The
+# stage exists before the first compile because each architecture's executable
+# is captured into it as soon as that build finishes (see stage_architecture).
+STAGING_ROOT="$(mktemp -d "${BUILD_DIR}/.dev-island-build.XXXXXX")"
+chmod 0700 "${STAGING_ROOT}"
+cleanup_staging() {
+    if [[ -n "${STAGING_ROOT:-}" \
+       && "${STAGING_ROOT}" == "${BUILD_DIR}"/.dev-island-build.* \
+       && -d "${STAGING_ROOT}" \
+       && ! -L "${STAGING_ROOT}" ]]; then
+        rm -rf -- "${STAGING_ROOT}"
+    fi
+}
+trap cleanup_staging EXIT
+SLICE_ROOT="${STAGING_ROOT}/slices"
+mkdir -m 0700 "${SLICE_ROOT}"
+
 # Build for both architectures separately, then lipo. SPM's
 # `--arch arm64 --arch x86_64` does support universal in one pass on
 # recent toolchains, but we keep the separate-then-lipo path because
@@ -208,13 +227,59 @@ build_architecture() {
             -c "${CONFIG}" --arch "${architecture}" \
             --product "${EXEC_NAME}"
     fi
+    # The hook launcher installs this standalone transformer outside the App;
+    # it must never depend on IslandCore or bundled frameworks.
+    swift build --disable-keychain --scratch-path "${SWIFT_SCRATCH_DIR}" \
+        --only-use-versions-from-resolved-file \
+        -c "${CONFIG}" --arch "${architecture}" \
+        --product "${HOOK_PAYLOAD_NAME}"
+}
+
+# SwiftPM does not promise a stable per-architecture output layout. Its
+# deprecated native build system writes each slice to
+# <scratch>/<triple>/<config>/IslandApp, while the Swift Build engine that
+# newer toolchains (Swift 6.4 / Xcode 27) select by default writes every
+# architecture to one <scratch>/out/Products/<Config>/IslandApp, so the x86_64
+# build silently replaces the arm64 executable. Ask the toolchain that just
+# built the slice where it put it (same scratch, configuration and
+# architecture, so the answer follows whichever build system it used), prove
+# the answer is a thin executable of exactly that architecture inside the
+# reviewed scratch, and copy it into the private stage before the next
+# architecture can overwrite it. `--show-bin-path` only prints build
+# parameters — it neither resolves dependencies nor compiles — so it carries
+# no lock-file flag; the Package.resolved hash check below still covers it.
+stage_architecture() {
+    local architecture="$1"
+    local bin_directory executable_name built_binary built_archs
+    bin_directory="$(swift build --disable-keychain --scratch-path "${SWIFT_SCRATCH_DIR}" \
+        -c "${CONFIG}" --arch "${architecture}" --show-bin-path)"
+    if [[ "${bin_directory}" != "${SWIFT_SCRATCH_DIR}/"* ]]; then
+        echo "error: SwiftPM binary directory for ${architecture} escaped the reviewed scratch"
+        exit 1
+    fi
+    for executable_name in "${EXEC_NAME}" "${HOOK_PAYLOAD_NAME}"; do
+        built_binary="${bin_directory}/${executable_name}"
+        if [[ ! -f "${built_binary}" || -L "${built_binary}" || ! -x "${built_binary}" ]]; then
+            echo "error: ${architecture} ${executable_name} is missing from the SwiftPM binary directory"
+            exit 1
+        fi
+        built_archs="$(lipo -archs "${built_binary}")"
+        if [[ "${built_archs}" != "${architecture}" ]]; then
+            echo "error: ${architecture} ${executable_name} build produced an executable for '${built_archs}'"
+            exit 1
+        fi
+        /usr/bin/install -m 0755 "${built_binary}" "${SLICE_ROOT}/${executable_name}-${architecture}"
+    done
+    echo "==> Staged ${architecture} slice from ${bin_directory#"${SWIFT_SCRATCH_DIR}/"}"
 }
 
 if [[ "${PERFORMANCE_QA}" == "1" ]]; then
     echo "==> Performance QA fixture enabled (never publish this bundle)"
 fi
 build_architecture arm64
+stage_architecture arm64
 build_architecture x86_64
+stage_architecture x86_64
 
 if [[ ! -f "${PACKAGE_RESOLVED}" || -L "${PACKAGE_RESOLVED}" ]]; then
     echo "error: Package.resolved changed type during the Universal build"
@@ -225,25 +290,23 @@ if [[ "$(shasum -a 256 "${PACKAGE_RESOLVED}" | awk '{print $1}')" != "${PACKAGE_
     exit 1
 fi
 
-ARM_BIN="${SWIFT_SCRATCH_DIR}/arm64-apple-macosx/${CONFIG}/${EXEC_NAME}"
-X86_BIN="${SWIFT_SCRATCH_DIR}/x86_64-apple-macosx/${CONFIG}/${EXEC_NAME}"
+ARM_BIN="${SLICE_ROOT}/${EXEC_NAME}-arm64"
+X86_BIN="${SLICE_ROOT}/${EXEC_NAME}-x86_64"
+HOOK_ARM_BIN="${SLICE_ROOT}/${HOOK_PAYLOAD_NAME}-arm64"
+HOOK_X86_BIN="${SLICE_ROOT}/${HOOK_PAYLOAD_NAME}-x86_64"
 
 echo "==> Lipoing into universal binary"
-STAGING_ROOT="$(mktemp -d "${BUILD_DIR}/.dev-island-build.XXXXXX")"
-chmod 0700 "${STAGING_ROOT}"
-cleanup_staging() {
-    if [[ -n "${STAGING_ROOT:-}" \
-       && "${STAGING_ROOT}" == "${BUILD_DIR}"/.dev-island-build.* \
-       && -d "${STAGING_ROOT}" \
-       && ! -L "${STAGING_ROOT}" ]]; then
-        rm -rf -- "${STAGING_ROOT}"
-    fi
-}
-trap cleanup_staging EXIT
 APP="${STAGING_ROOT}/Dev Island.app"
-mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources" "${APP}/Contents/Frameworks"
+mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources" "${APP}/Contents/Frameworks" "${APP}/Contents/Helpers"
 lipo -create -output "${APP}/Contents/MacOS/${EXEC_NAME}" "${ARM_BIN}" "${X86_BIN}"
 chmod +x "${APP}/Contents/MacOS/${EXEC_NAME}"
+lipo -create -output "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}" "${HOOK_ARM_BIN}" "${HOOK_X86_BIN}"
+chmod +x "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}"
+# The output boundary publishes the App by moving it out of the stage and
+# then removes the emptied stage with a plain rmdir, so nothing else may be
+# left inside it. Drop the staged slices explicitly, never recursively.
+rm -f -- "${ARM_BIN}" "${X86_BIN}" "${HOOK_ARM_BIN}" "${HOOK_X86_BIN}"
+rmdir "${SLICE_ROOT}"
 
 # Verify the actual lipo'd executable, not only compiler flags or scratch-path
 # names. This rejects both directions of SwiftPM graph leakage: performance
@@ -265,6 +328,13 @@ fi
     --binary "${BUILD_FLAVOR}" \
     "${APP}/Contents/MacOS/${EXEC_NAME}"
 
+# A shipped executable needs no debug map: those entries only list object-file
+# paths on the build machine. Function names stay (-S, never -x), so a crash
+# report from a user still names the code it stopped in.
+if [[ "${CONFIG}" == "release" ]]; then
+    strip -S "${APP}/Contents/MacOS/${EXEC_NAME}" "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}"
+fi
+
 # SwiftPM links dynamic binary targets through @rpath but its bare executable
 # does not know it will later live inside Contents/MacOS. Add the canonical app
 # bundle Frameworks search path to both slices of the lipo'd executable.
@@ -277,28 +347,41 @@ install_name_tool \
 # product frameworks must resolve inside Contents/Frameworks, so a shipping
 # bundle must never depend on the build Mac's Xcode installation. Remove known
 # developer-toolchain paths and fail closed on any other unexpected rpath.
-for ARCH in arm64 x86_64; do
-    otool -arch "${ARCH}" -l "${APP}/Contents/MacOS/${EXEC_NAME}"
-done \
+for BINARY in "${APP}/Contents/MacOS/${EXEC_NAME}" "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}"; do
+    for ARCH in arm64 x86_64; do
+        otool -arch "${ARCH}" -l "${BINARY}"
+    done \
     | awk '$1 == "cmd" && $2 == "LC_RPATH" { found=1; next }
-           found && $1 == "path" { print $2; found=0 }' \
+           found && $1 == "path" {
+               sub(/^[[:space:]]*path /, ""); sub(/ \(offset [0-9]+\)$/, "")
+               print; found=0
+           }' \
     | sort -u \
     | while IFS= read -r RPATH; do
         case "${RPATH}" in
-            /usr/lib/swift|@loader_path|@executable_path/../Frameworks)
+            /usr/lib/swift)
                 ;;
-            /Applications/Xcode.app/*|/Library/Developer/*)
+            @loader_path|@executable_path/../Frameworks)
+                if [[ "${BINARY}" == "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}" ]]; then
+                    # The copied helper has no bundle framework search path.
+                    install_name_tool -delete_rpath "${RPATH}" "${BINARY}"
+                fi
+                ;;
+            # Debug products also point back at SwiftPM's PackageFrameworks,
+            # a path on whichever volume this checkout lives on.
+            /Applications/Xcode.app/*|/Library/Developer/*|"${ROOT}"/.build/*)
                 echo "==> Removing developer-only rpath"
                 install_name_tool -delete_rpath \
                     "${RPATH}" \
-                    "${APP}/Contents/MacOS/${EXEC_NAME}"
+                    "${BINARY}"
                 ;;
             *)
-                echo "error: unexpected runtime search path in IslandApp"
+                echo "error: unexpected runtime search path in $(basename "${BINARY}")"
                 exit 1
                 ;;
         esac
     done
+done
 
 # Verify the resulting binary really is universal — caught a regression
 # locally once where lipo silently passed through one arch.
@@ -400,13 +483,23 @@ echo "==> Bundled $(find "${LICENSE_DIR}" -type f | wc -l | tr -d ' ') license n
 # Icon — optional. We don't fail the build if it's missing so the
 # script is usable before the icon is finalized; a missing icon just
 # means macOS shows the generic "?"-in-document silhouette.
-# Optional designer-supplied menu-bar icon (see StatusItemController).
-# Both densities are copied when present; absence falls back to the
-# built-in SF Symbol at runtime, so this is never an error.
+# The menu-bar exports of the logo. Nothing draws them since v7.2.106
+# (the owner took the logo out of the menu bar); they stay in the bundle
+# with the rest of the brand exports. Both densities are copied when
+# present; absence is never an error.
 for MB_ICON in "MenuBarIcon.png" "MenuBarIcon@2x.png"; do
     if [[ -f "${ROOT}/IslandApp/Resources/${MB_ICON}" ]]; then
         cp "${ROOT}/IslandApp/Resources/${MB_ICON}" "${APP}/Contents/Resources/${MB_ICON}"
         echo "==> Bundled ${MB_ICON}"
+    fi
+done
+
+# The brand logo (scripts/assets/brand/dev-island-logo.png at 1x and 2x),
+# drawn by Welcome. Absence falls back to the app icon at runtime.
+for BRAND_LOGO in "BrandLogo.png" "BrandLogo@2x.png"; do
+    if [[ -f "${ROOT}/IslandApp/Resources/${BRAND_LOGO}" ]]; then
+        cp "${ROOT}/IslandApp/Resources/${BRAND_LOGO}" "${APP}/Contents/Resources/${BRAND_LOGO}"
+        echo "==> Bundled ${BRAND_LOGO}"
     fi
 done
 
@@ -515,6 +608,8 @@ sign_and_verify_bundle() {
     xattr -cr "${APP}"
     xattr -d com.apple.FinderInfo "${APP}" 2>/dev/null || true
     xattr -d 'com.apple.fileprovider.fpfs#P' "${APP}" 2>/dev/null || true
+    codesign --force --sign - -i "${BUNDLE_ID}.HookPayload" \
+        "${APP}/Contents/Helpers/${HOOK_PAYLOAD_NAME}" || return 1
     codesign --force --deep --sign - -i "${BUNDLE_ID}" "${APP}" || return 1
     codesign --verify --strict --deep --verbose=2 "${APP}" || return 1
 }

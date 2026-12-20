@@ -37,8 +37,11 @@ public struct AgentUsageWindow: Equatable, Hashable, Sendable, Identifiable {
 /// provider limits and timestamps; no prompt, response, path, ID or key can
 /// cross this model boundary into the UI or diagnostics.
 public struct AgentUsageSnapshot: Equatable, Sendable {
-    public enum Provider: String, Codable, Sendable {
+    public enum Provider: String, Codable, Hashable, Sendable {
         case codex
+        case claudeCode = "claude-code"
+        /// Google's Antigravity, as its terminal CLI (`agy`) reports it.
+        case antigravity
     }
 
     public let provider: Provider
@@ -64,7 +67,10 @@ public struct AgentUsageSnapshot: Equatable, Sendable {
         at now: Date = .now,
         maximumAge: TimeInterval = 15 * 60
     ) -> Bool {
-        guard maximumAge.isFinite, maximumAge >= 0 else { return true }
-        return now.timeIntervalSince(observedAt) > maximumAge
+        guard maximumAge.isFinite, maximumAge >= 0,
+              now.timeIntervalSince1970.isFinite else { return true }
+        let age = now.timeIntervalSince(observedAt)
+        guard age.isFinite, age >= 0 else { return true }
+        return age > maximumAge
     }
 }

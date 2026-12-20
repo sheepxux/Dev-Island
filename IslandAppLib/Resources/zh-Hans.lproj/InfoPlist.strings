@@ -1,0 +1,2 @@
+/* macOS 询问是否允许 Dev Island 控制 Terminal 或 Ghostty 时显示。 */
+"NSAppleEventsUsageDescription" = "Dev Island 会选中你所点击会话所在的终端标签页。它只读取各标签页的终端设备和所在文件夹来找到该标签页，不读取其他内容。";

@@ -65,6 +65,9 @@ actor SQLiteStore {
     private let databaseURL: URL?
     private let taskRetentionLimit: Int
     private let progressRetentionLimit: Int
+    /// Source-local publication ordering only; no child ownership is stored in
+    /// SQLite or in an unbounded runtime blacklist. Reset with this actor.
+    private var lastCodexSnapshotRevision: UInt64 = 0
 
     // Table definitions
     private let tasksTable          = Table("tasks")
@@ -135,23 +138,39 @@ actor SQLiteStore {
     }
 
     func insertOrReplace(task: AgentTask) throws {
-        try performVerifiedWrite { db in
-            try write(task, to: db)
-            try enforceRetention(in: db)
-        }
+        try insertOrReplace(tasks: [task])
     }
 
     /// Persist one connector snapshot atomically. A local session therefore
     /// cannot leave a half-written cross-agent history page if the process is
     /// interrupted during a multi-row update.
-    func insertOrReplace(tasks: [AgentTask]) throws {
-        guard !tasks.isEmpty else { return }
+    func insertOrReplace(tasks: [AgentTask], excluding identities: Set<TaskIdentity> = [],
+                         codexSnapshotRevision: UInt64? = nil) throws {
+        let excluded = identities.union(tasks.filter { $0.parentIdentity != nil }.map(\.identity))
+        if let revision = codexSnapshotRevision {
+            guard tasks.allSatisfy({ $0.source == "codex" }),
+                  excluded.allSatisfy({ $0.source == "codex" }) else { throw RecordError.invalidTask }
+            guard revision > lastCodexSnapshotRevision else { return }
+        }
+        guard !tasks.isEmpty || !excluded.isEmpty || codexSnapshotRevision != nil else { return }
+        guard excluded.allSatisfy({ Self.isValidSource($0.source) && Self.isValidIdentifier($0.id) }) else {
+            throw RecordError.invalidTask
+        }
         try performVerifiedWrite { db in
-            for task in tasks {
+            // Child metadata can arrive after its first Hook. Retire only the
+            // exact local cache identity, including its derived progress rows.
+            for identity in excluded {
+                try db.run(progressEventsTable.filter(
+                    colTaskSource == identity.source && colTaskId == identity.id
+                ).delete())
+                try db.run(tasksTable.filter(colSource == identity.source && colId == identity.id).delete())
+            }
+            for task in tasks where !excluded.contains(task.identity) {
                 try write(task, to: db)
             }
             try enforceRetention(in: db)
         }
+        if let revision = codexSnapshotRevision { lastCodexSnapshotRevision = revision }
     }
 
     /// Insert a new identity or update it only when the incoming snapshot is

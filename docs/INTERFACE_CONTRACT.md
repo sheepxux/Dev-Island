@@ -1,7 +1,32 @@
 # IslandCore Interface Contract
 
-> 最后更新: 2026-12-20 | 版本: v7.2.119（CI 和发布构建改用 Xcode 27 的运行环境）
+> 最后更新: 2026-12-20 | 版本: v7.2.120（Sparkle 更新演练在 Xcode 27 上能构建）
 > 变更流程: 改 TaskStore 公开 API 前更新此文档,commit 用 `[S][contract]` tag。
+
+---
+
+## Sparkle 更新演练在 Xcode 27 上能构建（v7.2.120）
+
+**对照**
+
+- 没有对照 Vibe Island 的地方。v7.2.119 换了运行环境之后，CI 的第二次运行查出来的。
+
+**规则**
+
+- 现象：换到 `xcode-27` 后，“Resolve dependencies”通过了（镜像默认的 Xcode 27.1、Swift 6.4 解析出的锁文件和本机 27.2 的一样），
+  下一步“Verify disposable Sparkle old-to-new update”失败：9 个目标都报“MACOSX_DEPLOYMENT_TARGET 设为 10.13，支持范围是 12.0 到 27.0.x”。
+- 原因：`verify-sparkle-old-to-new-update.sh` 会把锁定的 Sparkle 2.9.6 源码拷到临时目录、用 xcodebuild 从源码构建，再跑一遍真实的更新流程。
+  Sparkle 自己的 `ConfigCommon.xcconfig` 把最低系统版本设为 10.13，Xcode 27 不再接受 12.0 以下的值。本机 Xcode 27.2 上同样失败，已复现。
+- 规则：这次一次性的源码构建在命令行上指定 `MACOSX_DEPLOYMENT_TARGET=13.0`，和脚本里一次性命令行宿主、演练用应用本来就用的 13.0 一致。
+  不改 Sparkle 的源码，不动校验改动文件 SHA-256 的那一步，脚本里安全门禁要求的字样都还在。
+- 不受影响的：应用里带的 Sparkle 是它发布的预编译 XCFramework，不是这次构建的产物；应用的最低系统版本仍是 macOS 14。
+
+**验证**
+
+- 本机（Xcode 27.2）：改之前脚本退出 1，日志里是那 9 条错误；改之后退出 0，“Sparkle old-to-new updater: PASS”，
+  正向一条（签名的更新源、签名的包、解包、代码签名校验、替换应用包）和反向四条（更新源签名、包签名、内嵌公钥、损坏的代码签名）都过，没有链接警告，没有残留进程。
+- `verify-release-foundation`、`verify-repository-script-syntax`、`verify-ci-diagnostics`、`verify-workflow-shell-syntax` 通过；安全门禁仍只停在旧的 Codex 实机审批凭证。
+- 没有验证的：GitHub 的 `xcode-27` 镜像上这一步是否通过，要看推送后的 CI 运行；发布流程里同一个检查（`release.yml`）没有跑过。
 
 ---
 
@@ -8362,6 +8387,7 @@ public struct HermeticLocalListenerReadinessHarness: Sendable {
 | 2026-11-01 | v7.2.11 | **Claude Code 当前工具活动**：`AgentTask.currentActivity` 仅内存（Codable/SQLite 不持久化）；`PostToolUse` 被动 Hook 与 `PreToolUse` catch-all 被动组（`PreToolUseActivity` 令牌，无 timeout）、同步决定组不变；启动器 `X-Dev-Island-Hook-Mode` 头让监听器跳过被动请求的决定解码；`PreToolUse`/`PostToolUse` 映射为携带 `toolActivity` 的 running，宽松解码 `tool_input`/`tool_response` 生成 `Read sidebar.tsx · 741 lines`；`isActivityRefresh` 回执与 `LocalActivityPublishThrottle` 250 ms 节流 | `[S][contract] feat: Claude Code tool activity pipeline` |
 | 2026-11-06 | v7.2.12 | **终端判活与活动 Hook 时限**：`TerminalSessionLiveness` 以 `lstat` + `sysctl KERN_PROC_TTY` 只读进程短名判定会话终端是否只剩 shell；`TaskStore.sweepVacantTerminals` 每 30 秒、静默 45 秒、连续两次 vacant 才按 `.sessionEnd` 结束失联会话并撤回其待处理请求，任何不确定都保留（不含 Codex/Hermes/OpenClaw）；`LocalAgentDescriptor.activityHookEvents` 让每次工具调用的活动 Hook 走 0.5 秒启动器时限，冻结的 App 不再让每个工具调用多等 2 秒。 |
 | 2026-11-06 | v7.2.13 | **审批请求的文件改动预览**：`AgentActionRequest.fileChange`（`AgentFileChange`，仅内存、只展示）由 `PermissionRequestHookCodec` 按 `tool_input` 形状构造（`old_string`/`new_string`、`edits[]`、`content`），不读磁盘文件、不新增数据流；至多 160 行、单行 240 字符；岛内审批卡以文件名 + 增删行数 + 带标记的改动行取代原始 JSON，其余请求不变。 |
+| 2026-12-20 | v7.2.120 | **Sparkle 更新演练在 Xcode 27 上能构建**：Sparkle 2.9.6 的工程把最低系统版本设为 10.13，Xcode 27 只接受 12.0 以上；一次性源码构建改为在命令行指定 13.0（`verify-sparkle-old-to-new-update.sh`） |
 | 2026-12-20 | v7.2.119 | **CI 和发布构建改用 Xcode 27 的运行环境**：`macos-15`（Xcode 16.4）解析出的锁文件不同，而且编译不了 `glassEffect`（要 macOS 26 SDK）；`ci.yml`、`release.yml` 改为 `xcode-27`，README 的构建要求同步 |
 | 2026-12-19 | v7.2.118 | **启动时不再误报激活策略失败**：macOS 27.2.1 对“已经是这个策略”返回 `false`，以前每次启动重试 4 次并记一条故障日志；现在以写完之后的实际策略为准（`DockVisibilityCoordinator.apply`） |
 | 2026-12-19 | v7.2.117 | **Hermes 和 OpenClaw 断开后还能再连上**：Hermes 的 `__pycache__`、OpenClaw 审批桥的 `runtime/` 不再让插件“断开后永远连不上”，断开时一并清掉；从未连接、配置是软链接的 Hermes / OpenClaw 不再挡住“全部断开” |

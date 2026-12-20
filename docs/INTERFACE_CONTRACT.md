@@ -26,7 +26,15 @@
 - 本机（Xcode 27.2）：改之前脚本退出 1，日志里是那 9 条错误；改之后退出 0，“Sparkle old-to-new updater: PASS”，
   正向一条（签名的更新源、签名的包、解包、代码签名校验、替换应用包）和反向四条（更新源签名、包签名、内嵌公钥、损坏的代码签名）都过，没有链接警告，没有残留进程。
 - `verify-release-foundation`、`verify-repository-script-syntax`、`verify-ci-diagnostics`、`verify-workflow-shell-syntax` 通过；安全门禁仍只停在旧的 Codex 实机审批凭证。
-- 没有验证的：GitHub 的 `xcode-27` 镜像上这一步是否通过，要看推送后的 CI 运行；发布流程里同一个检查（`release.yml`）没有跑过。
+- GitHub 上（补记，2026-12-20，提交 `bf9d5e3` 的 CI 运行 50619034672，`xcode-27` 镜像，Xcode 27.1、Swift 6.4）：
+  “Verify workflows + toolchain”“Resolve dependencies”“Verify disposable Sparkle old-to-new update”三步都通过。
+  “Security and privacy invariants”失败，最后两行和本机一样：公开凭证的产品版本和 `VERSION` 不一致、Codex 实机审批凭证被拒收；它前面的 70 项合成检查通过。之后的步骤被跳过。
+- 本机按 `ci.yml` 的原命令补跑了被跳过的步骤（补记，2026-12-20，`bf9d5e3`，Xcode 27.2），七步都退出 0：
+  性能夹具构建并启动（隔离的用户目录，正常退出，8 个采样）；通用版构建并启动（`production-hermetic`，生产服务隔离，正常退出，8 个采样）；
+  应用包检查（7 个 Mach-O 都是 arm64+x86_64，依赖都在包内，没有更新源和公钥，签名校验通过）；品牌资产清单（11 个来源、22 张图，仍有 11 项商标发布阻断）；
+  SPDX SBOM 生成并逐字节复核；生产版与性能版的隔离检查；仓库整洁检查。“Test”一步对应的全套测试见 v7.2.118（源码此后没有变）。
+- 没有验证的：上面七步和全套测试在 GitHub 的 `xcode-27` 镜像上还没有跑到，要等所有者重录三份实机凭证；镜像默认是 Xcode 27.1，本机是 27.2。
+  发布流程（`release.yml`：签名、公证、Sparkle）在新镜像上没有跑过。
 
 ---
 
